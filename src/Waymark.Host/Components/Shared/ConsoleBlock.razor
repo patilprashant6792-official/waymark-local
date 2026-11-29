@@ -8,7 +8,9 @@
 </div>
 
 @code {
-    private long _renderedId = -1;
+    // The block object last drawn, not only its id: every new buffer (another run or terminal opened) numbers its blocks from 0 again,
+    // so the same id and version can belong to a different block, and comparing ids alone kept the old output on screen.
+    private TerminalBlock? _renderedBlock;
     private int _renderedVersion = -1;
 
     [Parameter, EditorRequired]
@@ -17,15 +19,16 @@
     [Parameter, EditorRequired]
     public AnsiBuffer Buffer { get; set; } = default!;
 
-    /// <summary>The version of the block when it was handed over. The block is drawn again only when this moved.</summary>
+    /// <summary>The version of the block when it was handed over. The block is drawn again only when this moved or the block is another one.</summary>
     [Parameter, EditorRequired]
     public int Version { get; set; }
 
-    protected override bool ShouldRender() => _renderedId != Block.Id || _renderedVersion != Version;
+    protected override bool ShouldRender() => !ReferenceEquals(_renderedBlock, Block) || _renderedVersion != Version;
 
     protected override void OnAfterRender(bool firstRender)
     {
-        _renderedId = Block.Id;
+        _renderedBlock = Block;
         _renderedVersion = Version;
     }
+}
 }
