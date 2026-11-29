@@ -1,4 +1,5 @@
 ﻿using System.Text.RegularExpressions;
+using Waymark.Core.Security;
 
 namespace Waymark.Logging;
 
@@ -51,7 +52,10 @@ public static partial class LogScrubber
             var result = BearerPattern().Replace(value, "$1" + Hidden);
             result = WaymarkValuePattern().Replace(result, Hidden);
             result = KeyValuePattern().Replace(result, match => string.Concat(match.Value.AsSpan(0, match.Value.IndexOf('=') + 1), Hidden));
-            return JsonPattern().Replace(result, "$1" + Hidden);
+            result = JsonPattern().Replace(result, "$1" + Hidden);
+
+            // The same recognisable secrets that are hidden in tool results: keys by shape, TOKEN= lines, Authorization headers, CLI options.
+            return SensitiveDataScanner.Redact(result).Text;
         }
         catch (RegexMatchTimeoutException)
         {

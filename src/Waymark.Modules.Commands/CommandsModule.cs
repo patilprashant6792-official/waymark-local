@@ -35,6 +35,7 @@ public sealed class CommandsModule : IMcpModule
         services.TryAddSingleton<PythonRecipes>();
         services.TryAddSingleton<NodeRecipes>();
         services.TryAddSingleton<CommandPolicy>();
+        services.TryAddSingleton<RunAdmission>();
         services.TryAddSingleton<CommandCoordinator>();
         services.TryAddSingleton<ICommandRuns>(provider => provider.GetRequiredService<CommandCoordinator>());
         services.TryAddSingleton<TerminalCoordinator>();

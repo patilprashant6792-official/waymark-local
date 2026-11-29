@@ -21,4 +21,10 @@ public interface ITerminalStore
 
     /// <summary>Removes terminals that run nothing and were not used since the cutoff. Returns how many.</summary>
     Task<int> DeleteUnusedBeforeAsync(DateTimeOffset cutoff, CancellationToken ct);
+
+    /// <summary>
+    /// At start-up: encrypts the launch and approval of terminals saved before they were stored encrypted, and hides recognisable secrets in their
+    /// shown command line. Without an encryption key nothing changes. Returns how many terminals changed.
+    /// </summary>
+    Task<int> ProtectStoredAsync(CancellationToken ct);
 }

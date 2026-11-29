@@ -1,27 +1,41 @@
 #!/bin/bash
 # Black-box checks of Waymark's network boundary, for reviewers and for you.
 # Read-only: it only sends HTTP requests to a running Waymark and changes nothing.
-#   bash scripts/verify/boundary-check.sh                 # local checks (+ the ngrok address if ngrok's agent API reports one)
-#   bash scripts/verify/boundary-check.sh https://you.ngrok-free.dev   # also check the public address
-# Exit code: 0 when every check passed, 1 otherwise.
+#   bash scripts/verify/boundary-check.sh                           # local checks (+ the ngrok address if ngrok's agent API reports one)
+#   bash scripts/verify/boundary-check.sh https://you.ngrok-free.dev  # also check this public address (unreachable = FAIL)
+#   bash scripts/verify/boundary-check.sh --strict [address]          # a check that could not run counts as a failure
+# Every check prints PASS, FAIL or SKIP with the reason. Exit code: 0 when nothing failed (and, with --strict, nothing was skipped).
 set -u
+
+STRICT=0
+if [ "${1:-}" = "--strict" ]; then
+    STRICT=1
+    shift
+fi
 
 ADMIN_PORT="${Waymark__AdminPort:-47100}"
 MCP_PORT="${Waymark__McpPort:-47101}"
 ADMIN="http://127.0.0.1:${ADMIN_PORT}"
 MCP="http://127.0.0.1:${MCP_PORT}"
 PUBLIC="${1:-}"
+PUBLIC_GIVEN=0
+[ -n "${PUBLIC}" ] && PUBLIC_GIVEN=1
 
 pass=0
 fail=0
+skipped=0
 check() { # name expected actual
     if [ "$2" = "$3" ]; then
-        printf 'PASS  %-66s %s\n' "$1" "$3"
+        printf 'PASS  %-68s %s\n' "$1" "$3"
         pass=$((pass + 1))
     else
-        printf 'FAIL  %-66s expected %s, got %s\n' "$1" "$2" "$3"
+        printf 'FAIL  %-68s expected %s, got %s\n' "$1" "$2" "$3"
         fail=$((fail + 1))
     fi
+}
+skip() { # name reason
+    printf 'SKIP  %-68s %s\n' "$1" "$2"
+    skipped=$((skipped + 1))
 }
 status() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 --path-as-is "$@"; }
 
@@ -32,14 +46,35 @@ CALL='{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"cmd_shell"
 FAKE_ACCESS="sma_$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)"
 FAKE_KEY="smk_$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32)"
 
+if [ "$(status "${ADMIN}/")" = "000" ]; then
+    echo "Waymark does not answer at ${ADMIN}. Start it first."
+    exit 2
+fi
+
 echo "== Listeners are bound to loopback only"
-lsof -nP -iTCP:"${ADMIN_PORT}" -iTCP:"${MCP_PORT}" -sTCP:LISTEN 2>/dev/null | awk 'NR==1 || /LISTEN/'
-lan_ip="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
-if [ -n "${lan_ip}" ]; then
-    check "admin port unreachable on LAN address ${lan_ip}" 000 "$(status --connect-timeout 3 "http://${lan_ip}:${ADMIN_PORT}/")"
-    check "MCP port unreachable on LAN address ${lan_ip}" 000 "$(status --connect-timeout 3 "http://${lan_ip}:${MCP_PORT}/mcp")"
+listening="$(lsof -nP -iTCP:"${ADMIN_PORT}" -iTCP:"${MCP_PORT}" -sTCP:LISTEN 2>/dev/null | awk 'NR > 1 { print $9 }')"
+if [ -z "${listening}" ]; then
+    skip "listening addresses (lsof)" "lsof showed no listener (not installed, or no permission)"
 else
-    echo "SKIP  no LAN address found"
+    echo "${listening}" | sed 's/^/      /'
+    outside="$(echo "${listening}" | grep -Ev '^(127\.0\.0\.1|\[::1\]):' || true)"
+    check "every listener is on 127.0.0.1 or [::1]" "none" "${outside:-none}"
+fi
+
+lan_ip="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || true)"
+if [ -n "${lan_ip}" ]; then
+    for port in "${ADMIN_PORT}" "${MCP_PORT}"; do
+        # curl exit code 7 = connection refused (nothing listens there); 28 = timed out (a firewall, which proves less).
+        curl -s -o /dev/null --connect-timeout 3 "http://${lan_ip}:${port}/"
+        code=$?
+        case "${code}" in
+            7) check "port ${port} refuses connections on LAN address ${lan_ip}" refused refused ;;
+            28) skip "port ${port} on LAN address ${lan_ip}" "timed out (a firewall?), so refusal was not observed" ;;
+            *) check "port ${port} refuses connections on LAN address ${lan_ip}" refused "curl exit ${code} (it answered)" ;;
+        esac
+    done
+else
+    skip "LAN address checks" "no LAN address found on this machine"
 fi
 
 echo
@@ -91,17 +126,25 @@ if [ -n "${PUBLIC}" ]; then
     PUBLIC="${PUBLIC%/}"
     echo "== Public tunnel (${PUBLIC})"
     NG=(-H 'ngrok-skip-browser-warning: 1')
-    for p in / /approvals /console /commands /setup /tools /audit /vault /_blazor /_framework/blazor.web.js; do
-        check "GET ${p} through the tunnel" 404 "$(status "${NG[@]}" "${PUBLIC}${p}")"
-    done
-    check "POST /mcp tools/list through the tunnel, no credential" 401 "$(status "${NG[@]}" -X POST "${JSON[@]}" -d "${LIST}" "${PUBLIC}/mcp")"
-    check "POST /mcp tools/call cmd_shell through the tunnel, no credential" 401 "$(status "${NG[@]}" -X POST "${JSON[@]}" -d "${CALL}" "${PUBLIC}/mcp")"
-    check "POST /mcp through the tunnel, forged access token" 401 "$(status "${NG[@]}" -X POST "${JSON[@]}" -H "Authorization: Bearer ${FAKE_ACCESS}" -d "${LIST}" "${PUBLIC}/mcp")"
-    check "GET /.well-known/oauth-protected-resource through the tunnel" 200 "$(status "${NG[@]}" "${PUBLIC}/.well-known/oauth-protected-resource")"
+    if [ "$(status "${NG[@]}" "${PUBLIC}/.well-known/oauth-protected-resource")" = "000" ]; then
+        if [ "${PUBLIC_GIVEN}" = "1" ]; then
+            check "public address answers" reachable unreachable
+        else
+            skip "public tunnel checks" "the address ngrok reported does not answer"
+        fi
+    else
+        for p in / /approvals /console /commands /setup /tools /audit /vault /_blazor /_framework/blazor.web.js; do
+            check "GET ${p} through the tunnel" 404 "$(status "${NG[@]}" "${PUBLIC}${p}")"
+        done
+        check "POST /mcp tools/list through the tunnel, no credential" 401 "$(status "${NG[@]}" -X POST "${JSON[@]}" -d "${LIST}" "${PUBLIC}/mcp")"
+        check "POST /mcp tools/call cmd_shell through the tunnel, no credential" 401 "$(status "${NG[@]}" -X POST "${JSON[@]}" -d "${CALL}" "${PUBLIC}/mcp")"
+        check "POST /mcp through the tunnel, forged access token" 401 "$(status "${NG[@]}" -X POST "${JSON[@]}" -H "Authorization: Bearer ${FAKE_ACCESS}" -d "${LIST}" "${PUBLIC}/mcp")"
+        check "GET /.well-known/oauth-protected-resource through the tunnel" 200 "$(status "${NG[@]}" "${PUBLIC}/.well-known/oauth-protected-resource")"
+    fi
 else
-    echo "SKIP  public tunnel checks (no address given and none reported by ngrok on 127.0.0.1:4040)"
+    skip "public tunnel checks" "no address given and none reported by ngrok on 127.0.0.1:4040"
 fi
 
 echo
-echo "Result: ${pass} passed, ${fail} failed"
-[ "${fail}" -eq 0 ]
+echo "Result: ${pass} passed, ${fail} failed, ${skipped} skipped$([ "${STRICT}" = "1" ] && echo ' (strict: skips count as failures)')"
+[ "${fail}" -eq 0 ] && { [ "${STRICT}" = "0" ] || [ "${skipped}" -eq 0 ]; }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Dapper;
 using Waymark.Core.Commands;
 using Waymark.Data.Sqlite;
+using Waymark.Core.Security;
 
 namespace Waymark.Data.Stores;
 
@@ -111,7 +112,7 @@ public sealed class CommandRunStore(ISqliteConnectionFactory connections, IWrite
                 "started_utc = COALESCE(@started, started_utc), ended_utc = COALESCE(@ended, ended_utc), " +
                 "command_line = COALESCE(@commandLine, command_line), original_command = COALESCE(@original, original_command), " +
                 "note = COALESCE(@note, note), output_bytes = COALESCE(@outputBytes, output_bytes), output_path = COALESCE(@outputPath, output_path), " +
-                "stopped_by = COALESCE(@stoppedBy, stopped_by) " +
+                "stopped_by = COALESCE(@stoppedBy, stopped_by), ask_reason = COALESCE(@askReason, ask_reason) " +
                 "WHERE id = @id",
                 new
                 {
@@ -128,6 +129,7 @@ public sealed class CommandRunStore(ISqliteConnectionFactory connections, IWrite
                     outputBytes = update.OutputBytes,
                     outputPath = update.OutputPath,
                     stoppedBy = update.StoppedBy,
+                    askReason = update.AskReason,
                 },
                 tx,
                 cancellationToken: k)) > 0,
@@ -158,6 +160,39 @@ public sealed class CommandRunStore(ISqliteConnectionFactory connections, IWrite
                 tx,
                 cancellationToken: k)),
             ct);
+    }
+
+    public Task<int> HideSecretsInFinishedAsync(CancellationToken ct) =>
+        writes.ExecuteAsync<int>(async (connection, tx, k) =>
+        {
+            var rows = await connection.QueryAsync<CommandTextRow>(new CommandDefinition(
+                "SELECT id, command_line, original_command FROM command_runs WHERE status NOT IN (" + ActiveStatuses + ")",
+                transaction: tx,
+                cancellationToken: k));
+            return await HideAsync(connection, tx, rows, k);
+        }, ct);
+
+    // Writes back only the rows whose text changed; an already-cleaned row is unchanged by a second pass (markers are not matched again).
+    private static async Task<int> HideAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction tx, IEnumerable<CommandTextRow> rows, CancellationToken k)
+    {
+        var changed = 0;
+        foreach (var row in rows)
+        {
+            var line = SensitiveDataScanner.Redact(row.CommandLine).Text;
+            var original = row.OriginalCommand is null ? null : SensitiveDataScanner.Redact(row.OriginalCommand).Text;
+            if (string.Equals(line, row.CommandLine, StringComparison.Ordinal) && string.Equals(original, row.OriginalCommand, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            changed += await connection.ExecuteAsync(new CommandDefinition(
+                "UPDATE command_runs SET command_line = @line, original_command = @original WHERE id = @id",
+                new { id = row.Id, line, original },
+                tx,
+                cancellationToken: k));
+        }
+
+        return changed;
     }
 
     public Task<IReadOnlyList<string>> DeleteEndedBeforeAsync(DateTimeOffset cutoff, CancellationToken ct) =>
@@ -305,5 +340,14 @@ public sealed class CommandRunStore(ISqliteConnectionFactory connections, IWrite
         public long? TerminalId { get; set; }
 
         public string? StoppedBy { get; set; }
+    }
+
+    private sealed class CommandTextRow
+    {
+        public long Id { get; set; }
+
+        public string CommandLine { get; set; } = string.Empty;
+
+        public string? OriginalCommand { get; set; }
     }
 }

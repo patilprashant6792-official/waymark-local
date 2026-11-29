@@ -103,6 +103,9 @@ public sealed record CommandRunUpdate
 
     public string? Note { get; init; }
 
+    /// <summary>Why the owner is asked, when a run goes back to waiting for approval because its gate changed while it waited.</summary>
+    public string? AskReason { get; init; }
+
     public long? OutputBytes { get; init; }
 
     public string? OutputPath { get; init; }

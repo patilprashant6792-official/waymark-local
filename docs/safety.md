@@ -71,11 +71,27 @@ Every tool call has details with what the AI sent and what it received. They ope
 - **Keys** are stored per provider in the settings table, encrypted with ASP.NET Data Protection (purpose `Waymark.Memory.Key.<provider>.v1`), exactly like the ngrok authtoken. The page shows only the last four characters. Keys go only into the request header of the provider; request bodies, headers and keys are never logged. A Voyage key (`pa-`, `al-`) is now one of the shapes the result guard hides.
 - **Switching off and deleting.** Turning the switch off stops all sending at once (search uses words only). 'Delete stored vectors' on the Setup page removes every vector; excluding a workspace on its Notes page deletes that workspace's vectors immediately and sends nothing of it again. Deleting a workspace deletes its notes and vectors.
 
+## What is kept on this computer, and whether secrets are hidden in it
+
+| Kept | Where | Secrets |
+|---|---|---|
+| Everything sent to Claude | — | hidden (`ToolResultGuard`) |
+| A command that waits for approval or runs | `command_runs` | kept whole until it ends: the approval card shows the owner exactly what will run |
+| The command history (command line, original script) | `command_runs` | hidden once the run ends; older history is cleaned at start-up |
+| Stored output of a one-time run | `runs/run-{id}.log` | hidden (`Waymark:Commands:KeepRawOutput=true` keeps it raw) |
+| A terminal's output | `runs/run-{id}.log` and rotated files | kept as printed (it streams to disk as it arrives) |
+| A terminal's command line | `terminals` | hidden |
+| A terminal's launch and approval (needed to start the same command again) | `terminals` | encrypted with the Data Protection keys, like the ngrok token |
+| Live page | memory only | hidden |
+| Audit rows and saved tool inputs and outputs | `audit`, `audit_payloads` | hidden |
+
+Hiding is by shape, as everywhere: `TOKEN=`, `PASSWORD=`, `API_KEY=` lines (bare or prefixed), `Authorization: Bearer|Basic`, `--password value`, Waymark's own `sma_`/`smr_`/`smk_` values, keys and tokens with a known shape. A value that only names its source (`${DB_PASSWORD}`, `$TOKEN`, `<your-token>`) is left readable.
+
 ## What this does not do
 
 - **No sandbox.** Code that runs (a test, the app, a script) can read your keys and use the network. The only protection is that it asks first.
 - **Shape-based.** A secret in an unusual form is not recognised, and a recognised-looking value that is not a secret is hidden.
 - **The safety line is advice** to the model, not enforcement.
-- **The console and the stored run log** keep the raw output on this computer for 30 days. Only what is sent to Claude is scrubbed.
+- **A terminal's output on disk is kept as printed** for `RetentionDays` (30), because it is written as it arrives and read back by line number. Everything shown to Claude from it is scrubbed. The stored output of one-time runs, the command history, the live log and the audit trail have recognisable secrets hidden (see the table above).
 - **Build is automatic** by default. It runs MSBuild, analyzers and generators from your project files, which are fingerprinted; the source of a project-referenced analyzer is not.
 - **Deleting the chat does not take anything back.** Rotate a secret that reached it.

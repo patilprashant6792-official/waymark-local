@@ -30,8 +30,14 @@ public sealed record CommandsOptions(string RunsDirectory, TimeSpan ApprovalTime
 
     public int TerminalLogFiles { get; init; } = 3;
 
-    /// <summary>For how long the owner's approval of a terminal command is reused when the same command starts again unchanged.</summary>
+    /// <summary>For how long the owner's approval of a terminal command is reused when the same command starts again unchanged. Zero: never, every start asks.</summary>
     public TimeSpan TerminalApprovalAge { get; init; } = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// False (the default): the stored output of a finished one-time run has recognisable secrets hidden, like everything sent to Claude.
+    /// True keeps it exactly as printed, for an owner who needs it to debug. The live view of a running command is always exact.
+    /// </summary>
+    public bool KeepRawOutput { get; init; }
 
     public static CommandsOptions FromConfiguration(IConfiguration configuration)
     {
@@ -48,7 +54,8 @@ public sealed record CommandsOptions(string RunsDirectory, TimeSpan ApprovalTime
             GracefulStop = TimeSpan.FromSeconds(ReadPositive(configuration, "Waymark:Commands:GracefulStopSeconds", 5)),
             TerminalLogMaxBytes = ReadPositive(configuration, "Waymark:Commands:TerminalLogMaxMegabytes", 20) * 1024L * 1024,
             TerminalLogFiles = ReadPositive(configuration, "Waymark:Commands:TerminalLogFiles", 3),
-            TerminalApprovalAge = TimeSpan.FromDays(ReadPositive(configuration, "Waymark:Commands:TerminalApprovalDays", 7)),
+            TerminalApprovalAge = TimeSpan.FromDays(ReadNonNegative(configuration, "Waymark:Commands:TerminalApprovalDays", 7)),
+            KeepRawOutput = string.Equals(configuration["Waymark:Commands:KeepRawOutput"], "true", StringComparison.OrdinalIgnoreCase),
         };
     }
 
@@ -74,6 +81,23 @@ public sealed record CommandsOptions(string RunsDirectory, TimeSpan ApprovalTime
         if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number < 1)
         {
             throw new InvalidOperationException($"{key} must be a positive whole number.");
+        }
+
+        return number;
+    }
+
+    // For a setting where zero is a choice of its own (TerminalApprovalDays = 0: never reuse an approval).
+    private static int ReadNonNegative(IConfiguration configuration, string key, int fallback)
+    {
+        var value = configuration[key];
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return fallback;
+        }
+
+        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+        {
+            throw new InvalidOperationException($"{key} must be zero or a positive whole number.");
         }
 
         return number;

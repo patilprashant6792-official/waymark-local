@@ -73,6 +73,8 @@ public static class EdgeServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(keysDirectory);
 
+        // Stored fields that must be read back exactly (a terminal's command and approval) are encrypted with the same keys.
+        services.TryAddSingleton<Waymark.Core.Security.IFieldProtector, DataProtectionFieldProtector>();
         var builder = services.AddDataProtection().SetApplicationName("Waymark");
         if (OperatingSystem.IsMacOS())
         {

@@ -11,6 +11,7 @@ public sealed class PathGuardTests : IDisposable
 {
     private readonly CancellationToken _ct = TestContext.Current.CancellationToken;
     private readonly TempWorkspace _temp = new();
+    private readonly TempDirectory _outside = new();
     private readonly InMemoryAccessRuleStore _rules = new();
     private readonly InMemoryWorkspaceStore _workspaces;
     private readonly AccessRuleCache _cache;
@@ -29,6 +30,7 @@ public sealed class PathGuardTests : IDisposable
     {
         _cache.Dispose();
         _temp.Dispose();
+        _outside.Dispose();
     }
 
     private GuardedPath Resolve(string? path) => _guard.Resolve(Target, path);
@@ -37,17 +39,24 @@ public sealed class PathGuardTests : IDisposable
 
     private string FullRoot() => Path.TrimEndingDirectorySeparator(Path.GetFullPath(_temp.Root));
 
-    private static bool TryLink(string link, string target)
+    // Creating links needs a privilege some machines do not give (Windows without Developer Mode). The test then reports itself as skipped,
+    // with the reason, instead of passing without having checked anything.
+    private static void Link(string link, string target, bool file = false)
     {
         try
         {
-            Directory.CreateSymbolicLink(link, target);
-            return true;
+            if (file)
+            {
+                File.CreateSymbolicLink(link, target);
+            }
+            else
+            {
+                Directory.CreateSymbolicLink(link, target);
+            }
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
         {
-            // Creating links needs a privilege some machines do not give; the test then has nothing to assert.
-            return false;
+            Assert.Skip($"Symbolic links cannot be created on this machine ({ex.GetType().Name}: {ex.Message}); this link check did not run.");
         }
     }
 
@@ -280,10 +289,7 @@ public sealed class PathGuardTests : IDisposable
     public void LinkThatStaysInsideTheWorkspaceIsAllowed()
     {
         Directory.CreateDirectory(_temp.PathOf("real"));
-        if (!TryLink(_temp.PathOf("alias"), _temp.PathOf("real")))
-        {
-            return;
-        }
+        Link(_temp.PathOf("alias"), _temp.PathOf("real"));
 
         Assert.Equal("alias/a.cs", Resolve("alias/a.cs").RelativePath);
     }
@@ -291,32 +297,103 @@ public sealed class PathGuardTests : IDisposable
     [Fact]
     public void LinkThatLeavesTheWorkspaceIsRefused()
     {
-        var outside = Path.Combine(Path.GetTempPath(), "waymark-tests-outside", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(outside);
-        try
-        {
-            if (!TryLink(_temp.PathOf("out"), outside))
-            {
-                return;
-            }
+        Link(_temp.PathOf("out"), _outside.Root);
 
-            Assert.Contains("points outside the workspace folder", Denied("out/a.cs").Reason);
-        }
-        finally
-        {
-            Directory.Delete(outside, recursive: true);
-        }
+        Assert.Contains("points outside the workspace folder", Denied("out/a.cs").Reason);
     }
 
     [Fact]
     public void LinkToABlockedFolderIsJudgedByThePolicyAtItsTarget()
     {
         Directory.CreateDirectory(_temp.PathOf("bin"));
-        if (!TryLink(_temp.PathOf("alias"), _temp.PathOf("bin")))
-        {
-            return;
-        }
+        Link(_temp.PathOf("alias"), _temp.PathOf("bin"));
 
         Assert.Contains("restricted folder", Denied("alias/a.cs").Reason);
+    }
+
+    // ---- file links, dangling links and nested links ----
+
+    [Fact]
+    public void AFileLinkThatLeavesTheWorkspaceIsRefused()
+    {
+        var target = _outside.Write("profile.cs", "outside");
+        Link(_temp.PathOf("a.cs"), target, file: true);
+
+        Assert.Contains("points outside the workspace folder", Denied("a.cs").Reason);
+    }
+
+    [Fact]
+    public void ADanglingFileLinkThatPointsOutsideIsRefused()
+    {
+        // Writing through it would create the outside file (a cloned repository can carry such a link).
+        Link(_temp.PathOf("notes.md"), Path.Combine(_outside.Root, "not-yet", "created.md"), file: true);
+
+        Assert.Contains("points outside the workspace folder", Denied("notes.md").Reason);
+        Assert.False(File.Exists(Path.Combine(_outside.Root, "not-yet", "created.md")));
+    }
+
+    [Fact]
+    public void ADanglingFolderLinkThatPointsOutsideIsRefused()
+    {
+        Link(_temp.PathOf("gen"), Path.Combine(_outside.Root, "missing"));
+
+        Assert.Contains("points outside the workspace folder", Denied("gen/new.cs").Reason);
+    }
+
+    [Fact]
+    public void ADanglingLinkThatStaysInsideIsAllowed()
+    {
+        Link(_temp.PathOf("later.cs"), _temp.PathOf("src/later.cs"), file: true);
+
+        Assert.Equal("later.cs", Resolve("later.cs").RelativePath);
+    }
+
+    [Fact]
+    public void AChainOfLinksThatStaysInsideIsAllowed()
+    {
+        Directory.CreateDirectory(_temp.PathOf("real"));
+        Link(_temp.PathOf("second"), _temp.PathOf("real"));
+        Link(_temp.PathOf("first"), _temp.PathOf("second"));
+
+        Assert.Equal("first/a.cs", Resolve("first/a.cs").RelativePath);
+    }
+
+    [Fact]
+    public void AChainOfLinksThatEndsOutsideIsRefused()
+    {
+        Link(_temp.PathOf("second"), _outside.Root);
+        Link(_temp.PathOf("first"), _temp.PathOf("second"));
+
+        Assert.Contains("points outside the workspace folder", Denied("first/a.cs").Reason);
+    }
+
+    [Fact]
+    public void AnOutwardLinkInsideALinkedFolderIsRefused()
+    {
+        Directory.CreateDirectory(_temp.PathOf("real"));
+        Link(_temp.PathOf("real/escape"), _outside.Root);
+        Link(_temp.PathOf("alias"), _temp.PathOf("real"));
+
+        Assert.Contains("points outside the workspace folder", Denied("alias/escape/a.cs").Reason);
+        Assert.Contains("points outside the workspace folder", Denied("real/escape/a.cs").Reason);
+    }
+
+    [Fact]
+    public void ARelativeLinkThatClimbsOutOfTheWorkspaceIsRefused()
+    {
+        var relativeTarget = Path.GetRelativePath(_temp.Root, _outside.Root);
+        Assert.StartsWith("..", relativeTarget);
+        Link(_temp.PathOf("up"), relativeTarget);
+
+        Assert.Contains("points outside the workspace folder", Denied("up/a.cs").Reason);
+    }
+
+    [Fact]
+    public void ALinkLoopIsRefusedInsteadOfFollowedForever()
+    {
+        Link(_temp.PathOf("a"), _temp.PathOf("b"));
+        Link(_temp.PathOf("b"), _temp.PathOf("a"));
+
+        Assert.Throws<FileAccessDeniedException>(() => Resolve("a/x.cs"));
     }
 }

@@ -13,6 +13,7 @@ using Waymark.Modules.Commands.Execution;
 using Waymark.Modules.Commands.Policy;
 using Waymark.Modules.Commands.Recipes;
 using Waymark.Modules.Commands.Terminals;
+using Waymark.Core.Workspaces;
 
 namespace Waymark.Modules.Commands;
 
@@ -67,11 +68,14 @@ public sealed class CommandCoordinator : ICommandRuns
     private readonly ConcurrentDictionary<long, SemaphoreSlim> _workspaceLocks = new();
     private readonly SemaphoreSlim _global;
     private long _noticeSeq;
+    private readonly RunAdmission _admission;
+    private readonly List<IDisposable> _subscriptions = [];
 
     public CommandCoordinator(
         ICommandRunStore runs,
         ITerminalStore terminals,
         CommandPolicy policy,
+        RunAdmission admission,
         IEventBus events,
         IAuditStore audit,
         TimeProvider time,
@@ -97,6 +101,13 @@ public sealed class CommandCoordinator : ICommandRuns
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _activity = activity ?? throw new ArgumentNullException(nameof(activity));
         _global = new SemaphoreSlim(options.MaxParallelRuns, options.MaxParallelRuns);
+        _admission = admission ?? throw new ArgumentNullException(nameof(admission));
+
+        // Settings that decide whether a waiting run may still start. The coordinator lives as long as Waymark, so the subscriptions do too.
+        _subscriptions.Add(events.Subscribe<CommandPolicyChanged>(_ => OnSettingsChangedAsync()));
+        _subscriptions.Add(events.Subscribe<ToolAccessChanged>(_ => OnSettingsChangedAsync()));
+        _subscriptions.Add(events.Subscribe<WorkspaceChanged>(change =>
+            change.Kind is WorkspaceChangeKind.Disabled or WorkspaceChangeKind.Removed ? OnSettingsChangedAsync() : ValueTask.CompletedTask));
     }
 
     // ---- for the tools ----
@@ -129,6 +140,7 @@ public sealed class CommandCoordinator : ICommandRuns
         var status = outcome.Gate == CommandGate.Ask ? CommandRunStatus.WaitingApproval : CommandRunStatus.Queued;
         var record = await _runs.CreateAsync(ToNew(submission, status, outcome.AskReason, now), ct).ConfigureAwait(false);
         var run = new ActiveRun(record.Id, submission, outcome, status);
+        run.OwnerApproved = reused;
         if (submission.Terminal is { } launch)
         {
             var log = new TerminalLog(LogPathOf(record.Id), _options.TerminalLogMaxBytes, _options.TerminalLogFiles);
@@ -345,6 +357,20 @@ public sealed class CommandCoordinator : ICommandRuns
         }
 
         var cleanReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+
+        // The card may have been open while the owner changed a setting: an approval of something now switched off, paused or in a workspace
+        // switched off is turned into a denial, so nothing the owner has since forbidden starts (and no approval is remembered for it).
+        if (approve)
+        {
+            var admission = await _admission.CheckAsync(run.Submission.Operation, run.Submission.Workspace, run.Submission.ToolName, ownerApproved: true, ct).ConfigureAwait(false);
+            if (admission.Verdict == AdmissionVerdict.Refused)
+            {
+                approve = false;
+                edited = null;
+                cleanReason = NotStarted(admission.Reason);
+            }
+        }
+
         if (!run.Decision.TrySetResult(new Decision(approve, cleanReason, approve ? edited : null)))
         {
             return false;
@@ -461,7 +487,10 @@ public sealed class CommandCoordinator : ICommandRuns
         }
         catch (OperationCanceledException)
         {
-            outcome = new RunOutcome(CommandRunStatus.Cancelled, null, StopNote(run));
+            // Cancelled before it started because a setting changed while it waited (ReconcileAsync): that is a refusal, not a stop.
+            outcome = run.Refusal is { } refusal
+                ? new RunOutcome(CommandRunStatus.Denied, null, refusal)
+                : new RunOutcome(CommandRunStatus.Cancelled, null, StopNote(run));
         }
         catch (Exception ex)
         {
@@ -472,50 +501,156 @@ public sealed class CommandCoordinator : ICommandRuns
         await FinishAsync(run, outcome).ConfigureAwait(false);
     }
 
+    // The gate was checked when Claude asked (SubmitAsync). A run can then wait minutes for the owner or for its turn, so the owner's settings
+    // are checked again once it holds its turn, right before anything starts: a pause, a tool or workspace switched off, or an Off gate ends it
+    // without starting it; an Ask gate it was not approved under sends it back to the owner, and it gives its turn back while it waits.
     private async Task<RunOutcome> RunAsync(ActiveRun run)
     {
         var submission = run.Submission;
-        if (run.Status == CommandRunStatus.WaitingApproval)
+        LockHolder? locks = null;
+        try
         {
-            var decision = await AwaitDecisionAsync(run).ConfigureAwait(false);
-            if (!decision.Approve)
+            while (true)
             {
-                var status = decision.Stopped ? CommandRunStatus.Cancelled : CommandRunStatus.Denied;
-                return new RunOutcome(status, null, decision.Stopped ? StopNote(run) : decision.Reason ?? "Denied.");
+                if (run.Status == CommandRunStatus.WaitingApproval)
+                {
+                    var decision = await AwaitDecisionAsync(run).ConfigureAwait(false);
+                    if (!decision.Approve)
+                    {
+                        var status = decision.Stopped ? CommandRunStatus.Cancelled : CommandRunStatus.Denied;
+                        return new RunOutcome(status, null, decision.Stopped ? StopNote(run) : decision.Reason ?? "Denied.");
+                    }
+
+                    await ApplyApprovalAsync(run, decision).ConfigureAwait(false);
+                    run.OwnerApproved = true;
+                }
+
+                locks = await TakeTurnAsync(run).ConfigureAwait(false);
+                var admission = await _admission.CheckAsync(submission.Operation, submission.Workspace, submission.ToolName, run.OwnerApproved, run.Stop.Token).ConfigureAwait(false);
+                if (admission.Verdict == AdmissionVerdict.Allowed)
+                {
+                    break;
+                }
+
+                locks.Dispose();
+                locks = null;
+                if (admission.Verdict == AdmissionVerdict.Refused)
+                {
+                    return new RunOutcome(CommandRunStatus.Denied, null, NotStarted(admission.Reason));
+                }
+
+                await AskAgainAsync(run, admission.Reason ?? "Your setting changed to Ask.").ConfigureAwait(false);
             }
 
-            await ApplyApprovalAsync(run, decision).ConfigureAwait(false);
+            var drift = await FindDriftAsync(run).ConfigureAwait(false);
+            if (drift is not null)
+            {
+                return new RunOutcome(CommandRunStatus.Failed, null, drift);
+            }
+
+            await SetStatusAsync(run, CommandRunStatus.Running, new CommandRunUpdate { StartedUtc = _time.GetUtcNow() }).ConfigureAwait(false);
+            var result = await RunProgramAsync(run, locks).ConfigureAwait(false);
+            if (result.Status == CommandRunStatus.Succeeded)
+            {
+                await RefreshBaselineAsync(run).ConfigureAwait(false);
+            }
+
+            return result;
         }
+        finally
+        {
+            locks?.Dispose();
+        }
+    }
+
+    // Takes the workspace's turn (only for operations that change files) and a run slot. On failure (the run was stopped) nothing stays held.
+    private async Task<LockHolder> TakeTurnAsync(ActiveRun run)
+    {
+        var submission = run.Submission;
 
         // A command outside every workspace has no folder of the owner's to protect, so it does not wait for other system scripts.
         var workspaceLock = submission.Workspace is { } workspace && submission.Operation.Mutating
             ? _workspaceLocks.GetOrAdd(workspace.Id, _ => new SemaphoreSlim(1, 1))
             : null;
-        using var locks = new LockHolder(workspaceLock, _global);
-        if (workspaceLock is not null)
+        var locks = new LockHolder(workspaceLock, _global);
+        try
         {
-            await AcquireAsync(workspaceLock, run).ConfigureAwait(false);
-            locks.HoldsWorkspace = true;
+            if (workspaceLock is not null)
+            {
+                await AcquireAsync(workspaceLock, run).ConfigureAwait(false);
+                locks.HoldsWorkspace = true;
+            }
+
+            await AcquireAsync(_global, run).ConfigureAwait(false);
+            locks.HoldsGlobal = true;
+            return locks;
         }
-
-        await AcquireAsync(_global, run).ConfigureAwait(false);
-        locks.HoldsGlobal = true;
-
-        var drift = await FindDriftAsync(run).ConfigureAwait(false);
-        if (drift is not null)
+        catch
         {
-            return new RunOutcome(CommandRunStatus.Failed, null, drift);
+            locks.Dispose();
+            throw;
         }
-
-        await SetStatusAsync(run, CommandRunStatus.Running, new CommandRunUpdate { StartedUtc = _time.GetUtcNow() }).ConfigureAwait(false);
-        var result = await RunProgramAsync(run, locks).ConfigureAwait(false);
-        if (result.Status == CommandRunStatus.Succeeded)
-        {
-            await RefreshBaselineAsync(run).ConfigureAwait(false);
-        }
-
-        return result;
     }
+
+    // The gate became Ask while the run waited for its turn, and the owner has not approved this run: it waits on the approval card again.
+    private async Task AskAgainAsync(ActiveRun run, string reason)
+    {
+        run.ResetDecision();
+        await SetStatusAsync(run, CommandRunStatus.WaitingApproval, new CommandRunUpdate { AskReason = reason }).ConfigureAwait(false);
+        _logger.LogCommand(LogLevel.Information, run.Id, StageOf(CommandRunStatus.WaitingApproval), run.Submission.WorkspaceName, reason, run.Submission.Purpose);
+        if (run.Terminal is { } terminal)
+        {
+            await _terminals.UpdateAsync(terminal.Launch.TerminalId, new TerminalUpdate { StateNote = "Waiting for the owner's approval." }, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private static string NotStarted(string? reason) => $"Not started: {reason ?? "a setting changed while it waited."} Nothing ran.";
+
+    // The owner changed a gate, paused Waymark, switched a tool off or switched a workspace off. Every run that has not started is checked
+    // against the settings as they are now, so its approval card or its place in the queue ends at once instead of when its turn comes.
+    // A run whose gate only changed to Ask is left alone here: it is sent back to the owner when it gets its turn (RunAsync).
+    // Programs that already run keep running; the owner stops them in the admin UI.
+    private async Task ReconcileAsync()
+    {
+        foreach (var run in _active.Values.ToList())
+        {
+            if (run.Status is not (CommandRunStatus.WaitingApproval or CommandRunStatus.Queued) || run.Refusal is not null)
+            {
+                continue;
+            }
+
+            Admission admission;
+            try
+            {
+                admission = await _admission.CheckAsync(run.Submission.Operation, run.Submission.Workspace, run.Submission.ToolName, run.OwnerApproved, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The check before start still runs, so a failed check here only delays the refusal.
+                _logger.LogWarning(ex, "Command run {RunId} could not be checked against the changed settings.", run.Id);
+                continue;
+            }
+
+            if (admission.Verdict != AdmissionVerdict.Refused)
+            {
+                continue;
+            }
+
+            var note = NotStarted(admission.Reason);
+            _logger.LogCommand(LogLevel.Warning, run.Id, "refused", run.Submission.WorkspaceName, note, run.Submission.Purpose);
+            if (run.Status == CommandRunStatus.WaitingApproval && run.Decision.TrySetResult(new Decision(false, note, null)))
+            {
+                continue;
+            }
+
+            run.Refusal = note;
+            run.StopNote = note;
+            run.StopActor ??= TerminalActors.Waymark;
+            await run.Stop.CancelAsync().ConfigureAwait(false);
+        }
+    }
+
+    private ValueTask OnSettingsChangedAsync() => new(ReconcileAsync());
 
     private async Task<Decision> AwaitDecisionAsync(ActiveRun run)
     {
@@ -1101,7 +1236,9 @@ public sealed class CommandCoordinator : ICommandRuns
             }
             else
             {
-                var (text, _) = run.Output.Snapshot();
+                // The stored output outlives the run by RetentionDays: recognisable secrets are hidden in it unless the owner keeps output raw.
+                var (raw, _) = run.Output.Snapshot();
+                var text = _options.KeepRawOutput ? raw : SensitiveDataScanner.Redact(raw).Text;
                 bytes = Encoding.UTF8.GetByteCount(text);
                 if (text.Length > 0)
                 {
@@ -1120,6 +1257,11 @@ public sealed class CommandCoordinator : ICommandRuns
                 }
             }
 
+            // Now that it has ended, the history keeps the command without the secrets recognised in it (the approval card showed it whole).
+            // It is written in the same update that ends the run, so no reader ever sees an ended run with the secret still in it.
+            var submission = run.Submission;
+            var storedCommand = submission.Tier == CommandTier.Shell ? run.Script ?? submission.CommandLine : submission.CommandLine;
+            var editedByOwner = submission.Script is not null && !string.Equals(run.Script, submission.Script, StringComparison.Ordinal);
             var update = new CommandRunUpdate
             {
                 Status = outcome.Status,
@@ -1129,6 +1271,8 @@ public sealed class CommandCoordinator : ICommandRuns
                 OutputBytes = bytes,
                 OutputPath = path,
                 StoppedBy = outcome.Status == CommandRunStatus.Cancelled ? run.StopActor : null,
+                CommandLine = SensitiveDataScanner.Redact(storedCommand).Text,
+                OriginalCommand = editedByOwner ? SensitiveDataScanner.Redact(submission.Script!).Text : null,
             };
             await _runs.UpdateAsync(run.Id, update, CancellationToken.None).ConfigureAwait(false);
             run.Status = outcome.Status;
@@ -1218,7 +1362,9 @@ public sealed class CommandCoordinator : ICommandRuns
 
     private bool ReusesApproval(TerminalApproval prior, CommandSubmission submission, PolicyOutcome outcome, DateTimeOffset now)
     {
-        if (submission.Tier == CommandTier.Shell || submission.Operation.Key == CommandCatalog.ShellRun || now - prior.ApprovedUtc > _options.TerminalApprovalAge)
+        // TerminalApprovalAge zero means the owner wants every start of a terminal command approved.
+        if (submission.Tier == CommandTier.Shell || submission.Operation.Key == CommandCatalog.ShellRun
+            || _options.TerminalApprovalAge <= TimeSpan.Zero || now - prior.ApprovedUtc > _options.TerminalApprovalAge)
         {
             return false;
         }
@@ -1250,7 +1396,7 @@ public sealed class CommandCoordinator : ICommandRuns
         try
         {
             var line = run.Submission.CommandLine;
-            var shown = line.Length > MaxAuditChars ? line[..MaxAuditChars] + "..." : line;
+            var shown = SensitiveDataScanner.Redact(line.Length > MaxAuditChars ? line[..MaxAuditChars] + "..." : line).Text;
             var details = $"{run.Submission.Operation.Key}: {shown}{(edited ? " [edited by the owner]" : string.Empty)}";
             var entry = AuditEntries.Create(
                 _time,
@@ -1437,6 +1583,12 @@ public sealed class CommandCoordinator : ICommandRuns
 
         public volatile CommandRunStatus Status;
 
+        /// <summary>True once the owner approved this run, or when it repeats an unchanged terminal command the owner approved before.</summary>
+        public volatile bool OwnerApproved;
+
+        /// <summary>Why the run was refused before it started because a setting changed while it waited; null otherwise.</summary>
+        public volatile string? Refusal;
+
         public RunOutput Output { get; } = new();
 
         /// <summary>The live side of a run in a terminal; null for a run that runs to its end.</summary>
@@ -1476,7 +1628,13 @@ public sealed class CommandCoordinator : ICommandRuns
 
         public CancellationTokenSource Stop { get; } = new();
 
-        public TaskCompletionSource<Decision> Decision { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private TaskCompletionSource<Decision> _decision = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The owner's decision this run waits for. A run sent back to the owner gets a new one (<see cref="ResetDecision"/>).</summary>
+        public TaskCompletionSource<Decision> Decision => Volatile.Read(ref _decision);
+
+        public void ResetDecision() =>
+            Volatile.Write(ref _decision, new TaskCompletionSource<Decision>(TaskCreationOptions.RunContinuationsAsynchronously));
 
         public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }

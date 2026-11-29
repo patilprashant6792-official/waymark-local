@@ -28,6 +28,13 @@ public sealed class CommandMaintenanceService(
             {
                 logger.LogWarning("{Count} command run(s) were interrupted by the last shutdown and were closed as failed.", interrupted);
             }
+
+            // History written before secrets were hidden in it (or by a run that never reached its end) is cleaned once at start-up.
+            var cleaned = await runs.HideSecretsInFinishedAsync(stoppingToken).ConfigureAwait(false);
+            if (cleaned > 0)
+            {
+                logger.LogInformation("Secrets were hidden in the stored command of {Count} finished run(s).", cleaned);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -36,6 +43,24 @@ public sealed class CommandMaintenanceService(
         catch (Exception ex)
         {
             logger.LogError(ex, "Interrupted command runs could not be closed.");
+        }
+
+        // Terminals saved before their launch and approval were stored encrypted are encrypted once at start-up.
+        try
+        {
+            var protectedTerminals = await terminals.ProtectStoredAsync(stoppingToken).ConfigureAwait(false);
+            if (protectedTerminals > 0)
+            {
+                logger.LogInformation("The saved command of {Count} terminal(s) was encrypted.", protectedTerminals);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The saved commands of older terminals could not be encrypted; they are encrypted when each terminal starts again.");
         }
 
         using var timer = new PeriodicTimer(Interval);

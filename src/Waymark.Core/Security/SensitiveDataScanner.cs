@@ -28,6 +28,10 @@ public static partial class SensitiveDataScanner
     private const int TimeoutMilliseconds = 200;
 
     private sealed record Rule(string Kind, Regex Pattern, Func<Match, string> Replace);
+    // A value that only names where the secret comes from, standing alone as the whole value: ${DB_PASSWORD}, $DB_PASSWORD, {password}, %DB_PWD%,
+    // <your-password>. Such a line shows a setting's shape, not a secret, so it is left readable. A $NAME placeholder must be upper case (an
+    // environment variable); '$ecret123' is still treated as a secret.
+    private const string Placeholder = @"[""']?(?:\$\{[^}\r\n]*\}|(?-i:\$[A-Z_][A-Z0-9_]*)|\{[^}\r\n]*\}|%[A-Za-z_][A-Za-z0-9_]*%|<[^>\r\n]*>)[""']?(?:[;""'\s]|$)";
 
     private static readonly Rule[] Rules =
     [
@@ -39,12 +43,16 @@ public static partial class SensitiveDataScanner
         Whole("nuget-api-key", NuGetApiKey()),
         Whole("google-api-key", GoogleApiKey()),
         Whole("voyage-api-key", VoyageApiKey()),
+        Whole("waymark-credential", WaymarkCredential()),
         Whole("api-key", SecretKeyPrefix()),
         Whole("jwt", JsonWebToken()),
         Whole("url-credentials", UrlCredentials()),
         Keep("connection-secret", ConnectionSecret()),
         Keep("json-secret", JsonSecret()),
+        Keep("auth-header", AuthHeader()),
+        Keep("cli-secret", CliSecret()),
         Keep("env-secret", EnvSecret()),
+        Keep("env-secret", EnvSecretInline()),
     ];
 
     [GeneratedRegex(@"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----", RegexOptions.None, TimeoutMilliseconds)]
@@ -84,16 +92,35 @@ public static partial class SensitiveDataScanner
     private static partial Regex UrlCredentials();
 
     // Password=...; in a connection string or --password=... on a command line. No spaces around the = so that code such as 'user.Password = hash;' is left alone.
-    [GeneratedRegex(@"(?<keep>\b[A-Za-z_]{0,40}(?:password|pwd|accountkey|sharedaccesskey)=)(?!\[redacted:)[^;""'\r\n]{3,}", RegexOptions.IgnoreCase, TimeoutMilliseconds)]
+    [GeneratedRegex(@"(?<keep>\b[A-Za-z_]{0,40}(?:password|pwd|accountkey|sharedaccesskey)=)(?!\[redacted:)(?!" + Placeholder + @")[^;""'\r\n]{3,}", RegexOptions.IgnoreCase, TimeoutMilliseconds)]
     private static partial Regex ConnectionSecret();
 
     // "somePassword": "value" - the name must end with the sensitive word, so "tokenType" and "max_tokens" are not touched.
     [GeneratedRegex(@"(?<keep>""[A-Za-z0-9_.\-]*(?:password|passwd|pwd|secret|apikey|api_key|accesskey|access_key|privatekey|private_key|token)""\s*:\s*"")(?!\[redacted:)[^""\r\n]{4,}(?="")", RegexOptions.IgnoreCase, TimeoutMilliseconds)]
     private static partial Regex JsonSecret();
 
-    // GITHUB_TOKEN=... lines as printed by 'set', 'env' or a .env file. The name must end with the sensitive word, so MAX_TOKEN_COUNT is not touched.
-    [GeneratedRegex(@"(?<keep>^[ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]*(?:PASSWORD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CONNECTION_STRING)[ \t]*=[ \t]*)(?!\[redacted:)[^\r\n]{4,}", RegexOptions.Multiline, TimeoutMilliseconds)]
+    // GITHUB_TOKEN=... lines as printed by 'set', 'env' or a .env file, and the bare TOKEN=, PASSWORD=, SECRET=, API_KEY= too. The name must end with
+    // the sensitive word, so MAX_TOKEN_COUNT is not touched. Upper-case names only: lower-case 'token = ...' is ordinary code and stays readable.
+    [GeneratedRegex(@"(?<keep>^[ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:PASSWORD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CONNECTION_STRING)[ \t]*=[ \t]*)(?!\[redacted:)(?!" + Placeholder + @")[^\r\n]{4,}", RegexOptions.Multiline, TimeoutMilliseconds)]
     private static partial Regex EnvSecret();
+
+    // The same names in the middle of a line: after 'export' (a report line such as 'command: export API_KEY=...') or after ';', '&' or '|'
+    // ('cd app; TOKEN=... ./run'). Only the value is hidden, up to the next space or separator (or the closing quote), so the rest of the
+    // command stays readable. A line that starts with the name is handled by EnvSecret above.
+    [GeneratedRegex(@"(?<keep>(?:\bexport[ \t]+|(?<=[;&|][ \t]*))[A-Z0-9_]*(?:PASSWORD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CONNECTION_STRING)[ \t]*=)(?!\[redacted:)(?!" + Placeholder + @")(?:""[^""\r\n]{4,}""|'[^'\r\n]{4,}'|[^\s;&|""']{4,})", RegexOptions.None, TimeoutMilliseconds)]
+    private static partial Regex EnvSecretInline();
+
+    // The credential after 'Authorization: Bearer' or 'Basic' in a header line, a curl -H argument or a log.
+    [GeneratedRegex(@"(?<keep>\bAuthorization[ \t]*[:=][ \t]*[""']?(?:Bearer|Basic|Token)[ \t]+)(?!\[redacted:)[A-Za-z0-9._~+/=\-]{8,}", RegexOptions.IgnoreCase, TimeoutMilliseconds)]
+    private static partial Regex AuthHeader();
+
+    // Waymark's own credentials: access values, refresh values and access keys. Each one opens this computer to whoever holds it.
+    [GeneratedRegex(@"\bsm[akr]_[A-Za-z0-9_\-]{20,}", RegexOptions.None, TimeoutMilliseconds)]
+    private static partial Regex WaymarkCredential();
+
+    // A secret given as a command-line option with a space: --password hunter2, --token abc, --api-key abc. The '=' form is caught by the rules above.
+    [GeneratedRegex(@"(?<keep>(?:^|[ \t])--(?:password|passwd|token|api-key|apikey|secret|client-secret)[ \t]+)(?!\[redacted:)(?!-)(?!" + Placeholder + @")[^\s""']{3,}", RegexOptions.IgnoreCase | RegexOptions.Multiline, TimeoutMilliseconds)]
+    private static partial Regex CliSecret();
 
     public static string Marker(string kind) => MarkerPrefix + kind + "]";
 

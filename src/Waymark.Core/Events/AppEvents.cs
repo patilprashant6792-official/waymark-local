@@ -20,6 +20,12 @@ public sealed record TunnelStatusChanged(TunnelStatus Status);
 /// <summary>A workspace was added, removed, enabled or disabled.</summary>
 public sealed record WorkspaceChanged(long WorkspaceId, string Name, WorkspaceChangeKind Kind);
 
+/// <summary>
+/// The owner changed who may act: paused or resumed Waymark, or switched tools on or off (one switch or a profile). Commands that wait for
+/// approval or for their turn are checked again, so a change made while they wait applies before anything starts.
+/// </summary>
+public sealed record ToolAccessChanged(string Reason);
+
 /// <summary>A tool created, changed or deleted a file inside a workspace. RelativePath uses '/'.</summary>
 public sealed record FileChanged(long WorkspaceId, string RelativePath, FileChangeKind Kind);
 

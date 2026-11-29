@@ -218,7 +218,7 @@ public sealed class SensitiveDataScannerTests
         Assert.Equal(3, finding.Count);
     }
 
-    [Fact(Skip = "Known gap: the env-secret rule needs at least one letter before the sensitive word, so bare PASSWORD=..., TOKEN=..., SECRET=... and API_KEY=... lines are not hidden by it. Enable once the rule accepts a bare name.")]
+    [Fact]
     public void BareSecretNamedEnvironmentLinesAreHiddenToo()
     {
         var result = SensitiveDataScanner.Redact("PASSWORD=hunter2hunter2\nTOKEN=abcd1234efgh\nAPI_KEY=value1234");
@@ -278,7 +278,7 @@ public sealed class SensitiveDataScannerTests
         Assert.Equal(text, result.Text);
     }
 
-    [Theory(Skip = "Known gap: the connection-secret rule also hides placeholders such as ${DB_PASSWORD}. Enable once the rule skips placeholders.")]
+    [Theory]
     [InlineData("Password=${DB_PASSWORD}")]
     [InlineData("Password={password}")]
     [InlineData("pwd=%DB_PWD%")]
@@ -326,4 +326,168 @@ public sealed class SensitiveDataScannerTests
         Assert.Equal(string.Empty, SensitiveDataScanner.Summarize([]));
         Assert.Throws<ArgumentNullException>(() => SensitiveDataScanner.Summarize(null!));
     }
+
+    // ---- bare secret names, placeholders and the newer kinds ----
+
+    [Theory]
+    [InlineData("TOKEN")]
+    [InlineData("SECRET")]
+    [InlineData("PASSWORD")]
+    [InlineData("API_KEY")]
+    [InlineData("APIKEY")]
+    [InlineData("ACCESS_KEY")]
+    [InlineData("PRIVATE_KEY")]
+    [InlineData("CONNECTION_STRING")]
+    public void ABareSecretNameKeepsTheNameAndLosesTheValue(string name)
+    {
+        var value = "v" + Repeat('7', 15);
+
+        var plain = SensitiveDataScanner.Redact($"{name}={value}");
+        var exported = SensitiveDataScanner.Redact($"export {name}={value}");
+
+        Assert.DoesNotContain(value, plain.Text);
+        Assert.StartsWith(name + "=", plain.Text);
+        Assert.DoesNotContain(value, exported.Text);
+        Assert.StartsWith("export " + name + "=", exported.Text);
+    }
+
+    [Fact]
+    public void ABareNameOnAWindowsLineStopsAtTheLineBreak()
+    {
+        var marker = SensitiveDataScanner.Marker("env-secret");
+
+        var result = SensitiveDataScanner.Redact("TOKEN=" + Repeat('a', 12) + "\r\nNAME=app\r\n");
+
+        Assert.Equal($"TOKEN={marker}\r\nNAME=app\r\n", result.Text);
+    }
+
+    [Theory]
+    [InlineData("TOKEN=${TOKEN}")]
+    [InlineData("API_KEY=$API_KEY")]
+    [InlineData("export SECRET=\"${SECRET}\"")]
+    [InlineData("GITHUB_TOKEN=<your-token>")]
+    [InlineData("DB_PASSWORD=%DB_PASSWORD%")]
+    [InlineData("TOKEN={token}")]
+    public void AnEnvironmentLineThatOnlyNamesItsSourceIsLeftAlone(string text) =>
+        Assert.False(SensitiveDataScanner.Redact(text).HasFindings, text);
+
+    [Theory]
+    [InlineData("MAX_TOKEN_COUNT=5000")]
+    [InlineData("TOKEN_LIMIT=100000")]
+    [InlineData("var token = GetToken();")]
+    [InlineData("token = request.headers['x']")]
+    public void NamesThatDoNotEndWithASecretWordAndLowerCaseCodeStayReadable(string text) =>
+        Assert.False(SensitiveDataScanner.Redact(text).HasFindings, text);
+
+    [Fact]
+    public void ADollarAtTheStartOfARealPasswordIsNotAPlaceholder()
+    {
+        var result = SensitiveDataScanner.Redact("Password=$ecret" + Repeat('9', 6));
+
+        Assert.True(result.HasFindings);
+        Assert.DoesNotContain("ecret999999", result.Text);
+    }
+
+    [Theory]
+    [InlineData("Authorization: Bearer ")]
+    [InlineData("authorization: basic ")]
+    [InlineData("curl -H \"Authorization: Bearer ")]
+    [InlineData("Authorization=Token ")]
+    public void TheCredentialOfAnAuthorizationHeaderIsHidden(string prefix)
+    {
+        var credential = "q" + Repeat('Z', 30);
+
+        var result = SensitiveDataScanner.Redact(prefix + credential);
+
+        Assert.Equal(prefix + SensitiveDataScanner.Marker("auth-header"), result.Text);
+    }
+
+    [Fact]
+    public void AShortWordAfterBearerIsNotACredential() =>
+        Assert.False(SensitiveDataScanner.Redact("Authorization: Bearer abc").HasFindings);
+
+    [Theory]
+    [InlineData("sma_")]
+    [InlineData("smr_")]
+    [InlineData("smk_")]
+    public void WaymarksOwnCredentialsAreHidden(string prefix)
+    {
+        var credential = prefix + Repeat('k', 32);
+
+        var result = SensitiveDataScanner.Redact("use " + credential + " here");
+
+        Assert.Equal("use " + SensitiveDataScanner.Marker("waymark-credential") + " here", result.Text);
+    }
+
+    [Theory]
+    [InlineData("mysql --password ")]
+    [InlineData("tool --token ")]
+    [InlineData("az login --client-secret ")]
+    [InlineData("cli --api-key ")]
+    public void ASecretGivenAsAnOptionWithASpaceIsHidden(string prefix)
+    {
+        var value = "s" + Repeat('4', 11);
+
+        var result = SensitiveDataScanner.Redact(prefix + value + " --verbose");
+
+        Assert.Equal(prefix + SensitiveDataScanner.Marker("cli-secret") + " --verbose", result.Text);
+    }
+
+    [Theory]
+    [InlineData("tool --token --verbose")]
+    [InlineData("tool --password <your-password>")]
+    [InlineData("tool --token $TOKEN")]
+    public void AnOptionFollowedByAnotherOptionOrAPlaceholderIsLeftAlone(string text) =>
+        Assert.False(SensitiveDataScanner.Redact(text).HasFindings, text);
+
+    [Fact]
+    public void TheNewerKindsAreStableWhenRedactedTwice()
+    {
+        var text = "TOKEN=" + Repeat('a', 12) + "\nAuthorization: Bearer " + Repeat('b', 20) + "\nsmk_" + Repeat('c', 30) + "\ntool --password " + Repeat('d', 10);
+
+        var first = SensitiveDataScanner.Redact(text);
+        var second = SensitiveDataScanner.Redact(first.Text);
+
+        Assert.Equal(first.Text, second.Text);
+        Assert.False(second.HasFindings);
+        Assert.Equal(4, first.Findings.Sum(f => f.Count));
+    }
+
+    // ---- secret names in the middle of a line ----
+
+    [Theory]
+    [InlineData("command: export API_KEY=", "; echo hi")]
+    [InlineData("cd app; TOKEN=", " ./run")]
+    [InlineData("cd app && SECRET=", " make")]
+    [InlineData("cat x | GH_TOKEN=", " gh pr list")]
+    public void ASecretNameAfterExportOrASeparatorHidesOnlyItsValue(string before, string after)
+    {
+        var value = "q" + Repeat('8', 15);
+
+        var result = SensitiveDataScanner.Redact(before + value + after);
+
+        Assert.DoesNotContain(value, result.Text);
+        Assert.EndsWith(after, result.Text);
+        Assert.StartsWith(before, result.Text);
+    }
+
+    [Fact]
+    public void AQuotedValueAfterExportIsHiddenWholeAndTheRestStays()
+    {
+        var value = "q" + Repeat('7', 10) + " with space";
+
+        var result = SensitiveDataScanner.Redact("a && export TOKEN=\"" + value + "\" && b");
+
+        Assert.DoesNotContain("7777777777", result.Text);
+        Assert.EndsWith(" && b", result.Text);
+    }
+
+    [Theory]
+    [InlineData("x; TOKEN=${TOKEN} ./run")]
+    [InlineData("command: export API_KEY=$API_KEY")]
+    [InlineData("make; MAX_TOKEN_COUNT=50000 ./run")]
+    [InlineData("var y = a | TOKEN_LIMIT=100000")]
+    [InlineData("report --export TOKEN")]
+    public void InlineNamesThatAreNotSecretsStayReadable(string text) =>
+        Assert.False(SensitiveDataScanner.Redact(text).HasFindings, text);
 }

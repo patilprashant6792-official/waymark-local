@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using Waymark.Core.Audit;
+using Waymark.Core.Events;
 using Waymark.Core.Auth;
 using Waymark.Core.Tools;
 using Waymark.Host.Components.Shared;
@@ -304,6 +305,9 @@ public partial class Tools : LiveComponentBase
 
         var target = string.Join(',', turnOn.Select(n => "+" + n).Concat(turnOff.Select(n => "-" + n)));
         await Audit.AppendAsync(AuditEntries.Create(Time, AuditCategory.Config, auditAction, AuthDefaults.AdminActor, target), Cancel);
+
+        // Commands asked for through a tool just switched off do not start: the coordinator checks the runs that wait.
+        await Events.PublishAsync(new ToolAccessChanged("tool switches changed"));
     }
 
     private string ToolTip(ToolRow row) =>
