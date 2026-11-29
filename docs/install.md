@@ -48,7 +48,7 @@ The program has no window, so a failed start would leave no trace. The sign-in t
 
 ## Removing
 
-`uninstall.cmd` stops Waymark and removes the program, the sign-in task and the shortcuts. Your data stays. `uninstall.cmd -RemoveData` also deletes the data folder after you type `DELETE`: that destroys the database, the encryption keys and every stored secret, and it cannot be undone.
+`uninstall.cmd` stops Waymark and removes the program, the sign-in task and the shortcuts. Your data stays. `uninstall.cmd -RemoveData` also deletes the data folder after you type `DELETE`: that destroys the database, the encryption keys and every stored secret, and it cannot be undone. The .NET SDK, ngrok and the NuGet package cache stay installed; see [Updating and removing](#updating-and-removing) under macOS for how to remove them.
 
 ## Running from source instead
 
@@ -121,6 +121,8 @@ bash ~/Library/Application\ Support/Waymark/waymark.sh status
 ### Updating and removing
 
 `bash update.sh` and `bash uninstall.sh` work as their Windows counterparts. `bash uninstall.sh --remove-data` also deletes the data folder and the master key in the login Keychain after you type `DELETE`.
+
+On both systems, uninstall leaves in place what other programs may also use: the .NET SDK (`~/.dotnet` on macOS when the installer added it, or the winget install on Windows), the ngrok program (Homebrew or winget) and the NuGet package cache (`~/.nuget/packages`). Remove them yourself if nothing else needs them: `rm -rf ~/.dotnet`, `brew uninstall ngrok` or `winget uninstall ngrok`, `dotnet nuget locals all --clear`.
 
 ### Troubleshooting
 
