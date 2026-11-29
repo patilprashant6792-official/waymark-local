@@ -189,7 +189,7 @@ internal sealed class TypeScriptExtractor(string moduleName, int lineCount, Code
                 {
                     AddNamespace(node.NamedChildren[0], node, context, depth);
                 }
-                else
+                else if (!TryAddAssignedObject(node, context, depth))
                 {
                     AddCalls(node, context.Scope?.Name, null);
                 }
@@ -433,6 +433,188 @@ internal sealed class TypeScriptExtractor(string moduleName, int lineCount, Code
         if (body is not null)
         {
             WalkStatements(body.NamedChildren, scope, depth + 1);
+        }
+    }
+
+    /// <summary>
+    /// An object of functions given a name by an assignment, the way scripts without modules build their API:
+    /// <c>window.api = { load: function () {}, save() {} }</c> and <c>window.api = (function () { function load() {} ... return { load }; })();</c>.
+    /// It is recorded as a namespace named after the target (window., globalThis. and self. left out), with its functions as members; the
+    /// declarations of an immediately run function become its members, like the body of a TypeScript namespace. Returns false, and records
+    /// nothing, for any other assignment.
+    /// </summary>
+    private bool TryAddAssignedObject(Node statement, Context context, int depth)
+    {
+        if (statement.NamedChildren.Count != 1 || statement.NamedChildren[0] is not { Type: "assignment_expression" } assignment)
+        {
+            return false;
+        }
+
+        var left = assignment.GetChildForField("left");
+        var right = assignment.GetChildForField("right");
+        var name = left is null ? null : AssignedName(left);
+        if (name is null || right is null)
+        {
+            return false;
+        }
+
+        var value = right;
+        while (value.Type == "parenthesized_expression" && value.NamedChildren.Count == 1)
+        {
+            value = value.NamedChildren[0];
+        }
+
+        var body = value.Type == "object" ? null : ImmediatelyRunBody(value);
+        if ((value.Type != "object" || !HasFunctionEntry(value)) && body is null)
+        {
+            return false;
+        }
+
+        if (depth >= MaxNesting || !CanAddType())
+        {
+            AddCalls(statement, context.Scope?.Name, null);
+            return true;
+        }
+
+        var scope = BeginType(CodeTypeKind.Namespace, name, statement, context, [], "public", statement);
+        if (body is not null)
+        {
+            WalkStatements(body.NamedChildren, scope, depth + 1);
+        }
+        else
+        {
+            WalkObjectEntries(value, scope);
+        }
+
+        return true;
+    }
+
+    /// <summary>The name an assignment gives: a plain dotted path (a, a.b, window.a.b) without the global object in front; null for anything else.</summary>
+    private static string? AssignedName(Node left)
+    {
+        if (left.Type is not ("identifier" or "member_expression"))
+        {
+            return null;
+        }
+
+        // Only identifiers joined by dots: a computed key (a[b]), a call (a().b) or an optional chain is not a name.
+        for (var current = left; current.Type == "member_expression"; current = current.GetChildForField("object")!)
+        {
+            var property = current.GetChildForField("property");
+            var target = current.GetChildForField("object");
+            if (property is null || property.Type != "property_identifier" || target is null || target.Type is not ("identifier" or "member_expression") || current.Text.Contains("?.", StringComparison.Ordinal))
+            {
+                return null;
+            }
+        }
+
+        var text = TypeScriptText.Squash(left.Text, 200);
+        foreach (var global in new[] { "window.", "globalThis.", "self." })
+        {
+            if (text.StartsWith(global, StringComparison.Ordinal) && text.Length > global.Length)
+            {
+                return text[global.Length..];
+            }
+        }
+
+        return text;
+    }
+
+    /// <summary>The body of a function that is called at once with no arguments, (function () { ... })() or (() => { ... })(); null otherwise.</summary>
+    private static Node? ImmediatelyRunBody(Node value)
+    {
+        if (value.Type != "call_expression" || value.GetChildForField("arguments") is not { } arguments || arguments.NamedChildren.Any(a => a.Type != "comment"))
+        {
+            return null;
+        }
+
+        var callee = value.GetChildForField("function");
+        while (callee is { Type: "parenthesized_expression" } && callee.NamedChildren.Count == 1)
+        {
+            callee = callee.NamedChildren[0];
+        }
+
+        if (callee is null || callee.Type is not ("function_expression" or "function" or "arrow_function"))
+        {
+            return null;
+        }
+
+        var body = callee.GetChildForField("body");
+        return body is { Type: "statement_block" } ? body : null;
+    }
+
+    private static bool HasFunctionEntry(Node objectNode) =>
+        objectNode.NamedChildren.Any(entry =>
+            entry.Type == "method_definition"
+            || (entry.Type == "pair" && entry.GetChildForField("value") is { } value && UnwrapFunction(value, out _, out _) is not null));
+
+    /// <summary>The entries of an object recorded as a namespace: functions and methods become methods, other named values properties.</summary>
+    private void WalkObjectEntries(Node objectNode, TypeScope scope)
+    {
+        string? doc = null;
+        var docEndRow = -10;
+        var seenAccessors = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in objectNode.NamedChildren)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (_membersFull)
+            {
+                return;
+            }
+
+            if (entry.Type == "comment")
+            {
+                var summary = TypeScriptText.JsDocSummary(entry.Text, MaxSummaryChars);
+                if (summary is not null)
+                {
+                    doc = summary;
+                    docEndRow = entry.EndPosition.Row;
+                }
+
+                continue;
+            }
+
+            var attached = doc is not null && entry.StartPosition.Row - docEndRow <= 1 ? doc : null;
+            doc = null;
+            if (entry.Type == "method_definition")
+            {
+                AddMethod(entry, scope, [], attached, seenAccessors);
+                continue;
+            }
+
+            var key = entry.Type == "pair" ? entry.GetChildForField("key") : null;
+            var name = key is null || key.Type == "computed_property_name" ? null : MemberName(key);
+            var value = entry.GetChildForField("value");
+            if (name is null || value is null)
+            {
+                // A shorthand ({ load }), a spread (...base) or a computed key: no member, but its calls still count.
+                AddCalls(entry, scope.Name, null);
+                continue;
+            }
+
+            var (start, end) = Lines(entry);
+            var function = UnwrapFunction(value, out var wrappers, out _);
+            if (function is not null)
+            {
+                var keywords = Keywords(function);
+                var returnType = ReturnTypeText(function);
+                var signature = $"{name}: {wrappers}{FunctionText(function, keywords, returnType)}";
+                if (AddMemberEntry(new CodeMemberEntry(
+                    scope.Index, CodeMemberKind.Method, name, TypeScriptText.Squash(signature, MaxSignatureChars), returnType,
+                    keywords.Contains("async") ? "public async" : "public", null, attached, start, end)))
+                {
+                    AddCalls(value, scope.Name, name);
+                }
+
+                continue;
+            }
+
+            if (AddMemberEntry(new CodeMemberEntry(
+                scope.Index, CodeMemberKind.Property, name, TypeScriptText.Squash($"{name}: {ValueText(value)}", MaxSignatureChars), null,
+                "public", null, attached, start, end)))
+            {
+                AddCalls(value, scope.Name, name);
+            }
         }
     }
 
