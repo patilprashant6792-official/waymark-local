@@ -226,7 +226,16 @@ public sealed class StoredCommandDataTests
         Assert.True(await store.EmptyJournalAsync(_ct));
 
         Assert.Equal(0, new FileInfo(journal).Length);
-        Assert.DoesNotContain(value, Encoding.Latin1.GetString(await File.ReadAllBytesAsync(db.Options.DatabasePath, _ct)));
+        Assert.DoesNotContain(value, await ReadSharedAsync(db.Options.DatabasePath));
+    }
+
+    // SQLite keeps the file open; Windows lets another reader in only when that reader also allows writers.
+    private async Task<string> ReadSharedAsync(string path)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer, _ct);
+        return Encoding.Latin1.GetString(buffer.ToArray());
     }
 
     private async Task<CommandRun> EndedAsync(CommandRunStore store, NewCommandRun run, DateTimeOffset ended, string outputPath)
