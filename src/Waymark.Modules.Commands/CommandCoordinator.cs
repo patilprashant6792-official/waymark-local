@@ -1230,9 +1230,15 @@ public sealed class CommandCoordinator : ICommandRuns
             if (run.Terminal is { } terminal)
             {
                 // The output of a terminal run was written to disk as it came; the memory copy may lack its middle, so it must not replace the file.
+                // Now that nothing writes to it any more, recognisable secrets are hidden in it unless the owner keeps output raw.
                 terminal.Log.Dispose();
                 bytes = terminal.Log.Bytes;
                 path = bytes > 0 && File.Exists(terminal.Log.LogPath) ? terminal.Log.LogPath : null;
+                if (path is not null && !_options.KeepRawOutput)
+                {
+                    var logPath = path;
+                    await Task.Run(() => RunOutputFiles.HideSecrets(logPath, _options.RunsDirectory, _options.TerminalLogFiles, _logger)).ConfigureAwait(false);
+                }
             }
             else
             {

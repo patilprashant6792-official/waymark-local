@@ -144,7 +144,13 @@ public static partial class SensitiveDataScanner
     [GeneratedRegex(@"\[redacted:[a-z][a-z\-]*\]", RegexOptions.None, TimeoutMilliseconds)]
     private static partial Regex FinishedMarker();
 
-    public static RedactionResult Redact(string text)
+    public static RedactionResult Redact(string text) => Redact(text, keepLineBreaks: false);
+
+    /// <summary>
+    /// As <see cref="Redact(string)"/>; with <paramref name="keepLineBreaks"/> a secret that spans lines (a private key block) leaves as many line
+    /// breaks after its marker as it had, so the text keeps its line count and a line number read before still points at the same line.
+    /// </summary>
+    public static RedactionResult Redact(string text, bool keepLineBreaks)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (text.Length == 0)
@@ -162,7 +168,8 @@ public static partial class SensitiveDataScanner
                 current = rule.Pattern.Replace(current, match =>
                 {
                     count++;
-                    return rule.Replace(match);
+                    var marker = rule.Replace(match);
+                    return keepLineBreaks ? marker + new string('\n', LineBreaksLost(match.Value, marker)) : marker;
                 });
             }
             catch (RegexMatchTimeoutException)
@@ -207,4 +214,8 @@ public static partial class SensitiveDataScanner
     private static Rule Whole(string kind, Regex pattern) => new(kind, pattern, _ => Marker(kind));
 
     private static Rule Keep(string kind, Regex pattern) => new(kind, pattern, match => match.Groups["keep"].Value + Marker(kind));
+
+    // The line breaks the match had that its replacement (which may keep the match's start) no longer has.
+    private static int LineBreaksLost(string matched, string replacement) =>
+        Math.Max(0, matched.Count(c => c == '\n') - replacement.Count(c => c == '\n'));
 }

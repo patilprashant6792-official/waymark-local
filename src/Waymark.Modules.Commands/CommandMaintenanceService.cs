@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Waymark.Core.Commands;
@@ -7,8 +8,10 @@ namespace Waymark.Modules.Commands;
 
 /// <summary>
 /// At start-up: runs that were waiting or running when Waymark stopped can never finish, so they are closed as failed (runs of a terminal are closed
-/// by <see cref="Terminals.TerminalLifetimeService"/>, which ends their programs first). Then, every few hours, finished runs older than the retention
-/// time are removed together with their stored output (the rotated files of a terminal's log included), and so are terminals nobody used since.
+/// by <see cref="Terminals.TerminalLifetimeService"/>, which ends their programs first). Secrets are hidden in history and terminal logs written
+/// before they were hidden as runs end (or by a run Waymark never saw end). Then, every few hours, finished runs older than the retention time are
+/// removed together with their stored output (the rotated files of a terminal's log included), and so are terminals nobody used since. After each
+/// pass the database journal is emptied, so older versions of cleaned rows do not stay in it.
 /// </summary>
 public sealed class CommandMaintenanceService(
     ICommandRunStore runs,
@@ -18,6 +21,9 @@ public sealed class CommandMaintenanceService(
     ILogger<CommandMaintenanceService> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(6);
+
+    // When the terminal logs were last cleaned at start-up: the next start cleans only the logs of runs that ended since.
+    private const string LogsCleanedFile = ".secrets-hidden-since";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -63,12 +69,88 @@ public sealed class CommandMaintenanceService(
             logger.LogError(ex, "The saved commands of older terminals could not be encrypted; they are encrypted when each terminal starts again.");
         }
 
+        await HideSecretsInTerminalLogsAsync(stoppingToken).ConfigureAwait(false);
+        await EmptyJournalAsync(stoppingToken).ConfigureAwait(false);
+
         using var timer = new PeriodicTimer(Interval);
         do
         {
             await PruneAsync(stoppingToken).ConfigureAwait(false);
+            await EmptyJournalAsync(stoppingToken).ConfigureAwait(false);
         }
         while (await WaitAsync(timer, stoppingToken).ConfigureAwait(false));
+    }
+
+    // Logs of terminal runs that ended before this build hid secrets as a run ends, or that a crash left unfinished, are cleaned once.
+    private async Task HideSecretsInTerminalLogsAsync(CancellationToken stop)
+    {
+        if (options.KeepRawOutput)
+        {
+            return;
+        }
+
+        try
+        {
+            var started = time.GetUtcNow();
+            var marker = Path.Combine(options.RunsDirectory, LogsCleanedFile);
+            var since = ReadMarker(marker);
+            var paths = await runs.ListEndedTerminalLogsAsync(since, stop).ConfigureAwait(false);
+            var hidden = await Task.Run(
+                () => paths.Sum(path =>
+                {
+                    stop.ThrowIfCancellationRequested();
+                    return RunOutputFiles.HideSecrets(path, options.RunsDirectory, options.TerminalLogFiles, logger);
+                }),
+                stop).ConfigureAwait(false);
+            if (hidden > 0)
+            {
+                logger.LogInformation("{Count} secret(s) were hidden in the stored logs of ended terminal runs.", hidden);
+            }
+
+            Directory.CreateDirectory(options.RunsDirectory);
+            await File.WriteAllTextAsync(marker, started.ToString("O", CultureInfo.InvariantCulture), stop).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutting down; the next start does it again.
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Secrets could not be hidden in the stored logs of ended terminal runs.");
+        }
+    }
+
+    private static DateTimeOffset? ReadMarker(string path)
+    {
+        try
+        {
+            return File.Exists(path) && DateTimeOffset.TryParse(File.ReadAllText(path).Trim(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var value)
+                ? value
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private async Task EmptyJournalAsync(CancellationToken stop)
+    {
+        try
+        {
+            if (!await runs.EmptyJournalAsync(stop).ConfigureAwait(false))
+            {
+                logger.LogDebug("The database journal was busy and is emptied on the next pass.");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutting down.
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The database journal could not be emptied.");
+        }
     }
 
     private static async Task<bool> WaitAsync(PeriodicTimer timer, CancellationToken stop)

@@ -34,7 +34,7 @@ public sealed record CommandsOptions(string RunsDirectory, TimeSpan ApprovalTime
     public TimeSpan TerminalApprovalAge { get; init; } = TimeSpan.FromDays(7);
 
     /// <summary>
-    /// False (the default): the stored output of a finished one-time run has recognisable secrets hidden, like everything sent to Claude.
+    /// False (the default): the stored output of a finished run (a one-time run's output, a terminal's log once it ends) has recognisable secrets hidden, like everything sent to Claude.
     /// True keeps it exactly as printed, for an owner who needs it to debug. The live view of a running command is always exact.
     /// </summary>
     public bool KeepRawOutput { get; init; }

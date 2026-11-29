@@ -490,4 +490,18 @@ public sealed class SensitiveDataScannerTests
     [InlineData("report --export TOKEN")]
     public void InlineNamesThatAreNotSecretsStayReadable(string text) =>
         Assert.False(SensitiveDataScanner.Redact(text).HasFindings, text);
+
+    [Fact]
+    public void KeepingLineBreaksLeavesTheLineCountOfAKeyBlock()
+    {
+        var key = "-----BEGIN " + "PRIVATE KEY-----\n" + Repeat('A', 64) + "\n" + Repeat('B', 64) + "\n-----END " + "PRIVATE KEY-----";
+        var text = "before\n" + key + "\nafter";
+        var marker = SensitiveDataScanner.Marker("private-key");
+
+        var kept = SensitiveDataScanner.Redact(text, keepLineBreaks: true).Text;
+        var plain = SensitiveDataScanner.Redact(text).Text;
+
+        Assert.Equal("before\n" + marker + "\n\n\n\nafter", kept);
+        Assert.Equal("before\n" + marker + "\nafter", plain);
+    }
 }
