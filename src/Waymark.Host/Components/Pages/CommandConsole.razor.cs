@@ -14,6 +14,8 @@ namespace Waymark.Host.Components.Pages;
 
 public partial class CommandConsole : LiveComponentBase
 {
+    [Inject]
+    private ApprovalTrayState Tray { get; set; } = default!;
     private IReadOnlyList<WmTab> TabList =>
         [.. Tabs.Select(t => new WmTab(t.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), t.Name, t.Active + t.Live, $"{t.Active} command(s) running or waiting, {t.Live} terminal(s) running"))];
 
@@ -34,6 +36,9 @@ public partial class CommandConsole : LiveComponentBase
     private AnsiBuffer _buffer = new();
     private long _lastSeq;
     private long _loading;
+    // Counts every start of a load (a run or a terminal). A load draws only while it is still the newest, so a slow or overlapping load can
+    // never overwrite what a later click asked for.
+    private long _selection;
     private long _tab = SystemTab;
     private bool _tabChosen;
     private bool _followNew = true;
@@ -228,6 +233,8 @@ public partial class CommandConsole : LiveComponentBase
             await LoadWrapPreferenceAsync();
         }
 
+        // The card above shows this run in full, so the approvals toast for it would only cover the card.
+        Tray.SetShownInPage(SelectedWaiting is { } waiting ? new DecisionRef(DecisionKind.Command, waiting.Id) : null);
         // New output arrived: mark its matching lines too, without moving the reader.
         if (_findInfo.Length > 0)
         {
@@ -293,6 +300,10 @@ public partial class CommandConsole : LiveComponentBase
             _error = "The commands could not be loaded. The page will try again.";
         }
     }
+
+    // The open run, as the waiting list last read it, while it waits for the owner. Read from the list rather than from _selected, so the
+    // card leaves as soon as the run is decided anywhere (the bell, another tab).
+    private CommandRun? SelectedWaiting => _selected is { } selected ? _pending.FirstOrDefault(run => run.Id == selected.Id) : null;
 
     private async Task LoadTerminalsAsync()
     {
@@ -403,9 +414,15 @@ public partial class CommandConsole : LiveComponentBase
             _followNew = false;
         }
 
+        var selection = ++_selection;
         try
         {
             var info = await Terminals.GetAsync(id, Cancel);
+            if (selection != _selection)
+            {
+                return;
+            }
+
             if (info is null)
             {
                 _error = "That terminal does not exist any more.";
@@ -417,6 +434,12 @@ public partial class CommandConsole : LiveComponentBase
             _early.Clear();
             var output = await Terminals.GetOutputAsync(id, Cancel);
             var run = output?.RunId is { } runId ? await Runs.GetAsync(runId, Cancel) : null;
+            // A later click started another load meanwhile: that one wins, this one draws nothing.
+            if (selection != _selection)
+            {
+                return;
+            }
+
             var buffer = new AnsiBuffer();
             var seq = output?.Seq ?? 0;
             var text = output?.Text ?? string.Empty;
@@ -445,12 +468,19 @@ public partial class CommandConsole : LiveComponentBase
         catch (Exception ex)
         {
             Logger.LogError(ex, "The Console page could not load terminal {TerminalId}", id);
-            _error = "That terminal could not be loaded.";
+            if (selection == _selection)
+            {
+                _error = "That terminal could not be loaded.";
+            }
         }
         finally
         {
-            _loading = 0;
-            _early.Clear();
+            // Only the newest load clears the buffering of early output; an older one must not cut a newer load's chunks off.
+            if (selection == _selection)
+            {
+                _loading = 0;
+                _early.Clear();
+            }
         }
     }
 
@@ -461,23 +491,31 @@ public partial class CommandConsole : LiveComponentBase
             _followNew = false;
         }
 
+        var selection = ++_selection;
         _loading = id;
         _early.Clear();
         try
         {
             var run = await Runs.GetAsync(id, Cancel);
+            if (selection != _selection)
+            {
+                return;
+            }
 
             // A run of a terminal is shown in its terminal, after the runs before it.
             if (run?.TerminalId is { } terminalId && await Terminals.GetAsync(terminalId, Cancel) is not null)
             {
-                _loading = 0;
-                await SelectTerminalAsync(terminalId, byUser);
+                if (selection == _selection)
+                {
+                    await SelectTerminalAsync(terminalId, byUser);
+                }
+
                 return;
             }
 
-            _terminal = null;
             var snapshot = run is null ? null : await Runs.GetOutputAsync(id, Cancel);
-            if (_loading != id)
+            // A later click (or a new run being followed) started another load meanwhile: that one wins, this one draws nothing.
+            if (selection != _selection)
             {
                 return;
             }
@@ -496,6 +534,7 @@ public partial class CommandConsole : LiveComponentBase
                 seq = chunk.Seq;
             }
 
+            _terminal = null;
             _selected = run;
             _buffer = buffer;
             _lastSeq = seq;
@@ -508,6 +547,7 @@ public partial class CommandConsole : LiveComponentBase
             _scroll = true;
             _forceScroll = true;
             _findInfo = string.Empty;
+            _error = null;
         }
         catch (OperationCanceledException)
         {
@@ -516,15 +556,36 @@ public partial class CommandConsole : LiveComponentBase
         catch (Exception ex)
         {
             Logger.LogError(ex, "The Console page could not load run {RunId}", id);
-            _error = "That command could not be loaded.";
+            if (selection == _selection)
+            {
+                _error = "That command could not be loaded.";
+            }
         }
         finally
         {
-            if (_loading == id)
+            if (selection == _selection)
             {
                 _loading = 0;
                 _early.Clear();
             }
+        }
+    }
+
+    // A card whose address is already the page's address (the view moved on by itself: a tab switch, a followed new run) changes no
+    // route parameter, so Blazor does not call OnParametersSetAsync. The click loads it here instead; any other click is left to the route.
+    private async Task OnRunCardClickAsync(long id)
+    {
+        if (RunId == id && TerminalRef is null && (_selected?.Id != id || _terminal is not null))
+        {
+            await SelectRunAsync(id, byUser: true);
+        }
+    }
+
+    private async Task OnTerminalCardClickAsync(long id)
+    {
+        if (TerminalRef == id && _terminal?.Terminal.Id != id)
+        {
+            await SelectTerminalAsync(id, byUser: true);
         }
     }
 
@@ -835,5 +896,11 @@ public partial class CommandConsole : LiveComponentBase
         }
     }
 
+    public override void Dispose()
+    {
+        // The card leaves with the page, so its request may toast again.
+        Tray.SetShownInPage(null);
+        base.Dispose();
+    }
     private sealed record TabInfo(long Id, string Name, int Active, int Live);
 }

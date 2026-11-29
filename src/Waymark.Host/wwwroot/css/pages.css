@@ -282,3 +282,88 @@
 .wm-call.compact .wm-payload.wm-term { max-height: 34vh; padding: 6px var(--wm-space-2); font-size: var(--wm-text-xs); }
 .wm-audit-table td:first-child { white-space: nowrap; }
 @media (max-width: 900px) { .wm-call-panel { top: var(--wm-space-2); } }
+
+/* ---------- approvals on every page: bell, tray, toasts, details ---------- */
+.wm-appr { position: relative; display: inline-flex; }
+.wm-appr-bell { display: inline-flex; align-items: center; gap: 6px; min-height: var(--wm-ctl-h-sm); padding: 4px 12px 4px 10px; font: inherit; font-size: var(--wm-text-sm); font-weight: 500; color: var(--wm-muted); background: transparent; border: 1px solid var(--wm-line-input); border-radius: var(--wm-r-ctl); cursor: pointer; white-space: nowrap; }
+.wm-appr-bell:hover { color: var(--wm-text); background: var(--wm-hover); }
+.wm-appr-bell:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: 2px; }
+.wm-appr-bell .mud-icon-root { font-size: 18px; }
+.wm-appr-bell-count { font-weight: 700; font-variant-numeric: tabular-nums; }
+.wm-appr-bell.waiting { color: var(--wm-warn); background: color-mix(in srgb, var(--wm-warn) 14%, transparent); border-color: color-mix(in srgb, var(--wm-warn) 45%, transparent); }
+.wm-appr-bell.urgent { color: var(--wm-err); background: color-mix(in srgb, var(--wm-err) 12%, transparent); border-color: color-mix(in srgb, var(--wm-err) 50%, transparent); }
+.wm-appr-bell.waiting:hover, .wm-appr-bell.urgent:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+
+/* The scrim catches a click outside the tray; it is invisible except on phones, where the tray is a sheet. */
+.wm-appr-scrim { position: fixed; inset: 0; z-index: 1390; }
+.wm-appr-tray { position: absolute; top: calc(100% + 8px); right: 0; z-index: 1400; display: flex; flex-direction: column; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - var(--wm-header-h) - 24px); color: var(--wm-text); background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-panel); box-shadow: var(--wm-elev-2); outline: none; }
+.wm-appr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wm-space-2); padding: var(--wm-space-3) var(--wm-space-4); border-bottom: 1px solid var(--wm-line); }
+.wm-appr-all { font-size: var(--wm-text-sm); color: var(--wm-muted); }
+.wm-appr-all:hover { color: var(--wm-text); }
+.wm-appr-list { min-height: 0; overflow-y: auto; }
+.wm-appr-rows > .wm-appr-row:last-child { border-bottom: 0; }
+.wm-appr-foot { padding: var(--wm-space-2) var(--wm-space-4); font-size: var(--wm-text-xs); color: var(--wm-hint); border-top: 1px solid var(--wm-line); }
+.wm-appr-empty { display: flex; flex-direction: column; gap: 4px; padding: var(--wm-space-5) var(--wm-space-4); text-align: center; color: var(--wm-muted); }
+.wm-appr-empty strong { color: var(--wm-text); font-weight: 600; }
+
+.wm-appr-row { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: var(--wm-space-3) var(--wm-space-4); border-bottom: 1px solid var(--wm-line); }
+.wm-appr-row-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.wm-appr-row-top .wm-appr-kind { align-self: center; flex: none; font-size: 16px; color: var(--wm-muted); }
+.wm-appr-title { flex: none; font-weight: 600; }
+.wm-appr-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--wm-text-sm); color: var(--wm-muted); }
+.wm-appr-left { margin-left: auto; flex: none; font-size: var(--wm-text-xs); font-variant-numeric: tabular-nums; color: var(--wm-warn); }
+.wm-appr-left.urgent { color: var(--wm-err); font-weight: 700; }
+.wm-appr-why { margin: 0; font-size: var(--wm-text-sm); overflow-wrap: anywhere; }
+.wm-appr-pre { display: block; overflow: hidden; padding: 6px 10px; font-family: var(--wm-mono); font-size: var(--wm-text-xs); white-space: nowrap; text-overflow: ellipsis; color: var(--wm-text); background: var(--wm-bg); border: 1px solid var(--wm-line); border-radius: var(--wm-r-sm); }
+.wm-appr-caution { margin: 0; font-size: var(--wm-text-xs); color: var(--wm-warn); overflow-wrap: anywhere; }
+.wm-appr-code { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wm-space-2); font-size: var(--wm-text-xs); color: var(--wm-muted); }
+.wm-appr-code-value { padding: 2px 10px; font-family: var(--wm-mono); font-size: var(--wm-text-lg); font-weight: 700; letter-spacing: 0.12em; color: var(--wm-text); border: 1px solid var(--wm-line-input); border-radius: var(--wm-r-sm); }
+.wm-appr-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--wm-space-2); min-height: 32px; }
+.wm-appr-busy { font-size: var(--wm-text-sm); color: var(--wm-muted); }
+.wm-appr-outcome { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--wm-space-2); padding: var(--wm-space-2) var(--wm-space-4); font-size: var(--wm-text-sm); border-bottom: 1px solid var(--wm-line); }
+.wm-appr-outcome.ok { color: var(--wm-ok); }
+.wm-appr-outcome.no { color: var(--wm-err); }
+.wm-appr-outcome a { color: var(--wm-muted); }
+
+/* Toasts: new requests, over every page. Below the call panel, so an open call is never covered. */
+.wm-appr-toasts { position: fixed; right: 16px; bottom: 16px; z-index: 1450; display: flex; flex-direction: column; align-items: flex-end; gap: var(--wm-space-2); width: min(400px, calc(100vw - 32px)); }
+.wm-appr-row.toast { width: 100%; box-sizing: border-box; background: var(--wm-surface); border: 1px solid color-mix(in srgb, var(--wm-warn) 50%, var(--wm-line)); border-radius: var(--wm-r-panel); box-shadow: var(--wm-elev-2); animation: wm-appr-in var(--wm-dur-med) var(--wm-ease); }
+.wm-appr-toast-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wm-space-2); margin: -6px -8px -2px 0; font-size: var(--wm-text-xs); font-weight: 600; color: var(--wm-warn); }
+.wm-appr-more { min-height: var(--wm-ctl-h-sm); padding: 4px 14px; font: inherit; font-size: var(--wm-text-sm); color: var(--wm-text); background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-ctl); box-shadow: var(--wm-elev-2); cursor: pointer; }
+.wm-appr-more:hover { background: var(--wm-hover); }
+@keyframes wm-appr-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* Details: one request over the page, with the same card the Approvals page shows. */
+.wm-appr-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px 16px; overflow-y: auto; background: rgba(0, 0, 0, 0.6); }
+.wm-appr-dialog { display: flex; flex-direction: column; width: min(720px, 100%); color: var(--wm-text); background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-panel); box-shadow: var(--wm-elev-2); outline: none; }
+.wm-appr-dialog-bar { display: flex; align-items: center; gap: var(--wm-space-1); padding: var(--wm-space-2) var(--wm-space-3); border-bottom: 1px solid var(--wm-line); }
+.wm-appr-dialog-pos { flex: 1; font-size: var(--wm-text-sm); color: var(--wm-muted); }
+
+.wm-appr-dialog-body { padding: var(--wm-space-4) var(--wm-space-5); }
+.wm-appr-dialog-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--wm-space-2); padding: var(--wm-space-2) var(--wm-space-5); font-size: var(--wm-text-xs); color: var(--wm-hint); border-top: 1px solid var(--wm-line); }
+.wm-appr-dialog-foot a { color: var(--wm-muted); }
+.wm-appr-gone { display: flex; flex-direction: column; align-items: flex-start; gap: var(--wm-space-3); color: var(--wm-muted); }
+.wm-appr-gone p { margin: 0; }
+.wm-cmd-card.embedded, .wm-pairing-card.embedded { margin: 0; padding: 0; background: transparent; border: 0; }
+.wm-cmd-card.embedded .wm-cmd-actions { margin-bottom: 0; }
+
+/* The Dashboard's line about waiting requests. */
+.wm-appr-summary { flex-wrap: wrap; border-color: color-mix(in srgb, var(--wm-warn) 45%, var(--wm-line)); }
+.wm-appr-summary.wm-calm.slim .mud-icon-root { color: var(--wm-warn); }
+.wm-appr-summary > span { flex: 1 1 240px; }
+
+/* Phones: the tray is a bottom sheet, toasts span the width, buttons are thumb-sized. */
+@media (max-width: 600px) {
+    .wm-appr-bell-word { display: none; }
+    .wm-appr-scrim { background: rgba(0, 0, 0, 0.55); }
+    .wm-appr-tray { position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 85dvh; border-radius: 20px 20px 0 0; }
+    .wm-appr-actions .mud-button-root { flex: 1 1 0; min-height: 44px; }
+    .wm-appr-toasts { left: 8px; right: 8px; bottom: 8px; width: auto; }
+    .wm-appr-backdrop { align-items: flex-end; padding: 0; }
+    .wm-appr-dialog { max-height: 92dvh; overflow-y: auto; border-radius: 20px 20px 0 0; }
+    .wm-appr-dialog-body { padding: var(--wm-space-3) var(--wm-space-4); }
+}
+@media (prefers-reduced-motion: reduce) { .wm-appr-row.toast { animation: none; } }
+@media (forced-colors: active) { .wm-appr-tray, .wm-appr-dialog, .wm-appr-row.toast, .wm-appr-bell { border: 1px solid CanvasText; } }
+/* No keyboard on a phone: the shortcut hint under the tray would only take room. */
+@media (max-width: 600px) { .wm-appr-foot { display: none; } }

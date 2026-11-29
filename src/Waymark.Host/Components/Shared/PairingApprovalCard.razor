@@ -1,0 +1,85 @@
+@using Waymark.Host.Ui
+@inject ApprovalService Decisions
+@inject TimeProvider Time
+@inject ISnackbar Snackbar
+@inject ILogger<PairingApprovalCard> Logger
+
+@* An app that asks to connect, with the pairing code to compare. Used on the Approvals page and in the approval details dialog. *@
+<section class="wm-card wm-pairing-card@(Embedded ? " embedded" : string.Empty)" aria-labelledby="@TitleId">
+    <div class="wm-row spread">
+        <h2 id="@TitleId" class="wm-card-title">An app wants to connect</h2>
+        <WmStatus State="StatusState.Attention" Text="@($"Expires in {PendingDecisionList.LeftText(Approval.ExpiresUtc - Time.GetUtcNow())}")" />
+    </div>
+    <div class="wm-pairing" aria-label="Pairing code">@DisplayFormat.PairingCode(Approval.PairingCode)</div>
+    <p class="wm-muted">Approve only if this exact code is shown in the app that is asking. Anyone who can see this page can approve.</p>
+    <dl class="wm-dl">
+        <dt>App</dt>
+        <dd>@Approval.ClientNameClaimed <span class="wm-muted">(the app names itself; Waymark cannot check it)</span></dd>
+        <dt>Returns to</dt>
+        <dd class="wm-mono">@Approval.RedirectHost</dd>
+        <dt>Connects to</dt>
+        <dd class="wm-mono">@Approval.Resource</dd>
+        <dt>Access asked</dt>
+        <dd>@PendingDecisionList.DescribeScope(Approval.Scope)</dd>
+        <dt>Asked</dt>
+        <dd>@DisplayFormat.Ago(Approval.RequestedUtc, Time.GetUtcNow())</dd>
+    </dl>
+    <div class="wm-actions wm-card-actions">
+        <WmButton Kind="ButtonKind.Danger" Disabled="_busy" OnClick="() => DecideAsync(false)">Deny</WmButton>
+        <WmButton Kind="ButtonKind.Primary" Disabled="_busy" OnClick="() => DecideAsync(true)">Approve</WmButton>
+    </div>
+</section>
+
+@code {
+    private bool _busy;
+
+    [Parameter, EditorRequired]
+    public Approval Approval { get; set; } = default!;
+
+    /// <summary>Drawn inside the details dialog: no card frame of its own.</summary>
+    [Parameter]
+    public bool Embedded { get; set; }
+
+    /// <summary>Raised after the decision was recorded (or found to be too late), so the page can reload.</summary>
+    [Parameter]
+    public EventCallback OnDecided { get; set; }
+
+    /// <summary>Raised with the decision when it was recorded; not raised when the request no longer waited.</summary>
+    [Parameter]
+    public EventCallback<bool> OnDecision { get; set; }
+
+    private string TitleId => $"pairing-title-{Approval.Id}";
+
+    private async Task DecideAsync(bool approve)
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var done = await Decisions.DecideAsync(Approval.Id, approve, CancellationToken.None);
+            if (done)
+            {
+                await OnDecision.InvokeAsync(approve);
+            }
+            else
+            {
+                Snackbar.Add("That request was no longer waiting.", Severity.Warning);
+            }
+
+            await OnDecided.InvokeAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError(ex, "The decision on pairing {Id} could not be recorded", Approval.Id);
+            Snackbar.Add("Your decision could not be recorded. Try again.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

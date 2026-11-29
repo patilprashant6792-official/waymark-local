@@ -40,7 +40,6 @@ public partial class Home : LiveComponentBase
     private IReadOnlyList<CommandRun> _commandsWaiting = [];
     private IReadOnlyList<CommandRun> _commandsRecent = [];
     private string? _error;
-    private bool _deciding;
 
     private const string GridId = "wm-dashboard-grid";
 
@@ -65,9 +64,6 @@ public partial class Home : LiveComponentBase
 
     [Inject]
     private IApprovalStore Approvals { get; set; } = default!;
-
-    [Inject]
-    private ApprovalService Decisions { get; set; } = default!;
 
     [Inject]
     private IAuditStore Audit { get; set; } = default!;
@@ -108,7 +104,10 @@ public partial class Home : LiveComponentBase
     [Inject]
     private ContextUsageService ContextUsage { get; set; } = default!;
 
-    private Approval? First => _pending.Count > 0 ? _pending[0] : null;
+    // Commands and app connections that wait for the owner.
+    private int Holding => _commandsWaiting.Count + _pending.Count;
+
+    private string HoldingText => Holding == 1 ? "1 request is waiting for your decision." : $"{Holding} requests are waiting for your decision.";
 
     private int EnabledTools => _tools.Count(t => t.Enabled);
 
@@ -183,7 +182,7 @@ public partial class Home : LiveComponentBase
                 return new ChainHop("Waymark guard", HopKind.Hold, "Paused", "Every tool call is refused");
             }
 
-            var holding = _commandsWaiting.Count + _pending.Count;
+            var holding = Holding;
             return holding > 0
                 ? new ChainHop("Waymark guard", HopKind.Hold, $"Holding {holding}", "Waiting for your decision")
                 : new ChainHop("Waymark guard", HopKind.Ok, "Guarding", "Gates and approvals are on");
@@ -445,44 +444,6 @@ public partial class Home : LiveComponentBase
         }
     }
 
-    private async Task DecideAsync(Approval approval, bool approve)
-    {
-        _deciding = true;
-        try
-        {
-            var decided = await Decisions.DecideAsync(approval.Id, approve, Cancel);
-            _error = decided ? null : "That request was no longer waiting.";
-            await LoadAsync();
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-        finally
-        {
-            _deciding = false;
-        }
-    }
-
-    private string SecondsLeft(Approval approval)
-    {
-        var left = approval.ExpiresUtc - Time.GetUtcNow();
-        var seconds = (int)Math.Max(0, left.TotalSeconds);
-        return $"{seconds / 60}:{seconds % 60:00}";
-    }
-
-    private static string DescribeScope(string scope)
-    {
-        var parts = scope.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Select(s => s switch
-            {
-                "mcp" => "use your Waymark tools",
-                "offline_access" => "stay signed in for 30 days",
-                _ => s
-            });
-        return string.Join(", ", parts);
-    }
-
     private (StatusState State, string Text) TunnelState => Status.Tunnel.Phase switch
     {
         TunnelPhase.Online => (StatusState.Healthy, "Online"),
@@ -599,7 +560,7 @@ public partial class Home : LiveComponentBase
 
     private static string CallsText(int calls) => calls == 1 ? "1 call" : $"{DisplayFormat.Count(calls)} calls";
 
-    // Redraws every second so the pairing countdown is live, and reloads the data every few seconds for the call table.
+    // Reloads the data every few seconds for the call table and the tiles.
     private async Task TickAsync()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
@@ -616,10 +577,6 @@ public partial class Home : LiveComponentBase
                         await LoadAsync();
                         StateHasChanged();
                     });
-                }
-                else if (First is not null || _commandsWaiting.Count > 0)
-                {
-                    await InvokeAsync(StateHasChanged);
                 }
             }
         }

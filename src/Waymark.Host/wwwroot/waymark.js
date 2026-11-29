@@ -195,6 +195,13 @@ window.wmPalette = {
                 event.preventDefault();
                 toggle.click();
             }
+        } else if (event.key === 'a' || event.key === 'A') {
+            // The approvals bell is in the header of every page; its own click opens or closes the tray.
+            const bell = document.getElementById('wm-approvals-bell');
+            if (bell) {
+                event.preventDefault();
+                bell.click();
+            }
         } else if (event.key === '?') {
             const panel = document.getElementById('wm-shortcuts');
             if (panel) {
@@ -208,6 +215,14 @@ window.wmPalette = {
             const panel = document.getElementById('wm-shortcuts');
             if (panel && !panel.hidden) {
                 panel.hidden = true;
+            } else if (document.getElementById('wm-appr-tray')) {
+                // The one place Esc closes the approvals tray, wherever focus is, so two handlers never race to toggle it.
+                const bell = document.getElementById('wm-approvals-bell');
+                if (bell) {
+                    event.preventDefault();
+                    bell.click();
+                    bell.focus();
+                }
             }
         }
     });

@@ -1,0 +1,62 @@
+@inherits ApprovalViewBase
+@using Microsoft.AspNetCore.Components.Web
+
+@* Drawn once by the layout, over every page: toasts for requests that just arrived, and the details dialog of one request. *@
+@if (!Tray.TrayOpen && Tray.Details is null && ToastItems.Count > 0)
+{
+    <div class="wm-appr-toasts" role="region" aria-label="New requests waiting for your decision" aria-live="polite">
+        @foreach (var item in ToastItems.Take(ApprovalTrayState.MaxToasts))
+        {
+            <ApprovalRow @key="item.Ref" Item="item" Now="Now" Toast="true" OnDismiss="() => Tray.Dismiss(item.Ref)" />
+        }
+        @if (ToastItems.Count > ApprovalTrayState.MaxToasts)
+        {
+            <button type="button" class="wm-appr-more" @onclick="Tray.OpenTray">+@(ToastItems.Count - ApprovalTrayState.MaxToasts) more waiting · open the tray</button>
+        }
+    </div>
+}
+
+@if (Tray.Details is { } open)
+{
+    var current = Items.FirstOrDefault(item => item.Ref == open);
+    <div class="wm-appr-backdrop" @onclick="Tray.CloseDetails">
+        <section class="wm-appr-dialog" role="dialog" aria-modal="true" aria-label="@DialogLabel(current)" tabindex="-1" @ref="_dialog" @onkeydown="OnKey" @onclick:stopPropagation="true">
+            <div class="wm-appr-dialog-bar">
+                <WmIconButton Icon="@Icons.Material.Outlined.ChevronLeft" Label="Previous request" Disabled="@(Tray.Neighbour(Order, -1) is null)" OnClick="() => Tray.Move(Order, -1)" />
+                <span class="wm-appr-dialog-pos">@PositionText(open)</span>
+                <WmIconButton Icon="@Icons.Material.Outlined.ChevronRight" Label="Next request" Disabled="@(Tray.Neighbour(Order, 1) is null)" OnClick="() => Tray.Move(Order, 1)" />
+                <WmIconButton Icon="@Icons.Material.Outlined.Close" Label="Close ( Esc )" OnClick="Tray.CloseDetails" />
+            </div>
+
+            <div class="wm-appr-dialog-body">
+                @if (current is { Run: { } run } commandRequest)
+                {
+                    <CommandApprovalCard @key="open" Run="run" Embedded="true" OnDecision="approved => OnDecidedAsync(commandRequest, approved)" />
+                }
+                else if (current is { Pairing: { } pairing } pairingRequest)
+                {
+                    <PairingApprovalCard @key="open" Approval="pairing" Embedded="true" OnDecision="approved => OnDecidedAsync(pairingRequest, approved)" />
+                }
+                else
+                {
+                    <div class="wm-appr-gone">
+                        <p>This request no longer waits: it was decided, withdrawn or it expired.</p>
+                        <WmButton Small="true" OnClick="Tray.CloseDetails">Close</WmButton>
+                    </div>
+                }
+            </div>
+
+            <div class="wm-appr-dialog-foot">
+                <span><kbd>Esc</kbd> closes</span>
+                @if (open.Kind == DecisionKind.Command)
+                {
+                    <a href="@($"console/{open.Id}")" @onclick="Tray.CloseDetails">Open in Console</a>
+                }
+                else
+                {
+                    <a href="approvals" @onclick="Tray.CloseDetails">Open approvals page</a>
+                }
+            </div>
+        </section>
+    </div>
+}

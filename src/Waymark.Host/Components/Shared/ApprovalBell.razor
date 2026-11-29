@@ -1,0 +1,61 @@
+@inherits ApprovalViewBase
+@using Microsoft.AspNetCore.Components.Web
+
+@* The approvals bell in the header: on every page, it counts what waits and opens a tray where each request is decided in place. *@
+<div class="wm-appr">
+    <button type="button" id="wm-approvals-bell" class="wm-appr-bell @BellClass" aria-haspopup="dialog" aria-expanded="@(Tray.TrayOpen ? "true" : "false")" aria-controls="wm-appr-tray" aria-label="@BellLabel" title="Approvals ( A )" @onclick="Tray.ToggleTray">
+        <MudIcon Icon="@(Items.Count > 0 ? Icons.Material.Outlined.NotificationsActive : Icons.Material.Outlined.NotificationsNone)" Size="Size.Small" />
+        @if (Items.Count > 0)
+        {
+            <span class="wm-appr-bell-count">@Items.Count</span><span class="wm-appr-bell-word">waiting</span>
+        }
+        else
+        {
+            <span class="wm-appr-bell-word">All clear</span>
+        }
+    </button>
+
+    @if (Tray.TrayOpen)
+    {
+        <div class="wm-appr-scrim" aria-hidden="true" @onclick="Tray.CloseTray"></div>
+        <section id="wm-appr-tray" class="wm-appr-tray" role="dialog" aria-label="Requests waiting for your decision" tabindex="-1" @ref="_trayElement">
+            <div class="wm-appr-head">
+                <div><strong>Waiting for you</strong> <span class="wm-muted">· @Shown.Count</span></div>
+                <a class="wm-appr-all" href="approvals" @onclick="Tray.CloseTray">Open approvals page</a>
+            </div>
+            <div class="wm-appr-list">
+                @if (_outcomes.Count > 0)
+                {
+                    <div class="wm-appr-outcomes" role="status">
+                        @foreach (var outcome in _outcomes)
+                        {
+                            <div class="wm-appr-outcome @(outcome.Approved ? "ok" : "no")" @key="outcome.Ref">
+                                <span>@OutcomeText(outcome)</span>
+                                @if (outcome.Approved && outcome.Ref.Kind == DecisionKind.Command)
+                                {
+                                    <a href="@($"console/{outcome.Ref.Id}")" @onclick="Tray.CloseTray">Watch in Console</a>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+
+                <div class="wm-appr-rows">
+                    @foreach (var item in Shown)
+                    {
+                        <ApprovalRow @key="item.Ref" Item="item" Now="Now" />
+                    }
+                </div>
+
+                @if (Shown.Count == 0 && _outcomes.Count == 0)
+                {
+                    <div class="wm-appr-empty">
+                        <strong>Nothing is waiting for you</strong>
+                        <span>New commands and app connections show up here. <a href="approvals" @onclick="Tray.CloseTray">See past decisions</a></span>
+                    </div>
+                }
+            </div>
+            <div class="wm-appr-foot"><kbd>A</kbd> opens this · <kbd>Esc</kbd> closes</div>
+        </section>
+    }
+</div>

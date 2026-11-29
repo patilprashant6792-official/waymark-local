@@ -1,0 +1,65 @@
+@using Microsoft.AspNetCore.Components.Web
+
+@* One waiting request on one row: in the approvals tray, or as a toast. Simple requests are decided here; the rest open the details. *@
+<article class="wm-appr-row@(Toast ? " toast" : string.Empty)" aria-label="@AriaLabel">
+    @if (Toast)
+    {
+        <div class="wm-appr-toast-head">
+            <span>New · @(IsCommand ? "Claude wants to run" : "An app wants to connect")</span>
+            <WmIconButton Icon="@Icons.Material.Outlined.Close" Label="Hide this; it stays in the approvals bell" OnClick="OnDismiss" />
+        </div>
+    }
+
+    <div class="wm-appr-row-top">
+        <MudIcon Class="wm-appr-kind" Icon="@(IsCommand ? Icons.Material.Outlined.Terminal : Icons.Material.Outlined.Link)" Size="Size.Small" />
+        <span class="wm-appr-title">@Item.Title</span>
+        <span class="wm-appr-where" title="@Item.Where">· @Item.Where</span>
+        <span class="wm-appr-left@(Item.IsUrgent(Now) ? " urgent" : string.Empty)" title="Time left to decide">@PendingDecisionList.LeftText(Item.Left(Now))</span>
+    </div>
+
+    @if (Item.Purpose.Length > 0)
+    {
+        <p class="wm-appr-why">@Item.Purpose</p>
+    }
+
+    @if (Item.Preview is { } preview)
+    {
+        <code class="wm-appr-pre" title="@Item.Run?.CommandLine">@preview</code>
+    }
+
+    @if (Item.PairingCode is { } pairingCode)
+    {
+        <div class="wm-appr-code">
+            <span class="wm-appr-code-value" aria-label="Pairing code">@pairingCode</span>
+            <span>Approve only if the app shows this exact code</span>
+        </div>
+    }
+
+    @if (Item.Caution is { } caution)
+    {
+        <p class="wm-appr-caution">@caution</p>
+    }
+
+    <div class="wm-appr-actions">
+        @if (_busy)
+        {
+            <span class="wm-appr-busy" role="status">@(_approving ? "Approving…" : "Denying…")</span>
+        }
+        else
+        {
+            @if (!Item.NeedsReview)
+            {
+                <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="OpenDetails">Details</WmButton>
+            }
+            <WmButton Kind="ButtonKind.Danger" Small="true" OnClick="() => DecideAsync(false)">Deny</WmButton>
+            @if (Item.NeedsReview)
+            {
+                <WmButton Kind="ButtonKind.Primary" Small="true" OnClick="OpenDetails">@ReviewLabel</WmButton>
+            }
+            else
+            {
+                <WmButton Kind="ButtonKind.Primary" Small="true" OnClick="() => DecideAsync(true)">Approve</WmButton>
+            }
+        }
+    </div>
+</article>

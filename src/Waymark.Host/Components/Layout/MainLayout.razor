@@ -24,14 +24,6 @@
         <div class="wm-header-chips">
             <WmStatus State="ServerChip.State" Text="@ServerChip.Text" />
             <WmStatus State="TunnelChip.State" Text="@TunnelChip.Text" Title="@Status.Tunnel.Message" />
-            @if (Status.PendingApprovals > 0)
-            {
-                <a class="wm-header-link" href="approvals"><WmStatus State="StatusState.Attention" Text="@ApprovalText" /></a>
-            }
-            @if (Status.PendingCommands > 0)
-            {
-                <a class="wm-header-link" href="console"><WmStatus State="StatusState.Attention" Text="@CommandText" /></a>
-            }
             <a class="wm-header-link" href="audit?view=live" title="Tool calls and commands in progress: open the live log"><WmStatus State="ActiveState" Text="@ActiveText" /></a>
             @if (Status.RunningTerminals > 0 || Status.StartingTerminals > 0 || Status.CrashedTerminals.Count > 0)
             {
@@ -88,6 +80,7 @@
             <WmIconButton Icon="@(_dark ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
                           Label="@(_dark ? "Switch to the light theme" : "Switch to the dark theme")"
                           OnClick="ToggleThemeAsync" />
+            <ApprovalBell />
             @if (Status.Paused)
             {
                 <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.PlayArrow" Disabled="_busy" OnClick="TogglePauseAsync">Resume</WmButton>
@@ -128,6 +121,7 @@
         </PageErrorBoundary>
     </main>
     <CallPanel />
+    <ApprovalOverlays />
 </div>
 
 <div id="blazor-error-ui" class="blazor-error-boundary">

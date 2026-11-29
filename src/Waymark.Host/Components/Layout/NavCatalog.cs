@@ -28,7 +28,7 @@ public static class NavCatalog
     public static IReadOnlyList<NavEntry> All { get; } =
     [
         new("Dashboard", string.Empty, Icons.Material.Outlined.Dashboard, NavGroup.Live, "Overview of this machine", "home overview start", Exact: true),
-        new("Approvals", "approvals", Icons.Material.Outlined.HowToReg, NavGroup.Live, "Apps waiting to connect", "pairing connect clients", NavBadge.Approvals),
+        new("Approvals", "approvals", Icons.Material.Outlined.HowToReg, NavGroup.Live, "Commands and apps waiting for your decision", "pairing connect clients approve deny waiting", NavBadge.Approvals),
         new("Console", "console", Icons.Material.Outlined.Computer, NavGroup.Live, "Commands Claude runs, live", "terminal output shell run", NavBadge.Commands),
         new("Audit", "audit", Icons.Material.Outlined.History, NavGroup.Live, "Every call, stored, plus the live log", "history log trail live activity watcher auth errors"),
         new("Workspaces", "workspaces", Icons.Material.Outlined.Folder, NavGroup.Configure, "Folders Claude may read", "folders index access rules flows"),

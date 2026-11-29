@@ -34,6 +34,8 @@
 .mud-overlay-dialog .mud-overlay-scrim { background: rgba(0, 0, 0, 0.6); }
 .mud-tooltip { border-radius: var(--wm-r-sm); background: var(--wm-surface-2); color: var(--wm-text); border: 1px solid var(--wm-line); font-size: var(--wm-text-sm); }
 .mud-snackbar { border-radius: var(--wm-r-card); box-shadow: var(--wm-elev-2); }
+/* Messages stay above every overlay (the approval details at 2000, the page picker at 2100), so the result of a decision made there is seen. */
+#mud-snackbar-container { z-index: 2200; }
 .mud-alert { border-radius: var(--wm-r-card); box-shadow: none; }
 .mud-alert-text-error, .mud-alert-text-warning, .mud-alert-text-info, .mud-alert-text-success { border: 1px solid var(--wm-line); }
 

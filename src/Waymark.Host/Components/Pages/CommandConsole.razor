@@ -14,7 +14,8 @@
         <InlineAlert Severity="Severity.Warning">@_error</InlineAlert>
     }
 
-    @foreach (var waiting in _pending)
+    @* Waiting runs are decided in the approvals bell on every page; here the card shows only for the run that is open. *@
+    @if (SelectedWaiting is { } waiting)
     {
         <CommandApprovalCard @key="waiting.Id" Run="waiting" OnDecided="OnDecidedAsync" />
     }
@@ -43,7 +44,7 @@
                         var terminal = info.Terminal;
                         var chip = TerminalView.Chip(terminal);
                         var active = _terminal?.Terminal.Id == terminal.Id;
-                        <a class="wm-term-card @TerminalView.CardClass(terminal) @(active ? "active" : "")" href="console/terminal/@terminal.Id" aria-current="@(active ? "true" : null)" title="@terminal.CommandLine" @key="terminal.Id">
+                        <a class="wm-term-card @TerminalView.CardClass(terminal) @(active ? "active" : "")" href="console/terminal/@terminal.Id" aria-current="@(active ? "true" : null)" title="@terminal.CommandLine" @key="terminal.Id" @onclick="() => OnTerminalCardClickAsync(terminal.Id)">
                             <span class="wm-term-card-top">
                                 <WmStatus State="chip.State" Live="chip.Live" Text="@terminal.Name" />
                                 <span class="wm-term-chip @TerminalView.CardClass(terminal)" title="@chip.Text">@chip.Text</span>
@@ -86,7 +87,7 @@
 
                     @foreach (var commandRun in TabRuns)
                     {
-                        <a class="wm-run @(commandRun.Id == _selected?.Id && _terminal is null ? "active" : "")" href="console/@commandRun.Id" aria-current="@(commandRun.Id == _selected?.Id && _terminal is null ? "true" : null)">
+                        <a class="wm-run @(commandRun.Id == _selected?.Id && _terminal is null ? "active" : "")" href="console/@commandRun.Id" aria-current="@(commandRun.Id == _selected?.Id && _terminal is null ? "true" : null)" @onclick="() => OnRunCardClickAsync(commandRun.Id)">
                             <span class="wm-run-dot @DotClass(commandRun)" aria-hidden="true"></span>
                             <span class="wm-run-main">
                                 <span class="wm-run-title">@Label(commandRun)</span>

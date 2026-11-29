@@ -7,7 +7,7 @@
 @inject ISnackbar Snackbar
 @inject ITerminals Terminals
 
-<section class="wm-card wm-cmd-card" aria-label="A command waits for your approval">
+<section class="wm-card wm-cmd-card@(Embedded ? " embedded" : string.Empty)" aria-label="A command waits for your approval">
     <div class="wm-row spread">
         <h2 class="wm-card-title">Claude wants to run: @Title</h2>
         <WmStatus State="StatusState.Attention" Text="@ExpiresText" />
@@ -117,6 +117,14 @@
     [Parameter]
     public EventCallback OnDecided { get; set; }
 
+    /// <summary>Raised with the decision when it was recorded; not raised when the command no longer waited.</summary>
+    [Parameter]
+    public EventCallback<bool> OnDecision { get; set; }
+
+    /// <summary>Drawn inside the approval details dialog: no card frame of its own.</summary>
+    [Parameter]
+    public bool Embedded { get; set; }
+
     private string EditorId => $"script-edit-{Run.Id}";
 
     private int EditorRows => Math.Clamp(_script.Count(c => c == '\n') + 2, 4, 18);
@@ -157,6 +165,10 @@
             if (!done)
             {
                 Snackbar.Add("That command was no longer waiting.", Severity.Warning);
+            }
+            else
+            {
+                await OnDecision.InvokeAsync(approve);
             }
 
             await OnDecided.InvokeAsync();
