@@ -73,7 +73,7 @@
             <h2 id="setup-3" class="wm-card-title">3. Add Waymark to Claude</h2>
             @if (ConnectorUnlocked)
             {
-                <p class="wm-muted">In Claude, add a custom connector and paste this address. Claude will ask to pair; approve it on the Approvals page.</p>
+                <p class="wm-muted">In Claude, add a custom connector and paste this address. Claude will ask to pair; approve it in the approvals bell at the top of any page, or on the Approvals page.</p>
                 <div class="wm-row">
                     <code class="wm-code">@ConnectorUrl</code>
                     <WmButton Kind="ButtonKind.Primary" Small="true" OnClick="() => CopyAsync(ConnectorUrl!)">Copy connector address</WmButton>
@@ -150,7 +150,7 @@
             </div>
             @if (Notifier.IsSupported)
             {
-                <p class="wm-muted">When a command or an app connection waits for your approval, Waymark shows a notification on this computer, so you notice it from any app. You still decide here, on the Console or Approvals page. The notification says only how many requests wait, never what they are.</p>
+                <p class="wm-muted">When a command or an app connection waits for your approval, Waymark shows a notification on this computer, so you notice it from any app. You still decide here, in the approvals bell at the top of every page; the notification opens it. It says only how many requests wait, never what they are.</p>
                 <div class="wm-row">
                     <WmButton OnClick="SendTestNotificationAsync" Disabled="_busy">Send a test notification</WmButton>
                 </div>

@@ -83,29 +83,6 @@ public partial class Approvals : LiveComponentBase
         }
     }
 
-    private async Task DecideAsync(Approval approval, bool approve)
-    {
-        _busy = true;
-        try
-        {
-            var decided = await Decisions.DecideAsync(approval.Id, approve, Cancel);
-            if (!decided)
-            {
-                Snackbar.Add("That request was no longer waiting.", Severity.Warning);
-            }
-
-            await LoadAsync();
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
-
     private async Task RevokeAsync(OAuthClient client)
     {
         var confirmed = await ConfirmDialogs.AskAsync(
@@ -187,12 +164,6 @@ public partial class Approvals : LiveComponentBase
         {
             _busy = false;
         }
-    }
-
-    private string SecondsLeft(Approval approval)
-    {
-        var seconds = (int)Math.Max(0, (approval.ExpiresUtc - Time.GetUtcNow()).TotalSeconds);
-        return $"{seconds / 60}:{seconds % 60:00}";
     }
 
     private static (StatusState State, string Text) HistoryState(Approval approval) => approval.Status switch

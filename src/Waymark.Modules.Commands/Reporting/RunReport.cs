@@ -73,7 +73,7 @@ public static class RunReport
     private static void AppendWaiting(OutputBudget output, CommandRun run)
     {
         output.TryAppendLine();
-        output.TryAppendLine("Nothing has run. The owner decides in the Waymark admin UI (Console page, or the notice on the dashboard); you cannot approve it yourself.");
+        output.TryAppendLine("Nothing has run. The owner decides in the Waymark admin UI (the approvals bell in the header, on every page); you cannot approve it yourself.");
         if (!string.IsNullOrWhiteSpace(run.AskReason))
         {
             output.TryAppendLine($"Why it asks: {run.AskReason.Replace('\n', ' ')}");

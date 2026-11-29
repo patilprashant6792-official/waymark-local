@@ -65,7 +65,10 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
         _ => Status.PublicUrl is null ? (StatusState.Off, "No public address") : (StatusState.Off, "Tunnel off")
     };
 
-    private string ApprovalText => Status.PendingApprovals == 1 ? "1 approval waiting" : $"{Status.PendingApprovals} approvals waiting";
+    // Everything that waits for the owner (commands and app connections): the Approvals badge and the tab title count it, like the bell.
+    private int WaitingTotal => Status.PendingApprovals + Status.PendingCommands;
+
+    private string ApprovalText => WaitingTotal == 1 ? "1 request waiting for your decision" : $"{WaitingTotal} requests waiting for your decision";
 
     private string CommandText => Status.PendingCommands == 1 ? "1 command waiting" : $"{Status.PendingCommands} commands waiting";
 
@@ -86,7 +89,7 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
 
     private (int Count, string Text)? BadgeFor(NavEntry entry) => entry.Badge switch
     {
-        NavBadge.Approvals when Status.PendingApprovals > 0 => (Status.PendingApprovals, ApprovalText),
+        NavBadge.Approvals when WaitingTotal > 0 => (WaitingTotal, ApprovalText),
         NavBadge.Commands when Status.PendingCommands > 0 => (Status.PendingCommands, CommandText),
         _ => null
     };
@@ -198,7 +201,7 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
     // The tab title and icon say when something waits for a decision, so it is noticed while this tab is in the background.
     private async Task SyncAlertAsync()
     {
-        var waiting = Status.PendingApprovals + Status.PendingCommands;
+        var waiting = WaitingTotal;
         if (waiting == _lastAlert)
         {
             return;

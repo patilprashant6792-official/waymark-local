@@ -20,7 +20,7 @@ Prefer a typed tool: it is checked and can run without waiting for the owner. Gi
 
 - Each operation has a gate the owner chose: Off (refused), Ask (waits for approval) or Auto (runs at once). The result says which. You cannot approve, deny or change a gate.
 - A tool call lasts at most 60 seconds, so every run is detached and returns a run id. `waitSeconds` is at most about 45; when the run is still going, call `cmd_wait(runId)` again until it ends.
-- Waiting for approval means nothing has run. Tell the user to approve it in the Waymark admin UI (Console page), then `cmd_wait`. An undecided request is denied after about 10 minutes. After a denial do not resend the same command; ask the user why.
+- Waiting for approval means nothing has run. Tell the user to approve it in the Waymark admin UI (the approvals bell in the header, on every page), then `cmd_wait`. An undecided request is denied after about 10 minutes. After a denial do not resend the same command; ask the user why.
 - `cmd_output(runId)` shows the plain-text output, last lines by default. `grep` finds lines; `fromLine` with `lines` (up to 500) pages through it. A build prints thousands of lines, so read the errors in the result first.
 - `cmd_list(workspace?, limit up to 30)` shows recent runs with their ids and status.
 - `cmd_stop(runId)` ends a run that waits, is queued or is running, with its whole process tree; a program in a terminal is stopped cleanly first (Ctrl+C, then terminate, then kill). It does nothing for a finished run.

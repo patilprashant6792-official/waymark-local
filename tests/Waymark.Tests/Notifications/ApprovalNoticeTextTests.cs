@@ -18,7 +18,7 @@ public sealed class ApprovalNoticeTextTests
         Assert.Equal(ApprovalNoticeText.Title, notice.Title);
         Assert.StartsWith("1 command is waiting.", notice.Message, StringComparison.Ordinal);
         Assert.Contains("localhost:47100", notice.Message, StringComparison.Ordinal);
-        Assert.Equal("http://localhost:47100/console", notice.OpenUri.AbsoluteUri);
+        Assert.Equal("http://localhost:47100/console?approvals=open", notice.OpenUri.AbsoluteUri);
     }
 
     [Fact]
@@ -28,7 +28,7 @@ public sealed class ApprovalNoticeTextTests
 
         Assert.StartsWith("2 app connections are waiting.", notice.Message, StringComparison.Ordinal);
         Assert.Contains("Approvals page", notice.Message, StringComparison.Ordinal);
-        Assert.Equal("http://localhost:5000/approvals", notice.OpenUri.AbsoluteUri);
+        Assert.Equal("http://localhost:5000/approvals?approvals=open", notice.OpenUri.AbsoluteUri);
     }
 
     [Fact]

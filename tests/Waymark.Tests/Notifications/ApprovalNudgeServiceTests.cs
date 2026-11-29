@@ -74,7 +74,7 @@ public sealed class ApprovalNudgeServiceTests : IDisposable
         Assert.Equal(NudgeOutcome.Shown, outcome);
         var notice = Assert.Single(_notifier.Shown);
         Assert.Contains("2 commands and 1 app connection are waiting", notice.Message, StringComparison.Ordinal);
-        Assert.Equal("http://localhost:47100/console", notice.OpenUri.AbsoluteUri);
+        Assert.Equal("http://localhost:47100/console?approvals=open", notice.OpenUri.AbsoluteUri);
     }
 
     [Fact]

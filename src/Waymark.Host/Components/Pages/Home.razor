@@ -12,6 +12,7 @@
 @using Waymark.Host.Ui
 
 @inject CallPanelState Calls
+@inject ApprovalTrayState Tray
 <PageFrame Wide="true" Title="Dashboard" Lead="What is happening on this machine right now: Claude's access to your code, packages and toolchains (.NET, Python, Node), with your approvals.">
     <Actions>
         @if (!_editing)
@@ -46,44 +47,20 @@
             <InlineAlert Severity="Severity.Warning">@_error</InlineAlert>
         }
 
-        @foreach (var waitingCommand in _commandsWaiting)
+        @* Decisions live in the approvals bell, on every page; the dashboard only says that something waits. *@
+        @if (Holding > 0)
         {
-            <CommandApprovalCard @key="waitingCommand.Id" Run="waitingCommand" OnDecided="LoadAsync" />
+            <div class="wm-calm slim wm-calm-gap wm-appr-summary" role="status">
+                <MudIcon Icon="@Icons.Material.Outlined.NotificationsActive" />
+                <span><strong>@HoldingText</strong> Decide in the approvals bell, from any page.</span>
+                <WmButton Kind="ButtonKind.Primary" Small="true" OnClick="Tray.OpenTray">Review</WmButton>
+            </div>
         }
-        @if (First is { } approval)
-        {
-            <section class="wm-card wm-pairing-card" aria-labelledby="pairing-title">
-                <div class="wm-row spread">
-                    <h2 id="pairing-title" class="wm-card-title">An app wants to connect</h2>
-                    <WmStatus State="StatusState.Attention" Text="@($"Expires in {SecondsLeft(approval)}")" />
-                </div>
-                <div class="wm-pairing" aria-label="Pairing code">@DisplayFormat.PairingCode(approval.PairingCode)</div>
-                <p class="wm-muted">Approve only if this exact code is shown in the app that is asking. Anyone who can see this page can approve.</p>
-                <dl class="wm-dl">
-                    <dt>App</dt>
-                    <dd>@approval.ClientNameClaimed <span class="wm-muted">(the app names itself; Waymark cannot check it)</span></dd>
-                    <dt>Returns to</dt>
-                    <dd class="wm-mono">@approval.RedirectHost</dd>
-                    <dt>Connects to</dt>
-                    <dd class="wm-mono">@approval.Resource</dd>
-                    <dt>Access asked</dt>
-                    <dd>@DescribeScope(approval.Scope)</dd>
-                </dl>
-                <div class="wm-row wm-card-actions">
-                    <WmButton Kind="ButtonKind.Danger" Disabled="_deciding" OnClick="() => DecideAsync(approval, false)">Deny</WmButton>
-                    <WmButton Kind="ButtonKind.Primary" Disabled="_deciding" OnClick="() => DecideAsync(approval, true)">Approve</WmButton>
-                    @if (_pending.Count > 1)
-                    {
-                        <a href="approvals">@(_pending.Count - 1) more waiting</a>
-                    }
-                </div>
-            </section>
-        }
-        else if (_commandsWaiting.Count == 0)
+        else
         {
             <div class="wm-calm slim wm-calm-gap">
                 <MudIcon Icon="@Icons.Material.Outlined.CheckCircle" />
-                <span><strong>Nothing is waiting for you.</strong> New pairing requests and commands show up here and in the header.</span>
+                <span><strong>Nothing is waiting for you.</strong> New commands and app connections show up in the approvals bell in the header, on every page.</span>
             </div>
         }
 

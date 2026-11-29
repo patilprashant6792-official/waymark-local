@@ -12,9 +12,9 @@ using Waymark.Host.Edge;
 namespace Waymark.Host.Ui;
 
 /// <summary>
-/// What the header, the navigation and the Home tiles show: the pause switch, the tunnel, the public address, the number of
-/// pairings waiting and the terminals that keep programs running. One shared instance; it follows the event bus and every open page redraws on
-/// <see cref="Changed"/>.
+/// What the header, the navigation and the Home tiles show: the pause switch, the tunnel, the public address, the requests that wait for
+/// the owner (commands and pairings, which the approvals bell lists on every page) and the terminals that keep programs running. One shared
+/// instance; it follows the event bus and every open page redraws on <see cref="Changed"/>.
 /// </summary>
 public sealed class ShellStatus : IDisposable
 {
@@ -33,8 +33,9 @@ public sealed class ShellStatus : IDisposable
     private readonly IEventBus _events;
     private readonly List<IDisposable> _subscriptions = [];
     private volatile bool _paused;
-    private int _pendingApprovals;
-    private int _pendingCommands;
+    private volatile IReadOnlyList<Approval> _waitingPairings = [];
+    private volatile IReadOnlyList<CommandRun> _waitingCommands = [];
+    private volatile bool _loaded;
     private volatile IReadOnlyList<TerminalInfo> _terminalList = [];
 
     public ShellStatus(
@@ -76,10 +77,19 @@ public sealed class ShellStatus : IDisposable
 
     public bool Paused => _paused;
 
-    public int PendingApprovals => Volatile.Read(ref _pendingApprovals);
+    public int PendingApprovals => _waitingPairings.Count;
 
     /// <summary>Commands Claude asked for that wait for the owner's decision.</summary>
-    public int PendingCommands => Volatile.Read(ref _pendingCommands);
+    public int PendingCommands => _waitingCommands.Count;
+
+    /// <summary>App pairings that wait for the owner, as last read (expired ones were left out at that moment).</summary>
+    public IReadOnlyList<Approval> WaitingPairings => _waitingPairings;
+
+    /// <summary>Command runs that wait for the owner's approval, as last read.</summary>
+    public IReadOnlyList<CommandRun> WaitingCommands => _waitingCommands;
+
+    /// <summary>True once the waiting requests were read at least once, so an empty list means nothing waits rather than not read yet.</summary>
+    public bool Loaded => _loaded;
 
     /// <summary>How many tool calls and commands are in flight right now.</summary>
     public int ActiveNow => _activity.Count;
@@ -104,16 +114,18 @@ public sealed class ShellStatus : IDisposable
 
     public string? PublicUrl => _publicUrl.Current;
 
-    /// <summary>Re-reads the pause switch and the pending count, then raises <see cref="Changed"/>.</summary>
+    /// <summary>Re-reads the pause switch, the waiting requests and the terminals, then raises <see cref="Changed"/>.</summary>
     public async Task RefreshAsync(CancellationToken ct)
     {
         try
         {
             _paused = await ReadPausedAsync(ct).ConfigureAwait(false);
             var pending = await _approvals.ListPendingAsync(_time.GetUtcNow(), ct).ConfigureAwait(false);
-            Volatile.Write(ref _pendingApprovals, pending.Count);
             var waiting = await _commands.ListPendingAsync(ct).ConfigureAwait(false);
-            Volatile.Write(ref _pendingCommands, waiting.Count);
+            // Both lists are swapped together, after both reads, so a reader never sees one fresh and one stale.
+            _waitingPairings = pending;
+            _waitingCommands = waiting;
+            _loaded = true;
             if (_terminals is not null)
             {
                 _terminalList = await _terminals.ListAsync(new TerminalQuery(), ct).ConfigureAwait(false);
