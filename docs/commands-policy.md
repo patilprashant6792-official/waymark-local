@@ -106,7 +106,7 @@ A dev server, `dotnet watch`, `npm run dev` or `python -m app` does not end, so 
 | `Waymark:Commands:TerminalLogMaxMegabytes` | 20 | size at which a terminal's log rotates |
 | `Waymark:Commands:TerminalLogFiles` | 3 | log files kept per terminal run, the current one included |
 | `Waymark:Commands:TerminalApprovalDays` | 7 | how long the approval of an unchanged terminal command is reused; `0` means never: every start asks |
-| `Waymark:Commands:KeepRawOutput` | false | keep the stored output of finished one-time runs exactly as printed; by default recognisable secrets are hidden in it |
+| `Waymark:Commands:KeepRawOutput` | false | keep the stored output of finished runs (one-time runs and terminal logs) exactly as printed; by default recognisable secrets are hidden in it when the run ends |
 | `Waymark:DataDirectory` | `%LOCALAPPDATA%\Waymark` | holds the database and the `runs` folder |
 
 ## Audit

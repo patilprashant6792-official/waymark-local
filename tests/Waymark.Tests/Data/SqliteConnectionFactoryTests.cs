@@ -29,6 +29,15 @@ public sealed class SqliteConnectionFactoryTests
     }
 
     [Fact]
+    public async Task OldBytesOfChangedRowsAreZeroedOnEveryConnection()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+
+        // 2 = FAST: zeroed inside the page, without extra disk I/O.
+        Assert.Equal(2, await db.ScalarLongAsync("PRAGMA secure_delete;", _ct));
+    }
+
+    [Fact]
     public async Task AConfiguredBusyTimeoutIsApplied()
     {
         using var directory = new TempDirectory();

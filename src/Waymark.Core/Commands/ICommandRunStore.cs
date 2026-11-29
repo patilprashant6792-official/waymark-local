@@ -48,4 +48,13 @@ public interface ICommandRunStore
     /// card shows the owner exactly what will run. Returns how many changed.
     /// </summary>
     Task<int> HideSecretsInFinishedAsync(CancellationToken ct);
+
+    /// <summary>The stored log paths of terminal runs that have ended, all of them or those that ended at or after <paramref name="endedSince"/>.</summary>
+    Task<IReadOnlyList<string>> ListEndedTerminalLogsAsync(DateTimeOffset? endedSince, CancellationToken ct);
+
+    /// <summary>
+    /// Writes the database's journal into the database and empties it, so the older version of a row (a command before its secrets were hidden)
+    /// does not stay on disk in the journal. False when other connections kept it busy; nothing is lost, the next call tries again.
+    /// </summary>
+    Task<bool> EmptyJournalAsync(CancellationToken ct);
 }

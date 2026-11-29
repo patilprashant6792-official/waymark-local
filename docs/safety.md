@@ -79,11 +79,12 @@ Every tool call has details with what the AI sent and what it received. They ope
 | A command that waits for approval or runs | `command_runs` | kept whole until it ends: the approval card shows the owner exactly what will run |
 | The command history (command line, original script) | `command_runs` | hidden once the run ends; older history is cleaned at start-up |
 | Stored output of a one-time run | `runs/run-{id}.log` | hidden (`Waymark:Commands:KeepRawOutput=true` keeps it raw) |
-| A terminal's output | `runs/run-{id}.log` and rotated files | kept as printed (it streams to disk as it arrives) |
+| A terminal's output | `runs/run-{id}.log` and rotated files | exact while the program runs (it streams to disk and the Console shows it); hidden once the run ends, every line keeping its number. Older logs are cleaned at start-up. `KeepRawOutput=true` keeps it raw |
 | A terminal's command line | `terminals` | hidden |
 | A terminal's launch and approval (needed to start the same command again) | `terminals` | encrypted with the Data Protection keys, like the ngrok token |
 | Live page | memory only | hidden |
 | Audit rows and saved tool inputs and outputs | `audit`, `audit_payloads` | hidden |
+| Older versions of changed rows | the database file and its journal (`waymark.db-wal`) | the old bytes are zeroed in place (`secure_delete=FAST`); the journal is emptied at start-up and every 6 hours |
 
 Hiding is by shape, as everywhere: `TOKEN=`, `PASSWORD=`, `API_KEY=` lines (bare or prefixed), `Authorization: Bearer|Basic`, `--password value`, Waymark's own `sma_`/`smr_`/`smk_` values, keys and tokens with a known shape. A value that only names its source (`${DB_PASSWORD}`, `$TOKEN`, `<your-token>`) is left readable.
 
@@ -92,6 +93,6 @@ Hiding is by shape, as everywhere: `TOKEN=`, `PASSWORD=`, `API_KEY=` lines (bare
 - **No sandbox.** Code that runs (a test, the app, a script) can read your keys and use the network. The only protection is that it asks first.
 - **Shape-based.** A secret in an unusual form is not recognised, and a recognised-looking value that is not a secret is hidden.
 - **The safety line is advice** to the model, not enforcement.
-- **A terminal's output on disk is kept as printed** for `RetentionDays` (30), because it is written as it arrives and read back by line number. Everything shown to Claude from it is scrubbed. The stored output of one-time runs, the command history, the live log and the audit trail have recognisable secrets hidden (see the table above).
+- **A running terminal's output is on disk exactly as printed** until the run ends, when recognisable secrets are hidden in it. A crash leaves it as printed until the next start. Everything shown to Claude from it is scrubbed. Free space the file system reuses (an old copy of a rewritten file) is outside what Waymark can clear.
 - **Build is automatic** by default. It runs MSBuild, analyzers and generators from your project files, which are fingerprinted; the source of a project-referenced analyzer is not.
 - **Deleting the chat does not take anything back.** Rotate a secret that reached it.

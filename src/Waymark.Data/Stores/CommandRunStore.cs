@@ -195,6 +195,35 @@ public sealed class CommandRunStore(ISqliteConnectionFactory connections, IWrite
         return changed;
     }
 
+    public async Task<IReadOnlyList<string>> ListEndedTerminalLogsAsync(DateTimeOffset? endedSince, CancellationToken ct)
+    {
+        await using var connection = await connections.OpenAsync(ct);
+        var paths = await connection.QueryAsync<string?>(new CommandDefinition(
+            "SELECT output_path FROM command_runs WHERE terminal_id IS NOT NULL AND status NOT IN (" + ActiveStatuses + ") " +
+            "AND output_path IS NOT NULL AND ended_utc IS NOT NULL AND (@since IS NULL OR ended_utc >= @since) ORDER BY id",
+            new { since = endedSince is { } value ? Timestamp.Format(value) : null },
+            cancellationToken: ct));
+        return paths.Where(path => !string.IsNullOrEmpty(path)).Select(path => path!).ToList();
+    }
+
+    public async Task<bool> EmptyJournalAsync(CancellationToken ct)
+    {
+        // Outside the write queue: a checkpoint cannot run inside a transaction. It waits (busy_timeout) for writers and readers, and reports busy
+        // instead of failing when they do not finish in time; the next pass tries again.
+        await using var connection = await connections.OpenAsync(ct);
+        var result = await connection.QuerySingleAsync<CheckpointRow>(new CommandDefinition("PRAGMA wal_checkpoint(TRUNCATE);", cancellationToken: ct));
+        return result.Busy == 0;
+    }
+
+    private sealed class CheckpointRow
+    {
+        public long Busy { get; init; }
+
+        public long Log { get; init; }
+
+        public long Checkpointed { get; init; }
+    }
+
     public Task<IReadOnlyList<string>> DeleteEndedBeforeAsync(DateTimeOffset cutoff, CancellationToken ct) =>
         writes.ExecuteAsync<IReadOnlyList<string>>(async (connection, tx, k) =>
         {

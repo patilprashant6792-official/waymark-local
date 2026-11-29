@@ -174,6 +174,7 @@ public sealed class StoredCommandDataTests
         Assert.DoesNotContain(value, await db.ScalarTextAsync($"SELECT command_line FROM terminals WHERE id = {terminal.Id}", _ct));
         Assert.DoesNotContain("dp1:", await db.ScalarTextAsync($"SELECT launch_json FROM terminals WHERE id = {terminal.Id}", _ct));
     }
+
     [Fact]
     public async Task AnOlderPlainApprovalIsStillReadAndAnUnreadableOneCountsAsMissing()
     {
@@ -189,6 +190,50 @@ public sealed class StoredCommandDataTests
         await protectedStore.UpdateAsync(terminal.Id, new TerminalUpdate { Approval = approval }, _ct);
         var lostKeys = new TerminalStore(db.Connections, db.Writes, new BrokenProtector());
         Assert.Null((await lostKeys.GetAsync(terminal.Id, _ct))!.Approval);
+    }
+
+    // ---- stored logs of terminal runs, and the database journal ----
+
+    [Fact]
+    public async Task OnlyTheLogsOfEndedTerminalRunsAreListedForCleaning()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var store = new CommandRunStore(db.Connections, db.Writes);
+        var terminal = await new TerminalStore(db.Connections, db.Writes).CreateAsync(new NewTerminal(null, "system", "web", "/tmp", Now), _ct);
+        var recent = await EndedAsync(store, NewRun("a", CommandRunStatus.Succeeded) with { TerminalId = terminal.Id }, Now, "/runs/run-a.log");
+        await EndedAsync(store, NewRun("b", CommandRunStatus.Failed) with { TerminalId = terminal.Id }, Now.AddDays(-2), "/runs/run-b.log");
+        await EndedAsync(store, NewRun("c", CommandRunStatus.Succeeded), Now, "/runs/run-c.log");
+        var running = await store.CreateAsync(NewRun("d", CommandRunStatus.Running) with { TerminalId = terminal.Id }, _ct);
+        await store.UpdateAsync(running.Id, new CommandRunUpdate { OutputPath = "/runs/run-d.log" }, _ct);
+
+        Assert.Equal(["/runs/run-a.log", "/runs/run-b.log"], await store.ListEndedTerminalLogsAsync(null, _ct));
+        Assert.Equal(["/runs/run-a.log"], await store.ListEndedTerminalLogsAsync(Now.AddDays(-1), _ct));
+        Assert.NotNull(recent);
+    }
+
+    [Fact]
+    public async Task EmptyingTheJournalLeavesNoOlderRowVersionInIt()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var store = new CommandRunStore(db.Connections, db.Writes);
+        var value = Hidden('9');
+        var run = await store.CreateAsync(NewRun("run --token " + value, CommandRunStatus.Succeeded), _ct);
+        await store.UpdateAsync(run.Id, new CommandRunUpdate { EndedUtc = Now }, _ct);
+        await store.HideSecretsInFinishedAsync(_ct);
+        var journal = db.Options.DatabasePath + "-wal";
+        Assert.True(new FileInfo(journal).Length > 0);
+
+        Assert.True(await store.EmptyJournalAsync(_ct));
+
+        Assert.Equal(0, new FileInfo(journal).Length);
+        Assert.DoesNotContain(value, Encoding.Latin1.GetString(await File.ReadAllBytesAsync(db.Options.DatabasePath, _ct)));
+    }
+
+    private async Task<CommandRun> EndedAsync(CommandRunStore store, NewCommandRun run, DateTimeOffset ended, string outputPath)
+    {
+        var created = await store.CreateAsync(run, _ct);
+        await store.UpdateAsync(created.Id, new CommandRunUpdate { EndedUtc = ended, OutputPath = outputPath }, _ct);
+        return created;
     }
 
     private static NewCommandRun NewRun(string commandLine, CommandRunStatus status) =>
