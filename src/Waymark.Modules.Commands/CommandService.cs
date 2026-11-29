@@ -54,16 +54,16 @@ public sealed class CommandService(
         var name = action?.Trim().ToLowerInvariant() ?? string.Empty;
         if (PythonRecipes.Handles(name))
         {
-            return RecipeAsync(workspace, purpose, waitSeconds, optionsJson, (context, token) => python.PlanAsync(name, context, token), ct);
+            return RecipeAsync(CommandToolNames.Project, workspace, purpose, waitSeconds, optionsJson, (context, token) => python.PlanAsync(name, context, token), ct);
         }
 
         return NodeRecipes.Handles(name)
-            ? RecipeAsync(workspace, purpose, waitSeconds, optionsJson, (context, token) => node.PlanAsync(name, context, token), ct)
-            : RecipeAsync(workspace, purpose, waitSeconds, optionsJson, (context, _) => Task.FromResult(DotnetRecipes.Plan(name, context)), ct);
+            ? RecipeAsync(CommandToolNames.Project, workspace, purpose, waitSeconds, optionsJson, (context, token) => node.PlanAsync(name, context, token), ct)
+            : RecipeAsync(CommandToolNames.Project, workspace, purpose, waitSeconds, optionsJson, (context, _) => Task.FromResult(DotnetRecipes.Plan(name, context)), ct);
     }
 
     public Task<string> GitAsync(string workspace, string action, string purpose, string? optionsJson, int? waitSeconds, CancellationToken ct) =>
-        RecipeAsync(workspace, purpose, waitSeconds, optionsJson, (context, _) => Task.FromResult(GitRecipes.Plan(action, context)), ct);
+        RecipeAsync(CommandToolNames.Git, workspace, purpose, waitSeconds, optionsJson, (context, _) => Task.FromResult(GitRecipes.Plan(action, context)), ct);
 
     public async Task<string> ProcAsync(string workspace, string action, string purpose, string? optionsJson, int? waitSeconds, CancellationToken ct)
     {
@@ -80,7 +80,7 @@ public sealed class CommandService(
             }
         }
 
-        return await RecipeAsync(workspace, purpose, waitSeconds, optionsJson, (context, token) => proc.PlanAsync(action ?? string.Empty, context, token), ct).ConfigureAwait(false);
+        return await RecipeAsync(CommandToolNames.Proc, workspace, purpose, waitSeconds, optionsJson, (context, token) => proc.PlanAsync(action ?? string.Empty, context, token), ct).ConfigureAwait(false);
     }
 
     public async Task<string> ShellAsync(
@@ -143,7 +143,8 @@ public sealed class CommandService(
                 null,
                 shell,
                 text,
-                keepsRunning ? RiskHints.ScanForTerminal(text) : RiskHints.Scan(text));
+                keepsRunning ? RiskHints.ScanForTerminal(text) : RiskHints.Scan(text),
+                ToolName: CommandToolNames.Shell);
             if (!keepsRunning)
             {
                 return await SubmitAndReportAsync(submission, workspace?.Path, waitSeconds, ct).ConfigureAwait(false);
@@ -561,7 +562,8 @@ public sealed class CommandService(
             plan,
             null,
             null,
-            []);
+            [],
+            ToolName: CommandToolNames.Terminal);
         return await SubmitAndReportAsync(submission, workspace?.Path, waitSeconds, ct).ConfigureAwait(false);
     }
 
@@ -606,7 +608,8 @@ public sealed class CommandService(
                 null,
                 shell,
                 script,
-                RiskHints.ScanForTerminal(script));
+                RiskHints.ScanForTerminal(script),
+                ToolName: CommandToolNames.Terminal);
             return await StartTerminalAsync(shellSubmission, settings, terminal.Name, spec.ReadyPatterns, spec.AppDownPatterns, spec.AppUpPatterns, null, isShell: true, workspace?.Path, waitSeconds, ct).ConfigureAwait(false);
         }
 
@@ -639,11 +642,13 @@ public sealed class CommandService(
             plan,
             null,
             null,
-            []);
+            [],
+            ToolName: CommandToolNames.Terminal);
         return await StartTerminalAsync(submission, settings, terminal.Name, spec.ReadyPatterns, spec.AppDownPatterns, spec.AppUpPatterns, prepare, isShell: false, workspace.Path, waitSeconds, ct).ConfigureAwait(false);
     }
 
     private async Task<string> RecipeAsync(
+        string toolName,
         string workspaceName,
         string purpose,
         int? waitSeconds,
@@ -671,7 +676,8 @@ public sealed class CommandService(
                 built,
                 null,
                 null,
-                []);
+                [],
+                ToolName: toolName);
             if (built.Lifetime == PlanLifetime.Terminal)
             {
                 var settings = built.Terminal ?? new TerminalSettings(null, null, null, TerminalSettings.DefaultReadyTimeoutSeconds, false, null);

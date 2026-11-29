@@ -106,7 +106,8 @@ internal sealed partial class PathGuard(IWorkspaceStore workspaces, FileAccessPo
     }
 
     // Every existing folder or file on the way is checked: a link may stay inside the workspace, never leave it,
-    // and where it ends up is judged by the same policy.
+    // and where it ends up is judged by the same policy. A dangling link (its target does not exist yet) is checked too: writing through it
+    // would create its target, so one that points outside would let a write land outside the workspace.
     private void EnsureNoLinkEscape(string root, string relative, WorkspaceAccessRules rules)
     {
         var current = root;
@@ -114,13 +115,14 @@ internal sealed partial class PathGuard(IWorkspaceStore workspaces, FileAccessPo
         {
             current = Path.Combine(current, segment);
             FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
-            if (!info.Exists)
-            {
-                return;
-            }
-
             if (info.LinkTarget is null)
             {
+                if (!info.Exists)
+                {
+                    // Nothing exists here, so nothing below it does either.
+                    return;
+                }
+
                 continue;
             }
 

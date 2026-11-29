@@ -50,6 +50,17 @@ Building, testing and many git commands load files that can run code: MSBuild pr
 
 `ICommandRuns.DecideAsync` is called only by the admin UI, which listens on localhost. No MCP tool can approve, deny or change a gate, and the tunnel serves only OAuth and MCP. The owner may edit a shell script before approving; the edited text is what runs and is stored (`original_command` keeps what Claude asked for). A request nobody decides is denied after `ApprovalMinutes`.
 
+## Checked again before anything starts
+
+The gate is read when Claude asks, but a run can wait minutes for the owner or for its turn. So `RunAdmission` (`Waymark.Modules.Commands/Policy`) checks the owner's settings as they are **now**, in this order: Waymark paused, the tool Claude used switched off (the Read-only profile switches off every command tool), the workspace switched off or removed, the operation's gate.
+
+- **Right before start.** Once a run holds its turn and a run slot, and before the build-file check and the process start. Refused: it ends as Denied, "Not started: … Nothing ran." Gate now Ask and the owner has not approved this run (an Auto run whose gate changed while it was queued): it gives its turn back and waits on an approval card again, then is checked once more.
+- **When the owner approves.** Approving a card for something since paused or switched off becomes a denial, and no terminal approval is remembered for it.
+- **When a setting changes.** Changing a gate, pausing, a tool switch or profile, or switching a workspace off ends at once every run that waits for approval or for its turn and is no longer allowed, so its card disappears.
+- **Programs that already run keep running.** Pause and the switches never kill a process; stop them in the header or the Console.
+
+Tests: `tests/Waymark.Tests/Commands/CommandAdmissionTests.cs`.
+
 Before a script, the card shows plain-language hints (`RiskHints`): deletes files recursively, downloads from the internet, runs downloaded or encoded code, changes the registry or services, runs as administrator, formats a disk, forces a git push or discards changes, touches keys or tokens, ends programs, connects to another computer, touches system folders. They help reading; they do not filter. A script that matches nothing is still shown in full.
 
 ## How a typed command is started
@@ -72,7 +83,7 @@ A dev server, `dotnet watch`, `npm run dev` or `python -m app` does not end, so 
 - **Ready.** First a known line (`Now listening on`, Vite's `Local:`, uvicorn's `Uvicorn running on` and others), then a port the program's process tree listens on, and for a shell script, a few quiet seconds. The tool call returns when ready, with the address and the last lines.
 - **Health.** While it runs: app down and back up (for watchers), new error lines, and a line that looks like a prompt. Claude sees changes as a 🖥 line after its next tool call, and in the workspace guide's Terminals block.
 - **Input.** Standard input stays open (pipes, no pseudo-terminal). `terminal.input` (typing into a typed command) is Auto by default; `terminal.shell_input` (typing into a shell script, which can be any command) is capped at Ask, and each line waits on an approval card. Every line typed is shown in amber in the Console and kept in Audit.
-- **Rerun.** The same command starts again in the same terminal. An approval of an unchanged typed command is reused for `TerminalApprovalDays` when the project files are unchanged; shell scripts always ask. **Forget the terminal approvals** on a workspace's Commands page clears them (`terminal.approvals_forget`).
+- **Rerun.** The same command starts again in the same terminal. An approval of an unchanged typed command is reused for `TerminalApprovalDays` (0: never) when the project files are unchanged; shell scripts always ask. **Forget the terminal approvals** on a workspace's Commands page clears them (`terminal.approvals_forget`). The launch and the approval are stored encrypted (they keep the exact command), and the command line shown for a terminal has recognisable secrets hidden.
 - **Stop.** Ctrl+C (SIGINT), then terminate, then kill the tree; on Windows the Job Object ends the tree. Claude stops with `cmd_terminal stop` or `cmd_stop`; the owner stops from the header, the Console, the workspace card or its Terminals page. The run records who stopped it (`stopped_by`).
 - **Waymark restarts.** On shutdown every terminal is stopped gracefully. On start, programs left from a crash are found by process id and start time and ended; their terminals show "Ended: Waymark restarted". Switching a workspace off or removing it stops its terminals.
 - **Limits.** At most `MaxLiveTerminals` programs at once. The log streams to `run-{id}.log` and rotates at `TerminalLogMaxMegabytes`, keeping `TerminalLogFiles` files. Terminals unused for 30 days are removed by maintenance.
@@ -94,7 +105,8 @@ A dev server, `dotnet watch`, `npm run dev` or `python -m app` does not end, so 
 | `Waymark:Commands:TerminalStartLockSeconds` | 180 | the longest a starting terminal program holds the workspace's turn and a run slot |
 | `Waymark:Commands:TerminalLogMaxMegabytes` | 20 | size at which a terminal's log rotates |
 | `Waymark:Commands:TerminalLogFiles` | 3 | log files kept per terminal run, the current one included |
-| `Waymark:Commands:TerminalApprovalDays` | 7 | how long the approval of an unchanged terminal command is reused |
+| `Waymark:Commands:TerminalApprovalDays` | 7 | how long the approval of an unchanged terminal command is reused; `0` means never: every start asks |
+| `Waymark:Commands:KeepRawOutput` | false | keep the stored output of finished one-time runs exactly as printed; by default recognisable secrets are hidden in it |
 | `Waymark:DataDirectory` | `%LOCALAPPDATA%\Waymark` | holds the database and the `runs` folder |
 
 ## Audit

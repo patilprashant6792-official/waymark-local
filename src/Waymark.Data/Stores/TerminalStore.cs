@@ -1,11 +1,16 @@
 using System.Text.Json;
 using Dapper;
 using Waymark.Core.Commands;
+using Waymark.Core.Security;
 using Waymark.Data.Sqlite;
 
 namespace Waymark.Data.Stores;
 
-public sealed class TerminalStore(ISqliteConnectionFactory connections, IWriteQueue writes) : ITerminalStore
+/// <summary>
+/// Terminals in SQLite. With a <paramref name="protector"/> (Waymark always gives one) the stored launch and approval are encrypted, because
+/// they keep the exact command, which can hold a secret; tests may leave it out and store plain JSON.
+/// </summary>
+public sealed class TerminalStore(ISqliteConnectionFactory connections, IWriteQueue writes, IFieldProtector? protector = null) : ITerminalStore
 {
     private const string Columns =
         "id, workspace_id, workspace_name, name, folder, state, current_run_id, last_run_id, operation, command_line, urls_json, ports_json, pid, " +
@@ -81,6 +86,12 @@ public sealed class TerminalStore(ISqliteConnectionFactory connections, IWriteQu
     public Task<bool> UpdateAsync(long id, TerminalUpdate update, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(update);
+
+        // The command line is what the admin UI and the guides show: secrets in it are hidden. The launch and the approval are what starts the
+        // command again, so they keep it exactly, encrypted.
+        var commandLine = update.CommandLine is null ? null : SensitiveDataScanner.Redact(update.CommandLine).Text;
+        var approval = update.Approval is null ? null : Protect(JsonSerializer.Serialize(update.Approval, Json));
+        var launch = update.Launch is null ? null : Protect(JsonSerializer.Serialize(update.Launch, Json));
         var runColumns = string.Join(", ", RunColumns.Select(column =>
             $"{column} = CASE WHEN @startRun = 1 THEN @{Parameter(column)} ELSE COALESCE(@{Parameter(column)}, {column}) END"));
         return writes.ExecuteAsync<bool>(async (connection, tx, k) =>
@@ -107,7 +118,7 @@ public sealed class TerminalStore(ISqliteConnectionFactory connections, IWriteQu
                     currentRunId = update.CurrentRunId,
                     lastRunId = update.LastRunId,
                     operation = update.Operation,
-                    commandLine = update.CommandLine,
+                    commandLine,
                     folder = update.Folder,
                     urls = update.Urls is null ? null : JsonSerializer.Serialize(update.Urls, Json),
                     ports = update.Ports is null ? null : JsonSerializer.Serialize(update.Ports, Json),
@@ -122,8 +133,8 @@ public sealed class TerminalStore(ISqliteConnectionFactory connections, IWriteQu
                     endedUtc = Timestamp.FormatNullable(update.EndedUtc),
                     startedUtc = Timestamp.FormatNullable(update.StartedUtc),
                     lastOutputUtc = Timestamp.FormatNullable(update.LastOutputUtc),
-                    approval = update.Approval is null ? null : JsonSerializer.Serialize(update.Approval, Json),
-                    launch = update.Launch is null ? null : JsonSerializer.Serialize(update.Launch, Json),
+                    approval,
+                    launch,
                     now = Timestamp.Format(DateTimeOffset.UtcNow),
                 },
                 tx,
@@ -155,13 +166,59 @@ public sealed class TerminalStore(ISqliteConnectionFactory connections, IWriteQu
                 cancellationToken: k)),
             ct);
 
+    public async Task<int> ProtectStoredAsync(CancellationToken ct)
+    {
+        List<StoredRow> rows;
+        await using (var connection = await connections.OpenAsync(ct))
+        {
+            rows = (await connection.QueryAsync<StoredRow>(new CommandDefinition(
+                "SELECT id, command_line, approved_json, launch_json FROM terminals",
+                cancellationToken: ct))).ToList();
+        }
+
+        // Encrypted here, before the write queue's transaction: the first use of the key ring may itself write a new key.
+        var changes = new List<(StoredRow Old, string? Line, string? Approval, string? Launch)>();
+        foreach (var row in rows)
+        {
+            var line = row.CommandLine is null ? null : SensitiveDataScanner.Redact(row.CommandLine).Text;
+            var approval = row.ApprovedJson is null || row.ApprovedJson.StartsWith(ProtectedPrefix, StringComparison.Ordinal) ? row.ApprovedJson : Protect(row.ApprovedJson);
+            var launch = row.LaunchJson is null || row.LaunchJson.StartsWith(ProtectedPrefix, StringComparison.Ordinal) ? row.LaunchJson : Protect(row.LaunchJson);
+            if (line != row.CommandLine || approval != row.ApprovedJson || launch != row.LaunchJson)
+            {
+                changes.Add((row, line, approval, launch));
+            }
+        }
+
+        if (changes.Count == 0)
+        {
+            return 0;
+        }
+
+        // Each row is written only if it is still as it was read: a terminal that started meanwhile already stored its new values.
+        return await writes.ExecuteAsync<int>(async (connection, tx, k) =>
+        {
+            var changed = 0;
+            foreach (var (old, line, approval, launch) in changes)
+            {
+                changed += await connection.ExecuteAsync(new CommandDefinition(
+                    "UPDATE terminals SET command_line = @line, approved_json = @approval, launch_json = @launch " +
+                    "WHERE id = @id AND command_line IS @oldLine AND approved_json IS @oldApproval AND launch_json IS @oldLaunch",
+                    new { id = old.Id, line, approval, launch, oldLine = old.CommandLine, oldApproval = old.ApprovedJson, oldLaunch = old.LaunchJson },
+                    tx,
+                    cancellationToken: k));
+            }
+
+            return changed;
+        }, ct);
+    }
+
     private static string Parameter(string column)
     {
         var parts = column.Split('_');
         return parts[0] + string.Concat(parts.Skip(1).Select(p => char.ToUpperInvariant(p[0]) + p[1..]));
     }
 
-    private static Terminal ToTerminal(Row row) =>
+    private Terminal ToTerminal(Row row) =>
         new(
             row.Id,
             row.WorkspaceId,
@@ -186,14 +243,36 @@ public sealed class TerminalStore(ISqliteConnectionFactory connections, IWriteQu
             Timestamp.ParseNullable(row.ReadyUtc),
             Timestamp.ParseNullable(row.EndedUtc),
             Timestamp.ParseNullable(row.LastOutputUtc),
-            row.ApprovedJson is null ? null : Read<TerminalApproval>(row.ApprovedJson),
-            row.LaunchJson is null ? null : Read<TerminalLaunchSpec>(row.LaunchJson),
+            row.ApprovedJson is null ? null : Read<TerminalApproval>(Open(row.ApprovedJson)),
+            row.LaunchJson is null ? null : Read<TerminalLaunchSpec>(Open(row.LaunchJson)),
             Timestamp.Parse(row.CreatedUtc),
             Timestamp.Parse(row.UpdatedUtc));
 
-    private static T? Read<T>(string json)
+    // A launch or an approval stored encrypted carries this prefix; an older row without it is plain JSON and is read as it is.
+    private const string ProtectedPrefix = "dp1:";
+
+    // Encrypted outside the write queue's transaction by the callers: the first use of the key ring may itself write a new key.
+    private string Protect(string json) => protector is null ? json : ProtectedPrefix + protector.Protect(json);
+
+    // Null when the value is encrypted and cannot be opened (no key ring, or it changed): the terminal then has no launch or approval to reuse.
+    private string? Open(string stored)
+    {
+        if (!stored.StartsWith(ProtectedPrefix, StringComparison.Ordinal))
+        {
+            return stored;
+        }
+
+        return protector?.Unprotect(stored[ProtectedPrefix.Length..]);
+    }
+
+    private static T? Read<T>(string? json)
         where T : class
     {
+        if (json is null)
+        {
+            return null;
+        }
+
         try
         {
             return JsonSerializer.Deserialize<T>(json, Json);
@@ -259,5 +338,16 @@ public sealed class TerminalStore(ISqliteConnectionFactory connections, IWriteQu
         public string CreatedUtc { get; set; } = string.Empty;
 
         public string UpdatedUtc { get; set; } = string.Empty;
+    }
+
+    private sealed class StoredRow
+    {
+        public long Id { get; set; }
+
+        public string? CommandLine { get; set; }
+
+        public string? ApprovedJson { get; set; }
+
+        public string? LaunchJson { get; set; }
     }
 }

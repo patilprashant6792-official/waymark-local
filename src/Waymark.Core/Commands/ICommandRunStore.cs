@@ -41,4 +41,11 @@ public interface ICommandRunStore
     /// Active runs and the runs of terminals stay.
     /// </summary>
     Task<IReadOnlyList<CommandRun>> DeleteFinishedInAsync(long? workspaceId, CancellationToken ct);
+
+    /// <summary>
+    /// At start-up: hides recognisable secrets in the stored command line and original script of every finished run, so history written
+    /// before runs were cleaned as they end (or by a run that never reached its end) is cleaned too. Active runs are left alone: an approval
+    /// card shows the owner exactly what will run. Returns how many changed.
+    /// </summary>
+    Task<int> HideSecretsInFinishedAsync(CancellationToken ct);
 }

@@ -30,6 +30,7 @@ public sealed class ShellStatus : IDisposable
     private readonly ICommandRuns _commands;
     private readonly ITerminals? _terminals;
     private readonly LiveActivity _activity;
+    private readonly IEventBus _events;
     private readonly List<IDisposable> _subscriptions = [];
     private volatile bool _paused;
     private int _pendingApprovals;
@@ -59,6 +60,7 @@ public sealed class ShellStatus : IDisposable
         _commands = commands;
         _terminals = terminals;
         _activity = activity;
+        _events = events;
         _activity.Changed += RaiseChanged;
 
         _subscriptions.Add(events.Subscribe<ApprovalRequested>(_ => OnEventAsync()));
@@ -133,6 +135,9 @@ public sealed class ShellStatus : IDisposable
             ct).ConfigureAwait(false);
         _paused = paused;
         RaiseChanged();
+
+        // Pausing ends the commands that wait for approval or for their turn; programs already running keep running until the owner stops them.
+        await _events.PublishAsync(new ToolAccessChanged(paused ? "Waymark was paused" : "Waymark was resumed")).ConfigureAwait(false);
     }
 
     public void Dispose()
