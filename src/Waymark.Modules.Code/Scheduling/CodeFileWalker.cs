@@ -8,7 +8,8 @@ internal sealed record DiskFile(string RelativePath, string AbsolutePath, long S
 /// <summary>
 /// Lists the source files (of every indexed language) of a workspace that tools are allowed to read. Folders and files the access policy refuses
 /// (build output, version control, secrets) and linked folders and files are left out, so the index never holds
-/// anything a tool could not open.
+/// anything a tool could not open. The rules passed in are the workspace's UnblockFolder rules only (<see cref="WorkspaceAccessRules.UnblocksOnly"/>):
+/// a built-in folder the owner unblocked is walked, while the owner's block rules are applied when a tool opens a file, as before.
 /// </summary>
 internal static class CodeFileWalker
 {
@@ -21,12 +22,13 @@ internal static class CodeFileWalker
     };
 
     public static (List<DiskFile> Files, bool Truncated) Enumerate(string root, FileAccessPolicy policy, int maxFiles, LanguageIndexers languages, CancellationToken ct) =>
-        Enumerate(root, null, policy, maxFiles, languages, ct);
+        Enumerate(root, null, policy, WorkspaceAccessRules.Empty, maxFiles, languages, ct);
 
     /// <summary>Like the overload above, but from one folder of the workspace only (a workspace-relative path with '/'); null or empty means the whole workspace.</summary>
-    public static (List<DiskFile> Files, bool Truncated) Enumerate(string root, string? startFolder, FileAccessPolicy policy, int maxFiles, LanguageIndexers languages, CancellationToken ct)
+    public static (List<DiskFile> Files, bool Truncated) Enumerate(string root, string? startFolder, FileAccessPolicy policy, WorkspaceAccessRules rules, int maxFiles, LanguageIndexers languages, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(languages);
         var files = new List<DiskFile>();
         var pending = new Stack<DirectoryInfo>();
@@ -34,7 +36,7 @@ internal static class CodeFileWalker
         {
             pending.Push(new DirectoryInfo(root));
         }
-        else if (IsTraversableFolder(startFolder, policy))
+        else if (IsTraversableFolder(startFolder, policy, rules))
         {
             // A folder that is gone, or is a link, has no files: the caller then removes whatever the index still holds below it.
             var start = new DirectoryInfo(Path.Combine(root, startFolder.Replace('/', Path.DirectorySeparatorChar)));
@@ -56,7 +58,7 @@ internal static class CodeFileWalker
                 }
 
                 var relative = ToRelative(root, file.FullName);
-                if (!IsIndexable(relative, policy))
+                if (!IsIndexable(relative, policy, rules))
                 {
                     continue;
                 }
@@ -71,7 +73,7 @@ internal static class CodeFileWalker
 
             foreach (var child in directory.EnumerateDirectories("*", EntryOptions))
             {
-                if (IsTraversableFolder(ToRelative(root, child.FullName), policy))
+                if (IsTraversableFolder(ToRelative(root, child.FullName), policy, rules))
                 {
                     pending.Push(child);
                 }
@@ -82,10 +84,14 @@ internal static class CodeFileWalker
     }
 
     /// <summary>The same rules the path guard applies to a file path: policy plus no ':' and no 8.3 short name marker.</summary>
-    public static bool IsIndexable(string relativePath, FileAccessPolicy policy)
+    public static bool IsIndexable(string relativePath, FileAccessPolicy policy) => IsIndexable(relativePath, policy, WorkspaceAccessRules.Empty);
+
+    /// <summary>Like the overload above, with the workspace's UnblockFolder rules.</summary>
+    public static bool IsIndexable(string relativePath, FileAccessPolicy policy, WorkspaceAccessRules rules)
     {
         ArgumentNullException.ThrowIfNull(policy);
-        return !relativePath.Contains(':') && !HasShortNameMarker(relativePath) && policy.Evaluate(relativePath) is null && !IsGeneratedOutput(relativePath);
+        ArgumentNullException.ThrowIfNull(rules);
+        return !relativePath.Contains(':') && !HasShortNameMarker(relativePath) && policy.Evaluate(relativePath, rules) is null && !IsGeneratedOutput(relativePath);
     }
 
     /// <summary>
@@ -124,10 +130,14 @@ internal static class CodeFileWalker
     /// Whether a folder may be entered. A folder name such as 'Waymark.Core' looks like a file with an unknown extension to
     /// the policy, so a child name is judged instead of the folder name itself.
     /// </summary>
-    public static bool IsTraversableFolder(string relativePath, FileAccessPolicy policy)
+    public static bool IsTraversableFolder(string relativePath, FileAccessPolicy policy) => IsTraversableFolder(relativePath, policy, WorkspaceAccessRules.Empty);
+
+    /// <summary>Like the overload above, with the workspace's UnblockFolder rules.</summary>
+    public static bool IsTraversableFolder(string relativePath, FileAccessPolicy policy, WorkspaceAccessRules rules)
     {
         ArgumentNullException.ThrowIfNull(policy);
-        return !relativePath.Contains(':') && !HasShortNameMarker(relativePath) && policy.Evaluate($"{relativePath}/{FolderProbeName}") is null;
+        ArgumentNullException.ThrowIfNull(rules);
+        return !relativePath.Contains(':') && !HasShortNameMarker(relativePath) && policy.Evaluate($"{relativePath}/{FolderProbeName}", rules) is null;
     }
 
     public static string ToRelative(string root, string absolutePath) =>

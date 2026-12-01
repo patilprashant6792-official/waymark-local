@@ -4,8 +4,11 @@ using Waymark.Core.Workspaces;
 
 namespace Waymark.Host.Security;
 
-/// <summary>One file or folder as the admin UI shows it. For a folder, Allowed says whether files inside it can be opened.</summary>
-public sealed record AccessEntry(string RelativePath, string Name, bool IsFolder, bool Allowed, string? Reason);
+/// <summary>
+/// One file or folder as the admin UI shows it. For a folder, Allowed says whether files inside it can be opened.
+/// CanUnblock marks a folder that is blocked only because the built-in policy blocks its name, so an UnblockFolder rule for its path would open it.
+/// </summary>
+public sealed record AccessEntry(string RelativePath, string Name, bool IsFolder, bool Allowed, string? Reason, bool CanUnblock = false);
 
 public sealed record AccessListing(IReadOnlyList<AccessEntry> Entries, bool Truncated);
 
@@ -40,7 +43,7 @@ public sealed class AccessBrowser(IWorkspaceStore workspaces, IAccessRuleCache c
 
     /// <summary>
     /// Finds files and folders by name. A query with * or ? is a pattern (*.sql); otherwise it is a part of the name.
-    /// Folders the built-in policy always blocks are listed when they match but not searched inside.
+    /// Folders the built-in policy blocks are listed when they match but not searched inside, unless this workspace unblocked them.
     /// </summary>
     /// <exception cref="ArgumentException">The query is empty or too long.</exception>
     public async Task<AccessListing> SearchAsync(long workspaceId, string? query, CancellationToken ct)
@@ -156,7 +159,7 @@ public sealed class AccessBrowser(IWorkspaceStore workspaces, IAccessRuleCache c
                     results.Add(ToEntry(root, info, rules));
                 }
 
-                if (info is DirectoryInfo && !FileAccessPolicy.BaselineFolders.Contains(info.Name, StringComparer.OrdinalIgnoreCase))
+                if (info is DirectoryInfo && IsSearchable(root, info, rules))
                 {
                     pending.Push(info.FullName);
                 }
@@ -171,12 +174,42 @@ public sealed class AccessBrowser(IWorkspaceStore workspaces, IAccessRuleCache c
             ? FileSystemName.MatchesSimpleExpression(query, name, ignoreCase: true)
             : name.Contains(query, StringComparison.OrdinalIgnoreCase);
 
+    // Built-in folders (node_modules, bin...) can be huge, so search skips them unless the owner unblocked this very folder.
+    private static bool IsSearchable(string root, FileSystemInfo folder, WorkspaceAccessRules rules)
+    {
+        if (!FileAccessPolicy.BaselineFolders.Contains(folder.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!FileAccessPolicy.IsUnblockableFolder(folder.Name))
+        {
+            return false;
+        }
+
+        var segments = Path.GetRelativePath(root, folder.FullName).Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return rules.UnblocksFolder(segments, segments.Length - 1);
+    }
+
     // A folder is judged as a place to open files in: its own name is not run through the file-type check ('net10.0' is no file type).
     private AccessEntry ToEntry(string root, FileSystemInfo info, WorkspaceAccessRules rules)
     {
         var isFolder = info is DirectoryInfo;
         var relative = Path.GetRelativePath(root, info.FullName).Replace('\\', '/');
         var reason = policy.Evaluate(isFolder ? relative + "/_" : relative, rules);
-        return new AccessEntry(relative, info.Name, isFolder, reason is null, reason);
+        return new AccessEntry(relative, info.Name, isFolder, reason is null, reason, reason is not null && isFolder && CanUnblock(relative, info.Name, rules));
+    }
+
+    // Offered only where the folder's own built-in name is what blocks it: its parent must be open, or unblocking it would change nothing.
+    private bool CanUnblock(string relative, string name, WorkspaceAccessRules rules)
+    {
+        if (!FileAccessPolicy.IsUnblockableFolder(name))
+        {
+            return false;
+        }
+
+        var slash = relative.LastIndexOf('/');
+        var parentProbe = slash < 0 ? "_" : relative[..slash] + "/_";
+        return policy.Evaluate(parentProbe, rules) is null;
     }
 }

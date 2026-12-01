@@ -21,6 +21,9 @@ public sealed class AccessRuleRulesTests
     [InlineData(AccessRuleKind.AllowExtension, ".PROTO", ".proto")]
     [InlineData(AccessRuleKind.AllowExtension, "Gql", ".gql")]
     [InlineData(AccessRuleKind.AllowExtension, ".abcdefghijklmno", ".abcdefghijklmno")]
+    [InlineData(AccessRuleKind.UnblockFolder, "packages", "packages")]
+    [InlineData(AccessRuleKind.UnblockFolder, " src \\ Packages ", "src/Packages")]
+    [InlineData(AccessRuleKind.UnblockFolder, "/tools/logs/", "tools/logs")]
     public void ValidPatternIsAcceptedAndNormalised(AccessRuleKind kind, string pattern, string expected)
     {
         var accepted = AccessRuleRules.TryNormalize(kind, pattern, out var normalized, out var error);
@@ -53,6 +56,12 @@ public sealed class AccessRuleRulesTests
     [InlineData(AccessRuleKind.AllowExtension, "pro-to", "dot followed by")]
     [InlineData(AccessRuleKind.AllowExtension, "a b", "dot followed by")]
     [InlineData(AccessRuleKind.AllowExtension, ".abcdefghijklmnop", "dot followed by")]
+    [InlineData(AccessRuleKind.UnblockFolder, ".git", "always stays blocked")]
+    [InlineData(AccessRuleKind.UnblockFolder, "home/.SSH", "always stays blocked")]
+    [InlineData(AccessRuleKind.UnblockFolder, "src/Legacy", "not blocked by default")]
+    [InlineData(AccessRuleKind.UnblockFolder, "pack*", "wildcards cannot unblock")]
+    [InlineData(AccessRuleKind.UnblockFolder, "src/../bin", "not allowed")]
+    [InlineData(AccessRuleKind.UnblockFolder, "/", "Enter a folder name.")]
     [InlineData((AccessRuleKind)99, "x", "Unknown rule type.")]
     public void InvalidPatternIsRefusedWithAReason(AccessRuleKind kind, string pattern, string fragment)
     {
@@ -68,6 +77,7 @@ public sealed class AccessRuleRulesTests
     [InlineData(AccessRuleKind.BlockFileName)]
     [InlineData(AccessRuleKind.BlockKeyword)]
     [InlineData(AccessRuleKind.AllowExtension)]
+    [InlineData(AccessRuleKind.UnblockFolder)]
     public void MissingPatternIsRefused(AccessRuleKind kind)
     {
         var accepted = AccessRuleRules.TryNormalize(kind, null, out var normalized, out var error);

@@ -20,6 +20,7 @@ internal sealed class WorkspaceIndexer(
     LanguageIndexers languages,
     IPathGuard pathGuard,
     FileAccessPolicy policy,
+    IAccessRuleCache accessRules,
     IEventBus events,
     CodeIndexOptions options,
     TimeProvider time,
@@ -75,8 +76,10 @@ internal sealed class WorkspaceIndexer(
                 ? await store.ListStampsAsync(workspace.Id, ct).ConfigureAwait(false)
                 : await store.ListStampsUnderAsync(workspace.Id, scope, ct).ConfigureAwait(false);
             var stamps = known.ToDictionary(stamp => stamp.RelativePath, StringComparer.OrdinalIgnoreCase);
+            // Only the owner's UnblockFolder rules: the index enters folders the owner opened, and keeps judging everything else by the built-in policy.
+            var rules = (await accessRules.GetAsync(workspace.Id, ct).ConfigureAwait(false)).UnblocksOnly;
             var (files, truncated) = await Task.Run(
-                () => CodeFileWalker.Enumerate(workspace.Path, scope, policy, options.MaxFilesPerWorkspace, languages, ct), ct).ConfigureAwait(false);
+                () => CodeFileWalker.Enumerate(workspace.Path, scope, policy, rules, options.MaxFilesPerWorkspace, languages, ct), ct).ConfigureAwait(false);
             var walkMs = clock.ElapsedMilliseconds;
             if (truncated)
             {

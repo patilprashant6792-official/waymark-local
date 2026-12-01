@@ -322,6 +322,12 @@ public partial class ImportBundleDialog : LiveComponentBase
         return $"{Count(plan.RulesAllowingFileTypes, "rule lets", "rules let")} Claude open more file types here ({types}). Built-in blocks such as keys and databases still win. Import only if you made these rules.";
     }
 
+    private static string UnblockText(WorkspaceMergePlan plan)
+    {
+        var folders = string.Join(", ", plan.RulesToAdd.Where(rule => rule is { Kind: Waymark.Core.Security.AccessRuleKind.UnblockFolder, Enabled: true }).Select(rule => rule.Pattern));
+        return $"{Count(plan.RulesUnblockingFolders, "rule opens a folder", "rules open folders")} that are blocked by default ({folders}). .git and .ssh stay blocked, and secret files inside stay protected. Import only if you made these rules.";
+    }
+
     private static string ReportLine(WorkspaceImported item)
     {
         var applied = item.Applied;

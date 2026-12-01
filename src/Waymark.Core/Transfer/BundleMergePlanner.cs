@@ -40,6 +40,8 @@ public sealed record WorkspaceMergePlan(
     /// <summary>Rules that let tools open one more file type. They widen what Claude can read, so the owner is told before they are added.</summary>
     public int RulesAllowingFileTypes => RulesToAdd.Count(rule => rule is { Kind: AccessRuleKind.AllowExtension, Enabled: true });
 
+    /// <summary>Rules that lift a built-in folder block. They widen what Claude can read too, so the owner is told before they are added.</summary>
+    public int RulesUnblockingFolders => RulesToAdd.Count(rule => rule is { Kind: AccessRuleKind.UnblockFolder, Enabled: true });
     public bool HasChanges => RulesToAdd.Count > 0 || Maps.Count > 0 || InstructionsToSet is not null || NotesNew > 0;
 }
 

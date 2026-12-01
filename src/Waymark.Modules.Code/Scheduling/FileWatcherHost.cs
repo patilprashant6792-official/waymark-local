@@ -14,12 +14,14 @@ namespace Waymark.Modules.Code.Scheduling;
 /// The watcher callbacks only put the event on a queue, so the operating system's event buffer is emptied at once; one reader then judges each event
 /// (policy, language, folder or file) and notes it for its workspace. A workspace has one timer that is pushed back by every new event, so a burst
 /// (a save, a branch switch, a build) is handed to the scheduler once, after it is quiet for <c>WatcherDebounceMs</c>.
-/// Changes made by Waymark's own file tools arrive as FileChanged and FolderChanged events. A watcher buffer overflow or error triggers a reconcile of that workspace.
+/// Changes made by Waymark's own file tools arrive as FileChanged and FolderChanged events. A watcher buffer overflow or error triggers a reconcile of that workspace,
+/// and so does a change to its access rules: an unblocked folder is then taken into the index, a folder blocked again is taken out.
 /// </summary>
 internal sealed class FileWatcherHost(
     IWorkspaceService workspaceService,
     IIndexScheduler scheduler,
     FileAccessPolicy policy,
+    IAccessRuleCache accessRules,
     LanguageIndexers languages,
     IEventBus events,
     CodeIndexOptions options,
@@ -42,6 +44,7 @@ internal sealed class FileWatcherHost(
         using var workspaceSubscription = events.Subscribe<WorkspaceChanged>(OnWorkspaceChangedAsync);
         using var fileSubscription = events.Subscribe<FileChanged>(change => OnToolFileChanged(change.WorkspaceId, change.RelativePath));
         using var folderSubscription = events.Subscribe<FolderChanged>(change => OnToolFolderChanged(change.WorkspaceId, change.RelativePath));
+        using var rulesSubscription = events.Subscribe<AccessRulesChanged>(OnAccessRulesChanged);
         var reader = Task.Run(() => ReadEventsAsync(stoppingToken), CancellationToken.None);
         try
         {
@@ -116,7 +119,7 @@ internal sealed class FileWatcherHost(
 
     private ValueTask OnToolFileChanged(long workspaceId, string relativePath)
     {
-        if (languages.Handles(relativePath) && CodeFileWalker.IsIndexable(relativePath, policy))
+        if (languages.Handles(relativePath) && CodeFileWalker.IsIndexable(relativePath, policy, accessRules.Get(workspaceId).UnblocksOnly))
         {
             Mark(workspaceId, relativePath, null);
         }
@@ -127,6 +130,21 @@ internal sealed class FileWatcherHost(
     private ValueTask OnToolFolderChanged(long workspaceId, string relativePath)
     {
         Mark(workspaceId, null, relativePath);
+        return ValueTask.CompletedTask;
+    }
+
+    // Which folders the index may enter depends on the UnblockFolder rules; the reconcile compares with the stamps, so only what changed is parsed or removed.
+    private ValueTask OnAccessRulesChanged(AccessRulesChanged change)
+    {
+        try
+        {
+            scheduler.RequestReconcile(change.WorkspaceId);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWatch(LogLevel.Warning, "reconcile after rule change failed", NameOf(change.WorkspaceId), ex.Message, ex);
+        }
+
         return ValueTask.CompletedTask;
     }
 
@@ -251,7 +269,8 @@ internal sealed class FileWatcherHost(
         try
         {
             var relative = CodeFileWalker.ToRelative(change.Root, change.FullPath);
-            if (relative.StartsWith("..", StringComparison.Ordinal) || Waymark.Core.Platform.ScratchPaths.IsScratch(relative) || !CodeFileWalker.IsIndexable(relative, policy))
+            if (relative.StartsWith("..", StringComparison.Ordinal) || Waymark.Core.Platform.ScratchPaths.IsScratch(relative)
+                || !CodeFileWalker.IsIndexable(relative, policy, accessRules.Get(change.WorkspaceId).UnblocksOnly))
             {
                 return;
             }

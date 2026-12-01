@@ -80,6 +80,11 @@
                                     {
                                         <InlineAlert Severity="Severity.Warning">@AllowText(plan)</InlineAlert>
                                     }
+
+                                    @if (plan.RulesUnblockingFolders > 0)
+                                    {
+                                        <InlineAlert Severity="Severity.Warning">@UnblockText(plan)</InlineAlert>
+                                    }
                                 }
                             </div>
                         }

@@ -129,7 +129,7 @@ Limits (owner settings under `Waymark:Files:`): files up to 2 MB are written (`M
 | `folder_delete` | `pathsJson` | Recursive, deepest first; missing folders are skipped; a folder that contains a link is refused. |
 | `folder_create` | `pathsJson` | Idempotent. |
 
-Blocked by design (do not look for a way around): bin, obj, .git, .vs, .ssh, node_modules, .venv, venv, __pycache__, site-packages, backups, logs, packages, and files that hold secrets, keys, index credentials (.npmrc, .pypirc, pip.conf) or databases.
+Blocked by design (do not look for a way around): .git, .ssh, and files that hold secrets, keys, index credentials (.npmrc, .pypirc, pip.conf) or databases. Blocked by default: bin, obj, .vs, node_modules, .venv, venv, __pycache__, site-packages, backups, logs, packages and similar build, dependency and log folders. Only the owner can unblock one of these (Workspaces, Access rules); when one holds code you need, tell the user, do not look for a way around.
 
 Before a move or delete, check the impact (`code_callers`, `code_types`, `code_search`, and `code_grep` for text in non-C# files; code guide).
 

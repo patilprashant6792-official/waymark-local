@@ -17,7 +17,8 @@ public partial class AccessRules : LiveComponentBase
         new(AccessRuleKind.BlockFolder, "Block a folder or path"),
         new(AccessRuleKind.BlockFileName, "Block a file name"),
         new(AccessRuleKind.BlockKeyword, "Block a word in the path"),
-        new(AccessRuleKind.AllowExtension, "Allow a file type")
+        new(AccessRuleKind.AllowExtension, "Allow a file type"),
+        new(AccessRuleKind.UnblockFolder, "Unblock a built-in folder")
     ];
     private IReadOnlyList<AccessRule> _rules = [];
     private Workspace? _workspace;
@@ -216,6 +217,47 @@ public partial class AccessRules : LiveComponentBase
         }
     }
 
+    // Unblocks this one folder by its path, not every folder of that name, and only after the owner confirms what it opens.
+    private async Task UnblockAsync(AccessEntry entry)
+    {
+        var confirmed = await ConfirmDialogs.AskAsync(
+            Dialogs,
+            $"Unblock '{entry.RelativePath}'?",
+            $"'{entry.Name}' is blocked by default because folders with that name usually hold build output, downloaded dependencies or logs. Unblock it only if it holds your own code. Claude can then read and change the files in it, and the code index includes it. Secret files, keys, databases and folders such as .git inside it stay blocked. You can switch the rule off or remove it at any time.",
+            "Unblock",
+            destructive: false);
+        if (!confirmed)
+        {
+            return;
+        }
+
+        _error = null;
+        _busy = true;
+        try
+        {
+            await Service.AddAsync(WorkspaceId, AccessRuleKind.UnblockFolder, entry.RelativePath, string.Empty, Cancel);
+            Snackbar.Add($"'{entry.Name}' is unblocked.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException)
+        {
+            _error = ex.Message;
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The unblock rule could not be saved");
+            _error = "The rule could not be saved.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
     private async Task AddAsync()
     {
         _error = null;
@@ -270,7 +312,7 @@ public partial class AccessRules : LiveComponentBase
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
             "Remove this rule?",
-            $"'{rule.Pattern}' is removed from this workspace. A block rule stops blocking at once.",
+            $"'{rule.Pattern}' is removed from this workspace. A block rule stops blocking at once; an unblock rule makes the folder blocked again.",
             "Remove",
             destructive: true);
         if (!confirmed)
@@ -304,6 +346,7 @@ internal static class AccessRulesText
         AccessRuleKind.BlockFileName => "Block file name",
         AccessRuleKind.BlockKeyword => "Block word",
         AccessRuleKind.AllowExtension => "Allow file type",
+        AccessRuleKind.UnblockFolder => "Unblock built-in folder",
         _ => kind.ToString(),
     };
 
@@ -313,6 +356,7 @@ internal static class AccessRulesText
         AccessRuleKind.BlockFileName => "A file name or pattern such as *.sql or notes-*.txt",
         AccessRuleKind.BlockKeyword => "A word such as internal; any path containing it is blocked",
         AccessRuleKind.AllowExtension => "A file type such as .proto. Built-in blocks still apply.",
+        AccessRuleKind.UnblockFolder => "A folder blocked by default, such as packages (everywhere) or src/packages (that folder only). .git and .ssh stay blocked; secret files inside stay protected.",
         _ => string.Empty,
     };
 }

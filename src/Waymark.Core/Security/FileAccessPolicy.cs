@@ -5,7 +5,8 @@ namespace Waymark.Core.Security;
 
 /// <summary>
 /// Decides which workspace-relative paths tools may read or change. Pure: no file system access.
-/// Order of checks: restricted folders, restricted file names, sensitive keywords anywhere in the path, extension allow-list.
+/// Order of checks: restricted folders (the owner may unblock all but .git and .ssh), restricted file names, sensitive keywords anywhere in the path,
+/// the owner's block rules, extension allow-list.
 /// </summary>
 public sealed class FileAccessPolicy
 {
@@ -19,6 +20,9 @@ public sealed class FileAccessPolicy
         ".venv", "venv", "__pycache__", "site-packages", ".tox", ".nox", ".eggs", ".mypy_cache", ".pytest_cache", ".ruff_cache",
         ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".angular", ".nx", "coverage",
     };
+
+    // Version control (hooks run code, config can hold credentials) and SSH keys: no workspace rule can open these.
+    private static readonly HashSet<string> LockedDirectories = new(StringComparer.OrdinalIgnoreCase) { ".git", ".ssh" };
 
     private static readonly HashSet<string> BlockedFileNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -69,8 +73,19 @@ public sealed class FileAccessPolicy
         return new FileAccessPolicy(extensions);
     }
 
-    /// <summary>The built-in blocked folder names. Shown read-only in the admin UI; workspace rules cannot remove them.</summary>
+    /// <summary>The built-in blocked folder names. Shown in the admin UI; all but <see cref="LockedFolders"/> can be unblocked per workspace.</summary>
     public static IReadOnlyCollection<string> BaselineFolders => BlockedDirectories;
+
+    /// <summary>The built-in blocked folders no workspace rule can unblock.</summary>
+    public static IReadOnlyCollection<string> LockedFolders => LockedDirectories;
+
+    /// <summary>The built-in blocked folders the owner may unblock with an <see cref="AccessRuleKind.UnblockFolder"/> rule.</summary>
+    public static IReadOnlyCollection<string> UnblockableFolders { get; } =
+        BlockedDirectories.Where(name => !LockedDirectories.Contains(name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True when <paramref name="folderName"/> is blocked by default and an owner rule may open it.</summary>
+    public static bool IsUnblockableFolder(string? folderName) =>
+        folderName is not null && BlockedDirectories.Contains(folderName) && !LockedDirectories.Contains(folderName);
 
     /// <summary>The built-in blocked file names and patterns.</summary>
     public static IReadOnlyCollection<string> BaselineFileNames => [.. BlockedFileNames, .. BlockedNameGlobs];
@@ -85,8 +100,8 @@ public sealed class FileAccessPolicy
     public string? Evaluate(string? relativePath) => Evaluate(relativePath, WorkspaceAccessRules.Empty);
 
     /// <summary>
-    /// Like <see cref="Evaluate(string?)"/> with one workspace's rules. The built-in blocks are checked first and cannot be lifted;
-    /// the rules then block more, or allow one more file type.
+    /// Like <see cref="Evaluate(string?)"/> with one workspace's rules. The built-in blocks are checked first; only a built-in folder block
+    /// can be lifted (by an UnblockFolder rule, never for .git or .ssh). The rules then block more, or allow one more file type.
     /// </summary>
     public string? Evaluate(string? relativePath, WorkspaceAccessRules rules)
     {
@@ -100,11 +115,22 @@ public sealed class FileAccessPolicy
             return null;
         }
 
-        foreach (var segment in segments)
+        for (var index = 0; index < segments.Length; index++)
         {
-            if (BlockedDirectories.Contains(segment))
+            var segment = segments[index];
+            if (!BlockedDirectories.Contains(segment))
             {
-                return $"'{segment}' is a restricted folder (build output, version control, private keys or logs).";
+                continue;
+            }
+
+            if (LockedDirectories.Contains(segment))
+            {
+                return $"'{segment}' is a restricted folder (version control or private keys) and cannot be unblocked.";
+            }
+
+            if (!rules.UnblocksFolder(segments, index))
+            {
+                return $"'{segment}' is a restricted folder (build output, dependencies or logs). If it holds your code, unblock it under Workspaces, Access rules.";
             }
         }
 

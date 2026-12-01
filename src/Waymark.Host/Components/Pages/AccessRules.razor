@@ -19,7 +19,7 @@
     }
     else
     {
-        <SectionHeader Title="Access rules" Lead="Decide which files and folders Claude cannot open in this workspace. Your rules are added to the built-in protection and take effect at once. They never lift a built-in block, so secrets, keys, databases and version control stay protected.">
+        <SectionHeader Title="Access rules" Lead="Decide which files and folders Claude cannot open in this workspace. Your rules are added to the built-in protection and take effect at once. If a folder with a blocked name such as packages or logs holds your code, you can unblock it; secret files, keys, databases and version control stay protected.">
             <Actions>
                 <BundleToolbar WorkspaceId="WorkspaceId" Content="BundleContent.AccessRules" ExportLabel="Export access rules" Hint="Keep your rules when you move to another computer." />
             </Actions>
@@ -97,6 +97,10 @@
                                         {
                                             <WmButton Kind="ButtonKind.Danger" Small="true" Disabled="_busy" OnClick="() => BlockAsync(entry)">Block</WmButton>
                                         }
+                                        else if (entry.CanUnblock)
+                                        {
+                                            <WmButton Small="true" Disabled="_busy" OnClick="() => UnblockAsync(entry)">Unblock</WmButton>
+                                        }
                                     </td>
                                 </tr>
                             }
@@ -150,13 +154,15 @@
         }
 
         <section class="wm-card wm-card-actions" aria-labelledby="ar-base">
-            <h2 id="ar-base" class="wm-card-title">Always blocked (built in)</h2>
+            <h2 id="ar-base" class="wm-card-title">Built-in protection</h2>
             <dl class="wm-dl">
-                <dt>Folders</dt>
-                <dd class="wm-mono">@string.Join(", ", FileAccessPolicy.BaselineFolders.Order())</dd>
-                <dt>Files</dt>
+                <dt>Folders blocked by default (you can unblock them)</dt>
+                <dd class="wm-mono">@string.Join(", ", FileAccessPolicy.UnblockableFolders.Order())</dd>
+                <dt>Folders always blocked</dt>
+                <dd class="wm-mono">@string.Join(", ", FileAccessPolicy.LockedFolders.Order())</dd>
+                <dt>Files always blocked</dt>
                 <dd class="wm-mono">@string.Join(", ", FileAccessPolicy.BaselineFileNames.Order())</dd>
-                <dt>Words in a path</dt>
+                <dt>Words in a path, always blocked</dt>
                 <dd class="wm-mono">@string.Join(", ", FileAccessPolicy.BaselineKeywords.Order())</dd>
                 <dt>File types allowed</dt>
                 <dd class="wm-mono">@string.Join(" ", Policy.AllowedExtensions.Order())</dd>

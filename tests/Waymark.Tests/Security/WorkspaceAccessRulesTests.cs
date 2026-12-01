@@ -204,4 +204,80 @@ public sealed class WorkspaceAccessRulesTests
         Assert.Equal("db/a.sql", exception.Path);
         Assert.Contains("file name '*.sql'", exception.Reason);
     }
+
+    [Theory]
+    [InlineData("packages/Lib/a.cs")]
+    [InlineData("src/Packages/Lib/a.cs")]
+    [InlineData("a/b/packages/c.cs")]
+    public void UnblockByNameOpensThatBuiltInFolderEverywhere(string path)
+    {
+        var policy = new FileAccessPolicy();
+        var rules = Rules(Rule(AccessRuleKind.UnblockFolder, "packages"));
+
+        Assert.NotNull(policy.Evaluate(path));
+        Assert.Null(policy.Evaluate(path, rules));
+    }
+
+    [Theory]
+    [InlineData("src/packages/a.cs", true)]
+    [InlineData("SRC/Packages/x/a.cs", true)]
+    [InlineData("packages/a.cs", false)]
+    [InlineData("lib/src/packages/a.cs", false)]
+    [InlineData("src/packages/bin/a.cs", false)]
+    public void UnblockByPathOpensOnlyThatFolder(string path, bool allowed)
+    {
+        var policy = new FileAccessPolicy();
+        var rules = Rules(Rule(AccessRuleKind.UnblockFolder, "src/packages"));
+
+        Assert.Equal(allowed, policy.Evaluate(path, rules) is null);
+    }
+
+    [Fact]
+    public void UnblockedFolderStillProtectsSecretsWordsFileTypesAndOwnerBlocks()
+    {
+        var policy = new FileAccessPolicy();
+        var rules = Rules(Rule(AccessRuleKind.UnblockFolder, "logs"), Rule(AccessRuleKind.BlockFileName, "*.sql"));
+
+        Assert.Null(policy.Evaluate("logs/Parser.cs", rules));
+        Assert.Equal(SecretsReason, policy.Evaluate("logs/.env", rules));
+        Assert.Contains("'secret'", policy.Evaluate("logs/secret.cs", rules));
+        Assert.Contains("not on the allowed list", policy.Evaluate("logs/today.log", rules));
+        Assert.Contains("workspace rule", policy.Evaluate("logs/a.sql", rules));
+        Assert.Contains("cannot be unblocked", policy.Evaluate("logs/.git/config", rules));
+    }
+
+    [Fact]
+    public void GitAndSshCanNeverBeUnblockedEvenByAStoredRule()
+    {
+        var policy = new FileAccessPolicy();
+        var rules = Rules(Rule(AccessRuleKind.UnblockFolder, ".git"), Rule(AccessRuleKind.UnblockFolder, ".ssh"));
+
+        Assert.Contains("cannot be unblocked", policy.Evaluate(".git/config", rules));
+        Assert.Contains("cannot be unblocked", policy.Evaluate(".ssh/known_hosts", rules));
+    }
+
+    [Fact]
+    public void DisabledUnblockRuleBlocksAgain()
+    {
+        var policy = new FileAccessPolicy();
+
+        Assert.NotNull(policy.Evaluate("packages/a.cs", Rules(Rule(AccessRuleKind.UnblockFolder, "packages", enabled: false))));
+    }
+
+    [Fact]
+    public void UnblocksOnlyKeepsUnblockRulesAndDropsOwnerBlocks()
+    {
+        var rules = Rules(Rule(AccessRuleKind.UnblockFolder, "packages"), Rule(AccessRuleKind.BlockFolder, "Legacy"));
+
+        Assert.Null(rules.UnblocksOnly.EvaluateBlocks(Segments("Legacy/a.cs")));
+        Assert.True(rules.UnblocksOnly.UnblocksFolder(Segments("packages/a.cs"), 0));
+        Assert.Same(WorkspaceAccessRules.Empty, WorkspaceAccessRules.Empty.UnblocksOnly);
+    }
+
+    [Fact]
+    public void UnblocksFolderRefusesAnIndexOutsideTheSegments()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => WorkspaceAccessRules.Empty.UnblocksFolder(Segments("a/b"), 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => WorkspaceAccessRules.Empty.UnblocksFolder(Segments("a/b"), -1));
+    }
 }

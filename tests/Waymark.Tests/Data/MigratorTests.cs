@@ -122,4 +122,26 @@ public sealed class MigratorTests
 
         Assert.Equal(2, found);
     }
+
+    [Fact]
+    public async Task TheUnblockFolderMigrationKeepsEveryAccessRuleWithItsId()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        await db.ExecuteAsync("INSERT INTO workspaces (id, name, path, enabled, added_utc) VALUES (7, 'keep', 'C:/keep', 1, '2026-01-01T00:00:00.000Z')", _ct);
+        await db.ExecuteAsync(
+            "INSERT INTO workspace_access_rules (id, workspace_id, kind, pattern, note, enabled, created_utc) VALUES (41, 7, 'BlockFolder', 'Legacy', 'old code', 0, '2026-01-01T00:00:00.000Z')",
+            _ct);
+
+        // Running migration 028 again rebuilds the table from the rows that are there, as it does on an existing database.
+        await db.ExecuteAsync("PRAGMA user_version = 27;", _ct);
+        await db.CreateMigrator().MigrateAsync(_ct);
+
+        Assert.Equal(1, await db.ScalarLongAsync("SELECT COUNT(*) FROM workspace_access_rules WHERE id = 41 AND kind = 'BlockFolder' AND pattern = 'Legacy' AND note = 'old code' AND enabled = 0", _ct));
+        await db.ExecuteAsync(
+            "INSERT INTO workspace_access_rules (workspace_id, kind, pattern, note, enabled, created_utc) VALUES (7, 'UnblockFolder', 'packages', '', 1, '2026-01-01T00:00:00.000Z')",
+            _ct);
+        await Assert.ThrowsAsync<SqliteException>(() => db.ExecuteAsync(
+            "INSERT INTO workspace_access_rules (workspace_id, kind, pattern, note, enabled, created_utc) VALUES (7, 'UnblockFolder', 'PACKAGES', '', 1, '2026-01-01T00:00:00.000Z')",
+            _ct));
+    }
 }

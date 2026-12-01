@@ -33,6 +33,7 @@ public static class AccessRuleRules
                 AccessRuleKind.BlockFileName => NormalizeFileName(value, out normalized),
                 AccessRuleKind.BlockKeyword => NormalizeKeyword(value, out normalized),
                 AccessRuleKind.AllowExtension => NormalizeExtension(value, out normalized),
+                AccessRuleKind.UnblockFolder => NormalizeUnblockFolder(value, out normalized),
                 _ => "Unknown rule type.",
             };
         }
@@ -70,6 +71,41 @@ public static class AccessRuleRules
         if (!segments.Any(segment => segment.Any(char.IsAsciiLetterOrDigit)))
         {
             return "Include at least one letter or digit.";
+        }
+
+        normalized = string.Join('/', segments);
+        return null;
+    }
+
+    // Only a folder the built-in policy blocks by name can be unblocked, and only that one name: no wildcards, so one rule never opens more than the owner read.
+    private static string? NormalizeUnblockFolder(string value, out string normalized)
+    {
+        normalized = string.Empty;
+        var segments = value.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (segments.Length == 0)
+        {
+            return "Enter a folder name.";
+        }
+
+        if (segments.Any(segment => segment is "." or ".."))
+        {
+            return "'.' and '..' are not allowed.";
+        }
+
+        if (!segments.All(segment => IsNameText(segment, allowWildcards: false)))
+        {
+            return "Use letters, digits, spaces and . _ - only; wildcards cannot unblock folders.";
+        }
+
+        var folder = segments[^1];
+        if (FileAccessPolicy.LockedFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
+        {
+            return $"'{folder}' holds version control or private keys and always stays blocked.";
+        }
+
+        if (!FileAccessPolicy.IsUnblockableFolder(folder))
+        {
+            return $"'{folder}' is not blocked by default, so there is nothing to unblock. The path must end in one of: {string.Join(", ", FileAccessPolicy.UnblockableFolders.Order(StringComparer.OrdinalIgnoreCase))}.";
         }
 
         normalized = string.Join('/', segments);

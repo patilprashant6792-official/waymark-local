@@ -102,6 +102,19 @@ public sealed class BundleMergePlannerTests
     }
 
     [Fact]
+    public void OnlyEnabledUnblockRulesCountAsOpeningFolders()
+    {
+        var plan = Plan(Workspace(
+        [
+            Incoming(AccessRuleKind.UnblockFolder, "packages"),
+            Incoming(AccessRuleKind.UnblockFolder, "logs", enabled: false),
+        ]));
+
+        Assert.Equal(1, plan.RulesUnblockingFolders);
+        Assert.Equal(0, plan.RulesAllowingFileTypes);
+    }
+
+    [Fact]
     public void RulesBeyondTheLimitAreCountedAndLeftOut()
     {
         var almostFull = Enumerable.Range(0, AccessRuleRules.MaxRulesPerWorkspace - 1)
