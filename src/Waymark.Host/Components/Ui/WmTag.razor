@@ -1,4 +1,4 @@
-@* A label. Grey unless it states something: only Warn, Error, Ok and Info use colour. *@
+@* A label. Grey unless it states something: only Warn, Error, Ok, Info and Shield (a hidden secret) use colour. *@
 <span class="wm-tag @ClassName" title="@Title">@Text@ChildContent</span>
 
 @code {
@@ -20,6 +20,7 @@
         Tone.Warn => "warn",
         Tone.Error => "err",
         Tone.Info => "info",
+        Tone.Shield => "shield",
         _ => string.Empty
     };
 }

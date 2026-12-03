@@ -123,31 +123,6 @@
     </div>
     <p class="wm-muted">Reads is safe to run on its own. Changes, Runs code and Sends out are worth an approval until you trust the workspace. Per-workspace choices are made on <a href="commands">Commands</a>.</p>
 
-    <SectionHeader Title="Exposure ledger" Lead="Each row is a time Waymark hid something before it reached Claude. Rotate the credential and remove it from the file or output so it stops showing up. Only kinds and counts are kept, never a value." />
-    @if (_ledger.Count == 0)
-    {
-        <EmptyState Icon="@Icons.Material.Outlined.Shield" Title="Nothing hidden yet" Text="When Waymark hides a secret in a result, it is listed here." />
-    }
-    else
-    {
-        <div class="wm-table-wrap">
-            <table class="wm-table">
-                <caption class="visually-hidden">Secrets that were hidden before reaching Claude, newest first</caption>
-                <thead>
-                    <tr><th scope="col">When</th><th scope="col">Tool</th><th scope="col">Hidden</th><th scope="col">Client</th></tr>
-                </thead>
-                <tbody>
-                    @foreach (var row in _ledger)
-                    {
-                        <tr>
-                            <th scope="row" title="@DisplayFormat.DateAndClock(row.Entry.TimestampUtc)">@DisplayFormat.Ago(row.Entry.TimestampUtc, Time.GetUtcNow())</th>
-                            <td class="wm-mono">@row.Entry.Target</td>
-                            <td class="wm-mono">@row.Entry.ArgsRedacted</td>
-                            <td>@row.Entry.Actor</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    }
+    <SectionHeader Title="Secrets hidden" Lead="Every time Waymark hid a secret before it reached Claude is on the Stats page: by kind, the sources that keep showing up, and the exposure ledger with a link to each call. Only kinds and counts are kept, never a value." />
+    <p><WmButton Kind="ButtonKind.Secondary" Icon="@Icons.Material.Outlined.Insights" Href="stats#secrets">Open the secrets on Stats</WmButton></p>
 </PageFrame>

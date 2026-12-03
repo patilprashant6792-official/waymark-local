@@ -1,60 +1,277 @@
 /* Layouts that belong to exactly one page. Anything reused by a second page moves to components.css. */
 
-/* ---------- dashboard ---------- */
-.wm-home { display: flex; flex-direction: column; gap: var(--wm-space-3); }
-.wm-home > * { margin: 0; }
-.wm-home-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
-.wm-home-tools { margin-left: auto; }
-.wm-attn { display: flex; flex-wrap: wrap; gap: var(--wm-space-2); margin: 0; padding: 0; list-style: none; }
-/* The "nothing is waiting" banner sits right above the card grid and needs the same breathing room as the cards have between them. */
-.wm-calm.wm-calm-gap { margin-bottom: var(--wm-space-4); }
+/* ---------- home: the live sequence (Claude | the Waymark line | this machine | terminal lanes), then the terminal ---------- */
 .wm-pairing-card { border-color: var(--wm-warn); }
-
-/* the card grid and its Rearrange mode: 12 columns, each card spans its saved columns and rows */
-.wm-grid { --wm-row: 44px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: var(--wm-row); grid-auto-flow: row dense; gap: var(--wm-space-3); }
-.wm-cell { position: relative; min-width: 0; min-height: 0; border-radius: var(--wm-r-panel); order: var(--wm-o, var(--o, 0)); grid-column: span var(--wm-w, var(--w, 4)); grid-row: span var(--wm-h, var(--h, 4)); }
-.wm-cell-body { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.wm-cell-body > * { flex: 1 1 auto; min-height: 0; margin: 0; }
-.wm-cell .wm-tile { min-height: 0; overflow: auto; }
-.wm-cell .wm-panel { display: flex; flex-direction: column; overflow: auto; }
-.wm-cell .wm-panel > .wm-panel-head { position: sticky; top: 0; z-index: 1; flex: none; background: var(--wm-surface); }
-.wm-cell .wm-panel:has(.wm-live-term) { overflow: hidden; }
-@media (min-width: 901px) {
-    .wm-cell .wm-panel:not(:has(.wm-mkpis, .wm-live-term)) { overflow: hidden; }
-    .wm-cell .wm-panel:not(:has(.wm-mkpis, .wm-live-term)) > :not(.wm-panel-head) { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.wm-attn { display: flex; flex-wrap: wrap; gap: var(--wm-space-2); margin: 0; padding: 0; list-style: none; }
+.wm-seq {
+    --wm-band: color-mix(in srgb, var(--wm-text) 6%, var(--wm-surface));
+    --wm-band-edge: color-mix(in srgb, var(--wm-text) 16%, var(--wm-surface));
+    /* as tall as the page area, so the line and the terminal view fill the same box and the page itself never scrolls */
+    display: flex; flex-direction: column; gap: 28px; box-sizing: border-box; height: 100%; max-width: 1440px; margin: 0 auto; padding: 20px 48px 24px;
 }
-.wm-panel-head a.wm-expand { justify-content: center; width: 28px; height: 28px; margin: -4px -6px -4px 0; color: var(--wm-muted); border-radius: var(--wm-r-ctl); }
-.wm-panel-head a.wm-expand:hover { color: var(--wm-text); background: var(--wm-hover); }
-.wm-panel-head a.wm-expand .mud-icon-root { font-size: 18px; }
+.wm-seq-view { flex: 1 1 0; min-height: 0; }
+.wm-seq > * { margin: 0; }
+.wm-seq-mut { color: var(--wm-muted); }
 
-.wm-grid.editing .wm-cell { cursor: grab; touch-action: none; user-select: none; outline: 2px dashed var(--wm-line-input); outline-offset: 2px; }
-.wm-grid.editing .wm-cell:hover, .wm-grid.editing .wm-cell:focus-visible { outline-color: var(--wm-primary); }
-.wm-grid.editing .wm-cell-body { pointer-events: none; opacity: 0.9; }
-.wm-grid.editing .wm-cell.dragging { z-index: 20; cursor: grabbing; transition: none; box-shadow: var(--wm-elev-2), 0 0 0 2px var(--wm-primary); }
-.wm-grid.editing .wm-cell.resizing { z-index: 10; }
-.wm-cell-tag { position: absolute; top: 6px; left: 8px; z-index: 2; padding: 2px 8px; font-size: var(--wm-text-xs); font-weight: 600; color: var(--wm-on-primary); background: var(--wm-primary); border-radius: var(--wm-r-ctl); pointer-events: none; }
-.wm-resize { position: absolute; right: 2px; bottom: 2px; z-index: 3; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; border-radius: 6px; background: linear-gradient(135deg, transparent 0 50%, var(--wm-primary) 50% 56%, transparent 56% 66%, var(--wm-primary) 66% 72%, transparent 72%); }
-.wm-cell.resizing::after { content: attr(data-size); position: absolute; right: 8px; bottom: 28px; z-index: 4; padding: 2px 8px; font-size: var(--wm-text-sm); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--wm-on-primary); background: var(--wm-primary); border-radius: 6px; pointer-events: none; }
-.wm-edit-bar { position: sticky; top: calc(var(--wm-header-h, 0px) + 8px); z-index: 30; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 14px; background: var(--wm-surface); border: 1px solid var(--wm-primary); border-radius: var(--wm-r-card); box-shadow: var(--wm-elev-2); }
-.wm-edit-text { flex: 1 1 320px; color: var(--wm-muted); line-height: 1.5; }
-.wm-edit-bar .mud-alert { flex: 1 1 100%; }
-@media (max-width: 900px) {
-    .wm-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; }
-    .wm-cell { grid-column: 1; grid-row: auto; }
-    .wm-cell-body { height: auto; }
-    .wm-cell .wm-tile, .wm-cell .wm-panel { overflow: visible; }
-    .wm-cell .wm-live-term.wm-live-mini { flex: none; height: 240px; }
-    .wm-edit-open { display: none; }
+/* the header row: what matters now on the left, today on the right */
+.wm-seq-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.wm-seq-head-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wm-seq-headline { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
+.wm-seq-sub { margin: 0; font-size: 15px; color: var(--wm-muted); }
+.wm-seq-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; padding: 0; list-style: none; color: var(--wm-muted); }
+.wm-seq-facts a { color: inherit; text-decoration: none; }
+.wm-seq-facts a:hover { color: var(--wm-text); text-decoration: underline; }
+
+/* dots: the colour is the state; a crash is a square so it does not rest on colour alone */
+.wm-seq-dot { display: inline-block; flex: none; width: 8px; height: 8px; margin-right: 8px; vertical-align: 1px; border-radius: 50%; background: var(--wm-hint); }
+.wm-seq-dot.ok { background: var(--wm-ok); }
+.wm-seq-dot.wa { background: var(--wm-warn); }
+.wm-seq-dot.er { background: var(--wm-err); border-radius: 2px; }
+.wm-seq-dot.in { background: var(--wm-info); }
+.wm-seq-dot.shield { background: var(--wm-shield); }
+.wm-seq-dot.off { background: transparent; border: 2px solid var(--wm-hint); }
+
+/* the card and its grid: where, Claude (the tool, and the reason riding on its connector), the Waymark band, the machine, one 56 px lane per terminal */
+.wm-seq-card { overflow: hidden; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: 14px; }
+/* the line fills its box: the rows scroll inside the card (only when a line is open), the pager stays at its foot */
+.wm-seq-line { display: flex; flex-direction: column; }
+.wm-seq-line > .wm-seq-inner { flex: 1 1 0; min-height: 0; overflow: auto; }
+.wm-seq-line > .wm-seq-pager { flex: none; }
+.wm-seq-inner { --wm-seq-cols: minmax(0, 1.6fr) 124px minmax(0, 1fr); }
+.wm-seq-inner > * { min-width: 880px; }
+.wm-seq-grid { display: grid; grid-template-columns: var(--wm-seq-cols); align-items: stretch; min-height: 30px; }
+.wm-seq-lanes-1 .wm-seq-grid { grid-template-columns: var(--wm-seq-cols) 56px; }
+.wm-seq-lanes-2 .wm-seq-grid { grid-template-columns: var(--wm-seq-cols) repeat(2, 56px); }
+.wm-seq-lanes-3 .wm-seq-grid { grid-template-columns: var(--wm-seq-cols) repeat(3, 56px); }
+.wm-seq-lanes-4 .wm-seq-grid { grid-template-columns: var(--wm-seq-cols) repeat(4, 56px); }
+.wm-seq-lanes-0 .wm-seq-grid { grid-template-columns: var(--wm-seq-cols); }
+.wm-seq-grid > * { display: flex; align-items: center; min-width: 0; }
+.wm-seq-band { justify-content: center; background: var(--wm-band); border-inline: 1px solid var(--wm-band-edge); }
+
+/* column heads, kept in view while the line scrolls */
+.wm-seq-cols { position: sticky; top: 0; z-index: 1; min-height: 0; font-size: 13px; background: var(--wm-surface); border-bottom: 1px solid var(--wm-line); }
+.wm-seq-col { gap: 6px; padding: 9px 12px; }
+.wm-seq-col strong { font-weight: 600; }
+.wm-seq-lane-head { justify-content: center; }
+.wm-pick.wm-seq-lane-pick { flex: none; flex-direction: column; align-items: center; gap: 3px; min-height: 0; padding: 6px 2px; font-size: 12px; text-align: center; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
+.wm-pick.wm-seq-lane-pick.on { background: transparent; border-bottom-color: var(--wm-text); }
+.wm-seq-lane-pick .wm-seq-dot { display: block; margin: 0 auto; }
+.wm-seq-lane-name { max-width: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-seq-lane-pick.ok .wm-seq-dot { background: var(--wm-ok); }
+.wm-seq-lane-pick.wa .wm-seq-dot { background: var(--wm-warn); }
+.wm-seq-lane-pick.er .wm-seq-dot { background: var(--wm-err); border-radius: 2px; }
+.wm-seq-lane-pick.off .wm-seq-dot { background: transparent; border: 2px solid var(--wm-hint); }
+
+/* one compact line per call: it is a log, so as many as possible fit at once. The colour of the connectors is the phase. */
+.wm-seq-list { margin: 0; padding: 0; list-style: none; }
+.wm-seq-row {
+    --wm-verdict: var(--wm-ok); --wm-row-bg: var(--wm-surface);
+    font-size: 12.5px; line-height: 1.3; background: var(--wm-row-bg); border-top: 1px solid color-mix(in srgb, var(--wm-line) 60%, transparent);
 }
-@media (forced-colors: active) { .wm-grid.editing .wm-cell { outline: 2px dashed CanvasText; } .wm-cell-tag, .wm-resize { border: 1px solid CanvasText; } }
+.wm-seq-row:first-child { border-top: 0; }
+.wm-seq-row.held { --wm-verdict: var(--wm-warn); }
+.wm-seq-row.refused, .wm-seq-row.failed { --wm-verdict: var(--wm-err); }
+.wm-seq-row.denied { --wm-verdict: var(--wm-hint); }
+.wm-seq-row.notice { --wm-verdict: var(--wm-info); }
+.wm-seq-row:hover { --wm-row-bg: color-mix(in srgb, var(--wm-text) 3%, var(--wm-surface)); }
+.wm-seq-row.open { --wm-row-bg: color-mix(in srgb, var(--wm-text) 5%, var(--wm-surface)); }
+.wm-seq-hit { cursor: pointer; }
+/* Claude's cell: the tool, then the reason riding on its connector */
+.wm-seq-ask { gap: 0; padding-left: 8px; }
+/* where the call worked: a small icon before the tool (workspace, system shell, package, terminal, Waymark), the name in its tooltip */
+.wm-seq-cat { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; color: var(--wm-hint); }
+.wm-seq-cat .mud-icon-root { font-size: 15px; }
+.wm-seq-cat.sys { color: var(--wm-text); }
+.wm-seq-ws { flex: none; max-width: 120px; margin-left: 2px; padding: 0 7px; overflow: hidden; font-size: 11.5px; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; color: var(--wm-muted); border: 1px solid var(--wm-band-edge); border-radius: 999px; }
+.wm-disclosure { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 6px; font: inherit; white-space: nowrap; color: var(--wm-text); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.wm-disclosure:hover { background: var(--wm-hover); }
+.wm-disclosure:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -2px; }
+.wm-seq-stop { display: flex; flex: none; } /* the tool's name is never cut: the reason beside it gives way instead */
+.wm-disclosure.wm-seq-toggle { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.wm-seq-tool { overflow: hidden; font-family: var(--wm-mono); font-size: 12px; text-overflow: ellipsis; }
 
-/* a card whose content just changed flashes (Home sets data-flash on the cell) */
-.wm-cell { --wm-flash-bg: color-mix(in srgb, var(--wm-info) 16%, var(--wm-surface)); --wm-flash-ring: color-mix(in srgb, var(--wm-info) 60%, transparent); }
-.wm-cell[data-flash="a"] > .wm-cell-body > :is(.wm-tile, .wm-panel), .wm-cell[data-flash="a"] > .wm-cell-body > .wm-panel > .wm-panel-head { animation: wm-cell-a 1.8s ease-out; }
-.wm-cell[data-flash="b"] > .wm-cell-body > :is(.wm-tile, .wm-panel), .wm-cell[data-flash="b"] > .wm-cell-body > .wm-panel > .wm-panel-head { animation: wm-cell-b 1.8s ease-out; }
-@keyframes wm-cell-a { 0%, 12% { background-color: var(--wm-flash-bg); box-shadow: inset 0 0 0 2px var(--wm-flash-ring); } 100% { } }
-@keyframes wm-cell-b { 0%, 12% { background-color: var(--wm-flash-bg); box-shadow: inset 0 0 0 2px var(--wm-flash-ring); } 100% { } }
-@media (prefers-reduced-motion: reduce) { .wm-cell[data-flash] > .wm-cell-body > :is(.wm-tile, .wm-panel), .wm-cell[data-flash] > .wm-cell-body > .wm-panel > .wm-panel-head { animation-duration: 0.9s; } }
+/* Claude's connector says where the call is: drawn to the band as it arrives, amber and breathing while it waits for you, green once it passed
+   (even when the machine then failed it: that shows on the machine side), red when a rule refused it, grey when you denied it. The reason Claude
+   gave rides in its middle, cut to fit, whole in its tooltip. */
+.wm-seq-in { position: relative; flex: 1 1 auto; align-self: stretch; display: flex; align-items: center; justify-content: center; min-width: 16px; padding: 0 10px 0 8px; }
+.wm-seq-in::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--wm-in, var(--wm-verdict)); transform-origin: left center; }
+.wm-seq-row.failed { --wm-in: var(--wm-ok); }
+.wm-seq-row.held .wm-seq-in::before { animation: wm-wait 1.6s ease-in-out infinite; }
+.wm-seq-why { position: relative; max-width: 100%; padding: 0 8px; overflow: hidden; color: var(--wm-muted); text-overflow: ellipsis; white-space: nowrap; background: var(--wm-row-bg); }
+.wm-seq-row.held .wm-seq-why { color: var(--wm-text); }
+/* no reason given: what the call asked for, read from its arguments, in italics so it is never taken for Claude's own words */
+.wm-seq-why.asked { font-style: italic; }
+
+/* the Waymark band */
+.wm-seq-gate { white-space: nowrap; font-size: 12px; }
+.wm-seq-verdict { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; }
+.wm-seq-verdict .wm-seq-dot { width: 7px; height: 7px; margin-right: 6px; background: var(--wm-verdict); }
+.wm-seq-row.refused .wm-seq-verdict .wm-seq-dot, .wm-seq-row.failed .wm-seq-verdict .wm-seq-dot { border-radius: 2px; }
+.wm-seq-row.denied .wm-seq-verdict .wm-seq-dot { background: transparent; border: 2px solid var(--wm-hint); }
+.wm-seq-row.held .wm-seq-verdict { font-weight: 600; color: var(--wm-warn); box-shadow: inset 0 0 0 1px var(--wm-warn); animation: wm-hold 1.8s ease-in-out infinite; }
+.wm-seq-row.processing .wm-seq-verdict .wm-seq-dot { animation: wm-ping 1.2s ease-out infinite; }
+
+/* The line onto the machine says where the call is, like the line from Claude: a faint dash while it waits for you (or was denied), blue dashes
+   marching while the machine works on it, a solid line once it came back (red when it failed), nothing when a rule refused it. What the call acted
+   on and what came back ride in its middle; the time stays at the far right. */
+.wm-seq-machine { gap: 0; padding-right: 12px; }
+.wm-seq-out { position: relative; flex: 1 1 auto; align-self: stretch; display: flex; align-items: center; justify-content: center; min-width: 40px; padding: 0 8px; }
+.wm-seq-out::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 1px dashed var(--wm-band-edge); transform-origin: left center; }
+.wm-seq-row.done .wm-seq-out::before { height: 1px; border: 0; background: var(--wm-ok); }
+.wm-seq-row.failed .wm-seq-out::before { height: 1px; border: 0; background: var(--wm-err); }
+.wm-seq-row.processing .wm-seq-out::before { top: calc(50% - 1px); height: 2px; border: 0; background: repeating-linear-gradient(90deg, var(--wm-info) 0 6px, transparent 6px 10px); background-size: 20px 2px; animation: wm-march 0.7s linear infinite; }
+.wm-seq-row.held .wm-seq-out::before { animation: wm-wait 1.6s ease-in-out infinite; }
+.wm-seq-row.refused .wm-seq-out::before { display: none; }
+.wm-seq-row.notice .wm-seq-in::before { height: 0; background: none; border-top: 1px dashed var(--wm-info); }
+.wm-seq-row.notice .wm-seq-out::before { border-top-color: var(--wm-info); }
+/* the words in the middle of the line, on the row's own background so the line stops at them */
+.wm-seq-what { position: relative; display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; padding: 0 8px; overflow: hidden; white-space: nowrap; background: var(--wm-row-bg); }
+.wm-seq-subject { flex: 0 1 auto; min-width: 0; overflow: hidden; font-family: var(--wm-mono); font-size: 12px; text-overflow: ellipsis; }
+.wm-seq-subject.said { font-family: inherit; font-size: 12.5px; color: var(--wm-muted); }
+.wm-seq-row.refused .wm-seq-subject.said, .wm-seq-row.failed .wm-seq-subject.said { color: var(--wm-err); }
+.wm-seq-row.notice .wm-seq-subject.said { color: var(--wm-info); }
+/* what came back, read from the output: a few counts in the muted text, after what it acted on */
+.wm-seq-result { flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: 12px; text-overflow: ellipsis; color: var(--wm-muted); }
+.wm-seq-took { flex: none; padding-left: 8px; font-family: var(--wm-mono); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; color: var(--wm-muted); }
+.wm-seq-row.failed .wm-seq-took { color: var(--wm-err); }
+.wm-seq-took.running { color: var(--wm-info); animation: wm-blink 1.6s ease-in-out infinite; }
+.wm-seq-shield { flex: none; color: var(--wm-shield); }
+.wm-seq-decide { position: relative; display: flex; flex-wrap: nowrap; gap: 6px; padding: 2px 6px; background: var(--wm-row-bg); }
+.wm-seq-decide .mud-button-root { min-height: 26px; padding: 0 10px; font-size: 12px; }
+
+/* motion: a call that arrives draws its line to the band; one that just came back draws its line onto the machine (and its line to the band first
+   when it was never seen on its way) */
+.wm-seq-row.enter .wm-seq-in::before { animation: wm-draw 0.45s ease-out both; }
+.wm-seq-row.fresh .wm-seq-out::before { animation: wm-draw 0.4s ease-out both; }
+.wm-seq-row.fresh.first .wm-seq-in::before { animation: wm-draw 0.3s ease-out both; }
+.wm-seq-row.fresh.first .wm-seq-out::before { animation-delay: 0.25s; }
+@keyframes wm-wait { 50% { opacity: 0.35; } }
+/* a call that just came into view glows faintly, with a thin blue mark on its left edge, and fades back over about two seconds. The row's
+   background is a registered colour property, so the words that sit on the lines (and stop them) glow with the row instead of standing out. */
+@property --wm-row-bg { syntax: "<color>"; inherits: true; initial-value: transparent; }
+.wm-seq-row.enter, .wm-seq-row.fresh.first { animation: wm-arrive 2.2s ease-out both; }
+@keyframes wm-arrive {
+    from { --wm-row-bg: color-mix(in srgb, var(--wm-info) 14%, var(--wm-surface)); box-shadow: inset 2px 0 0 var(--wm-info); }
+    to { --wm-row-bg: var(--wm-surface); box-shadow: inset 2px 0 0 transparent; }
+}
+@keyframes wm-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes wm-march { to { background-position: 20px 0; } }
+@keyframes wm-hold { 50% { box-shadow: inset 0 0 0 1px var(--wm-warn), 0 0 0 3px color-mix(in srgb, var(--wm-warn) 22%, transparent); } }
+@keyframes wm-ping { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--wm-ok) 60%, transparent); } to { box-shadow: 0 0 0 6px transparent; } }
+
+/* terminal lanes: a 2 px line while the program runs, a dot where it started, a cross where it crashed, a dot where it printed errors */
+.wm-seq-lane { position: relative; justify-content: center; }
+.wm-seq-lane.running::before, .wm-seq-lane.started::before, .wm-seq-lane.ended::before, .wm-seq-lane.crashed::before, .wm-seq-lane.errors::before {
+    content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--wm-ok);
+}
+/* newest on top, so time runs upward: a start draws its lane up towards the newer lines, a crash or an end draws it down to the older ones */
+.wm-seq-lane.started::before { background: linear-gradient(var(--wm-ok) 50%, transparent 50%); }
+.wm-seq-lane.ended::before, .wm-seq-lane.crashed::before { background: linear-gradient(transparent 50%, var(--wm-ok) 50%); }
+.wm-seq-lane.started::after { content: ""; position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--wm-ok); }
+.wm-seq-lane.ended::after { content: ""; position: relative; width: 10px; height: 2px; background: var(--wm-hint); }
+.wm-seq-lane.crashed::after { content: "✕"; position: relative; padding: 0 2px; font-size: 13px; font-weight: 700; line-height: 1; color: var(--wm-err); background: var(--wm-row-bg, var(--wm-surface)); }
+.wm-seq-lane.errors::after { content: ""; position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--wm-err); box-shadow: 0 0 0 3px var(--wm-row-bg, var(--wm-surface)); }
+
+/* the "now" line at the bottom: time runs down to it */
+/* the "now" line heads the list: the newest call is right under it */
+.wm-seq-now { min-height: 30px; border-bottom: 1px solid var(--wm-line); }
+.wm-seq-wait { gap: 10px; padding-left: 12px; font-size: 12.5px; color: var(--wm-muted); animation: wm-blink 1.6s ease-in-out infinite; }
+.wm-seq-now-label { font-family: var(--wm-mono); font-size: 12px; color: var(--wm-text); }
+@keyframes wm-blink { 50% { opacity: 0.35; } }
+.wm-seq-empty { margin: 0; padding: 18px; color: var(--wm-muted); border-bottom: 1px solid var(--wm-line); }
+.wm-seq-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 6px 16px; font-size: var(--wm-text-sm); color: var(--wm-muted); border-top: 1px solid var(--wm-line); }
+.wm-seq-pager > a { margin-left: auto; }
+
+/* an open line: when, how long, why, what went in, what came back */
+.wm-line-body { display: flex; flex-direction: column; gap: 10px; padding: 4px 16px 14px 36px; font-size: 13px; }
+.wm-line-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: var(--wm-text-sm); color: var(--wm-muted); }
+.wm-line-why { margin: 0; }
+.wm-line-why::before { content: "why "; color: var(--wm-muted); }
+.wm-line-why.asked { font-style: italic; }
+.wm-line-why.asked::before { content: "asked "; font-style: normal; }
+.wm-line-io { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.wm-line-io.one { grid-template-columns: minmax(0, 1fr); }
+.wm-line-io > section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wm-line-io-title { display: flex; justify-content: space-between; gap: 8px; font-size: var(--wm-text-sm); color: var(--wm-muted); }
+.wm-line-pre { max-height: 220px; margin: 0; padding: 12px 14px; overflow: auto; font-family: var(--wm-mono); font-size: 12.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--wm-text); background: var(--wm-bg); border: 1px solid var(--wm-line); border-radius: 10px; }
+.wm-line-pre .wm-redacted { padding: 0 4px; color: var(--wm-shield); background: color-mix(in srgb, var(--wm-shield) 14%, transparent); border: 1px solid color-mix(in srgb, var(--wm-shield) 45%, transparent); border-radius: 4px; }
+.wm-line-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; margin: 0; font-size: var(--wm-text-sm); color: var(--wm-muted); }
+.wm-line-link-set { display: inline-flex; gap: 14px; }
+
+/* the terminal card: tabs and tools on top, the log below */
+.wm-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font: inherit; text-align: left; color: var(--wm-text); background: transparent; border: 0; cursor: pointer; }
+.wm-pick:hover { background: var(--wm-hover); }
+.wm-pick:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -2px; }
+.wm-seq-term { display: flex; flex-direction: column; }
+.wm-seq-term-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 6px 16px; padding: 6px 12px 0 8px; border-bottom: 1px solid var(--wm-line); }
+.wm-seq-tabs { display: flex; flex-wrap: wrap; }
+.wm-pick.wm-seq-tab { flex-direction: row; align-items: center; gap: 0; min-height: 40px; padding: 0 14px; white-space: nowrap; border-bottom: 2px solid transparent; }
+.wm-pick.wm-seq-tab.on { font-weight: 600; border-bottom-color: var(--wm-text); }
+.wm-seq-tab-where { margin-left: 8px; font-family: var(--wm-mono); font-size: 12.5px; font-weight: 400; color: var(--wm-hint); }
+.wm-seq-term-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-bottom: 6px; }
+.wm-seq-term-meta { max-width: 520px; overflow: hidden; font-size: var(--wm-text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.wm-seq-term-tools .mud-button-root { min-height: 36px; }
+.wm-term.wm-seq-log { flex: none; height: 200px; padding: 12px 18px; font-size: 12.5px; line-height: 1.7; background: var(--wm-bg); border: 0; border-radius: 0; }
+.wm-term.wm-seq-log.live::after { content: ""; display: inline-block; width: 8px; height: 15px; vertical-align: text-bottom; background: var(--wm-text); animation: wm-blink 1s steps(1) infinite; }
+.wm-seq-read { margin: 4px 0; padding-top: 4px; color: var(--wm-hint); border-top: 1px dashed var(--wm-band-edge); }
+.wm-pane-empty { margin: 0; padding: 18px; color: var(--wm-muted); }
+.wm-pane-banner { padding: 8px 16px; font-weight: 600; color: var(--wm-warn); border-bottom: 1px solid var(--wm-line); }
+/* the view switch: two small icons at the top right of the view, the line or the live terminal; a green dot while a terminal runs */
+.wm-seq-viewbar { display: flex; align-items: center; gap: 8px 16px; margin-bottom: -20px; }
+.wm-seq-viewbar > .wm-view-toggle { flex: none; margin-left: auto; }
+/* the apps that run now, beside the switch: one chip each (icon, name, address, state dot), scrolling sideways when they do not fit */
+.wm-seq-apps { display: flex; flex: 1 1 auto; gap: 6px; min-width: 0; padding: 2px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.wm-app-chip { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 28px; padding: 0 10px; font-size: 12.5px; white-space: nowrap; color: var(--wm-text); text-decoration: none; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: 8px; }
+.wm-app-chip:hover { border-color: var(--wm-band-edge); background: var(--wm-hover); }
+.wm-app-chip:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: 1px; }
+.wm-app-chip .mud-icon-root { font-size: 15px; color: var(--wm-muted); }
+.wm-app-where { font-family: var(--wm-mono); font-size: 11.5px; color: var(--wm-muted); }
+.wm-app-chip .wm-seq-dot { width: 7px; height: 7px; margin: 0; }
+.wm-app-chip.ok .wm-seq-dot { background: var(--wm-ok); }
+.wm-app-chip.wa .wm-seq-dot { background: var(--wm-warn); }
+.wm-app-chip.er .wm-seq-dot { background: var(--wm-err); border-radius: 2px; }
+.wm-view-toggle { display: inline-flex; gap: 2px; padding: 2px; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: 8px; }
+.wm-view-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 26px; padding: 0; color: var(--wm-muted); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
+.wm-view-btn:hover { color: var(--wm-text); background: var(--wm-hover); }
+.wm-view-btn.on { color: var(--wm-text); background: var(--wm-band, var(--wm-hover)); }
+.wm-view-btn:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -2px; }
+.wm-view-btn .mud-icon-root { font-size: 18px; }
+.wm-view-live { position: absolute; top: 4px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--wm-ok); box-shadow: 0 0 0 2px var(--wm-surface); }
+/* the terminal view is the same box as the line: the live log fills it, and the app terminal, when one runs, keeps its own height under it */
+.wm-seq-termview { display: flex; flex-direction: column; gap: 16px; }
+.wm-seq-termview > .wm-seq-term { flex: none; }
+.wm-live-card.tall { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.wm-live-card.tall .wm-live-term { flex: 1 1 0; height: auto; min-height: 120px; }
+/* on a narrow screen the shell grows with the page, so the box gets a height of its own */
+@media (max-width: 900px) { .wm-seq { height: auto; padding: 20px 16px 40px; } .wm-seq-view { flex: none; height: 75vh; } }
+@media (forced-colors: active) { .wm-seq-row.held .wm-seq-verdict { outline: 2px solid CanvasText; } .wm-line-pre .wm-redacted { outline: 1px solid CanvasText; } }
+@media (prefers-reduced-motion: reduce) {
+    .wm-seq-wait, .wm-seq-took.running, .wm-term.wm-seq-log.live::after { animation: none; }
+    .wm-seq-row .wm-seq-in::before, .wm-seq-row .wm-seq-out::before, .wm-seq-row .wm-seq-verdict, .wm-seq-row .wm-seq-dot { animation: none !important; }
+    .wm-seq-row.enter, .wm-seq-row.fresh.first { animation: none; }
+}
+/* ---------- stats ---------- */
+.wm-stats-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--wm-space-3); margin: 0 0 var(--wm-space-4); }
+.wm-stats-kpi { display: flex; flex-direction: column; gap: 2px; padding: var(--wm-space-3) var(--wm-space-4); color: var(--wm-text); text-decoration: none; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-card); }
+.wm-stats-kpi:hover { border-color: var(--wm-line-input); }
+.wm-stats-kpi-value { font-size: var(--wm-text-title); font-weight: 600; font-variant-numeric: tabular-nums; }
+.wm-stats-kpi-label { font-size: var(--wm-text-sm); color: var(--wm-muted); }
+.wm-stats-kpi.shield .wm-stats-kpi-value { color: var(--wm-shield); }
+.wm-stats-section { margin: 0 0 var(--wm-space-4); scroll-margin-top: calc(var(--wm-header-h) + 12px); }
+.wm-stats-section > :not(.wm-panel-head) { margin-left: var(--wm-space-4); margin-right: var(--wm-space-4); }
+.wm-stats-section > :last-child { margin-bottom: var(--wm-space-4); }
+.wm-stats-chart { display: block; width: calc(100% - 2 * var(--wm-space-4)); height: 160px; margin-top: var(--wm-space-3); }
+.wm-stats-bar { fill: var(--wm-info); }
+.wm-stats-chart g:hover .wm-stats-bar { fill: var(--wm-text); }
+.wm-stats-axis { display: flex; justify-content: space-between; margin-top: 4px; font-size: var(--wm-text-xs); color: var(--wm-hint); }
+.wm-stats-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--wm-space-5); margin-top: var(--wm-space-3); }
+.wm-stats-sub { margin: var(--wm-space-3) 0 var(--wm-space-2); font-size: var(--wm-text-md); font-weight: 600; }
+.wm-stats-bars, .wm-stats-kinds, .wm-stats-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wm-stats-bars li { display: grid; grid-template-columns: 9rem minmax(0, 1fr) 6rem; align-items: center; gap: var(--wm-space-3); }
+.wm-stats-kinds li { display: flex; align-items: center; justify-content: space-between; gap: var(--wm-space-3); max-width: 22rem; }
+.wm-stats-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--wm-space-3); }
+.wm-stats-num { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) { .wm-stats-grid { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- console ---------- */
 /* fills the window down to the page's bottom margin (the Console starts about 230px from the top), never shorter than 420px */

@@ -1,526 +1,278 @@
 ﻿using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
-using Waymark.Core.Approvals;
 using Waymark.Core.Commands;
-using Waymark.Core.Audit;
-using Waymark.Core.Code;
-using Waymark.Core.Edge;
-using Waymark.Core.NuGetIndex;
 using Waymark.Core.Events;
-using Waymark.Core.Workspaces;
-using Waymark.Core.Auth;
-using Waymark.Core.Settings;
-using Waymark.Host.Auth;
+using Waymark.Core.LiveFeed;
 using Waymark.Host.Components.Shared;
-using Waymark.Host.Components.Patterns;
-using Waymark.Host.Edge;
-using Waymark.Host.NuGetAdmin;
 using Waymark.Host.Ui;
+using TerminalModel = Waymark.Core.Commands.Terminal;
 
 namespace Waymark.Host.Components.Pages;
 
+/// <summary>
+/// Home: the live sequence. Claude on the left, the Waymark line in the middle, this machine on the right, one line per call from now (at the top)
+/// down to the oldest shown, with a lane per running terminal; below it, the output of the chosen terminal. A small icon switch at the top right swaps the line
+/// for that terminal filling the page. The status of Waymark itself (tunnel, pause, approvals) lives in the title bar, so the page starts with the line.
+/// </summary>
 public partial class Home : LiveComponentBase
 {
-    private const int RecentPackages = 4;
-    private const int RecentCommands = 5;
-    private const int ReloadEveryTicks = 5;
-    private const int RecentCallRows = 8;
-    private static readonly TimeSpan ActiveWindow = TimeSpan.FromMinutes(10);
-
-    private readonly Dictionary<long, CodeIndexProgress> _progress = [];
-    private IDisposable? _progressSubscription;
-    private IReadOnlyList<Approval> _pending = [];
-    private IReadOnlyList<StoredAuditEntry> _recent = [];
-    private IReadOnlyList<Workspace> _workspaces = [];
-    private string? _pathRoot;
-    private IReadOnlyDictionary<long, CodeIndexStats> _stats = new Dictionary<long, CodeIndexStats>();
-    private IReadOnlyList<ToolRow> _tools = [];
-    private NuGetCacheStats? _nuget;
-    private IReadOnlyList<NuGetCacheEntry> _nugetRecent = [];
-    private IReadOnlyList<CommandRun> _commandsWaiting = [];
-    private IReadOnlyList<CommandRun> _commandsRecent = [];
-    private string? _error;
-
-    private const string GridId = "wm-dashboard-grid";
-
-    private DashboardLayout _layout = DashboardLayout.Default(workspacesFirst: false);
-    private bool _customLayout;
-    private bool _editing;
-    private bool _savingLayout;
-    private string? _layoutError;
-    private GridCommand _gridCommand;
-    private ContextUsageSnapshot? _tokens;
-    private int _callStatsRunning;
-    private int _callStatsAgain;
-    private ChangeFlash? _changes;
-
-    /// <summary>What the script must do for the grid after the next render, once the new markup is in place.</summary>
-    private enum GridCommand
+    /// <summary>What the Home card shows.</summary>
+    public enum HomeView
     {
-        None,
-        Begin,
-        End
+        Line,
+        Terminal,
     }
 
-    [Inject]
-    private IApprovalStore Approvals { get; set; } = default!;
+    // The page of the line fits the window with no page scrollbar: a compact line is about 31 px; below the card's top come the column heads, the
+    // "now" line, the pager, the card's border and the page's bottom padding, about 140 px.
+    private const string LineCardId = "line-card";
+    private const int RowHeight = 31;
+    private const int ReservedBelowRows = 160;
+    private const int MinPageSize = 8;
+    private const int MaxPageSize = 80;
+    private const int DefaultPageSize = 20;
+    private static readonly TimeSpan ActivityDebounce = TimeSpan.FromMilliseconds(120);
+
+    private LinePage? _page;
+    private LineItem? _lastCall;
+    private string _client = HomeFactsService.UnknownClient;
+    private string? _clientActor;
+    private int _pageIndex;
+    private int _pageSize = DefaultPageSize;
+    private string? _open;
+    private long? _terminalId;
+    private bool _terminalChosen;
+    private string? _error;
+    private int _loading;
+    private int _again;
+    private int _activityQueued;
+    private HomeView _view = HomeView.Line;
+    private bool _measure;
+
+    [SupplyParameterFromQuery(Name = "terminal")]
+    public long? TerminalQuery { get; set; }
+
+    /// <summary>"terminal" opens the page on the live terminal instead of the line.</summary>
+    [SupplyParameterFromQuery(Name = "view")]
+    public string? ViewQuery { get; set; }
 
     [Inject]
-    private IAuditStore Audit { get; set; } = default!;
+    private LineService Lines { get; set; } = default!;
 
     [Inject]
-    private IWorkspaceService WorkspaceService { get; set; } = default!;
-
-    [Inject]
-    private ICodeIndexStore CodeIndex { get; set; } = default!;
-
-    [Inject]
-    private ToolCatalog Catalog { get; set; } = default!;
+    private HomeFactsService Facts { get; set; } = default!;
 
     [Inject]
     private ShellStatus Status { get; set; } = default!;
 
     [Inject]
-    private EdgeOptions Edge { get; set; } = default!;
-
-    [Inject]
     private TimeProvider Time { get; set; } = default!;
-
-    [Inject]
-    private NuGetCacheService NuGetPackages { get; set; } = default!;
-
-    [Inject]
-    private ICommandRuns CommandRuns { get; set; } = default!;
-
-    [Inject]
-    private ILogger<Home> Logger { get; set; } = default!;
-
-    [Inject]
-    private IConfigStore Config { get; set; } = default!;
 
     [Inject]
     private IJSRuntime Js { get; set; } = default!;
 
     [Inject]
-    private ContextUsageService ContextUsage { get; set; } = default!;
+    private ILogger<Home> Logger { get; set; } = default!;
 
-    // Commands and app connections that wait for the owner.
-    private int Holding => _commandsWaiting.Count + _pending.Count;
+    /// <summary>Calls on their way: a call shows on the line the moment it arrives, not when it returns.</summary>
+    [Inject]
+    private LiveActivity Running { get; set; } = default!;
 
-    private string HoldingText => Holding == 1 ? "1 request is waiting for your decision." : $"{Holding} requests are waiting for your decision.";
+    [Inject]
+    private NavigationManager Navigation { get; set; } = default!;
 
-    private int EnabledTools => _tools.Count(t => t.Enabled);
+    /// <summary>The approvals bell of this tab: told while the line is on screen, so it does not pop up toasts the line already shows.</summary>
+    [Inject]
+    private ApprovalTrayState Tray { get; set; } = default!;
 
-    private int EnabledTokens => _tools.Where(t => t.Enabled).Sum(t => t.Tokens);
+    /// <summary>The page's lines newest first, under the "now" line, so the latest call is always in view without scrolling.</summary>
+    private IEnumerable<LineItem> Shown => _page is null ? [] : _page.Items;
 
-    private int AllTokens => Math.Max(1, _tools.Sum(t => t.Tokens));
+    /// <summary>True when the page holds calls of more than one workspace: only then is the workspace written on each line, not just in its icon.</summary>
+    private bool ManyWorkspaces => _page is not null && _page.Items
+        .Select(LineView.Category)
+        .Where(category => category.Kind == LineCategory.Workspace)
+        .Select(category => category.Name)
+        .Distinct(StringComparer.Ordinal)
+        .Skip(1)
+        .Any();
 
-    private int IndexedFiles => _stats.Values.Sum(s => s.Files);
+    /// <summary>Running terminals, shown as a dot on the terminal icon of the view switch.</summary>
+    private int LiveTerminalCount => Status.LiveTerminals.Count;
 
-    private int IndexedTypes => _stats.Values.Sum(s => s.Types);
-
-    // Files per language across every workspace, the biggest first, for the code index tile.
-    private string IndexedLanguages => string.Join(" · ", _stats.Values
-        .Where(s => s.FilesByLanguage is not null)
-        .SelectMany(s => s.FilesByLanguage!)
-        .GroupBy(pair => pair.Key)
-        .Select(group => (Name: CodeLanguages.DisplayName(group.Key), Files: group.Sum(pair => pair.Value)))
-        .Where(item => item.Files > 0)
-        .OrderByDescending(item => item.Files)
-        .Select(item => $"{item.Name} {DisplayFormat.Count(item.Files)}"));
-
-    private CodeIndexProgress? Indexing =>
-        _progress.Values.FirstOrDefault(p => p.Phase is CodeIndexPhase.Started or CodeIndexPhase.Running);
-
-    private (StatusState State, string Text) CodeIndexState =>
-        Indexing is { } running ? (StatusState.Working, $"Indexing {DisplayFormat.Count(running.FilesProcessed)} of {DisplayFormat.Count(running.FilesTotal)}")
-        : _workspaces.Count == 0 ? (StatusState.Off, "No workspaces")
-        : (StatusState.Healthy, "Ready");
-
-    // The path of a call, left to right: Claude, the tunnel, Waymark's guard, your code. Built only from what this page already loads.
-    private IReadOnlyList<ChainHop> Chain => [ClaudeHop, TunnelHop, GuardHop, CodeHop];
-
-    private ChainHop ClaudeHop
+    private string TerminalToggleTitle => LiveTerminalCount switch
     {
-        get
-        {
-            if (_recent.Count == 0)
-            {
-                return new ChainHop("Claude", HopKind.Off, "No calls yet", "Nothing has connected so far");
-            }
-
-            var last = _recent[0].Entry.TimestampUtc;
-            var ago = DisplayFormat.Ago(last, Time.GetUtcNow());
-            return Time.GetUtcNow() - last <= ActiveWindow
-                ? new ChainHop("Claude", HopKind.Ok, "Active", $"Last call {ago}")
-                : new ChainHop("Claude", HopKind.Off, "Idle", $"Last call {ago}");
-        }
-    }
-
-    private ChainHop TunnelHop
-    {
-        get
-        {
-            var (state, text) = TunnelState;
-            var kind = state switch
-            {
-                StatusState.Healthy => HopKind.Ok,
-                StatusState.Failed => HopKind.Bad,
-                StatusState.Attention or StatusState.Working => HopKind.Hold,
-                _ => HopKind.Off
-            };
-            return new ChainHop("Tunnel", kind, text, Status.Tunnel.Domain is { Length: > 0 } domain ? domain : "Local agents need no tunnel");
-        }
-    }
-
-    private ChainHop GuardHop
-    {
-        get
-        {
-            if (Status.Paused)
-            {
-                return new ChainHop("Waymark guard", HopKind.Hold, "Paused", "Every tool call is refused");
-            }
-
-            var holding = Holding;
-            return holding > 0
-                ? new ChainHop("Waymark guard", HopKind.Hold, $"Holding {holding}", "Waiting for your decision")
-                : new ChainHop("Waymark guard", HopKind.Ok, "Guarding", "Gates and approvals are on");
-        }
-    }
-
-    private ChainHop CodeHop => _workspaces.Count == 0
-        ? new ChainHop("Your code", HopKind.Off, "No workspaces", "Add a folder for Claude to see")
-        : new ChainHop("Your code", HopKind.Ok, $"{_workspaces.Count} {(_workspaces.Count == 1 ? "workspace" : "workspaces")}", $"{DisplayFormat.Count(IndexedFiles)} files indexed");
-
-    // Things worth a look, shown as chips under the title; empty when everything is fine.
-    private IReadOnlyList<AttentionItem> Attention
-    {
-        get
-        {
-            var items = new List<AttentionItem>();
-            if (Status.Paused)
-            {
-                items.Add(new AttentionItem("Server is paused", null, StatusState.Attention));
-            }
-
-            if (Status.Tunnel.Phase == TunnelPhase.Failed)
-            {
-                items.Add(new AttentionItem("Tunnel failed", "setup", StatusState.Failed));
-            }
-
-            if (_nuget is { Failed: > 0 } nuget)
-            {
-                items.Add(new AttentionItem($"{nuget.Failed} {(nuget.Failed == 1 ? "package" : "packages")} failed to index", "packages", StatusState.Failed));
-            }
-
-            return items;
-        }
-    }
-
-    private static string TileClass(StatusState state) => state switch
-    {
-        StatusState.Healthy => "ok",
-        StatusState.Attention => "warn",
-        StatusState.Failed => "err",
-        StatusState.Working => "info",
-        _ => "off"
+        0 => "Live log and terminals: no app terminal is running",
+        1 => "Live log and terminals: 1 app terminal running",
+        var live => $"Live log and terminals: {live} app terminals running",
     };
+    /// <summary>The terminals with a lane on the line.</summary>
+    private IReadOnlyList<TerminalModel> Lanes => HomeFactsService.LanesOf(Status.LiveTerminals, Status.CrashedTerminals);
 
-    private static (StatusState State, string Text) PackageState(NuGetIndexState state) => state switch
+    /// <summary>Every terminal the card below can show: those with a lane, and the one the owner chose by link.</summary>
+    private IReadOnlyList<TerminalInfo> Tabs
     {
-        NuGetIndexState.Ready => (StatusState.Healthy, "Ready"),
-        NuGetIndexState.Failed => (StatusState.Failed, "Failed"),
-        _ => (StatusState.Working, "Building")
-    };
+        get
+        {
+            var tabs = Status.LiveTerminals.Concat(Status.CrashedTerminals).DistinctBy(info => info.Terminal.Id).ToList();
+            if (_terminalId is { } chosen && tabs.All(info => info.Terminal.Id != chosen) && Status.Terminals.FirstOrDefault(info => info.Terminal.Id == chosen) is { } extra)
+            {
+                tabs.Add(extra);
+            }
 
-    private string FilesOf(Workspace workspace) =>
-        _stats.TryGetValue(workspace.Id, out var stats) ? $"{DisplayFormat.Count(stats.Files)} files" : "not indexed";
+            return tabs;
+        }
+    }
 
-    private sealed record AttentionItem(string Text, string? Href, StatusState State);
+    private bool CanGoOlder => _page is { HasOlder: true } && (_pageIndex + 2) * _pageSize <= LineService.MaxLimit;
 
-    private static string CommandLabel(CommandRun run) =>
-        CommandCatalog.TryGet(run.Operation, out var info) && info is not null ? info.Label : run.Operation;
+    private string PageText => _page is not { Items.Count: > 0 } page
+        ? string.Empty
+        : _pageIndex == 0
+            ? $"The newest {page.Items.Count} lines"
+            : $"Lines {(_pageIndex * _pageSize) + 1}–{(_pageIndex * _pageSize) + page.Items.Count} back";
 
-    private static (StatusState State, string Text) CommandState(CommandRun run) => run.Status switch
+    /// <summary>The colour of a lane's dot: green while it runs, red when it crashed, grey otherwise.</summary>
+    public static string LaneTone(TerminalModel lane)
     {
-        CommandRunStatus.Succeeded => (StatusState.Healthy, "Succeeded"),
-        CommandRunStatus.Failed => (StatusState.Failed, "Failed"),
-        CommandRunStatus.TimedOut => (StatusState.Failed, "Timed out"),
-        CommandRunStatus.Running => (StatusState.Working, "Running"),
-        CommandRunStatus.Queued => (StatusState.Attention, "Queued"),
-        CommandRunStatus.WaitingApproval => (StatusState.Attention, "Waiting for you"),
-        CommandRunStatus.Denied => (StatusState.Off, "Denied"),
-        _ => (StatusState.Off, "Stopped")
-    };
-
-    private static string FirstLine(string text) => CommandLineDisplay.Compact(text, 80);
+        ArgumentNullException.ThrowIfNull(lane);
+        return lane.State switch
+        {
+            TerminalState.Crashed => "er",
+            TerminalState.AppDown => "wa",
+            _ when lane.State.IsLive() => "ok",
+            _ => "off",
+        };
+    }
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadLayoutAsync();
-        await LoadAsync();
-        Changes.Arm();
-        RefreshOn<ApprovalRequested>(LoadAsync);
-        RefreshOn<ApprovalDecided>(LoadAsync);
-        RefreshOn<WorkspaceChanged>(LoadAsync);
-        RefreshOn<NuGetCacheChanged>(LoadAsync);
-        RefreshOn<CommandRunChanged>(LoadAsync);
-        RefreshOn<CommandRunsDeleted>(LoadAsync);
-        _progressSubscription = Events.Subscribe<CodeIndexProgress>(OnProgressAsync);
+        RefreshOn<ToolCallRecorded>(LiveReloadAsync);
+        RefreshOn<CommandRunChanged>(ReloadAsync);
+        RefreshOn<CommandRunsDeleted>(ReloadAsync);
+        RefreshOn<TerminalNotice>(LiveReloadAsync);
         Status.Changed += OnStatusChanged;
-        _ = TickAsync();
+        Running.Changed += OnActivityChanged;
+        await ReloadAsync();
     }
 
-    private async Task LoadAsync()
+    protected override void OnParametersSet()
     {
-        try
+        // A link (the header's apps, a notice) names the terminal to show.
+        if (TerminalQuery is { } chosen && chosen > 0)
         {
-            _pending = await Approvals.ListPendingAsync(Time.GetUtcNow(), Cancel);
-            _recent = await Audit.QueryAsync(new AuditQuery(AuditCategory.Tool, null, null, RecentCallRows), Cancel);
-            _workspaces = await WorkspaceService.ListAsync(Cancel);
-            _pathRoot = WorkspacePathDisplay.CommonParent(_workspaces.Select(workspace => workspace.Path));
-            if (!_customLayout && !_editing)
-            {
-                // Until the owner saves an arrangement, a missing first workspace keeps its card near the top.
-                _layout = DashboardLayout.Default(workspacesFirst: _workspaces.Count == 0);
-            }
-            var stats = new Dictionary<long, CodeIndexStats>();
-            foreach (var workspace in _workspaces)
-            {
-                stats[workspace.Id] = await CodeIndex.GetStatsAsync(workspace.Id, Cancel);
-            }
+            _terminalId = chosen;
+            _terminalChosen = true;
+        }
 
-            _stats = stats;
-            _tools = await Catalog.ListAsync(Cancel);
-            var overview = await NuGetPackages.GetOverviewAsync(Cancel);
-            _nuget = overview.Stats;
-            _nugetRecent = overview.Entries
-                .OrderByDescending(entry => entry.Package.IndexedUtc ?? entry.Package.StartedUtc)
-                .Take(RecentPackages)
-                .ToList();
-            _commandsWaiting = await CommandRuns.ListPendingAsync(Cancel);
-            _commandsRecent = await CommandRuns.ListAsync(new CommandRunQuery(Limit: RecentCommands), Cancel);
-            _tokens = await ContextUsage.GetAsync(Cancel);
-            _error = null;
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "The Home page could not load its data");
-            _error = "Some of this page could not be loaded. It will try again in a few seconds.";
-        }
+        _view = string.Equals(ViewQuery, "terminal", StringComparison.OrdinalIgnoreCase) ? HomeView.Terminal : HomeView.Line;
+
+        // The line shows every held command with Approve and Deny, so their floating toasts would only repeat it; the terminal view does not.
+        Tray.SetCommandsShownInPage(_view == HomeView.Line);
+        PickTerminal();
     }
 
-    private string ShownPath(string path) => WorkspacePathDisplay.Relative(path, _pathRoot);
-
-    private async Task LoadLayoutAsync()
+    private void SelectTerminal(long id)
     {
-        try
-        {
-            var saved = await Config.GetAsync(SettingScope.Global, DashboardLayout.SettingKey, Cancel);
-            if (saved is null)
-            {
-                return;
-            }
-
-            if (DashboardLayout.TryParse(saved.ValueJson, out var layout))
-            {
-                _layout = layout;
-                _customLayout = true;
-                return;
-            }
-
-            Logger.LogWarning("The saved dashboard arrangement could not be read, so the default arrangement is shown.");
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "The saved dashboard arrangement could not be loaded, so the default arrangement is shown.");
-        }
+        _terminalId = id;
+        _terminalChosen = true;
     }
 
-    private static string CellStyle(CardPlacement card, int index) =>
-        FormattableString.Invariant($"--w:{card.Width};--h:{card.Height};--o:{index}");
-
-    private static string EditLabel(DashboardCardInfo info) =>
-        $"{info.Title} card. Press Alt and an arrow key to move it, or Shift and an arrow key to resize it.";
-
-    private void StartEditing()
+    // The icon switch at the top right: the line, or the chosen terminal filling the page. The query keeps the choice across a reload and makes it linkable.
+    private void SwitchView(HomeView view)
     {
-        _layoutError = null;
-        _editing = true;
-        _gridCommand = GridCommand.Begin;
-    }
-
-    private void CancelEditing()
-    {
-        _layoutError = null;
-        _editing = false;
-        _gridCommand = GridCommand.End;
-    }
-
-    // Shows the default arrangement on screen. It is only kept when the owner presses Done.
-    private async Task ResetLayoutAsync()
-    {
-        try
-        {
-            var defaults = DashboardLayout.Default(workspacesFirst: _workspaces.Count == 0);
-            var applied = await Js.InvokeAsync<bool>("wmGrid.apply", Cancel, GridId, defaults.ToJson());
-            _layoutError = applied ? null : "The default arrangement could not be shown. Close this bar with Cancel and try again.";
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
-        {
-            Logger.LogWarning(ex, "The default dashboard arrangement could not be shown");
-            _layoutError = "The default arrangement could not be shown. Close this bar with Cancel and try again.";
-        }
-    }
-
-    private async Task SaveLayoutAsync()
-    {
-        _savingLayout = true;
-        _layoutError = null;
-        try
-        {
-            var json = await Js.InvokeAsync<string?>("wmGrid.read", Cancel, GridId);
-            if (!DashboardLayout.TryParse(json, out var layout))
-            {
-                _layoutError = "The arrangement could not be read, so nothing was saved. Try Done again.";
-                return;
-            }
-
-            await Config.SetAsync(SettingScope.Global, DashboardLayout.SettingKey, layout.ToJson(), AuthDefaults.AdminActor, Cancel);
-            _layout = layout;
-            _customLayout = true;
-            _editing = false;
-            _gridCommand = GridCommand.End;
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "The dashboard arrangement could not be saved");
-            _layoutError = "The arrangement could not be saved. It is still on screen, so you can press Done to try again.";
-        }
-        finally
-        {
-            _savingLayout = false;
-        }
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        Changes.EndPass();
-        var command = _gridCommand;
-        if (command == GridCommand.None)
+        if (view == _view)
         {
             return;
         }
 
-        _gridCommand = GridCommand.None;
+        _view = view;
+        _measure = view == HomeView.Line;
+        Tray.SetCommandsShownInPage(view == HomeView.Line);
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("view", view == HomeView.Terminal ? "terminal" : null), replace: true);
+    }
+
+    // Until the owner chooses, the card follows the first lane; a terminal that loses its lane keeps the card while it is chosen.
+    private void PickTerminal()
+    {
+        if (_terminalChosen)
+        {
+            return;
+        }
+
+        _terminalId = Lanes.FirstOrDefault()?.Id;
+    }
+
+    private void Toggle(string key) => _open = _open == key ? null : key;
+
+    private async Task GoToNewestAsync()
+    {
+        _pageIndex = 0;
+        _open = null;
+        await ReloadAsync();
+    }
+
+    private async Task NewerAsync()
+    {
+        if (_pageIndex == 0)
+        {
+            return;
+        }
+
+        _pageIndex--;
+        _open = null;
+        await ReloadAsync();
+    }
+
+    private async Task OlderAsync()
+    {
+        if (!CanGoOlder)
+        {
+            return;
+        }
+
+        _pageIndex++;
+        _open = null;
+        await ReloadAsync();
+    }
+
+    // Live events refresh the newest page only: an earlier page holds still while the owner reads it.
+    private Task LiveReloadAsync() => _pageIndex == 0 ? ReloadAsync() : Task.CompletedTask;
+
+    // After the first render, and after the line view comes back, the list is sized to the room left in the window, so a page of lines fits without
+    // scrolling. In the terminal view there is no line to measure.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!(firstRender || _measure) || _view != HomeView.Line)
+        {
+            return;
+        }
+
+        _measure = false;
+
         try
         {
-            await Js.InvokeVoidAsync(command == GridCommand.Begin ? "wmGrid.begin" : "wmGrid.end", Cancel, GridId);
+            var room = await Js.InvokeAsync<int>("waymark.roomBelow", Cancel, LineCardId);
+            var size = Math.Clamp((room - ReservedBelowRows) / RowHeight, MinPageSize, MaxPageSize);
+            if (room > 0 && size != _pageSize)
+            {
+                _pageSize = size;
+                await ReloadAsync();
+                StateHasChanged();
+            }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
         {
-            // The page was closed.
-        }
-        catch (Exception ex) when (ex is JSException or JSDisconnectedException)
-        {
-            Logger.LogWarning(ex, "The dashboard arrangement script could not be reached");
+            Logger.LogDebug(ex, "The room for the line could not be measured; the default page size stays");
         }
     }
 
-    private (StatusState State, string Text) TunnelState => Status.Tunnel.Phase switch
+    // Calls can end many times a second; one read runs at a time, and a change during a read makes it read once more.
+    private async Task ReloadAsync()
     {
-        TunnelPhase.Online => (StatusState.Healthy, "Online"),
-        TunnelPhase.Installing or TunnelPhase.Starting => (StatusState.Working, "Starting"),
-        TunnelPhase.Failed => (StatusState.Failed, "Failed"),
-        _ => (StatusState.Off, "Off")
-    };
-
-    // A short fingerprint of what each card shows. When it changes, the card's dot lights up for a few seconds, so a real
-    // change reads differently from a reload that found nothing new.
-    private string CardToken(string cardId) => cardId switch
-    {
-        DashboardCards.Server => $"{Status.Paused}|{Status.ActiveNow}|{Status.LiveTerminals.Count}|{Status.CrashedTerminals.Count}",
-        DashboardCards.Tunnel => $"{Status.Tunnel.Phase}|{Status.Tunnel.Domain}|{Status.Tunnel.Message}",
-        DashboardCards.CodeIndex => $"{IndexedFiles}|{IndexedTypes}|{CodeIndexState.Text}|{_workspaces.Count}",
-        DashboardCards.Tools => $"{EnabledTools}|{_tools.Count}|{EnabledTokens}",
-        DashboardCards.Tokens => _tokens is not { } usage ? "-" : $"{usage.Session.Calls}|{usage.Session.Tokens}|{usage.Today.Tokens}|{usage.Recorded.Tokens}",
-        DashboardCards.RecentCalls => string.Join(';', _recent.Select(call => $"{call.Entry.TimestampUtc}|{call.Entry.Action}|{call.Entry.Outcome}|{call.Entry.DurationMs}")),
-        DashboardCards.Commands => string.Join(';', _commandsRecent.Select(run => $"{run.Id}|{CommandState(run).Text}")),
-        DashboardCards.NuGet => NuGetToken(),
-        DashboardCards.Workspaces => string.Join(';', _workspaces.Select(workspace => $"{workspace.Id}|{workspace.Name}|{workspace.Enabled}|{workspace.LastIndexedUtc}")),
-        _ => string.Empty
-    };
-
-    private ChangeFlash Changes => _changes ??= new ChangeFlash(Time);
-
-    /// <summary>
-    /// Cards that flash as a whole when anything in them changes. The cards that are lists or counters flash the single
-    /// row, line or figure that changed instead (see <see cref="RowFlash"/>), so a new call lights up one row, not the card.
-    /// </summary>
-    private static bool FlashesPerItem(string cardId) =>
-        cardId is DashboardCards.Tokens or DashboardCards.LiveLog or DashboardCards.Commands or DashboardCards.RecentCalls or DashboardCards.NuGet;
-
-    /// <summary>"a", "b" or null for the whole card; see <see cref="ChangeFlash.Phase"/>.</summary>
-    private string? FlashPhase(string cardId) => FlashesPerItem(cardId) ? null : Changes.Phase("card:" + cardId, CardToken(cardId));
-
-    /// <summary>"a", "b" or null for one row or figure. <paramref name="key"/> names it; <paramref name="token"/> changes when its content does.</summary>
-    private string? RowFlash(string key, string token = "") => Changes.Phase(key, token);
-
-    private string NuGetToken() => _nuget is not { } stats
-        ? "-"
-        : $"{stats.Ready}|{stats.Building}|{stats.Failed}|{stats.Types}|{stats.Symbols}|{stats.IndexBytes}|{stats.CachedResults}|"
-          + string.Join(';', _nugetRecent.Select(entry => $"{entry.Package.Key.PackageId}|{entry.Package.Key.Version}|{entry.Package.State}"));
-
-    private async ValueTask OnProgressAsync(CodeIndexProgress progress)
-    {
-        _progress[progress.WorkspaceId] = progress;
-        try
+        if (Interlocked.Exchange(ref _loading, 1) == 1)
         {
-            await InvokeAsync(StateHasChanged);
-        }
-        catch (ObjectDisposedException)
-        {
-            // The circuit ended while the event was in flight.
-        }
-    }
-
-    private void OnStatusChanged()
-    {
-        try
-        {
-            _ = InvokeAsync(StateHasChanged);
-            _ = RefreshCallStatsAsync();
-        }
-        catch (ObjectDisposedException)
-        {
-            // The circuit ended while the change was in flight.
-        }
-    }
-
-    // When a tool call ends its audit row already exists, so the token totals and the recent calls are re-read at once instead of
-    // at the next reload. A call that ends while a read is running makes it read once more.
-    private async Task RefreshCallStatsAsync()
-    {
-        if (Interlocked.Exchange(ref _callStatsRunning, 1) == 1)
-        {
-            Volatile.Write(ref _callStatsAgain, 1);
+            Volatile.Write(ref _again, 1);
             return;
         }
 
@@ -528,72 +280,112 @@ public partial class Home : LiveComponentBase
         {
             do
             {
-                Volatile.Write(ref _callStatsAgain, 0);
-                var usage = await ContextUsage.GetAsync(Cancel);
-                var recent = await Audit.QueryAsync(new AuditQuery(AuditCategory.Tool, null, null, RecentCallRows), Cancel);
-                await InvokeAsync(() =>
+                Volatile.Write(ref _again, 0);
+                var index = _pageIndex;
+                var size = _pageSize;
+
+                // A page is a slice of the newest lines, so calls, waiting commands and terminal events stay in one order across pages.
+                var loaded = await Lines.LoadAsync(LineFilter.All, Math.Min((index + 1) * size, LineService.MaxLimit), Cancel);
+                if (index != _pageIndex || size != _pageSize)
                 {
-                    _tokens = usage;
-                    _recent = recent;
-                    StateHasChanged();
-                });
+                    continue;
+                }
+
+                var items = loaded.Items.Skip(index * size).Take(size).ToList();
+                if (items.Count == 0 && index > 0)
+                {
+                    // The lines this page held aged out: step back to the last page that has some.
+                    _pageIndex = Math.Max(0, (loaded.Items.Count - 1) / size);
+                    Volatile.Write(ref _again, 1);
+                    continue;
+                }
+
+                _page = loaded with { Items = items };
+                if (index == 0)
+                {
+                    _lastCall = items.FirstOrDefault(item => item.CallId is not null) ?? _lastCall;
+                }
+
+                if (_lastCall?.Actor is { } actor && actor != _clientActor)
+                {
+                    _client = await Facts.ClientNameAsync(actor, Cancel);
+                    _clientActor = actor;
+                }
+
+                _error = null;
             }
-            while (Volatile.Read(ref _callStatsAgain) == 1);
+            while (Volatile.Read(ref _again) == 1);
         }
         catch (OperationCanceledException)
         {
             // The page was closed.
-        }
-        catch (ObjectDisposedException)
-        {
-            // The circuit ended.
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "The token totals on the Home page could not be refreshed");
+            Logger.LogError(ex, "The Home line could not be loaded");
+            _error = "The line could not be loaded. It tries again when the next call arrives.";
         }
         finally
         {
-            Volatile.Write(ref _callStatsRunning, 0);
+            Volatile.Write(ref _loading, 0);
         }
     }
 
-    private static string CallsText(int calls) => calls == 1 ? "1 call" : $"{DisplayFormat.Count(calls)} calls";
-
-    // Reloads the data every few seconds for the call table and the tiles.
-    private async Task TickAsync()
+    private void OnStatusChanged()
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
-        var ticks = 0;
         try
         {
-            while (await timer.WaitForNextTickAsync(Cancel))
+            _ = InvokeAsync(() =>
             {
-                ticks++;
-                if (ticks % ReloadEveryTicks == 0)
-                {
-                    await InvokeAsync(async () =>
-                    {
-                        await LoadAsync();
-                        StateHasChanged();
-                    });
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
+                PickTerminal();
+                StateHasChanged();
+            });
         }
         catch (ObjectDisposedException)
         {
-            // The circuit ended.
+            // The circuit ended while the change was in flight.
         }
+    }
+
+    // A call arrived, learned its command or ended: redraw the newest page soon. Calls start and end many times a second, so changes within a short
+    // moment share one read; the reload itself already reads once more when a change lands during a read.
+    private void OnActivityChanged()
+    {
+        if (Interlocked.Exchange(ref _activityQueued, 1) == 1)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(ActivityDebounce, Cancel);
+                Volatile.Write(ref _activityQueued, 0);
+                await InvokeAsync(async () =>
+                {
+                    await LiveReloadAsync();
+                    StateHasChanged();
+                });
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+            {
+                // The page was closed while the redraw waited.
+            }
+            catch (Exception ex)
+            {
+                Volatile.Write(ref _activityQueued, 0);
+                Logger.LogDebug(ex, "The Home line could not follow a live call");
+            }
+        });
     }
 
     public override void Dispose()
     {
         Status.Changed -= OnStatusChanged;
-        _progressSubscription?.Dispose();
+        Running.Changed -= OnActivityChanged;
+        // Leaving Home: command toasts pop up again on every other page.
+        Tray.SetCommandsShownInPage(false);
         base.Dispose();
     }
 }

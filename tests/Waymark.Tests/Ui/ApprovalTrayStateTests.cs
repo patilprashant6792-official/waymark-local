@@ -127,6 +127,21 @@ public sealed class ApprovalTrayStateTests
     }
 
     [Fact]
+    public void APageThatShowsEveryHeldCommandHidesCommandToastsButNotAppRequests()
+    {
+        var state = new ApprovalTrayState();
+        state.Observe([]);
+        state.SetCommandsShownInPage(true);
+        state.Observe([CommandOne, PairingOne]);
+
+        Assert.Equal([PairingOne], state.Toasts);
+
+        state.SetCommandsShownInPage(false);
+
+        Assert.Equal([CommandOne, PairingOne], state.Toasts);
+    }
+
+    [Fact]
     public void NeighbourStepsThroughTheOrderAndStopsAtTheEnds()
     {
         var state = new ApprovalTrayState();

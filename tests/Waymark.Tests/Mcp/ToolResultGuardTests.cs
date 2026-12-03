@@ -57,7 +57,7 @@ public sealed class ToolResultGuardTests
             clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<VaultService>.Instance);
         var log = new CapturingLogger<ToolResultGuard>();
-        var guard = new ToolResultGuard(vault, audit, clock, options ?? new SafetyOptions(true, false, SafetyOptions.DefaultFooterText), log);
+        var guard = new ToolResultGuard(vault, options ?? new SafetyOptions(true, false, SafetyOptions.DefaultFooterText), log);
         return new Harness(db, vault, audit, log, guard);
     }
 
@@ -181,7 +181,7 @@ public sealed class ToolResultGuardTests
     }
 
     [Fact]
-    public async Task CleanTextHidesSecretsWithoutWritingTheLedger()
+    public async Task CleanTextHidesSecretsWithoutWritingAnything()
     {
         await using var h = await CreateAsync();
 
@@ -285,52 +285,51 @@ public sealed class ToolResultGuardTests
     }
 
     [Fact]
-    public async Task NoFindingsMeansNoLedgerRow()
+    public async Task NoFindingsMeansNothingToKeepAndNoLogLine()
     {
         await using var h = await CreateAsync();
 
-        await h.Guard.RecordAsync([], "code_read", "claude", _ct);
+        var hidden = h.Guard.Record([], "code_read");
 
-        Assert.Empty(h.Audit.Entries);
+        Assert.Null(hidden);
         Assert.Empty(h.Log.Entries);
     }
 
     [Fact]
-    public async Task FindingsAreRecordedAsKindsAndCountsOnly()
+    public async Task FindingsAreKeptForTheCallRowAsKindsAndCountsOnlyAndNoLedgerRowIsWritten()
     {
         await using var h = await CreateAsync();
 
-        await h.Guard.RecordAsync([new RedactionFinding("github-token", 2), new RedactionFinding("jwt", 1)], "code_read", "claude", _ct);
+        var hidden = h.Guard.Record([new RedactionFinding("github-token", 2), new RedactionFinding("jwt", 1)], "code_read");
 
-        var entry = Assert.Single(h.Audit.Entries);
-        Assert.Equal(AuditCategory.Config, entry.Category);
-        Assert.Equal(ExposureLedger.Action, entry.Action);
-        Assert.Equal("claude", entry.Actor);
-        Assert.Equal("code_read", entry.Target);
-        Assert.Equal("github-token x2, jwt", entry.ArgsRedacted);
-        Assert.Equal(Start, entry.TimestampUtc);
+        Assert.NotNull(hidden);
+        Assert.Equal(3, hidden.Count);
+        Assert.Equal("github-token x2, jwt", hidden.Kinds);
+        Assert.Empty(h.Audit.Entries);
         Assert.Contains(h.Log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("code_read", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task AFailingAuditStoreIsLoggedAndDoesNotStopTheCall()
+    public async Task AnUnfinishedCheckAloneIsLoggedButNotCountedAsHidden()
     {
         await using var h = await CreateAsync();
-        h.Audit.FailWith = new InvalidOperationException("disk full");
 
-        await h.Guard.RecordAsync([new RedactionFinding("jwt", 1)], "code_read", "claude", _ct);
+        var hidden = h.Guard.Record([new RedactionFinding(SensitiveDataScanner.IncompleteKind, 1)], "code_read");
 
-        Assert.Contains(h.Log.Entries, e => e.Level == LogLevel.Error && e.Exception is InvalidOperationException);
+        Assert.Null(hidden);
+        Assert.Contains(h.Log.Entries, e => e.Level == LogLevel.Warning);
     }
 
     [Fact]
-    public async Task ACancelledLedgerWriteIsNotSwallowed()
+    public async Task AnUnfinishedCheckIsLeftOutOfTheKeptKinds()
     {
         await using var h = await CreateAsync();
-        h.Audit.FailWith = new OperationCanceledException();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(
-            () => h.Guard.RecordAsync([new RedactionFinding("jwt", 1)], "code_read", "claude", _ct));
+        var hidden = h.Guard.Record([new RedactionFinding("jwt", 1), new RedactionFinding(SensitiveDataScanner.IncompleteKind, 1)], "code_read");
+
+        Assert.NotNull(hidden);
+        Assert.Equal(1, hidden.Count);
+        Assert.Equal("jwt", hidden.Kinds);
     }
 
     [Fact]
@@ -338,6 +337,6 @@ public sealed class ToolResultGuardTests
     {
         await using var h = await CreateAsync();
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => h.Guard.RecordAsync(null!, "t", "c", _ct));
+        Assert.Throws<ArgumentNullException>(() => h.Guard.Record(null!, "t"));
     }
 }

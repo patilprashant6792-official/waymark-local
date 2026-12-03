@@ -1,383 +1,120 @@
 @page "/"
 @inherits LiveComponentBase
-@using Microsoft.AspNetCore.Components.Web
-@using MudBlazor
-@using Waymark.Core.Approvals
 @using Waymark.Core.Commands
-@using Waymark.Core.Audit
-@using Waymark.Core.Edge
-@using Waymark.Core.NuGetIndex
-@using Waymark.Host.Components.Shared
-@using Waymark.Host.NuGetAdmin
 @using Waymark.Host.Ui
 
-@inject CallPanelState Calls
-@inject ApprovalTrayState Tray
-<PageFrame Wide="true" Title="Dashboard" Lead="What is happening on this machine right now: Claude's access to your code, packages and toolchains (.NET, Python, Node), with your approvals.">
-    <Actions>
-        @if (!_editing)
-        {
-            <span class="wm-edit-open"><WmButton Small="true" Icon="@Icons.Material.Outlined.DashboardCustomize" OnClick="StartEditing">Rearrange</WmButton></span>
-        }
-    </Actions>
-    <ChildContent>
-        <TrustChain Hops="Chain" />
+<PageTitle>Home - Waymark</PageTitle>
 
-        @if (Attention.Count > 0)
+<div class="wm-seq">
+    <h1 class="visually-hidden">Home</h1>
+
+    @* One slim bar on top of the view: the apps that run now on the left (scrolling sideways when there are many; each opens its terminal in the
+       Console), the view switch on the right. The lines themselves say where each call is, so there is no key; Waymark's own status is in the title bar. *@
+    <div class="wm-seq-viewbar">
+        @if (Status.LiveTerminals is { Count: > 0 } apps)
         {
-            <ul class="wm-attn" aria-label="Needs attention">
-                @foreach (var item in Attention)
+            <nav class="wm-seq-apps" aria-label="Running apps">
+                @foreach (var app in apps)
                 {
-                    <li>
-                        @if (item.Href is not null)
+                    var terminal = app.Terminal;
+                    <a class="wm-app-chip @LaneTone(terminal)" href="@($"console/terminal/{terminal.Id}")" title="@($"{terminal.Name}: {terminal.State.Word()} · {TerminalView.ShortCommand(terminal.CommandLine, 120)}. Open it in the Console.")">
+                        <MudIcon Icon="@Icons.Material.Outlined.Terminal" Size="Size.Small" />
+                        <span class="wm-app-name">@terminal.Name</span>
+                        @if (TerminalView.ShortAddress(terminal) is { } address)
                         {
-                            <a class="wm-attn-link" href="@item.Href"><WmStatus State="item.State" Text="@item.Text" /></a>
+                            <span class="wm-app-where">@address</span>
                         }
-                        else
-                        {
-                            <WmStatus State="item.State" Text="@item.Text" />
-                        }
-                    </li>
+                        <span class="wm-seq-dot" aria-hidden="true"></span>
+                    </a>
                 }
-            </ul>
+            </nav>
         }
-
-        @if (_error is not null)
-        {
-            <InlineAlert Severity="Severity.Warning">@_error</InlineAlert>
-        }
-
-        @* Decisions live in the approvals bell, on every page; the dashboard only says that something waits. *@
-        @if (Holding > 0)
-        {
-            <div class="wm-calm slim wm-calm-gap wm-appr-summary" role="status">
-                <MudIcon Icon="@Icons.Material.Outlined.NotificationsActive" />
-                <span><strong>@HoldingText</strong> Decide in the approvals bell, from any page.</span>
-                <WmButton Kind="ButtonKind.Primary" Small="true" OnClick="Tray.OpenTray">Review</WmButton>
-            </div>
-        }
-        else
-        {
-            <div class="wm-calm slim wm-calm-gap">
-                <MudIcon Icon="@Icons.Material.Outlined.CheckCircle" />
-                <span><strong>Nothing is waiting for you.</strong> New commands and app connections show up in the approvals bell in the header, on every page.</span>
-            </div>
-        }
-
-        @if (_editing)
-        {
-            <section class="wm-edit-bar" aria-label="Rearranging the dashboard">
-                <div class="wm-edit-text">
-                    <strong>Rearranging.</strong> Drag a card to move it and drag its corner to resize it.
-                    With the keyboard, focus a card, then use <span class="wm-kbd">Alt</span> + arrows to move and <span class="wm-kbd">Shift</span> + arrows to resize.
-                    Nothing is kept until you press Done.
-                </div>
-                <div class="wm-row">
-                    <WmButton Kind="ButtonKind.Ghost" Disabled="_savingLayout" OnClick="ResetLayoutAsync">Reset to default</WmButton>
-                    <WmButton Disabled="_savingLayout" OnClick="CancelEditing">Cancel</WmButton>
-                    <WmButton Kind="ButtonKind.Primary" Disabled="_savingLayout" OnClick="SaveLayoutAsync">Done</WmButton>
-                </div>
-                @if (_layoutError is not null)
+        <div class="wm-view-toggle" role="radiogroup" aria-label="Show">
+            <button type="button" role="radio" class="wm-view-btn @(_view == HomeView.Line ? "on" : null)" aria-checked="@(_view == HomeView.Line ? "true" : "false")"
+                    aria-label="The line" title="The line: every call as it crosses Waymark" @onclick="() => SwitchView(HomeView.Line)">
+                <MudIcon Icon="@Icons.Material.Outlined.Timeline" Size="Size.Small" />
+            </button>
+            <button type="button" role="radio" class="wm-view-btn @(_view == HomeView.Terminal ? "on" : null)" aria-checked="@(_view == HomeView.Terminal ? "true" : "false")"
+                    aria-label="@TerminalToggleTitle" title="@TerminalToggleTitle" @onclick="() => SwitchView(HomeView.Terminal)">
+                <MudIcon Icon="@Icons.Material.Outlined.Terminal" Size="Size.Small" />
+                @if (LiveTerminalCount > 0)
                 {
-                    <InlineAlert Severity="Severity.Warning">@_layoutError</InlineAlert>
+                    <span class="wm-view-live" aria-hidden="true"></span>
                 }
-                <div id="wm-grid-status" class="visually-hidden" role="status" aria-live="polite"></div>
-            </section>
-        }
-
-        @* The only inline style left in the app: the position and size of a card is data the owner chose, not styling. *@
-        <div id="@GridId" class="wm-grid@(_editing ? " editing" : string.Empty)">
-            @for (var index = 0; index < _layout.Cards.Count; index++)
-            {
-                var card = _layout.Cards[index];
-                var info = DashboardLayout.Info(card.Id);
-                <div class="wm-cell" @key="card.Id"
-                     data-id="@card.Id" data-title="@info.Title" data-w="@card.Width" data-h="@card.Height" data-min-w="@info.MinWidth" data-min-h="@info.MinHeight"
-                     data-flash="@FlashPhase(card.Id)"
-                     style="@CellStyle(card, index)"
-                     tabindex="@(_editing ? "0" : null)" role="@(_editing ? "group" : null)" aria-label="@(_editing ? EditLabel(info) : null)">
-                    <div class="wm-cell-body">@RenderCard(card.Id)</div>
-                    @if (_editing)
-                    {
-                        <span class="wm-cell-tag" aria-hidden="true">@info.Title</span>
-                        <span class="wm-resize" aria-hidden="true"></span>
-                    }
-                </div>
-            }
+            </button>
         </div>
-    </ChildContent>
-</PageFrame>
+    </div>
 
-@code {
-    private RenderFragment RenderCard(string id) => id switch
+    @if (_error is not null)
     {
-        DashboardCards.Server => ServerTile,
-        DashboardCards.Tunnel => TunnelTile,
-        DashboardCards.CodeIndex => CodeIndexTile,
-        DashboardCards.Tools => ToolsTile,
-        DashboardCards.Tokens => TokensPanel,
-        DashboardCards.LiveLog => LiveLogPanel,
-        DashboardCards.Commands => CommandsPanel,
-        DashboardCards.RecentCalls => RecentCallsPanel,
-        DashboardCards.NuGet => NuGetPanel,
-        DashboardCards.Workspaces => WorkspacesPanel,
-        _ => (builder => { })
-    };
+        <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+    }
 
-    private RenderFragment LiveLogPanel => @<LiveLogCard />;
-
-    private RenderFragment TokensPanel => @<section class="wm-panel" aria-labelledby="tokens-title">
-        <header class="wm-panel-head">
-            <h2 id="tokens-title">Tokens sent to the AI<ActivityDot Token="@CardToken(DashboardCards.Tokens)" /></h2>
-            <a href="audit">Call history <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Size="Size.Small" /></a>
-        </header>
-        @if (_tokens is not { } tokens)
-        {
-            <div class="wm-panel-body"><p class="wm-muted wm-flush" aria-live="polite">Loading...</p></div>
-        }
-        else
-        {
-            <div class="wm-mkpis three">
-                <div data-flash="@(RowFlash("tok:session", $"{tokens.Session.Tokens}|{tokens.Session.Calls}"))"><div class="wm-kpi-label">Since Waymark started</div><div class="wm-mk-value">@DisplayFormat.Count(tokens.Session.Tokens)</div><div class="wm-kpi-sub">@CallsText(tokens.Session.Calls)</div></div>
-                <div data-flash="@(RowFlash("tok:today", $"{tokens.Today.Tokens}|{tokens.Today.Calls}"))"><div class="wm-kpi-label">Today</div><div class="wm-mk-value">@DisplayFormat.Count(tokens.Today.Tokens)</div><div class="wm-kpi-sub">@CallsText(tokens.Today.Calls)</div></div>
-                <div data-flash="@(RowFlash("tok:recorded", $"{tokens.Recorded.Tokens}|{tokens.Recorded.Calls}"))"><div class="wm-kpi-label">All recorded</div><div class="wm-mk-value">@DisplayFormat.Count(tokens.Recorded.Tokens)</div><div class="wm-kpi-sub">@CallsText(tokens.Recorded.Calls)</div></div>
+    @if (_view == HomeView.Line)
+    {
+    @* The line fills the room left under the bar; the terminal view below takes exactly the same box. *@
+    <section id="@LineCardId" class="wm-seq-card wm-seq-line wm-seq-view" aria-label="The line: Claude on the left, Waymark in the middle, this machine on the right">
+        @* No terminal lanes: the running apps are the chips in the bar above, and each opens its terminal. *@
+        <div class="wm-seq-inner wm-seq-lanes-0">
+            <div class="wm-seq-grid wm-seq-cols">
+                <span class="wm-seq-col"><strong>Claude</strong> <span class="wm-seq-mut">@(string.Equals(_client, "Claude", StringComparison.OrdinalIgnoreCase) ? "why it asked" : $"{_client} · why it asked")</span></span>
+                <span class="wm-seq-col wm-seq-band"><strong>Waymark</strong></span>
+                <span class="wm-seq-col"><strong>This machine</strong></span>
             </div>
-            @if (tokens.TopToolsToday.Count == 0)
+
+            @* Newest on top: the "now" line heads the list, and each new call slides in under it. *@
+            @if (_pageIndex == 0)
             {
-                <div class="wm-panel-body"><p class="wm-muted wm-flush">No tool calls yet today. Each call's tokens show here and on its live log line.</p></div>
+                <div class="wm-seq-grid wm-seq-now" aria-live="off">
+                    <span class="wm-seq-wait"><span class="wm-seq-now-label">now</span>@(Status.Paused ? "paused: every call is refused at the line" : "waiting for Claude's next call")</span>
+                    <span class="wm-seq-band"></span>
+                    <span></span>
+                </div>
+            }
+            @if (_page is null)
+            {
+                <p class="wm-seq-empty" role="status">Loading the line...</p>
+            }
+            else if (_page.Items.Count == 0)
+            {
+                <p class="wm-seq-empty">No calls yet. When Claude uses Waymark, each call shows here as it happens.</p>
             }
             else
             {
-                <ul class="wm-rows" aria-label="Tools that sent the most tokens today">
-                    @foreach (var top in tokens.TopToolsToday)
+                <ol class="wm-seq-list" aria-label="Tool calls, newest first; select a line to open it">
+                    @foreach (var item in Shown)
                     {
-                        <li @key="top.Tool" data-flash="@(RowFlash($"tok:{top.Tool}", $"{top.Usage.Calls}|{top.Usage.Tokens}"))">
-                            <div class="wm-row-main"><strong class="wm-mono">@top.Tool</strong> <span class="wm-muted">@CallsText(top.Usage.Calls) today</span></div>
-                            <span class="wm-tok-num">@DisplayFormat.Count(top.Usage.Tokens)</span>
-                        </li>
+                        <LineRow @key="item.Key" Item="item" ShowWorkspace="ManyWorkspaces" Expanded="@(_open == item.Key)" OnToggle="() => Toggle(item.Key)" />
                     }
-                </ul>
+                </ol>
             }
-            <p class="wm-tok-note wm-muted">Counted with OpenAI's o200k_base tokenizer on the text each tool returned. Calls recorded before this was added are estimated from their size. Claude counts a little differently, so treat the numbers as a steady yardstick.</p>
-        }
-    </section>;
 
-    private RenderFragment ServerTile => @<article class="wm-tile @TileClass(Status.Paused ? StatusState.Attention : StatusState.Healthy)">
-        <div class="wm-tile-head">
-            <span class="wm-ico"><MudIcon Icon="@Icons.Material.Outlined.Dns" Size="Size.Small" /></span>
-            <h2 class="wm-tile-label">Server<ActivityDot Token="@CardToken(DashboardCards.Server)" /></h2>
-            <WmStatus State="@(Status.Paused ? StatusState.Attention : StatusState.Healthy)" Text="@(Status.Paused ? "Paused" : "Running")" />
         </div>
-        <div class="wm-tile-value">@(Status.Paused ? "Paused" : "Accepting calls")</div>
-        <p class="wm-tile-sub">Admin on port @Edge.AdminPort, tools on port @Edge.McpPort.@(Status.Paused ? " Every tool call is refused until you resume." : string.Empty)</p>
-        @if (Status.LiveTerminals.Count is > 0 and var live)
-        {
-            <p class="wm-tile-sub"><a href="console">@live @(live == 1 ? "app keeps" : "apps keep") running in terminals</a>@(Status.CrashedTerminals.Count > 0 ? $" · {Status.CrashedTerminals.Count} crashed" : string.Empty)</p>
-        }
-        else if (Status.CrashedTerminals.Count > 0)
-        {
-            @* Straight to the crash: the first crashed terminal's output, not the Console's default tab. *@
-            <p class="wm-tile-sub"><a href="console/terminal/@Status.CrashedTerminals[0].Terminal.Id">@(Status.CrashedTerminals.Count == 1 ? "1 app" : $"{Status.CrashedTerminals.Count} apps") in terminals crashed in the last hour</a></p>
-        }
-        <a class="wm-tile-link" href="audit?view=live">Open the live log <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Size="Size.Small" /></a>
-    </article>;
 
-    private RenderFragment TunnelTile => @<article class="wm-tile @TileClass(TunnelState.State)">
-        <div class="wm-tile-head">
-            <span class="wm-ico"><MudIcon Icon="@Icons.Material.Outlined.Cloud" Size="Size.Small" /></span>
-            <h2 class="wm-tile-label">Tunnel<ActivityDot Token="@CardToken(DashboardCards.Tunnel)" /></h2>
-            <WmStatus State="TunnelState.State" Text="@TunnelState.Text" Title="@Status.Tunnel.Message" />
-        </div>
-        @if (Status.Tunnel.Domain is { Length: > 0 } domain)
+        @if (_pageIndex > 0 || _page is { HasOlder: true })
         {
-            <div class="wm-tile-value">Public address</div>
-            <div class="wm-domain-row">
-                <p class="wm-tile-sub wm-mono wm-ellipsis wm-domain" title="@domain">@domain</p>
-                <CopyButton Compact="true" Text="@(Status.PublicUrl ?? domain)" Label="Copy public address" />
-            </div>
-        }
-        else if (Status.PublicUrl is null)
-        {
-            <div class="wm-tile-value">No address yet</div>
-            <p class="wm-tile-sub">Claude cannot reach this machine until the tunnel is set up.</p>
-        }
-        else
-        {
-            <div class="wm-tile-value">@TunnelState.Text</div>
-            <p class="wm-tile-sub">@Status.Tunnel.Message</p>
-        }
-        <a class="wm-tile-link" href="setup">View tunnel setup <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Size="Size.Small" /></a>
-    </article>;
-
-    private RenderFragment CodeIndexTile => @<article class="wm-tile @TileClass(CodeIndexState.State)">
-        <div class="wm-tile-head">
-            <span class="wm-ico"><MudIcon Icon="@Icons.Material.Outlined.Code" Size="Size.Small" /></span>
-            <h2 class="wm-tile-label">Code index<ActivityDot Token="@CardToken(DashboardCards.CodeIndex)" /></h2>
-            <WmStatus State="CodeIndexState.State" Text="@CodeIndexState.Text" />
-        </div>
-        <div class="wm-tile-value">@DisplayFormat.Count(IndexedFiles) <span class="wm-unit">files</span></div>
-        <p class="wm-tile-sub">@DisplayFormat.Count(IndexedTypes) types in @_workspaces.Count @(_workspaces.Count == 1 ? "workspace" : "workspaces")@(IndexedLanguages.Length > 0 ? " · " + IndexedLanguages : string.Empty)</p>
-        <a class="wm-tile-link" href="workspaces">View all workspaces <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Size="Size.Small" /></a>
-    </article>;
-
-    private RenderFragment ToolsTile => @<article class="wm-tile @TileClass(StatusState.Healthy)">
-        <div class="wm-tile-head">
-            <span class="wm-ico"><MudIcon Icon="@Icons.Material.Outlined.Build" Size="Size.Small" /></span>
-            <h2 class="wm-tile-label">What the AI sees<ActivityDot Token="@CardToken(DashboardCards.Tools)" /></h2>
-        </div>
-        <div class="wm-tile-value">@EnabledTools <span class="wm-unit">of @_tools.Count tools</span></div>
-        <p class="wm-tile-sub">@DisplayFormat.Count(EnabledTokens) tokens of tool descriptions, @DisplayFormat.Count(AllTokens) if every tool were on</p>
-        <a class="wm-tile-link" href="tools">View all tools <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Size="Size.Small" /></a>
-    </article>;
-
-    private RenderFragment RecentCallsPanel => @<section class="wm-panel" aria-labelledby="calls-title">
-        <header class="wm-panel-head">
-            <h2 id="calls-title">Recent calls<ActivityDot Token="@CardToken(DashboardCards.RecentCalls)" /></h2>
-            <a href="audit">View all <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Size="Size.Small" /></a>
-        </header>
-        @if (_recent.Count == 0)
-        {
-            <div class="wm-panel-body">
-                <EmptyState Icon="@Icons.Material.Outlined.History" Title="No calls yet" Text="Calls from connected apps will appear here as they happen." />
-            </div>
-        }
-        else
-        {
-            <div class="wm-table-wrap">
-                <table class="wm-table">
-                    <caption class="visually-hidden">The most recent tool calls</caption>
-                    <thead>
-                        <tr><th scope="col">When</th><th scope="col">Tool</th><th scope="col">Workspace</th><th scope="col">Outcome</th><th scope="col" class="num">Time</th><th scope="col" class="num">Tokens</th></tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var call in _recent)
-                        {
-                            var outcome = DisplayFormat.Outcome(call.Entry.Outcome);
-                            <tr @key="call.Id" data-flash="@(RowFlash($"call:{call.Id}"))">
-                                <td class="wm-muted">@DisplayFormat.Clock(call.Entry.TimestampUtc)</td>
-                                <td class="wm-mono"><WmButton Kind="ButtonKind.Ghost" Small="true" title="Open this call: input and output" OnClick="() => Calls.Open(call.Id)">@call.Entry.Action</WmButton></td>
-                                <td>@(call.Entry.Target ?? "-")</td>
-                                <td><WmStatus State="outcome.State" Text="@outcome.Text" /></td>
-                                <td class="num wm-muted">@DisplayFormat.Duration(call.Entry.DurationMs)</td>
-                                <td class="num wm-muted">@DisplayFormat.Tokens(call.Entry.ResultTokens, call.Entry.ResultBytes)</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        }
-    </section>;
-
-    private RenderFragment WorkspacesPanel => @<section class="wm-panel" aria-labelledby="workspaces-title">
-        <header class="wm-panel-head">
-            <h2 id="workspaces-title">Workspaces<ActivityDot Token="@CardToken(DashboardCards.Workspaces)" /></h2>
-            <a href="workspaces">View all <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Size="Size.Small" /></a>
-        </header>
-        @if (_workspaces.Count == 0)
-        {
-            <div class="wm-panel-body">
-                <EmptyState Icon="@Icons.Material.Outlined.FolderOpen" Title="No workspaces yet" Text="A workspace is a folder the AI may read. Add the one you work in.">
-                    <a href="workspaces">Add a workspace</a>
-                </EmptyState>
-            </div>
-        }
-        else
-        {
-            <ul class="wm-rows" aria-label="Workspaces">
-                @foreach (var workspace in _workspaces)
+            <nav class="wm-seq-pager" aria-label="Pages of the line">
+                <WmButton Kind="ButtonKind.Ghost" Small="true" Disabled="@(!CanGoOlder)" OnClick="OlderAsync">‹ Earlier</WmButton>
+                <span aria-live="polite">@PageText</span>
+                <WmButton Kind="ButtonKind.Ghost" Small="true" Disabled="@(_pageIndex == 0)" OnClick="NewerAsync">Later ›</WmButton>
+                @if (_pageIndex > 0)
                 {
-                    <li>
-                        <div class="wm-row-main">
-                            <strong><a href="@($"workspaces/{workspace.Id}")">@workspace.Name</a></strong>
-                            <div class="wm-muted wm-mono wm-ellipsis" title="@workspace.Path">@ShownPath(workspace.Path)</div>
-                            <div class="wm-muted">@FilesOf(workspace) - indexed @DisplayFormat.Ago(workspace.LastIndexedUtc, Time.GetUtcNow())</div>
-                        </div>
-                        <WmStatus State="@(workspace.Enabled ? StatusState.Healthy : StatusState.Off)" Text="@(workspace.Enabled ? "On" : "Off")" />
-                    </li>
+                    <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="() => GoToNewestAsync()">Back to now</WmButton>
                 }
-            </ul>
+                <a href="audit">Everything is in the audit</a>
+            </nav>
         }
-    </section>;
-
-    private RenderFragment CommandsPanel => @<section class="wm-panel" aria-labelledby="commands-title">
-        <header class="wm-panel-head">
-            <h2 id="commands-title">Commands<ActivityDot Token="@CardToken(DashboardCards.Commands)" /></h2>
-            <a href="console">Open console <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Size="Size.Small" /></a>
-        </header>
-        @if (_commandsRecent.Count == 0)
-        {
-            <div class="wm-panel-body"><p class="wm-muted wm-flush">Nothing has run yet. When Claude builds, tests or uses git, it shows here and live in the Console.</p></div>
-        }
-        else
-        {
-            <ul class="wm-rows" aria-label="Recent commands">
-                @foreach (var command in _commandsRecent)
-                {
-                    var commandState = CommandState(command);
-                    <li @key="command.Id" data-flash="@(RowFlash($"cmd:{command.Id}", commandState.Text))">
-                        <div class="wm-row-main">
-                            <a href="console/@command.Id"><strong>@CommandLabel(command)</strong></a>
-                            <span class="wm-muted"> in @command.WorkspaceName</span>
-                            @if (command.Purpose.Length > 0)
-                            {
-                                <div class="wm-ellipsis" title="@command.Purpose">@command.Purpose</div>
-                            }
-                            <div class="wm-muted wm-mono wm-ellipsis" title="@command.CommandLine">@FirstLine(command.CommandLine)</div>
-                        </div>
-                        <WmStatus State="commandState.State" Text="@commandState.Text" />
-                    </li>
-                }
-            </ul>
-        }
-    </section>;
-
-    private RenderFragment NuGetPanel => @<section class="wm-panel" aria-labelledby="nuget-title">
-        <header class="wm-panel-head">
-            <h2 id="nuget-title">Packages<ActivityDot Token="@CardToken(DashboardCards.NuGet)" /></h2>
-            <a href="packages">View all <MudIcon Icon="@Icons.Material.Outlined.ArrowForward" Size="Size.Small" /></a>
-        </header>
-        @if (_nuget is not { } nuget)
-        {
-            <div class="wm-panel-body"><p class="wm-muted wm-flush" aria-live="polite">Loading...</p></div>
-        }
-        else
-        {
-            <div class="wm-mkpis">
-                <div data-flash="@(RowFlash("pkg-kpi:ready", $"{nuget.Ready}|{nuget.Building}"))"><div class="wm-kpi-label">Ready</div><div class="wm-mk-value">@DisplayFormat.Count(nuget.Ready)</div><div class="wm-kpi-sub">@(nuget.Building > 0 ? $"{nuget.Building} building" : "packages searchable")</div></div>
-                <div class="@(nuget.Failed > 0 ? "bad" : string.Empty)" data-flash="@(RowFlash("pkg-kpi:failed", $"{nuget.Failed}"))"><div class="wm-kpi-label">Failed</div><div class="wm-mk-value">@DisplayFormat.Count(nuget.Failed)</div><div class="wm-kpi-sub">@(nuget.Failed > 0 ? "reload or clear them" : "all good")</div></div>
-                <div data-flash="@(RowFlash("pkg-kpi:types", $"{nuget.Types}|{nuget.Symbols}"))"><div class="wm-kpi-label">Types</div><div class="wm-mk-value">@DisplayFormat.Count(nuget.Types)</div><div class="wm-kpi-sub">@DisplayFormat.Count(nuget.Symbols) symbols</div></div>
-                <div data-flash="@(RowFlash("pkg-kpi:size", $"{nuget.IndexBytes}|{nuget.CachedResults}"))"><div class="wm-kpi-label">Index size</div><div class="wm-mk-value">@DisplayFormat.Size(nuget.IndexBytes)</div><div class="wm-kpi-sub">@DisplayFormat.Count(nuget.CachedResults) stored results</div></div>
-            </div>
-            @if (_nugetRecent.Count == 0)
+    </section>
+    }
+    else
+    {
+        @* The terminal view: the same box as the line. The live log fills it, with the chosen app terminal under it when one runs. *@
+        <div class="wm-seq-view wm-seq-termview">
+            <LiveLogCard Tall="true" />
+            @if (_terminalId is { } terminalId)
             {
-                <div class="wm-panel-body"><p class="wm-muted wm-flush">Nothing stored yet. Packages appear here the first time Claude looks one up.</p></div>
+                <TerminalPane TerminalId="terminalId" Tabs="Tabs" SelectedChanged="SelectTerminal" />
             }
-            else
-            {
-                <ul class="wm-rows" aria-label="Recently indexed packages">
-                    @foreach (var entry in _nugetRecent)
-                    {
-                        var package = entry.Package;
-                        var state = PackageState(package.State);
-                        var rowKey = $"{package.Key.PackageId}|{package.Key.Version}";
-                        <li @key="rowKey" data-flash="@(RowFlash($"pkg:{rowKey}", $"{state.Text}|{package.IndexedUtc ?? package.StartedUtc}"))">
-                            <div class="wm-row-main">
-                                @if (package.State == NuGetIndexState.Ready)
-                                {
-                                    <a href="@NuGetLinks.Explore(package.Key)"><strong>@package.Key.PackageId</strong></a>
-                                }
-                                else
-                                {
-                                    <strong>@package.Key.PackageId</strong>
-                                }
-                                <span class="wm-muted wm-mono"> @package.Key.Version</span>
-                                <div class="wm-muted wm-ellipsis">@NuGetLinks.EcosystemLabel(package.Key) - indexed @DisplayFormat.Ago(package.IndexedUtc ?? package.StartedUtc, Time.GetUtcNow())</div>
-                            </div>
-                            <WmStatus State="state.State" Text="@state.Text" />
-                        </li>
-                    }
-                </ul>
-            }
-        }
-    </section>;
-}
+        </div>
+    }
+</div>

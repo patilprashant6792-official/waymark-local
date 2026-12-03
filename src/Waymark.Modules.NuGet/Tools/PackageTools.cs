@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
+using Waymark.Core.Calls;
 using Waymark.Core.NuGetIndex;
 using Waymark.Modules.NuGet.Indexing;
 using Waymark.Modules.NuGet.Loading;
@@ -174,12 +175,18 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
         var kind = PackageEcosystems.Parse(ecosystem);
         if (kind == PackageEcosystems.NuGet)
         {
+            CallFacts.SetSource(SourceOf(kind, packageId, version));
             return new PackageIndexRequest(packageId, version, targetFramework, includePrerelease, additionalPackageIds);
         }
 
         var pinned = string.IsNullOrWhiteSpace(version) ? await pins.FindAsync(kind, workspace, project, packageId, ct).ConfigureAwait(false) : version;
+        CallFacts.SetSource(SourceOf(kind, packageId, pinned));
         return new PackageIndexRequest(packageId, pinned, PackageEcosystems.TargetOf(kind), includePrerelease, null, kind);
     }
+
+    // What the Stats page counts as one package: 'nuget:Polly@8.4.0', or '@latest' when no version was pinned.
+    private static string SourceOf(string kind, string packageId, string? version) =>
+        $"{kind}:{packageId?.Trim()}@{(string.IsNullOrWhiteSpace(version) ? "latest" : version.Trim())}";
 
     private async Task<string> RunAsync(string? packageId, string? version, Func<Task<string>> action)
     {

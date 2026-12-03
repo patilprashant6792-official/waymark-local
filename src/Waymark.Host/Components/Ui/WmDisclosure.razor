@@ -1,0 +1,24 @@
+@* A whole row that opens and closes the part below it (a line of the Home line). Expanded is announced as aria-expanded. *@
+<button type="button" class="wm-disclosure @CssClass" aria-expanded="@(Expanded ? "true" : "false")" aria-controls="@Controls" aria-label="@Label" @onclick="OnClick">@ChildContent</button>
+
+@code {
+    [Parameter]
+    public bool Expanded { get; set; }
+
+    /// <summary>The id of the part this row opens.</summary>
+    [Parameter]
+    public string? Controls { get; set; }
+
+    /// <summary>What the row is, for screen readers, when its visible text is a set of columns.</summary>
+    [Parameter]
+    public string? Label { get; set; }
+
+    [Parameter]
+    public string? CssClass { get; set; }
+
+    [Parameter]
+    public EventCallback<Microsoft.AspNetCore.Components.Web.MouseEventArgs> OnClick { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

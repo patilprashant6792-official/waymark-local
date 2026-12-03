@@ -63,6 +63,21 @@
                 <dd>@DisplayFormat.Bytes(entry.ResultBytes)</dd>
                 <dt>Tokens</dt>
                 <dd>@DisplayFormat.Tokens(entry.ResultTokens, entry.ResultBytes) <span class="wm-muted">(@(entry.ResultTokens is null ? "estimated" : "o200k_base"))</span></dd>
+                @if (entry.Source is { Length: > 0 } source)
+                {
+                    <dt>Read</dt>
+                    <dd class="wm-mono">@source</dd>
+                }
+                @if (entry.RunId is { } runId)
+                {
+                    <dt>Command run</dt>
+                    <dd><a href="@($"console/{runId}")">#@runId</a></dd>
+                }
+                @if (entry.RedactedCount is > 0)
+                {
+                    <dt>Secrets hidden</dt>
+                    <dd><WmTag Tone="Tone.Shield" Text="@($"{entry.RedactedCount} hidden")" /> <span class="wm-mono wm-muted">@entry.RedactedKinds</span></dd>
+                }
                 <dt class="full">Argument names</dt>
                 <dd class="wm-mono full">@(entry.ArgsRedacted ?? "-")</dd>
             </dl>
@@ -77,8 +92,7 @@
             <section class="wm-card" aria-labelledby="call-nodata">
                 <h2 id="call-nodata" class="wm-card-title">Input and output</h2>
                 <p class="wm-muted wm-flush">
-                    Nothing was kept for this call. It was made before inputs and outputs were kept, or keeping was switched off at the time, or it is older than the @(_settings?.Days ?? ToolPayloadLimits.DefaultDays) days they are kept for.
-                    <a href="audit">Change this on the Audit page.</a>
+                    Nothing was kept for this call. It was made before inputs and outputs were always kept, or it is older than the @ToolPayloadLimits.KeepDays days they are kept for.
                 </p>
             </section>
         }
@@ -148,8 +162,8 @@
             </section>
 
             <p class="wm-muted wm-call-note">
-                Kept on this computer for @(_settings?.Days ?? ToolPayloadLimits.DefaultDays) days, then deleted; the audit row stays for @AuditRetentionService.DefaultRetentionDays days.
-                Shape-based secret hiding is not a guarantee: read before you share. <a href="audit">Settings for this are on the Audit page.</a>
+                Kept on this computer for @ToolPayloadLimits.KeepDays days, then deleted; the audit row stays for @AuditRetentionService.DefaultRetentionDays days.
+                Shape-based secret hiding is not a guarantee: read before you share.
             </p>
         }
     }

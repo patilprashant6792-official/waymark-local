@@ -1,17 +1,17 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using Waymark.Logging;
-using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Shared;
 
 /// <summary>
-/// A small live window for the Home page: the latest log lines as they arrive, and a link to the full Live page.
-/// It keeps its own short buffer and its own feed from the shared hub, and lets go of both when the page closes.
+/// The live log as a terminal-style window: the latest log lines as they arrive (tool calls, file changes, sign-ins, commands), with a link to the
+/// full Live view in the Audit page. Restored from the old dashboard into the terminal view of Home. It keeps its own short buffer and its own feed
+/// from the shared hub, and lets go of both when the page closes.
 /// </summary>
 public partial class LiveLogCard : LiveComponentBase
 {
-    private const int KeptLines = 60;
+    private const int KeptLines = 200;
     private const string TerminalId = "wm-home-live";
     private static readonly TimeSpan RenderEvery = TimeSpan.FromMilliseconds(500);
 
@@ -19,7 +19,10 @@ public partial class LiveLogCard : LiveComponentBase
     private List<LogEntry> _rows = [];
     private LiveLogSubscription? _subscription;
     private volatile bool _dirty;
-    private long _version;
+
+    /// <summary>True when it fills the terminal view of Home; false for a small card.</summary>
+    [Parameter]
+    public bool Tall { get; set; }
 
     [Inject]
     private LiveLogHub Hub { get; set; } = default!;
@@ -30,20 +33,11 @@ public partial class LiveLogCard : LiveComponentBase
     [Inject]
     private ILogger<LiveLogCard> Logger { get; set; } = default!;
 
-    [Inject]
-    private TimeProvider Time { get; set; } = default!;
-
-    // Tells which lines just arrived, so only those flash. The lines it opened with are the baseline.
-    private ChangeFlash? _changes;
-
-    private ChangeFlash Changes => _changes ??= new ChangeFlash(Time);
-
     protected override void OnInitialized()
     {
         _subscription = Hub.Subscribe(KeptLines, out var snapshot);
         _entries.AddRange(snapshot);
         CopyRows();
-        Changes.Arm();
         _ = PumpAsync(_subscription);
         _ = RenderLoopAsync();
     }
@@ -51,7 +45,6 @@ public partial class LiveLogCard : LiveComponentBase
     // Follows new lines while the reader is at the bottom, and stays put once they scroll up to read.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        Changes.EndPass();
         try
         {
             await Js.InvokeVoidAsync("wmConsole.follow", Cancel, TerminalId, firstRender);
@@ -106,7 +99,6 @@ public partial class LiveLogCard : LiveComponentBase
                 _dirty = false;
                 await InvokeAsync(() =>
                 {
-                    _version++;
                     CopyRows();
                     StateHasChanged();
                 });

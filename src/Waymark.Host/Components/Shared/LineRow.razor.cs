@@ -1,0 +1,268 @@
+using Microsoft.AspNetCore.Components;
+using Waymark.Core.Audit;
+using Waymark.Core.Commands;
+using Waymark.Host.Ui;
+using Waymark.Modules.Commands;
+
+namespace Waymark.Host.Components.Shared;
+
+/// <summary>
+/// One line of the Home line: when, which tool, what Waymark decided, what happened on the machine, the tokens and the time. A held command gets
+/// Approve, Deny and a way to read it; a line opens to show what Claude asked and what it received, with the hidden secrets marked.
+/// </summary>
+public partial class LineRow : LiveComponentBase
+{
+    /// <summary>Characters of the output shown in the line; the call's page shows all of it.</summary>
+    public const int ShownOutputChars = 20_000;
+
+    private string? _input;
+    private IReadOnlyList<MarkupPart> _output = [];
+    private bool _outputCut;
+    private bool _loading;
+    private string? _error;
+    private long? _loadedCall;
+    private bool _busy;
+    private bool _approving;
+
+    [Parameter, EditorRequired]
+    public LineItem Item { get; set; } = default!;
+
+    [Parameter]
+    public bool Expanded { get; set; }
+
+    [Parameter]
+    public EventCallback OnToggle { get; set; }
+
+    /// <summary>True when the page shows calls of more than one workspace: the workspace's name is then written beside the tool, not only in the icon's tooltip.</summary>
+    [Parameter]
+    public bool ShowWorkspace { get; set; }
+
+    // The category icons match the side menu: Workspaces, Packages and Console use the same pictures.
+    private static string CategoryIcon(LineCategory kind) => kind switch
+    {
+        LineCategory.Workspace => MudBlazor.Icons.Material.Outlined.Folder,
+        LineCategory.System => MudBlazor.Icons.Material.Outlined.Terminal,
+        LineCategory.Package => MudBlazor.Icons.Material.Outlined.Inventory2,
+        LineCategory.Terminal => MudBlazor.Icons.Material.Outlined.Computer,
+        _ => MudBlazor.Icons.Material.Outlined.Hub,
+    };
+
+    private static string CategoryCss(LineCategory kind) => kind switch
+    {
+        LineCategory.Workspace => "ws",
+        LineCategory.System => "sys",
+        LineCategory.Package => "pkg",
+        LineCategory.Terminal => "term",
+        _ => "wm",
+    };
+
+    [Inject]
+    private IAuditStore Audit { get; set; } = default!;
+
+    [Inject]
+    private DecisionActions Decisions { get; set; } = default!;
+
+    [Inject]
+    private ApprovalTrayState Tray { get; set; } = default!;
+
+    [Inject]
+    private CommandsOptions CommandOptions { get; set; } = default!;
+
+    [Inject]
+    private ILogger<LineRow> Logger { get; set; } = default!;
+
+    [Inject]
+    private TimeProvider Time { get; set; } = default!;
+
+    /// <summary>How long a line counts as new: it draws its connectors once in that time, then stays still.</summary>
+    private static readonly TimeSpan FreshFor = TimeSpan.FromSeconds(6);
+
+    private string BodyId => "line-" + Item.Key;
+
+    private string RowLabel => $"{LineService.ToolLabel(Item.Tool, Item.Operation)}, {LineView.Gate(Item, LineView.Phase(Item))}, {LineView.Reason(Item) ?? LineView.Intent(Item)}. Open to see the input and output.".Trim();
+
+    // The motion of a line, by its age: a call still on its way draws its line to the band once when it arrives (enter); a call that just returned
+    // draws its line onto the machine (fresh), and its line to the band too when it was never seen on its way (first).
+    private string? MotionCss
+    {
+        get
+        {
+            var age = Time.GetUtcNow() - Item.AtUtc;
+            if (age < TimeSpan.Zero || age > FreshFor)
+            {
+                return null;
+            }
+
+            if (Item.CallId is null)
+            {
+                return Item.Notice is null ? "enter" : null;
+            }
+
+            return Item.Key.StartsWith('c') ? "fresh first" : "fresh";
+        }
+    }
+
+    private static string ScopeTitle(string scope) => scope switch
+    {
+        LineView.SystemScope => "On the computer itself, outside every workspace",
+        "terminal" => "Something a terminal did on its own",
+        _ => $"Workspace {scope}",
+    };
+
+    // The full words behind a cut line: where the call went, what it acted on, and how it ended.
+    private string WhatTitle(string subject, string outcome) =>
+        string.Join(" · ", new[] { LineView.Scope(Item), subject, outcome }.Where(part => !string.IsNullOrWhiteSpace(part)).Distinct());
+
+    // The facts the compact line leaves out, shown when it is open: when, how long, how much Claude received, where.
+    private IEnumerable<string> Facts(LinePhase phase)
+    {
+        yield return (Item.CallId is null ? "started " : "at ") + DisplayFormat.Clock(Item.AtUtc);
+        if (Item.DurationMs is { } ms)
+        {
+            yield return "took " + DisplayFormat.Duration(ms);
+        }
+
+        if (Item.Tokens is { } tokens)
+        {
+            yield return $"{DisplayFormat.Count(tokens)} tokens to Claude";
+        }
+
+        var scope = LineView.Scope(Item);
+        if (!string.IsNullOrEmpty(scope))
+        {
+            yield return ScopeTitle(scope);
+        }
+
+        if (Item.Run is { } run)
+        {
+            yield return $"run {run.Id}: {run.Status}" + (run.DecidedBy is { } by ? $", decided by {by}" : string.Empty);
+        }
+
+        if (phase == LinePhase.Processing)
+        {
+            yield return "on the machine now";
+        }
+    }
+
+    // The whole line opens and closes it; the buttons on it (the disclosure, Approve, Deny) stop the click themselves.
+    private Task RowClickAsync() => Item.Notice is null ? OnToggle.InvokeAsync() : Task.CompletedTask;
+
+    private string HiddenTitle => Item.Hidden == 1
+        ? $"1 secret was replaced before this result left your computer ({Item.HiddenKinds})"
+        : $"{Item.Hidden} secrets were replaced before this result left your computer ({Item.HiddenKinds})";
+
+    // One line under the input and output: what Waymark did to this call that the texts alone do not say.
+    private string Note => Item switch
+    {
+        { Hidden: > 0 } => $"{(Item.Hidden == 1 ? "1 secret was" : $"{Item.Hidden} secrets were")} hidden before the result left this computer ({Item.HiddenKinds})." + (_outputCut ? " Only the start is shown here." : string.Empty),
+        { Verdict: LineVerdict.Refused } => "Refused by a rule: what Claude asked never reached your files or programs.",
+        { Verdict: LineVerdict.Denied } => "You denied it: nothing ran, and Claude was told.",
+        _ when _outputCut => "Only the start of the output is shown here.",
+        _ => string.Empty,
+    };
+    // The waiting command of a held line, as the bell shows it (its title, where, and whether it must be read before approving).
+    private PendingDecision? Decision => Item.Verdict == LineVerdict.Held && Item.Run is { Status: CommandRunStatus.WaitingApproval } run
+        ? PendingDecisionList.FromRun(run, CommandOptions.ApprovalTimeout)
+        : null;
+
+    /// <summary>The terminals with a lane, in the order of the lane heads.</summary>
+    [Parameter]
+    public IReadOnlyList<Waymark.Core.Commands.Terminal> Lanes { get; set; } = [];
+
+    /// <summary>The colour, word and row class of a verdict, as the Waymark band shows it.</summary>
+    public static (StatusState State, string Text, string Css) VerdictView(LineVerdict verdict) => verdict switch
+    {
+        LineVerdict.Passed => (StatusState.Healthy, "Passed", "passed"),
+        LineVerdict.Approved => (StatusState.Healthy, "Approved", "passed"),
+        LineVerdict.Held => (StatusState.Attention, "Held for you", "held"),
+        LineVerdict.Refused => (StatusState.Failed, "Refused", "refused"),
+        LineVerdict.Failed => (StatusState.Failed, "Failed", "failed"),
+        LineVerdict.Denied => (StatusState.Off, "Denied", "denied"),
+        _ => (StatusState.Working, "Notice", "notice"),
+    };
+
+    /// <summary>The class of a lane cell: the running line, its start or end, a crash cross, or an error dot.</summary>
+    public static string LaneCss(LaneMark mark) => mark switch
+    {
+        LaneMark.Running => "running",
+        LaneMark.Started => "started",
+        LaneMark.Ended => "ended",
+        LaneMark.Crashed => "crashed",
+        LaneMark.Errors => "errors",
+        _ => string.Empty,
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Expanded || Item.CallId is not { } id || _loadedCall == id)
+        {
+            return;
+        }
+
+        _loadedCall = id;
+        _loading = true;
+        _error = null;
+        try
+        {
+            var payload = await Audit.GetPayloadAsync(id, Cancel);
+            var output = payload is null ? null : await Audit.GetPayloadOutputAsync(id, Cancel);
+            if (Item.CallId != id)
+            {
+                return;
+            }
+
+            _input = payload?.Input;
+            var text = output ?? string.Empty;
+            _outputCut = text.Length > ShownOutputChars;
+            if (_outputCut)
+            {
+                var cut = char.IsHighSurrogate(text[ShownOutputChars - 1]) ? ShownOutputChars - 1 : ShownOutputChars;
+                text = text[..cut];
+            }
+
+            _output = RedactionMarkup.Split(text);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The input and output of call {Id} could not be loaded", id);
+            _error = "The input and output could not be loaded.";
+            _loadedCall = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenDetails()
+    {
+        if (Item.Run is { } run)
+        {
+            Tray.OpenDetails(new DecisionRef(DecisionKind.Command, run.Id));
+        }
+    }
+
+    private async Task DecideAsync(bool approve)
+    {
+        if (_busy || Decision is not { } decision)
+        {
+            return;
+        }
+
+        _busy = true;
+        _approving = approve;
+        try
+        {
+            // No snackbar: the line itself shows the decision (Approved, then running and done; or Denied).
+            await Decisions.DecideAsync(decision.Ref, decision.Title, approve, announce: false);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

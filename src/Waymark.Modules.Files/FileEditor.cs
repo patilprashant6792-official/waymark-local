@@ -137,7 +137,7 @@ internal sealed class FileEditor(
         }
         catch (FileAccessDeniedException ex)
         {
-            return FileWriteResult.Failure(label, ex.Message);
+            return FileWriteResult.Failure(label, Waymark.Core.Calls.CallFacts.NoteRefusal(ex));
         }
         catch (NotSupportedException ex)
         {
@@ -260,7 +260,7 @@ internal sealed class FileEditor(
         }
         catch (FileAccessDeniedException ex)
         {
-            return FileWriteResult.Failure(label, ex.Message);
+            return FileWriteResult.Failure(label, Waymark.Core.Calls.CallFacts.NoteRefusal(ex));
         }
         catch (NotSupportedException ex)
         {
@@ -320,7 +320,7 @@ internal sealed class FileEditor(
         }
         catch (FileAccessDeniedException ex)
         {
-            return [FileWriteResult.Failure(label, ex.Message)];
+            return [FileWriteResult.Failure(label, Waymark.Core.Calls.CallFacts.NoteRefusal(ex))];
         }
     }
     // Exactly one source of text: content or from.

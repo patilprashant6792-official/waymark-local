@@ -12,8 +12,12 @@ public static class UiServiceCollectionExtensions
         services.AddSingleton<ShellStatus>();
         services.AddScoped<CallPanelState>();
         services.AddScoped<ApprovalTrayState>();
+        services.AddScoped<DecisionActions>();
         services.AddSingleton<ToolCatalog>();
-        services.AddSingleton<ContextUsageService>();
+        // The Home line and the Stats page: read-only views over the audit trail, the command runs and the terminal events.
+        services.AddSingleton<LineService>();
+        services.AddSingleton<StatsService>();
+        services.AddSingleton<HomeFactsService>();
         services.AddSingleton<Waymark.Core.Tools.IContextMeter, Waymark.Host.Mcp.OpenAiContextMeter>();
         services.AddHostedService<AuditRetentionService>();
         services.AddSingleton<Waymark.Host.Vault.VaultService>();

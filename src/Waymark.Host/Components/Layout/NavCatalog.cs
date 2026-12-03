@@ -27,7 +27,8 @@ public static class NavCatalog
 {
     public static IReadOnlyList<NavEntry> All { get; } =
     [
-        new("Dashboard", string.Empty, Icons.Material.Outlined.Dashboard, NavGroup.Live, "Overview of this machine", "home overview start", Exact: true),
+        new("Home", string.Empty, Icons.Material.Outlined.Home, NavGroup.Live, "The live line of tool calls, terminal lanes and output", "home dashboard overview start line sequence calls held apps terminal lanes", Exact: true),
+        new("Stats", "stats", Icons.Material.Outlined.Insights, NavGroup.Live, "Tokens, secrets hidden, workspaces and packages", "stats tokens usage secrets hidden exposure ledger workspaces packages kpi"),
         new("Approvals", "approvals", Icons.Material.Outlined.HowToReg, NavGroup.Live, "Commands and apps waiting for your decision", "pairing connect clients approve deny waiting", NavBadge.Approvals),
         new("Console", "console", Icons.Material.Outlined.Computer, NavGroup.Live, "Commands Claude runs, live", "terminal output shell run", NavBadge.Commands),
         new("Audit", "audit", Icons.Material.Outlined.History, NavGroup.Live, "Every call, stored, plus the live log", "history log trail live activity watcher auth errors"),
@@ -39,7 +40,7 @@ public static class NavCatalog
         // Hidden until we decide what they do; the pages and routes stay.
         new("Connectors", "connectors", Icons.Material.Outlined.Extension, NavGroup.Configure, "Connected apps", "apps data", Hidden: true),
         new("Vault", "vault", Icons.Material.Outlined.Lock, NavGroup.Configure, "Named secrets", "secrets passwords", Hidden: true),
-        new("Safety", "safety", Icons.Material.Outlined.Shield, NavGroup.Configure, "Risks, safeguards, exposure ledger", "risk danger leak redact secrets exposure"),
+        new("Safety", "safety", Icons.Material.Outlined.Shield, NavGroup.Configure, "Risks and safeguards", "risk danger leak redact secrets"),
         new("Access keys", "access-keys", Icons.Material.Outlined.VpnKey, NavGroup.Configure, "Keys for clients", "api tokens"),
         new("Setup", "setup", Icons.Material.Outlined.Settings, NavGroup.Setup, "Tunnel, public address and local MCP address", "ngrok tunnel domain mcp local localhost url connector claude code cursor codex"),
         new("Feedback", "feedback", Icons.Material.Outlined.Feedback, NavGroup.Setup, "Send feedback to the author", "bug idea question report email contact mail")

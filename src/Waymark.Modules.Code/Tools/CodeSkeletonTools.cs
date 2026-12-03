@@ -77,7 +77,7 @@ public sealed class CodeSkeletonTools(ISkeletonService skeleton, ILogger<CodeSke
         }
         catch (Exception ex) when (ex is FileAccessDeniedException or ArgumentException or KeyNotFoundException or InvalidOperationException or DirectoryNotFoundException)
         {
-            throw new McpException(ex.Message);
+            throw new McpException(Waymark.Core.Calls.CallFacts.NoteRefusal(ex));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

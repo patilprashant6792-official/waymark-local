@@ -70,6 +70,17 @@ internal sealed class TestDatabase : IAsyncDisposable
         await command.ExecuteNonQueryAsync(ct);
     }
 
+    /// <summary>
+    /// Takes the schema back to before migration 029 (the call facts of audit rows), so a test can run that migration, or an earlier one, again as
+    /// an existing database would. ALTER TABLE ADD COLUMN cannot run twice.
+    /// </summary>
+    public Task UndoCallFactsMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync(
+            "DROP INDEX ix_audit_category_ts; DROP INDEX ix_audit_redacted; DROP INDEX ix_audit_run; " +
+            "ALTER TABLE audit_entries DROP COLUMN redacted_count; ALTER TABLE audit_entries DROP COLUMN redacted_kinds; " +
+            "ALTER TABLE audit_entries DROP COLUMN source; ALTER TABLE audit_entries DROP COLUMN run_id; PRAGMA user_version = 28;",
+            ct);
+
     public async ValueTask DisposeAsync()
     {
         await Writes.DisposeAsync();

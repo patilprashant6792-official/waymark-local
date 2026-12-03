@@ -31,6 +31,8 @@ public static class DesignSystem
         public const string Warn = "#FBBF24";
         public const string Error = "#F87171";
         public const string Info = "#7AA7FF";
+        // Secret detection and redaction only: not a warning (amber) and not an error, so a hidden secret never reads as a failure.
+        public const string Shield = "#C084FC";
     }
 
     public static class Light
@@ -49,5 +51,6 @@ public static class DesignSystem
         public const string Warn = "#B45309";
         public const string Error = "#B91C1C";
         public const string Info = "#1D4ED8";
+        public const string Shield = "#7E22CE";
     }
 }

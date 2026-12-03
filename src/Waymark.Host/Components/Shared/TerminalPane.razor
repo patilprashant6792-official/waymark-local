@@ -1,0 +1,70 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Commands
+@using Waymark.Host.Ui
+
+<section class="wm-seq-card wm-seq-term @(Tall ? "tall" : null)" aria-label="Terminal output">
+    <div class="wm-seq-term-top">
+        <div class="wm-seq-tabs" role="tablist" aria-label="Terminals">
+            @foreach (var tab in TabsShown)
+            {
+                var terminal = tab.Terminal;
+                var id = terminal.Id;
+                <WmPick Selected="@(id == TerminalId)" Title="@TerminalView.ShortCommand(terminal.CommandLine, 120)" CssClass="wm-seq-tab" OnClick="() => SelectedChanged.InvokeAsync(id)">
+                    <span class="wm-seq-dot @Waymark.Host.Components.Pages.Home.LaneTone(terminal)" aria-hidden="true"></span>@terminal.Name
+                    @if (TerminalView.ShortAddress(terminal) is { } address && terminal.State.IsLive())
+                    {
+                        <span class="wm-seq-tab-where">@address</span>
+                    }
+                </WmPick>
+            }
+        </div>
+        @if (_info is { } shown)
+        {
+            var terminal = shown.Terminal;
+            <div class="wm-seq-term-tools">
+                <span class="wm-seq-mut wm-seq-term-meta" title="@terminal.CommandLine">@Meta(shown)</span>
+                @if (TerminalView.Link(terminal) is { } link && terminal.State.IsLive())
+                {
+                    <a class="wm-term-link" href="@link" target="_blank" rel="noopener noreferrer">Open</a>
+                }
+                <WmButton Kind="ButtonKind.Ghost" Small="true" Icon="@Icons.Material.Outlined.ContentCopy" OnClick="CopyAsync">Copy</WmButton>
+                <WmButton Href="@($"console/terminal/{terminal.Id}")">Open in Console</WmButton>
+                @if (terminal.State.IsLive())
+                {
+                    <WmButton Kind="ButtonKind.Danger" Disabled="_busy" OnClick="StopAsync">Stop</WmButton>
+                }
+            </div>
+        }
+    </div>
+
+    @if (_info is { } info)
+    {
+        @if (info.PendingPrompt is { } prompt)
+        {
+            <div class="wm-pane-banner" role="status">It seems to wait for an answer: “@prompt”. Claude answers it.</div>
+        }
+
+        <div id="@ElementId" class="wm-term wm-seq-log @(info.Terminal.State.IsLive() ? "live" : null)" tabindex="0" role="log" aria-label="@($"Output of terminal {info.Terminal.Name}")">
+            @if (_buffer.DroppedLines > 0)
+            {
+                <div class="wm-term-gap">@DisplayFormat.Count(_buffer.DroppedLines) earlier lines are not shown here. Open it in the Console for all of it.</div>
+            }
+            @foreach (var block in _buffer.Blocks)
+            {
+                <ConsoleBlock @key="block.Id" Block="block" Buffer="_buffer" Version="block.Version" />
+            }
+            @if (ReadText(info) is { } read)
+            {
+                <div class="wm-seq-read">@read</div>
+            }
+        </div>
+    }
+    else if (_error is not null)
+    {
+        <p class="wm-pane-empty" role="alert">@_error</p>
+    }
+    else
+    {
+        <p class="wm-pane-empty" role="status">Loading the terminal...</p>
+    }
+</section>

@@ -38,6 +38,21 @@ internal sealed class FakeAuditStore : IAuditStore
 
     public Task<string?> GetPayloadOutputAsync(long id, CancellationToken ct) => throw new NotSupportedException();
 
+    public Dictionary<long, string> Operations { get; } = [];
+
+    public Task<IReadOnlyDictionary<long, string>> OperationsOfAsync(IReadOnlyCollection<long> ids, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<long, string>>(Operations.Where(pair => ids.Contains(pair.Key)).ToDictionary());
+
+    public Dictionary<long, IReadOnlyDictionary<string, string>> Arguments { get; } = [];
+
+    public Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>>> ArgumentsOfAsync(IReadOnlyCollection<long> ids, IReadOnlyList<string> names, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<long, IReadOnlyDictionary<string, string>>>(Arguments.Where(pair => ids.Contains(pair.Key)).ToDictionary());
+
+    public Dictionary<long, string> OutputHeads { get; } = [];
+
+    public Task<IReadOnlyDictionary<long, string>> OutputHeadsOfAsync(IReadOnlyCollection<long> ids, int chars, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<long, string>>(OutputHeads.Where(pair => ids.Contains(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value.Length > chars ? pair.Value[..chars] : pair.Value));
+
     public Task<int> PrunePayloadsAsync(DateTimeOffset olderThan, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<int> ClearPayloadsAsync(CancellationToken ct) => throw new NotSupportedException();
@@ -52,8 +67,24 @@ internal sealed class FakeAuditStore : IAuditStore
 
     public Task<ToolUsage> UsageAsync(DateTimeOffset? sinceUtc, CancellationToken ct) => throw new NotSupportedException();
 
+    public Task<int> HiddenSinceAsync(DateTimeOffset sinceUtc, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<IReadOnlyList<ToolUsageByTool>> UsageByToolAsync(DateTimeOffset? sinceUtc, int limit, CancellationToken ct) => throw new NotSupportedException();
 
+
+    public Task<IReadOnlyList<UsageSlot>> UsageBySlotAsync(DateTimeOffset sinceUtc, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<TargetUsage>> UsageByTargetAsync(DateTimeOffset sinceUtc, int limit, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<StoredAuditEntry?> LargestCallAsync(DateTimeOffset sinceUtc, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<DecisionCounts> DecisionCountsAsync(DateTimeOffset sinceUtc, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<SourceUsage>> SourcesAsync(string actionPrefix, DateTimeOffset sinceUtc, int limit, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<RedactionGroup>> RedactionGroupsAsync(DateTimeOffset sinceUtc, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<StoredAuditEntry>> RedactionsAsync(DateTimeOffset sinceUtc, int limit, CancellationToken ct) => throw new NotSupportedException();
     public Task<int> PruneAsync(DateTimeOffset olderThan, CancellationToken ct) => throw new NotSupportedException();
 }
 

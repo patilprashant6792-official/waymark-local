@@ -58,7 +58,7 @@
                                 var chip = TerminalView.Chip(terminal);
                                 <div class="wm-apps-row" @key="terminal.Id">
                                     <WmStatus State="chip.State" Live="chip.Live" Text="@chip.Text" />
-                                    <a class="wm-apps-name" href="console/terminal/@terminal.Id" title="@terminal.Scope / @terminal.Name" @onclick="CloseApps">@terminal.Scope / @terminal.Name</a>
+                                    <a class="wm-apps-name" href="@($"./?terminal={terminal.Id}")" title="@terminal.Scope / @terminal.Name" @onclick="CloseApps">@terminal.Scope / @terminal.Name</a>
                                     <span class="wm-muted wm-mono wm-apps-what" title="@terminal.CommandLine">@(terminal.State.IsLive() ? TerminalView.ShortAddress(terminal) ?? TerminalView.ShortCommand(terminal.CommandLine, 32) : "ended " + TerminalView.Age(terminal, Time.GetUtcNow()))</span>
                                     @if (terminal.State.IsLive())
                                     {

@@ -13,13 +13,12 @@ public sealed record StoredToolPayload(string Input, bool InputCut, int InputCha
 /// <summary>How many calls have a kept input and output, and about how much text that is.</summary>
 public sealed record ToolPayloadStats(int Calls, long Chars);
 
-/// <summary>The limits and choices for keeping tool inputs and outputs.</summary>
+/// <summary>The limits for keeping tool inputs and outputs.</summary>
 public static class ToolPayloadLimits
 {
     public const int MaxInputChars = 100_000;
     public const int MaxOutputChars = 200_000;
-    public const int DefaultDays = 14;
 
-    /// <summary>The retention periods offered in the admin app.</summary>
-    public static readonly IReadOnlyList<int> DayChoices = [1, 3, 7, 14, 30];
+    /// <summary>Every call's input and output is kept this many days, then deleted. The audit row stays longer.</summary>
+    public const int KeepDays = 10;
 }

@@ -33,7 +33,6 @@ public partial class Audit : LiveComponentBase
     private int _total;
     private bool _live = true;
     private string? _error;
-    private PayloadSettings _keep = new(true, ToolPayloadLimits.DefaultDays);
     private ToolPayloadStats _keepStats = new(0, 0);
     private bool _confirmClear;
     private string? _keepNote;
@@ -293,7 +292,6 @@ public partial class Audit : LiveComponentBase
     {
         try
         {
-            _keep = await Payloads.GetSettingsAsync(Cancel);
             _keepStats = await Store.PayloadStatsAsync(Cancel);
         }
         catch (OperationCanceledException)
@@ -302,35 +300,8 @@ public partial class Audit : LiveComponentBase
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "The settings for keeping inputs and outputs could not be loaded");
+            Logger.LogError(ex, "The kept inputs and outputs could not be counted");
         }
-    }
-
-    private Task OnKeepToggledAsync(ChangeEventArgs e) => SaveKeepAsync(e.Value is true, _keep.Days);
-
-    private Task OnKeepDaysChangedAsync(ChangeEventArgs e) =>
-        int.TryParse(e.Value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var days) ? SaveKeepAsync(_keep.Enabled, days) : Task.CompletedTask;
-
-    private async Task SaveKeepAsync(bool enabled, int days)
-    {
-        try
-        {
-            await Payloads.SaveSettingsAsync(enabled, days, Cancel);
-            _keepNote = enabled
-                ? $"Inputs and outputs of new calls are kept for {days} days."
-                : "Inputs and outputs of new calls are no longer kept. Those already kept stay until they expire or you delete them.";
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "The settings for keeping inputs and outputs could not be saved");
-            _error = "The setting could not be saved.";
-        }
-
-        await LoadKeepAsync();
     }
 
     private async Task ClearKeepAsync()

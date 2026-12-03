@@ -62,6 +62,7 @@ a.wm-chip:hover { color: var(--wm-text); background: var(--wm-hover); }
 .wm-chip.err, .wm-tag.err { color: var(--wm-err); border-color: color-mix(in srgb, var(--wm-err) 45%, var(--wm-line)); }
 .wm-tag.ok { color: var(--wm-ok); border-color: color-mix(in srgb, var(--wm-ok) 40%, var(--wm-line)); }
 .wm-tag.info { color: var(--wm-info); border-color: color-mix(in srgb, var(--wm-info) 40%, var(--wm-line)); }
+.wm-tag.shield { color: var(--wm-shield); border-color: color-mix(in srgb, var(--wm-shield) 45%, var(--wm-line)); }
 
 /* ---------- meter ---------- */
 .wm-meter { height: 6px; overflow: hidden; border-radius: var(--wm-r-ctl); background: var(--wm-selected); }
