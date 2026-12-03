@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Waymark.Core.Audit;
 using Waymark.Core.Auth;
+using Waymark.Core.Calls;
 using Waymark.Core.Commands;
 using Waymark.Core.Events;
 using Waymark.Core.LiveFeed;
@@ -126,6 +127,8 @@ public sealed class CommandCoordinator : ICommandRuns
             var refused = await _runs.GetAsync(created.Id, ct).ConfigureAwait(false) ?? created;
             await _events.PublishAsync(new CommandRunChanged(refused.Id, submission.Workspace?.Id, CommandRunStatus.Denied)).ConfigureAwait(false);
             _logger.LogCommand(LogLevel.Warning, refused.Id, "refused", submission.WorkspaceName, reason, submission.Purpose);
+            CallFacts.MarkRefused(reason);
+            CallFacts.SetRunId(refused.Id);
             return new SubmitResult(refused, reason);
         }
 
@@ -170,6 +173,7 @@ public sealed class CommandCoordinator : ICommandRuns
         run.LiveItem = _activity.Begin(LogKind.Command, ActivityLabel(record.Id, submission, status));
         _logger.LogCommand(LogLevel.Information, record.Id, StageOf(status), submission.WorkspaceName, Summary(submission), submission.Purpose);
         await _events.PublishAsync(new CommandRunChanged(record.Id, submission.Workspace?.Id, status)).ConfigureAwait(false);
+        CallFacts.SetRunId(record.Id);
         _ = Task.Run(() => ExecuteAsync(run), CancellationToken.None);
         return new SubmitResult(record, null);
 

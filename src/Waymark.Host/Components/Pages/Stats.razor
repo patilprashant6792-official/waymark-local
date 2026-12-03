@@ -1,0 +1,224 @@
+@page "/stats"
+@inherits LiveComponentBase
+@using Waymark.Core.Audit
+@using Waymark.Host.Ui
+
+<PageFrame Title="Stats" Wide="true" Lead="What Claude used through Waymark: the tokens its tools sent, the secrets Waymark hid, and the workspaces and packages it worked with.">
+    <Actions>
+        <WmSegmented TValue="StatsPeriod" Label="Period" Options="PeriodOptions" Value="_period" ValueChanged="OnPeriodChangedAsync" />
+    </Actions>
+    <ChildContent>
+        @if (_error is not null)
+        {
+            <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+        }
+
+        @if (_stats is not { } stats)
+        {
+            <p class="wm-muted" role="status">Loading the figures...</p>
+        }
+        else
+        {
+            <nav class="wm-stats-sum" aria-label="Summary">
+                <a class="wm-stats-kpi" href="stats#tokens"><span class="wm-stats-kpi-value">@DisplayFormat.Count(stats.Usage.Tokens)</span><span class="wm-stats-kpi-label">tokens sent in @DisplayFormat.Count(stats.Usage.Calls) calls</span></a>
+                <a class="wm-stats-kpi shield" href="stats#secrets"><span class="wm-stats-kpi-value">@DisplayFormat.Count(stats.SecretsHidden)</span><span class="wm-stats-kpi-label">secrets hidden</span></a>
+                <a class="wm-stats-kpi" href="stats#workspaces"><span class="wm-stats-kpi-value">@stats.Workspaces.Count</span><span class="wm-stats-kpi-label">workspaces used</span></a>
+                <a class="wm-stats-kpi" href="stats#packages"><span class="wm-stats-kpi-value">@stats.Packages.Count</span><span class="wm-stats-kpi-label">packages looked up</span></a>
+            </nav>
+
+            <section id="tokens" class="wm-panel wm-stats-section" aria-labelledby="tokens-title">
+                <div class="wm-panel-head"><h2 id="tokens-title">Tokens sent to the AI</h2><span class="wm-muted">@PeriodText</span></div>
+                <svg class="wm-stats-chart" viewBox="@($"0 0 {Num(ChartWidth)} {Num(ChartHeight)}")" role="img" aria-label="@ChartLabel" preserveAspectRatio="none">
+                    @for (var i = 0; i < stats.Bars.Count; i++)
+                    {
+                        var bar = stats.Bars[i];
+                        var height = BarHeight(bar.Usage.Tokens);
+                        var x = i * BarStep;
+                        <g>
+                            <title>@bar.Label: @DisplayFormat.Count(bar.Usage.Tokens) tokens, @DisplayFormat.Count(bar.Usage.Calls) calls</title>
+                            <rect class="wm-stats-bar" x="@Num(x + 1)" y="@Num(ChartHeight - height)" width="@Num(BarStep - 2)" height="@Num(height)" />
+                        </g>
+                    }
+                </svg>
+                <div class="wm-stats-axis" aria-hidden="true">
+                    @foreach (var label in AxisLabels)
+                    {
+                        <span>@label</span>
+                    }
+                </div>
+                <div class="wm-stats-grid">
+                    <div>
+                        <h3 class="wm-stats-sub">By tool</h3>
+                        @if (stats.ByTool.Count == 0)
+                        {
+                            <p class="wm-muted">No tool calls in this period.</p>
+                        }
+                        else
+                        {
+                            <ul class="wm-stats-bars">
+                                @foreach (var tool in stats.ByTool)
+                                {
+                                    <li>
+                                        <span class="wm-mono">@tool.Tool</span>
+                                        <progress class="wm-progress" max="@MaxToolTokens" value="@tool.Usage.Tokens" aria-label="@($"{tool.Tool}: {tool.Usage.Tokens} tokens")"></progress>
+                                        <span class="wm-stats-num">@DisplayFormat.Count(tool.Usage.Tokens)</span>
+                                    </li>
+                                }
+                            </ul>
+                        }
+                    </div>
+                    <dl class="wm-dl">
+                        <dt>Largest call</dt>
+                        <dd>
+                            @if (stats.Largest is { } largest)
+                            {
+                                <a href="@($"calls/{largest.Id}")"><span class="wm-mono">@largest.Entry.Action</span></a>
+                                <span class="wm-muted">@DisplayFormat.Tokens(largest.Entry.ResultTokens, largest.Entry.ResultBytes) tokens, @(largest.Entry.Target ?? "no workspace")</span>
+                            }
+                            else
+                            {
+                                <span class="wm-muted">-</span>
+                            }
+                        </dd>
+                        <dt>Waiting for you now</dt>
+                        <dd>@stats.HeldNow</dd>
+                        <dt>You approved</dt>
+                        <dd>@stats.Decisions.Approved</dd>
+                        <dt>You denied</dt>
+                        <dd>@stats.Decisions.Denied</dd>
+                    </dl>
+                </div>
+            </section>
+
+            <section id="secrets" class="wm-panel wm-stats-section" aria-labelledby="secrets-title">
+                <div class="wm-panel-head"><h2 id="secrets-title">Secrets hidden</h2><span class="wm-muted">kinds and counts only, never a value</span></div>
+                @if (stats.SecretsHidden == 0 && stats.Ledger.Count == 0)
+                {
+                    <p class="wm-muted">No secret was hidden in this period. Waymark checks every result by shape and against your vault before it leaves this computer.</p>
+                }
+                else
+                {
+                    <div class="wm-stats-grid">
+                        <div>
+                            <h3 class="wm-stats-sub">By kind</h3>
+                            <ul class="wm-stats-kinds">
+                                @foreach (var kind in stats.ByKind)
+                                {
+                                    <li><WmTag Tone="Tone.Shield" Text="@kind.Kind" /> <span class="wm-stats-num">@kind.Count</span></li>
+                                }
+                            </ul>
+                        </div>
+                        <div>
+                            <h3 class="wm-stats-sub">Sources that keep showing up</h3>
+                            <ul class="wm-stats-list">
+                                @foreach (var source in stats.Sources)
+                                {
+                                    <li>
+                                        <span class="wm-mono wm-ellipsis" title="@source.Source">@source.Source</span>
+                                        <span class="wm-muted">@(source.Workspace ?? "-") · @source.Calls @(source.Calls == 1 ? "call" : "calls")</span>
+                                        <span class="wm-stats-num">@source.Hidden hidden</span>
+                                    </li>
+                                }
+                            </ul>
+                            <p class="wm-muted wm-flush">A source that keeps showing up holds a real credential: move it to the vault or out of the workspace, and rotate it.</p>
+                        </div>
+                    </div>
+
+                    <h3 class="wm-stats-sub">Exposure ledger</h3>
+                    <table class="wm-table">
+                        <thead><tr><th scope="col">When</th><th scope="col">Tool</th><th scope="col">Workspace</th><th scope="col">What it read</th><th scope="col">Hidden</th><th scope="col"><span class="visually-hidden">Open</span></th></tr></thead>
+                        <tbody>
+                            @foreach (var row in stats.Ledger)
+                            {
+                                <tr>
+                                    <td>@DisplayFormat.DateAndClock(row.AtUtc)</td>
+                                    <td class="wm-mono">@row.Tool</td>
+                                    <td>@(row.Workspace ?? "-")</td>
+                                    <td class="wm-mono">@(row.Source ?? "-")</td>
+                                    <td>
+                                        @foreach (var finding in row.Findings)
+                                        {
+                                            <WmTag Tone="Tone.Shield" Text="@(finding.Count > 1 ? $"{finding.Kind} x{finding.Count}" : finding.Kind)" />
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (row.CallId is { } callId)
+                                        {
+                                            <a href="@($"calls/{callId}")">Open the line</a>
+                                        }
+                                        else
+                                        {
+                                            <span class="wm-muted" title="Recorded before calls kept their own details">older record</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </section>
+
+            <section id="workspaces" class="wm-panel wm-stats-section" aria-labelledby="ws-title">
+                <div class="wm-panel-head"><h2 id="ws-title">Workspaces</h2></div>
+                @if (stats.Workspaces.Count == 0)
+                {
+                    <p class="wm-muted">No call named a workspace in this period.</p>
+                }
+                else
+                {
+                    <table class="wm-table">
+                        <thead><tr><th scope="col">Workspace</th><th scope="col" class="wm-stats-num">Calls</th><th scope="col" class="wm-stats-num">Tokens</th><th scope="col" class="wm-stats-num">Refused</th><th scope="col" class="wm-stats-num">Secrets hidden</th><th scope="col">Last call</th></tr></thead>
+                        <tbody>
+                            @foreach (var row in stats.Workspaces)
+                            {
+                                <tr>
+                                    <td>
+                                        @if (row.WorkspaceId is { } id)
+                                        {
+                                            <a href="@($"workspaces/{id}")">@row.Name</a>
+                                        }
+                                        else
+                                        {
+                                            <span title="Not a workspace now">@row.Name</span>
+                                        }
+                                    </td>
+                                    <td class="wm-stats-num">@DisplayFormat.Count(row.Usage.Calls)</td>
+                                    <td class="wm-stats-num">@DisplayFormat.Count(row.Usage.Tokens)</td>
+                                    <td class="wm-stats-num">@row.Refused</td>
+                                    <td class="wm-stats-num">@row.Hidden</td>
+                                    <td>@DisplayFormat.Ago(row.LastUtc, Time.GetUtcNow())</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </section>
+
+            <section id="packages" class="wm-panel wm-stats-section" aria-labelledby="pkg-title">
+                <div class="wm-panel-head"><h2 id="pkg-title">Packages</h2><a href="packages">Package index</a></div>
+                @if (stats.Packages.Count == 0)
+                {
+                    <p class="wm-muted">No package was looked up in this period.</p>
+                }
+                else
+                {
+                    <table class="wm-table">
+                        <thead><tr><th scope="col">Package</th><th scope="col">Versions asked for</th><th scope="col" class="wm-stats-num">Lookups</th><th scope="col">Workspaces</th><th scope="col">Last lookup</th></tr></thead>
+                        <tbody>
+                            @foreach (var row in stats.Packages)
+                            {
+                                <tr>
+                                    <td><span class="wm-mono">@row.Id</span> <WmTag Text="@row.Ecosystem" /></td>
+                                    <td class="wm-mono">@string.Join(", ", row.Versions)</td>
+                                    <td class="wm-stats-num">@DisplayFormat.Count(row.Calls)</td>
+                                    <td>@(row.Workspaces.Count == 0 ? "-" : string.Join(", ", row.Workspaces))</td>
+                                    <td>@DisplayFormat.Ago(row.LastUtc, Time.GetUtcNow())</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </section>
+        }
+    </ChildContent>
+</PageFrame>

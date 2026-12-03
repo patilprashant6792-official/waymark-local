@@ -58,6 +58,8 @@
     --wm-warn: var(--mud-palette-warning);
     --wm-err: var(--mud-palette-error);
     --wm-info: var(--mud-palette-info);
+    /* secret detection and redaction only (a hidden secret, a lock badge, a marker) */
+    --wm-shield: var(--mud-palette-tertiary);
     --wm-hover: color-mix(in srgb, var(--mud-palette-text-primary) 6%, transparent);
     --wm-selected: color-mix(in srgb, var(--mud-palette-text-primary) 10%, transparent);
     --wm-elev-1: 0 1px 2px rgba(0, 0, 0, 0.18);

@@ -132,7 +132,9 @@ public sealed class MigratorTests
             "INSERT INTO workspace_access_rules (id, workspace_id, kind, pattern, note, enabled, created_utc) VALUES (41, 7, 'BlockFolder', 'Legacy', 'old code', 0, '2026-01-01T00:00:00.000Z')",
             _ct);
 
-        // Running migration 028 again rebuilds the table from the rows that are there, as it does on an existing database.
+        // Running migration 028 again rebuilds the table from the rows that are there, as it does on an existing database. The later migrations
+        // run again after it, so the schema is first taken back to before them.
+        await db.UndoCallFactsMigrationAsync(_ct);
         await db.ExecuteAsync("PRAGMA user_version = 27;", _ct);
         await db.CreateMigrator().MigrateAsync(_ct);
 

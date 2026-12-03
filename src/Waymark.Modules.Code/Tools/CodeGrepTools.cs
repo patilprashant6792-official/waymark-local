@@ -42,7 +42,7 @@ public sealed class CodeGrepTools(ITextSearchService grep)
         }
         catch (Exception ex) when (ex is FileAccessDeniedException or ArgumentException or KeyNotFoundException or InvalidOperationException)
         {
-            throw new McpException(ex.Message);
+            throw new McpException(Waymark.Core.Calls.CallFacts.NoteRefusal(ex));
         }
     }
 }

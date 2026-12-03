@@ -1,6 +1,5 @@
 using System.Text;
 using ModelContextProtocol.Protocol;
-using Waymark.Core.Audit;
 using Waymark.Core.Security;
 using Waymark.Core.Tools;
 using Waymark.Host.Vault;
@@ -9,13 +8,11 @@ namespace Waymark.Host.Mcp;
 
 /// <summary>
 /// The one place every tool result passes before it goes to Claude. It (1) replaces vault secrets and secrets with a recognisable shape by
-/// markers, (2) adds a note when something was hidden (and the optional closing line, off by default), and (3) writes what was hidden to the exposure
-/// ledger. Tools do not need to do anything: the pipeline applies it to all of them, including their error messages.
+/// markers, (2) adds a note when something was hidden (and the optional closing line, off by default), and (3) says what was hidden (kinds and
+/// counts) for the call's audit row. Tools do not need to do anything: the pipeline applies it to all of them, including their error messages.
 /// </summary>
 public sealed class ToolResultGuard(
     VaultService vault,
-    IAuditStore audit,
-    TimeProvider time,
     SafetyOptions options,
     ILogger<ToolResultGuard> logger)
 {
@@ -58,8 +55,8 @@ public sealed class ToolResultGuard(
     }
 
     /// <summary>
-    /// The same hiding as for a result, applied to one piece of text that is about to be kept: a value the AI sent to a tool. Nothing is written to the
-    /// exposure ledger, because the text never leaves this computer; the stored copy simply holds markers where the secrets were.
+    /// The same hiding as for a result, applied to one piece of text that is about to be kept: a value the AI sent to a tool. Nothing is counted,
+    /// because the text never leaves this computer; the stored copy simply holds markers where the secrets were.
     /// </summary>
     public async Task<string> CleanTextAsync(string text, CancellationToken ct)
     {
@@ -107,25 +104,20 @@ public sealed class ToolResultGuard(
         return Encoding.UTF8.GetByteCount(text);
     }
 
-    /// <summary>Writes one ledger row (kinds and counts, never a value) and one line to the live log.</summary>
-    public async Task RecordAsync(IReadOnlyList<RedactionFinding> findings, string tool, string client, CancellationToken ct)
+    /// <summary>
+    /// Logs what was hidden (kinds and counts, never a value) and returns what the call's own audit row keeps; null when no secret was hidden
+    /// (an unfinished check alone is logged, not counted).
+    /// </summary>
+    public HiddenSecrets? Record(IReadOnlyList<RedactionFinding> findings, string tool)
     {
         ArgumentNullException.ThrowIfNull(findings);
         if (findings.Count == 0)
         {
-            return;
+            return null;
         }
 
-        var summary = SensitiveDataScanner.Summarize(findings);
-        logger.LogWarning("Waymark hid {Summary} in the output of {Tool}", summary, tool);
-        try
-        {
-            await audit.AppendAsync(AuditEntries.Create(time, AuditCategory.Config, ExposureLedger.Action, client, tool, args: summary), ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogError(ex, "Could not write the exposure ledger row for tool {Tool}", tool);
-        }
+        logger.LogWarning("Waymark hid {Summary} in the output of {Tool}", SensitiveDataScanner.Summarize(findings), tool);
+        return RedactionSummary.Of(findings);
     }
 
     // A vault that cannot be read must not stop the tools: the pattern check still runs on the text.

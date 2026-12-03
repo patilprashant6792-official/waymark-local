@@ -26,8 +26,12 @@ public sealed class ApprovalTrayState
     /// <summary>The request the details dialog shows, or null when it is closed.</summary>
     public DecisionRef? Details { get; private set; }
 
-    /// <summary>Requests that arrived while this tab was open and the owner has not looked at yet, oldest first.</summary>
-    public IReadOnlyList<DecisionRef> Toasts => _toasts.Where(toast => toast != ShownInPage).ToList();
+    /// <summary>
+    /// Requests that arrived while this tab was open and the owner has not looked at yet, oldest first; not those the open page already shows.
+    /// </summary>
+    public IReadOnlyList<DecisionRef> Toasts => _toasts
+        .Where(toast => toast != ShownInPage && !(CommandsShownInPage && toast.Kind == DecisionKind.Command))
+        .ToList();
 
     public void OpenTray()
     {
@@ -108,6 +112,23 @@ public sealed class ApprovalTrayState
         }
 
         ShownInPage = request;
+        Raise();
+    }
+
+    /// <summary>
+    /// True while the open page shows every held command with its own Approve and Deny (the Home line): command toasts are not drawn then, since
+    /// they would only repeat the line. They stay in the bell, and app connection requests still pop up.
+    /// </summary>
+    public bool CommandsShownInPage { get; private set; }
+
+    public void SetCommandsShownInPage(bool shown)
+    {
+        if (CommandsShownInPage == shown)
+        {
+            return;
+        }
+
+        CommandsShownInPage = shown;
         Raise();
     }
 

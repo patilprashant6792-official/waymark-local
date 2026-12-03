@@ -86,7 +86,7 @@ internal sealed class ReplaceApplier(IPathGuard guard, IContentInspector inspect
             }
             catch (FileAccessDeniedException ex)
             {
-                throw new ReplaceRefusedException($"{plan.RelativePath}: {ex.Message} Nothing was written.");
+                throw new ReplaceRefusedException($"{plan.RelativePath}: {Waymark.Core.Calls.CallFacts.NoteRefusal(ex)} Nothing was written.");
             }
 
             if (!File.Exists(path.AbsolutePath))

@@ -2,7 +2,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using Waymark.Core.Audit;
-using Waymark.Host.Mcp;
 
 namespace Waymark.Host.Components.Shared;
 
@@ -21,7 +20,6 @@ public partial class CallView : LiveComponentBase
     private readonly List<ArgumentView> _arguments = [];
     private StoredAuditEntry? _entry;
     private StoredToolPayload? _payload;
-    private PayloadSettings? _settings;
     private string? _output;
     private string? _error;
     private string? _copied;
@@ -38,9 +36,6 @@ public partial class CallView : LiveComponentBase
 
     [Inject]
     private IAuditStore Store { get; set; } = default!;
-
-    [Inject]
-    private ToolPayloadService Payloads { get; set; } = default!;
 
     [Inject]
     private IJSRuntime Js { get; set; } = default!;
@@ -79,11 +74,9 @@ public partial class CallView : LiveComponentBase
         {
             var entry = await Store.GetAsync(id, Cancel);
             StoredToolPayload? payload = null;
-            PayloadSettings? settings = null;
             if (entry is { Entry.Category: AuditCategory.Tool })
             {
                 payload = await Store.GetPayloadAsync(id, Cancel);
-                settings = await Payloads.GetSettingsAsync(Cancel);
             }
 
             // The owner stepped to another call while this one was loading: the newer load owns the state.
@@ -94,7 +87,6 @@ public partial class CallView : LiveComponentBase
 
             _entry = entry;
             _payload = payload;
-            _settings = settings;
             if (payload is not null)
             {
                 BuildArguments(payload);

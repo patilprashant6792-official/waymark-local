@@ -26,24 +26,15 @@
 
             <CollapsibleSection Id="audit-keep" Title="Inputs and outputs of tool calls" InitiallyExpanded="false">
                 <Summary>
-                    <WmTag Tone="Tone.Info" Text="@(_keep.Enabled ? "Kept for " + (_keep.Days == 1 ? "1 day" : _keep.Days + " days") : "Not kept")" />
+                    <WmTag Tone="Tone.Info" Text="@($"Kept for {ToolPayloadLimits.KeepDays} days")" />
                     <span class="wm-muted" aria-live="polite">@DisplayFormat.Count(_keepStats.Calls) calls kept, about @DisplayFormat.Size(_keepStats.Chars)</span>
                 </Summary>
                 <ChildContent>
                     <p class="wm-muted">
                         Every tool call has details that show what the AI sent and what it received; its output is loaded only when you open it. The list below still shows argument names only.
-                        The full texts are kept on this computer, with secrets hidden by shape (not a guarantee), and deleted after the period you choose. The audit rows themselves stay for @AuditRetentionService.DefaultRetentionDays days.
+                        The full texts are kept on this computer, with secrets hidden by shape (not a guarantee), and deleted after @ToolPayloadLimits.KeepDays days. The audit rows themselves stay for @AuditRetentionService.DefaultRetentionDays days.
                     </p>
                     <div class="wm-row">
-                        <label><input type="checkbox" checked="@_keep.Enabled" @onchange="OnKeepToggledAsync" /> Keep inputs and outputs</label>
-                        <label class="wm-filter-field">Keep for
-                            <select class="wm-select" value="@_keep.Days" disabled="@(!_keep.Enabled)" @onchange="OnKeepDaysChangedAsync">
-                                @foreach (var days in ToolPayloadLimits.DayChoices)
-                                {
-                                    <option value="@days">@(days == 1 ? "1 day" : $"{days} days")</option>
-                                }
-                            </select>
-                        </label>
                         <WmButton Kind="@(_confirmClear ? ButtonKind.Danger : ButtonKind.Secondary)" Disabled="@(_keepStats.Calls == 0)" OnClick="ClearKeepAsync">@(_confirmClear ? "Click again to delete them" : "Delete kept inputs and outputs")</WmButton>
                         @if (_confirmClear)
                         {

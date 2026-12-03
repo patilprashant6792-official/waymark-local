@@ -126,7 +126,7 @@ public sealed class MemoryTools(IFeatureMemoryService memory, ICallerContext cal
         }
         catch (Exception ex) when (ex is FileAccessDeniedException or ArgumentException or KeyNotFoundException or InvalidOperationException)
         {
-            throw new McpException(ex.Message);
+            throw new McpException(Waymark.Core.Calls.CallFacts.NoteRefusal(ex));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

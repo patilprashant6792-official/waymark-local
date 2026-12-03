@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Waymark.Core.Audit;
+using Waymark.Core.Calls;
+using Waymark.Core.Events;
 using Waymark.Core.Guides;
 using Waymark.Core.LiveFeed;
 using Waymark.Core.Security;
@@ -33,6 +35,7 @@ public sealed class ToolPipeline(
     CallerContext callers,
     Waymark.Host.Memory.MemoryRepairNotices repairNotices,
     TerminalNotices terminalNotices,
+    IEventBus events,
     ILogger<ToolPipeline> logger)
 {
     private const string UnknownClient = "unknown";
@@ -81,7 +84,13 @@ public sealed class ToolPipeline(
         var client = CallerContext.ClientOf(context.User?.FindFirst(BearerAuthHandler.ClientClaim)?.Value, context.Server?.ClientInfo?.Name);
         var started = Stopwatch.GetTimestamp();
         var purpose = ToolPurpose.From(context.Params?.Arguments);
-        using var running = activity.Begin(LogKind.Tool, purpose is null ? tool : $"{tool}  why: {purpose}");
+        // The live item shows the call on the Home line from the moment it arrives; it learns the command run as soon as the tool creates one.
+        // A call without a reason is described from its arguments instead.
+        using var running = activity.BeginCall(
+            tool,
+            purpose,
+            WorkspaceNameOf(context.Params?.Arguments),
+            purpose is null ? Waymark.Host.Ui.CallIntent.Describe(tool, context.Params?.Arguments) : null);
         var outcome = AuditOutcome.Ok;
         string? error = null;
         var bytes = 0;
@@ -96,6 +105,10 @@ public sealed class ToolPipeline(
             && (ToolGuideDelivery.TakeFlag(context.Params?.Arguments) || isOverviewTool);
         var workspaceName = WorkspaceNameOf(context.Params?.Arguments);
         var refused = false;
+        HiddenSecrets? hidden = null;
+
+        // What the tool reports about its own call (a refusal by a rule, what it read, the command run it started) while it runs.
+        using var facts = CallFacts.Begin(running.AttachRun);
 
         try
         {
@@ -124,7 +137,7 @@ public sealed class ToolPipeline(
                 if (result.IsError == true)
                 {
                     outcome = AuditOutcome.Error;
-                    error = "The tool reported an error.";
+                    error = ToolCallOutcome.ToolReportedError;
                 }
             }
         }
@@ -136,7 +149,7 @@ public sealed class ToolPipeline(
         }
         catch (OperationCanceledException)
         {
-            await RecordAsync(context, tool, client, started, AuditOutcome.Error, 0, 0, "Cancelled by the client.", string.Empty);
+            await RecordAsync(context, tool, client, started, AuditOutcome.Error, 0, 0, "Cancelled by the client.", string.Empty, null, facts, running);
             throw;
         }
         catch (ModelContextProtocol.McpException ex)
@@ -163,14 +176,14 @@ public sealed class ToolPipeline(
             result = Failure(error);
         }
 
-        // Every result, error messages included, passes the guard: secrets are hidden, one safety line is added, and what was hidden is recorded.
+        // Every result, error messages included, passes the guard: secrets are hidden, one safety line is added, and what was hidden is kept for the audit row.
         // If the check itself fails, the output is withheld rather than sent unchecked.
         try
         {
             var findings = await guard.RedactAsync(result, ct);
             bytes = Bound(result) + guard.AppendNotice(result, findings);
             tokens = CountTokens(result);
-            await guard.RecordAsync(findings, tool, client, ct);
+            hidden = guard.Record(findings, tool);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -180,6 +193,13 @@ public sealed class ToolPipeline(
             result = Failure(error);
             bytes = 0;
             tokens = 0;
+            hidden = null;
+        }
+
+        // A rule inside the tool refused the call or an entry of it (a blocked path, an operation switched off): the row says Refused, not Error.
+        if (!refused)
+        {
+            (outcome, error) = ToolCallOutcome.WithRefusal(outcome, error, facts.RefusedReason);
         }
 
         var outputText = ReadOutput(result);
@@ -212,7 +232,7 @@ public sealed class ToolPipeline(
             }
         }
 
-        await RecordAsync(context, tool, client, started, outcome, bytes, tokens, error, outputText);
+        await RecordAsync(context, tool, client, started, outcome, bytes, tokens, error, outputText, hidden, facts, running);
         return result;
     }
 
@@ -343,7 +363,10 @@ public sealed class ToolPipeline(
         int bytes,
         int tokens,
         string? error,
-        string outputText)
+        string outputText,
+        HiddenSecrets? hidden,
+        CallFactsRecorder facts,
+        ActivityScope running)
     {
         var elapsed = Stopwatch.GetElapsedTime(started);
         var arguments = context.Params?.Arguments;
@@ -356,8 +379,27 @@ public sealed class ToolPipeline(
             target = name is { Length: > MaxTargetChars } ? name[..MaxTargetChars] : name;
         }
 
+        var runId = facts.RunId;
+        var source = facts.Source ?? ToolCallOutcome.SourceOf(arguments);
+
         // The audit row is written first, so that the live line can carry its reference and link to the call's details.
-        var entry = new AuditEntry(time.GetUtcNow(), AuditCategory.Tool, client, tool, target, argumentNames, (int)elapsed.TotalMilliseconds, bytes, outcome, error, tokens, purpose);
+        var entry = new AuditEntry(
+            time.GetUtcNow(),
+            AuditCategory.Tool,
+            client,
+            tool,
+            target,
+            argumentNames,
+            (int)elapsed.TotalMilliseconds,
+            bytes,
+            outcome,
+            error,
+            tokens,
+            purpose,
+            hidden?.Count,
+            hidden?.Kinds,
+            source,
+            runId);
         long? callId = null;
         try
         {
@@ -377,6 +419,9 @@ public sealed class ToolPipeline(
             }
         }
 
+        // The call is stored: its live item ends before the Home line hears of the row, so the line never shows the call twice.
+        running.Dispose();
+
         logger.LogToolCall(
             outcome switch
             {
@@ -392,9 +437,15 @@ public sealed class ToolPipeline(
             ToolArgumentSummary.Build(arguments),
             purpose,
             callId);
+
+        if (callId is { } id)
+        {
+            // The Home line draws the new call; a failing listener is logged by the bus and never fails the call.
+            await events.PublishAsync(new ToolCallRecorded(id, tool, target, outcome, runId, hidden?.Count ?? 0));
+        }
     }
 
-    // The input and output kept for the call's details page: null when keeping is off or when preparing it failed.
+    // The input and output kept for the call's details page: null when preparing it failed.
     private async Task<ToolPayload?> BuildPayloadAsync(IDictionary<string, JsonElement>? arguments, string outputText)
     {
         try

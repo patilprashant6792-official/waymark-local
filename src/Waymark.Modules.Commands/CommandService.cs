@@ -167,7 +167,7 @@ public sealed class CommandService(
         }
         catch (Exception ex) when (IsRequestError(ex))
         {
-            throw new McpException(ex.Message);
+            throw new McpException(Waymark.Core.Calls.CallFacts.NoteRefusal(ex));
         }
     }
 
@@ -342,7 +342,7 @@ public sealed class CommandService(
         }
         catch (Exception ex) when (IsRequestError(ex))
         {
-            throw new McpException(ex.Message);
+            throw new McpException(Waymark.Core.Calls.CallFacts.NoteRefusal(ex));
         }
     }
 
@@ -448,7 +448,7 @@ public sealed class CommandService(
         }
         catch (Exception ex) when (IsRequestError(ex))
         {
-            throw new McpException(ex.Message);
+            throw new McpException(Waymark.Core.Calls.CallFacts.NoteRefusal(ex));
         }
     }
 
@@ -512,7 +512,9 @@ public sealed class CommandService(
         var gate = (await policy.EvaluateAsync(operation, workspace, readFingerprint: false, ct).ConfigureAwait(false)).Gate;
         if (gate == CommandGate.Off)
         {
-            throw new ArgumentException($"'{operation.Label}' is switched off. The owner can change this on the Commands page of the admin UI.");
+            var reason = $"'{operation.Label}' is switched off. The owner can change this on the Commands page of the admin UI.";
+            Waymark.Core.Calls.CallFacts.MarkRefused(reason);
+            throw new ArgumentException(reason);
         }
 
         var runtime = terminals.RuntimeOf(terminal);
@@ -689,7 +691,7 @@ public sealed class CommandService(
         }
         catch (Exception ex) when (IsRequestError(ex))
         {
-            throw new McpException(ex.Message);
+            throw new McpException(Waymark.Core.Calls.CallFacts.NoteRefusal(ex));
         }
     }
 

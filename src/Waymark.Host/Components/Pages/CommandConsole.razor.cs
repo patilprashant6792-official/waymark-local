@@ -809,18 +809,7 @@ public partial class CommandConsole : LiveComponentBase
 
     private int LiveIn(long? workspaceId) => _terminalInfos.Count(t => t.Terminal.State.IsLive() && t.Terminal.WorkspaceId == workspaceId);
 
-    // The text after the last "cleared" marker line, or null when there is none.
-    private static string? AfterClear(string text)
-    {
-        var at = text.LastIndexOf(Waymark.Modules.Commands.CommandCoordinator.ClearedMarker, StringComparison.Ordinal);
-        if (at < 0)
-        {
-            return null;
-        }
-
-        var newline = text.IndexOf('\n', at);
-        return newline < 0 ? string.Empty : text[(newline + 1)..];
-    }
+    private static string? AfterClear(string text) => TerminalView.AfterClear(text);
 
     private string ReadLine(TerminalInfo info)
     {

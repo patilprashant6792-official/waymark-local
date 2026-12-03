@@ -1,7 +1,23 @@
 namespace Waymark.Core.LiveFeed;
 
-/// <summary>One thing that is happening right now.</summary>
-public sealed record ActivityItem(long Id, LogKind Kind, string Label, DateTimeOffset StartedUtc);
+/// <summary>
+/// One thing that is happening right now. For a tool call, <see cref="Tool"/>, <see cref="Purpose"/> and <see cref="Workspace"/> say what Claude asked
+/// for, and <see cref="RunId"/> is the command run the call created once it created one (a held command, a build), so the Home line can show the
+/// call from the moment it arrives instead of when it returns.
+/// </summary>
+public sealed record ActivityItem(long Id, LogKind Kind, string Label, DateTimeOffset StartedUtc)
+{
+    public string? Tool { get; init; }
+
+    public string? Purpose { get; init; }
+
+    public string? Workspace { get; init; }
+
+    public long? RunId { get; init; }
+
+    /// <summary>For a call without a reason: what it asked for, described from its arguments.</summary>
+    public string? Intent { get; init; }
+}
 
 /// <summary>
 /// What is in flight at this moment: running tool calls and command runs that wait, queue or run. An item exists only while the work does;
@@ -38,18 +54,52 @@ public sealed class LiveActivity(TimeProvider time)
     }
 
     /// <summary>Starts an item. Dispose the result when the work ends.</summary>
-    public ActivityScope Begin(LogKind kind, string label)
+    public ActivityScope Begin(LogKind kind, string label) => Start(new ActivityItem(0, kind, label, default));
+
+    /// <summary>
+    /// Starts the item of one tool call: its tool, the reason Claude gave, the workspace it names, and for a call without a reason what it asked
+    /// for (described from its arguments). Dispose the result when the call ends.
+    /// </summary>
+    public ActivityScope BeginCall(string tool, string? purpose, string? workspace, string? intent = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(label);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tool);
+        var reason = string.IsNullOrWhiteSpace(purpose) ? null : purpose.Trim();
+        return Start(new ActivityItem(0, LogKind.Tool, reason is null ? tool : $"{tool}  why: {reason}", default)
+        {
+            Tool = tool,
+            Purpose = reason is null ? null : Cut(reason),
+            Workspace = string.IsNullOrWhiteSpace(workspace) ? null : workspace.Trim(),
+            Intent = reason is null && !string.IsNullOrWhiteSpace(intent) ? Cut(intent.Trim()) : null,
+        });
+    }
+
+    private ActivityScope Start(ActivityItem template)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(template.Label);
         long id;
         lock (_gate)
         {
             id = ++_last;
-            _items[id] = new ActivityItem(id, kind, Cut(label), time.GetUtcNow());
+            _items[id] = template with { Id = id, Label = Cut(template.Label), StartedUtc = time.GetUtcNow() };
         }
 
         RaiseChanged();
         return new ActivityScope(this, id);
+    }
+
+    internal void AttachRun(long id, long runId)
+    {
+        lock (_gate)
+        {
+            if (!_items.TryGetValue(id, out var item) || item.RunId is not null)
+            {
+                return;
+            }
+
+            _items[id] = item with { RunId = runId };
+        }
+
+        RaiseChanged();
     }
 
     internal void Rename(long id, string label)
@@ -115,6 +165,15 @@ public sealed class ActivityScope : IDisposable
         if (Volatile.Read(ref _ended) == 0)
         {
             _owner.Rename(_id, label);
+        }
+    }
+
+    /// <summary>Links the item to the command run its call created; the first run is kept.</summary>
+    public void AttachRun(long runId)
+    {
+        if (runId > 0 && Volatile.Read(ref _ended) == 0)
+        {
+            _owner.AttachRun(_id, runId);
         }
     }
 

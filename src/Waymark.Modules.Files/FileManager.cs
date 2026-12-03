@@ -294,7 +294,7 @@ internal sealed class FileManager(
         }
         catch (FileAccessDeniedException ex)
         {
-            return FileOperationResult.Failure(shown, ex.Message);
+            return FileOperationResult.Failure(shown, Waymark.Core.Calls.CallFacts.NoteRefusal(ex));
         }
         catch (NotSupportedException ex)
         {

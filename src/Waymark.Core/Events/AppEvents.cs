@@ -93,6 +93,12 @@ public sealed record MemoryIndexStatusChanged;
 /// <summary>The NuGet index or its stored results were reloaded, cleared or changed from the admin UI.</summary>
 public sealed record NuGetCacheChanged;
 
+/// <summary>
+/// A tool call was written to the audit trail (the Home line shows it). <paramref name="CallId"/> is its audit row; <paramref name="RunId"/> the command run it
+/// started, if any. Published after the row is stored, never before.
+/// </summary>
+public sealed record ToolCallRecorded(long CallId, string Tool, string? Target, Waymark.Core.Audit.AuditOutcome Outcome, long? RunId, int Hidden);
+
 public enum FileChangeKind
 {
     Created,

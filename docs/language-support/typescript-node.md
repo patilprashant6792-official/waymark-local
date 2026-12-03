@@ -145,7 +145,7 @@ Not named `Waymark.Modules.*`, so `ToolRegistry` does not treat it as a module. 
 | `Program.cs` | module list follows D1 |
 | `Guide.md` | group table (packages, commands) |
 | `Components/Pages/Workspaces.razor(.cs)` | Node projects, package manager, files per language |
-| `Components/Pages/Home.razor(.cs)` | code card per language; packages card with ecosystem (keep card key `nuget` in `DashboardLayout`, saved layouts use it) |
+| `Ui/StatsService.cs` | packages table on the Stats page: lookups are grouped by the `ecosystem:id@version` source that `PackageTools` records, so a new ecosystem needs no change here |
 | `Components/Pages/NuGetCache.razor(.cs)` | Packages page: route `/packages` (keep `/nuget`), ecosystem column and filter, cache folder text per ecosystem |
 | `Components/Pages/NuGetExplorerPage.razor(.cs)` | route with ecosystem; scoped npm names contain `/`, so pass id in the query string, not a path segment |
 | `NuGetAdmin/*` | ecosystem-aware; `NuGetLinks.OnNuGetOrg` -> registry link per ecosystem (npmjs.com) |

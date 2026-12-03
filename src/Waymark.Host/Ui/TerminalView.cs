@@ -114,6 +114,26 @@ public static class TerminalView
         };
     }
 
+    /// <summary>
+    /// The text after the last line that says Claude cleared the terminal, or null when there is none. Every view of a terminal starts again there, as
+    /// a cleared terminal on screen would.
+    /// </summary>
+    public static string? AfterClear(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return null;
+        }
+
+        var at = text.LastIndexOf(Waymark.Modules.Commands.CommandCoordinator.ClearedMarker, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return null;
+        }
+
+        var newline = text.IndexOf('\n', at);
+        return newline < 0 ? string.Empty : text[(newline + 1)..];
+    }
     private static string StoppedText(string? by) => by switch
     {
         TerminalActors.Owner => "Stopped by you",

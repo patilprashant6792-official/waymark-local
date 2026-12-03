@@ -17,7 +17,7 @@ namespace Waymark.Host.Mcp;
 /// an app that is up again, are not news any more and are left out.
 /// The line is Waymark's own text and is added after the result's secret check, so it passes the secret scanner itself.
 /// </summary>
-public sealed class TerminalNotices : IDisposable
+public sealed class TerminalNotices : ITerminalNoticeFeed, IDisposable
 {
     private const int MaxKept = 200;
     private readonly object _gate = new();
@@ -105,6 +105,18 @@ public sealed class TerminalNotices : IDisposable
         }
     }
 
+    /// <summary>
+    /// The terminal events kept in memory (the last 200) at or after the moment, newest first, for the Home line. They are not stored: a restart of
+    /// Waymark starts the list empty.
+    /// </summary>
+    public IReadOnlyList<TerminalNotice> Recent(DateTimeOffset sinceUtc, int limit)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(limit, 1);
+        lock (_gate)
+        {
+            return _recent.Where(n => n.AtUtc >= sinceUtc).OrderByDescending(n => n.Seq).Take(limit).ToList();
+        }
+    }
     public void Dispose() => _subscription.Dispose();
 
     // What the terminal is now decides whether the event still matters. Without the terminals service every event is told as it came.

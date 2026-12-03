@@ -267,6 +267,43 @@ public sealed class AuditStoreTests
     }
 
     [Fact]
+    public async Task OperationsAreReadFromWholeInputsOnly()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var store = NewStore(db);
+        var run = await store.AppendToolCallAsync(Entry("cmd_project"), Payload("{\"action\":\"run\",\"workspace\":\"ws\"}"), _ct);
+        var cut = await store.AppendToolCallAsync(Entry("cmd_git"), new ToolPayload("{\"action\":\"status\"}", true, 9000, "out", false, 3), _ct);
+        var none = await store.AppendToolCallAsync(Entry("code_read"), Payload("{\"workspace\":\"ws\"}"), _ct);
+        var notJson = await store.AppendToolCallAsync(Entry("code_grep"), Payload("not json"), _ct);
+        var number = await store.AppendToolCallAsync(Entry("cmd_proc"), Payload("{\"action\":5}"), _ct);
+        var bare = await store.AppendToolCallAsync(Entry("memory_save"), null, _ct);
+
+        var operations = await store.OperationsOfAsync([run, cut, none, notJson, number, bare], _ct);
+
+        Assert.Equal(new Dictionary<long, string> { [run] = "run" }, operations);
+        Assert.Empty(await store.OperationsOfAsync([], _ct));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.OperationsOfAsync(Enumerable.Range(1, 501).Select(i => (long)i).ToArray(), _ct));
+    }
+
+    [Fact]
+    public async Task HiddenSinceAddsTheSecretsOfToolCallsFromTheMomentOn()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var store = NewStore(db);
+        await store.AppendBatchAsync(
+        [
+            Entry("old", minutes: -90) with { RedactedCount = 5, RedactedKinds = "jwt x5" },
+            Entry("a", minutes: -10) with { RedactedCount = 2, RedactedKinds = "jwt x2" },
+            Entry("b", minutes: -5) with { RedactedCount = 1, RedactedKinds = "jwt" },
+            Entry("c", minutes: -1),
+            Entry("pairing", AuditCategory.Auth, minutes: -2) with { RedactedCount = 4, RedactedKinds = "jwt x4" },
+        ], _ct);
+
+        Assert.Equal(3, await store.HiddenSinceAsync(Now.AddHours(-1), _ct));
+        Assert.Equal(0, await store.HiddenSinceAsync(Now.AddMinutes(1), _ct));
+    }
+
+    [Fact]
     public async Task IdsOfSeveralToolCallsAreDistinctAndIncreasing()
     {
         await using var db = await TestDatabase.CreateAsync(_ct);

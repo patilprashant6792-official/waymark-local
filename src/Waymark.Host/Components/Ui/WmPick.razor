@@ -1,0 +1,19 @@
+@* One tab of a tab strip whose tabs carry more than a word (an app: its state, name, address and status). Selected is announced as aria-selected. *@
+<button type="button" role="tab" class="wm-pick @(Selected ? "on" : null) @CssClass" aria-selected="@(Selected ? "true" : "false")" title="@Title" @onclick="OnClick">@ChildContent</button>
+
+@code {
+    [Parameter]
+    public bool Selected { get; set; }
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public string? CssClass { get; set; }
+
+    [Parameter]
+    public EventCallback<Microsoft.AspNetCore.Components.Web.MouseEventArgs> OnClick { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

@@ -12,24 +12,14 @@ namespace Waymark.Host.Components.Pages;
 
 public partial class RiskGuide : LiveComponentBase
 {
-    private const int LedgerRows = 25;
-
     private IReadOnlyList<CommandGateSetting> _settings = [];
-    private IReadOnlyList<StoredAuditEntry> _ledger = [];
     private string? _error;
-
-    [Inject]
-    private IAuditStore Audit { get; set; } = default!;
 
     [Inject]
     private CommandAdminService Admin { get; set; } = default!;
 
     [Inject]
     private SafetyOptions Options { get; set; } = default!;
-
-    [Inject]
-    private TimeProvider Time { get; set; } = default!;
-
     [Inject]
     private ILogger<RiskGuide> Logger { get; set; } = default!;
 
@@ -95,7 +85,6 @@ public partial class RiskGuide : LiveComponentBase
         try
         {
             _settings = await Admin.ListGatesAsync(Cancel);
-            _ledger = await Audit.QueryAsync(new AuditQuery(Category: AuditCategory.Config, Action: ExposureLedger.Action, Limit: LedgerRows), Cancel);
             _error = null;
         }
         catch (OperationCanceledException)

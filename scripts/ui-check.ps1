@@ -57,8 +57,8 @@ foreach ($css in Get-ChildItem $cssDir -Filter *.css) {
 }
 # Hook classes, element ids and storage keys that are never styled on their own:
 # wm-term-* are element ids read by waymark.js, wm-theme is a storage key, the rest are test/layout markers.
-$hooks = @('wm-edit-open', 'wm-theme', 'wm-term-prev', 'wm-term-next', 'wm-term-error', 'wm-term-wrap', 'wm-term-block',
-  'wm-crumbs', 'wm-bundle-file', 'wm-home-live', 'wm-grid-status', 'wm-dashboard-grid', 'wm-ex-results', 'wm-live-row')
+$hooks = @('wm-theme', 'wm-term-prev', 'wm-term-next', 'wm-term-error', 'wm-term-wrap', 'wm-term-block',
+  'wm-crumbs', 'wm-bundle-file', 'wm-ex-results', 'wm-live-row', 'wm-pane-out')
 foreach ($f in $markup) {
   $lines = Get-Content $f.FullName
   for ($i = 0; $i -lt $lines.Count; $i++) {

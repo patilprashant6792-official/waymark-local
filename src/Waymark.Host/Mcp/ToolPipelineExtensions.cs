@@ -15,7 +15,7 @@ public static class ToolPipelineExtensions
         mcp.Services.TryAddSingleton<CallerContext>();
         mcp.Services.TryAddSingleton<Waymark.Core.Calls.ICallerContext>(provider => provider.GetRequiredService<CallerContext>());
         mcp.Services.AddSingleton<ToolResultGuard>();
-        // Keeps the input and output of each call for its details page (after secret hiding), and lets the owner switch that off or clear it.
+        // Keeps the input and output of each call for its details page and the Home line (after secret hiding), for ten days.
         mcp.Services.AddSingleton<ToolPayloadService>();
         // The copy tools check text they move on the server (without Claude reading it) with the same vault and credential checks as the result guard.
         mcp.Services.TryAddSingleton<IContentInspector, Waymark.Host.Vault.ContentInspector>();
@@ -28,6 +28,8 @@ public static class ToolPipelineExtensions
         mcp.Services.AddSingleton<ToolGuideDelivery>();
         // Terminal events (a crash, the owner's stop, an app down, a prompt, new errors) as one line after the next tool call.
         mcp.Services.AddSingleton<TerminalNotices>();
+        // The same events, kept in memory, for the Home line.
+        mcp.Services.AddSingleton<Waymark.Core.Commands.ITerminalNoticeFeed>(provider => provider.GetRequiredService<TerminalNotices>());
         return mcp.WithRequestFilters(filters => filters
             .AddListToolsFilter(next => (context, ct) => context.Services!.GetRequiredService<ToolPipeline>().ListAsync(context, next, ct))
             .AddCallToolFilter(next => (context, ct) => context.Services!.GetRequiredService<ToolPipeline>().CallAsync(context, next, ct)));

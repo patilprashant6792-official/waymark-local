@@ -7,7 +7,9 @@ public enum Tone
     Ok,
     Warn,
     Error,
-    Info
+    Info,
+    /// <summary>A secret was found and hidden. Only for secret detection and redaction.</summary>
+    Shield
 }
 
 /// <summary>The four button looks. A view has at most one Primary.</summary>

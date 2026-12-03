@@ -1,0 +1,169 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Commands
+@using Waymark.Host.Ui
+
+@{
+    var item = Item;
+    var phase = LineView.Phase(item);
+    var reason = LineView.Reason(item);
+    var asked = LineView.Intent(item);
+    var subject = LineView.Subject(item);
+    var outcome = LineView.Outcome(item, phase);
+    var took = LineView.Took(item, phase);
+    // Nothing ran for a refused call, a terminal event or a call that failed before it started a command: the machine side says why instead.
+    var machineText = phase is LinePhase.Refused or LinePhase.Notice || (phase == LinePhase.Failed && item.Run is null) ? item.What : subject;
+    var canOpen = item.Notice is null;
+    var category = LineView.Category(item);
+}
+<li class="wm-seq-row @LineView.Css(phase) @MotionCss @(Expanded ? "open" : null)">
+    <div class="wm-seq-grid @(canOpen ? "wm-seq-hit" : null)" @onclick="RowClickAsync">
+        <span class="wm-seq-ask">
+            @* Where the call worked, as a small icon (workspace, system shell, package, terminal, Waymark); the name is in its tooltip. *@
+            <span class="wm-seq-cat @CategoryCss(category.Kind)" title="@LineView.CategoryTitle(category.Kind, category.Name)" aria-label="@LineView.CategoryTitle(category.Kind, category.Name)" role="img">
+                <MudIcon Icon="@CategoryIcon(category.Kind)" Size="Size.Small" />
+            </span>
+            @if (canOpen)
+            {
+                <span class="wm-seq-stop" @onclick:stopPropagation="true">
+                    <WmDisclosure CssClass="wm-seq-toggle" Expanded="Expanded" Controls="@BodyId" Label="@RowLabel" OnClick="() => OnToggle.InvokeAsync()">
+                        <span class="wm-seq-tool">@LineService.ToolLabel(item.Tool, item.Operation)</span>
+                    </WmDisclosure>
+                </span>
+            }
+            @if (category.Kind == LineCategory.Workspace && ShowWorkspace)
+            {
+                <span class="wm-seq-ws" title="@LineView.CategoryTitle(category.Kind, category.Name)">@category.Name</span>
+            }
+            <span class="wm-seq-in">
+                @if (reason is not null)
+                {
+                    <span class="wm-seq-why" title="@reason">@reason</span>
+                }
+                else if (asked is not null)
+                {
+                    @* No reason given: what the call asked for, read from its arguments, set apart from Claude's own words. *@
+                    <span class="wm-seq-why asked" title="@($"{asked} (read from the call's arguments; Claude gave no reason)")">@asked</span>
+                }
+            </span>
+        </span>
+        <span class="wm-seq-band wm-seq-gate">
+            <span class="wm-seq-verdict"><span class="wm-seq-dot" aria-hidden="true"></span>@LineView.Gate(item, phase)</span>
+        </span>
+        <span class="wm-seq-machine">
+            @* The line onto the machine says where the call is (waiting, working, back, failed); what it acted on and what came back ride in its middle. *@
+            <span class="wm-seq-out">
+                @if (Decision is { } decision)
+                {
+                    <span class="wm-seq-decide" role="group" aria-label="@($"Decide: {decision.Title}")" @onclick:stopPropagation="true">
+                        <WmButton Kind="ButtonKind.Ghost" OnClick="OpenDetails">@(decision.NeedsReview || decision.Run?.Tier == CommandTier.Shell ? "Read the script" : "Read the command")</WmButton>
+                        <WmButton Kind="ButtonKind.Danger" Busy="@(_busy && !_approving)" Disabled="_busy" OnClick="() => DecideAsync(false)">Deny</WmButton>
+                        @if (!decision.NeedsReview)
+                        {
+                            <WmButton Kind="ButtonKind.Primary" Busy="@(_busy && _approving)" Disabled="_busy" OnClick="() => DecideAsync(true)">Approve</WmButton>
+                        }
+                    </span>
+                }
+                else if (!string.IsNullOrEmpty(machineText) || (phase == LinePhase.Done && item.Result is not null) || item.Hidden > 0)
+                {
+                    <span class="wm-seq-what" title="@WhatTitle(subject, outcome)">
+                        @if (!string.IsNullOrEmpty(machineText))
+                        {
+                            <span class="wm-seq-subject @(machineText == subject ? null : "said")">@machineText</span>
+                        }
+                        @if (phase == LinePhase.Done && item.Result is { } result)
+                        {
+                            @* What came back, read from the start of the output: "6 files · 10 matching lines". *@
+                            <span class="wm-seq-result" title="@($"{result} (read from what the call returned)")">@result</span>
+                        }
+                        @if (item.Hidden > 0)
+                        {
+                            <span class="wm-seq-shield" title="@HiddenTitle">@(item.Hidden == 1 ? "1 secret hidden" : $"{item.Hidden} secrets hidden")</span>
+                        }
+                    </span>
+                }
+            </span>
+            @if (phase == LinePhase.Processing)
+            {
+                <span class="wm-seq-took running">running</span>
+            }
+            else if (took is not null)
+            {
+                <span class="wm-seq-took">@took</span>
+            }
+        </span>
+        @foreach (var lane in Lanes)
+        {
+            <span class="wm-seq-lane @LaneCss(HomeFactsService.MarkOf(item, lane))" aria-hidden="true"></span>
+        }
+    </div>
+
+    @if (Expanded)
+    {
+        <div id="@BodyId" class="wm-line-body">
+            <p class="wm-line-meta">
+                @foreach (var fact in Facts(phase))
+                {
+                    <span>@fact</span>
+                }
+            </p>
+            @if (reason is not null)
+            {
+                <p class="wm-line-why">@reason</p>
+            }
+            else if (asked is not null)
+            {
+                <p class="wm-line-why asked">@asked</p>
+            }
+
+            @if (item.CallId is null)
+            {
+                @if (item.Run is { } waiting)
+                {
+                    <div class="wm-line-io one">
+                        <section aria-label="The command">
+                            <span class="wm-line-io-title">@(phase == LinePhase.Held ? "The command, waiting for you" : "The command")</span>
+                            <pre class="wm-line-pre" tabindex="0">@waiting.CommandLine</pre>
+                        </section>
+                    </div>
+                }
+
+                <p class="wm-line-links"><span>@(phase == LinePhase.Held ? "Nothing has run. Claude's call shows its input and output here once it returns." : "Claude's call is on the machine now. Its input and output show here once it returns.")</span></p>
+            }
+            else if (_loading)
+            {
+                <p class="wm-muted wm-flush" role="status">Loading the input and output...</p>
+            }
+            else if (_error is not null)
+            {
+                <p class="wm-flush" role="alert">@_error</p>
+            }
+            else if (_input is null)
+            {
+                <p class="wm-muted wm-flush">Nothing was kept for this call: it is older than the @Waymark.Core.Audit.ToolPayloadLimits.KeepDays days inputs and outputs are kept.</p>
+            }
+            else
+            {
+                <div class="wm-line-io">
+                    <section aria-label="Input from Claude">
+                        <span class="wm-line-io-title"><span>Input from Claude</span><span>@DisplayFormat.Count(_input.Length) characters</span></span>
+                        <pre class="wm-line-pre" tabindex="0">@_input</pre>
+                    </section>
+                    <section aria-label="Output to Claude">
+                        <span class="wm-line-io-title"><span>Output to Claude</span><span>@(item.Tokens is { } t ? $"{DisplayFormat.Count(t)} tokens" : null)@(item.DurationMs is { } ms ? " · " + DisplayFormat.Duration(ms) : null)</span></span>
+                        <pre class="wm-line-pre" tabindex="0">@foreach (var part in _output){if (part.IsMarker){<mark class="wm-redacted" title="A secret was hidden here before the result left this computer">@part.Text</mark>}else{@part.Text}}</pre>
+                    </section>
+                </div>
+                <p class="wm-line-links">
+                    <span>@Note</span>
+                    <span class="wm-line-link-set">
+                        @if (item.Run is { } run)
+                        {
+                            <a href="@(run.TerminalId is { } terminal ? $"./?terminal={terminal}" : $"console/{run.Id}")">@(run.TerminalId is null ? "Open the run" : "Show the terminal")</a>
+                        }
+                        <a href="@($"calls/{item.CallId}")">Open the call</a>
+                    </span>
+                </p>
+            }
+        </div>
+    }
+</li>
