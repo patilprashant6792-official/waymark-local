@@ -54,7 +54,7 @@ public static partial class LogScrubber
             result = KeyValuePattern().Replace(result, match => string.Concat(match.Value.AsSpan(0, match.Value.IndexOf('=') + 1), Hidden));
             result = JsonPattern().Replace(result, "$1" + Hidden);
 
-            // The same recognisable secrets that are hidden in tool results: keys by shape, TOKEN= lines, Authorization headers, CLI options.
+            // The same secrets that are hidden in tool results: known values from this computer, the detection rules and custom rules.
             return SensitiveDataScanner.Redact(result).Text;
         }
         catch (RegexMatchTimeoutException)

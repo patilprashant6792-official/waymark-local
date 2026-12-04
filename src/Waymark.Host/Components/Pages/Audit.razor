@@ -32,7 +32,7 @@
                 <ChildContent>
                     <p class="wm-muted">
                         Every tool call has details that show what the AI sent and what it received; its output is loaded only when you open it. The list below still shows argument names only.
-                        The full texts are kept on this computer, with secrets hidden by shape (not a guarantee), and deleted after @ToolPayloadLimits.KeepDays days. The audit rows themselves stay for @AuditRetentionService.DefaultRetentionDays days.
+                        The full texts are kept on this computer, with secrets hidden the same way as in results (not a guarantee), and deleted after @ToolPayloadLimits.KeepDays days. The audit rows themselves stay for @AuditRetentionService.DefaultRetentionDays days.
                     </p>
                     <div class="wm-row">
                         <WmButton Kind="@(_confirmClear ? ButtonKind.Danger : ButtonKind.Secondary)" Disabled="@(_keepStats.Calls == 0)" OnClick="ClearKeepAsync">@(_confirmClear ? "Click again to delete them" : "Delete kept inputs and outputs")</WmButton>

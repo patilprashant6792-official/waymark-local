@@ -94,7 +94,7 @@
                 <div class="wm-panel-head"><h2 id="secrets-title">Secrets hidden</h2><span class="wm-muted">kinds and counts only, never a value</span></div>
                 @if (stats.SecretsHidden == 0 && stats.Ledger.Count == 0)
                 {
-                    <p class="wm-muted">No secret was hidden in this period. Waymark checks every result by shape and against your vault before it leaves this computer.</p>
+                    <p class="wm-muted">No secret was hidden in this period. Waymark checks every result with its detection rules, against the secret values it found on this computer and against your vault before it leaves.</p>
                 }
                 else
                 {
