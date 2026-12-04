@@ -108,7 +108,7 @@ Hiding works as everywhere (see [How secrets are found](#how-secrets-are-found))
 ## What this does not do
 
 - **No sandbox.** Code that runs (a test, the app, a script) can read your keys and use the network. The only protection is that it asks first.
-- **Detection, not proof.** A secret Waymark has never seen, in a format no rule knows, under a name that does not sound secret, can still get through; keep such values in the Vault or in a settings file so the value itself is known. The other way round, a harmless value that looks machine-made is sometimes hidden, on purpose.
+- **Detection, not proof.** A secret Waymark has never seen, in a format no rule knows, under a name that does not sound secret, can still get through; keep such values in a settings file (`.env`, `appsettings*.json`), .NET user-secrets or a secret-named environment variable so the value itself is known, or add a rule to `custom-redaction-rules.json`. The other way round, a harmless value that looks machine-made is sometimes hidden, on purpose.
 - **The safety line is advice** to the model, not enforcement.
 - **A running terminal's output is on disk exactly as printed** until the run ends, when recognisable secrets are hidden in it. A crash leaves it as printed until the next start. Everything shown to Claude from it is scrubbed. Free space the file system reuses (an old copy of a rewritten file) is outside what Waymark can clear.
 - **Build is automatic** by default. It runs MSBuild, analyzers and generators from your project files, which are fingerprinted; the source of a project-referenced analyzer is not.
