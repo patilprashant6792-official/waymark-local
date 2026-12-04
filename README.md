@@ -72,6 +72,27 @@ Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on yo
   <img src="docs/images/session-flow.svg" alt="How a session flows: Claude on claude.ai (through your ngrok tunnel) or Claude Code (on localhost) calls Waymark. Each call passes pairing, Pause all, the tool switch and its Off, Ask or Auto gate; Ask waits for your approval on this computer. Approved calls reach the code, memory, packages, files and commands tools. Every result has secrets hidden, is audited and shown on the live log, then goes back to Claude." width="100%">
 </p>
 
+## The admin UI
+
+Everything Claude does is visible and controllable on this computer at `http://localhost:47100`.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/admin-home.jpg" alt="Home: a live line for every tool call, with why Claude asked, Waymark's decision and what ran on this machine"></td>
+    <td width="50%"><img src="docs/images/admin-approvals.jpg" alt="Approvals: requests waiting for you and the connected Claude apps"></td>
+  </tr>
+  <tr>
+    <td><b>Home.</b> Every tool call as it happens: why Claude asked, Waymark's decision, what ran here.</td>
+    <td><b>Approvals.</b> Pairing and Ask-gated commands wait here; only this computer can say yes.</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/admin-secrets-hidden.jpg" alt="Stats, Secrets hidden: counts by kind (connection strings, env and settings-file values, URL credentials, random tokens, Azure SAS, cloud ids, provider keys) and the sources that keep showing up"></td>
+  </tr>
+  <tr>
+    <td colspan="2"><b>Secrets hidden.</b> What was caught before it reached Claude, by kind and by source. Kinds and counts only, never a value.</td>
+  </tr>
+</table>
+
 ---
 
 ## Quick start
