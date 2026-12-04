@@ -35,10 +35,18 @@
         <li>
             <div class="wm-row-main">
                 <strong>Hide secrets before they reach Claude</strong>
-                <div class="wm-muted">Private keys, cloud and source-host tokens, JWTs, passwords in connection strings and URLs, secret-named JSON values and environment lines, and every value in your Vault are replaced by a marker in each tool result, error messages included.</div>
-                <div class="wm-muted">Secrets are recognised by their shape, so one in an unusual form can still get through. Turn off with <span class="wm-mono">Waymark:Safety:RedactSecrets</span>.</div>
+                <div class="wm-muted">Every tool result, error messages included, is checked by 480 detection rules before it leaves this computer: private keys, AWS, Azure and Google Cloud keys and ids, 453 provider token formats (GitHub, GitLab, Stripe, npm, Docker Hub, OpenAI and more), passwords in connection strings and URLs, secret-named values in any settings format, and long machine-made tokens. Every value in your Vault is replaced by its name. If a check cannot finish, the output is withheld instead of sent unchecked.</div>
+                <div class="wm-muted">This is detection, not proof: a secret in a format no rule knows, under a name that does not sound secret, can still get through. Add your own rules in <span class="wm-mono">custom-redaction-rules.json</span> in Waymark's data folder. Turn off with <span class="wm-mono">Waymark:Safety:RedactSecrets</span>.</div>
             </div>
             <WmStatus State="@(Options.RedactSecrets ? StatusState.Healthy : StatusState.Failed)" Text="@(Options.RedactSecrets ? "On" : "Off")" />
+        </li>
+        <li>
+            <div class="wm-row-main">
+                <strong>Hide the secret values already on this computer</strong>
+                <div class="wm-muted">Waymark reads the secret values it can find into memory: secret-named environment variables, credential files (AWS, Azure, gcloud, kubeconfig, Docker, npm, PyPI, NuGet, git, GitHub CLI and more), .NET user-secrets and settings files in your workspaces (<span class="wm-mono">.env</span>, <span class="wm-mono">appsettings*.json</span> and similar). Each value is hidden wherever it appears, whatever it looks like, also JSON-escaped, URL-encoded or base64. They are never written to disk or to the log, and are refreshed every minute.</div>
+                <div class="wm-muted">Turn off with <span class="wm-mono">Waymark:Safety:HarvestKnownValues</span>.</div>
+            </div>
+            <WmStatus State="@(Options.RedactSecrets && Options.HarvestKnownValues ? StatusState.Healthy : StatusState.Off)" Text="@(Options.RedactSecrets && Options.HarvestKnownValues ? "On" : "Off")" />
         </li>
         <li>
             <div class="wm-row-main">
