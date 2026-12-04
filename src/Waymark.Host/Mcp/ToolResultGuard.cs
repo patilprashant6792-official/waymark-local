@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ModelContextProtocol.Protocol;
 using Waymark.Core.Security;
 using Waymark.Core.Tools;
@@ -7,9 +9,11 @@ using Waymark.Host.Vault;
 namespace Waymark.Host.Mcp;
 
 /// <summary>
-/// The one place every tool result passes before it goes to Claude. It (1) replaces vault secrets and secrets with a recognisable shape by
-/// markers, (2) adds a note when something was hidden (and the optional closing line, off by default), and (3) says what was hidden (kinds and
-/// counts) for the call's audit row. Tools do not need to do anything: the pipeline applies it to all of them, including their error messages.
+/// The one place every tool result passes before it goes to Claude. It (1) replaces vault secrets, known secret values and secrets with a
+/// recognisable shape by markers, (2) adds a note when something was hidden (and the optional closing line, off by default), and (3) says what was
+/// hidden (kinds and counts) for the call's audit row. Tools do not need to do anything: the pipeline applies it to all of them, including their
+/// error messages. Text blocks, the text of embedded resources and structured content are checked; images, audio and binary resources carry no
+/// text; any other kind of content cannot be checked, so the guard throws and the pipeline withholds the result.
 /// </summary>
 public sealed class ToolResultGuard(
     VaultService vault,
@@ -18,7 +22,8 @@ public sealed class ToolResultGuard(
 {
     private const string VaultKind = "vault-secret";
 
-    /// <summary>Hides secrets in every text block of the result, in place. Returns what was found (kinds and counts only).</summary>
+    /// <summary>Hides secrets in every part of the result that holds text, in place. Returns what was found (kinds and counts only).</summary>
+    /// <exception cref="InvalidOperationException">The result holds content the guard cannot check.</exception>
     public async Task<IReadOnlyList<RedactionFinding>> RedactAsync(CallToolResult result, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(result);
@@ -28,30 +33,109 @@ public sealed class ToolResultGuard(
             return findings;
         }
 
-        foreach (var block in result.Content.OfType<TextContentBlock>())
+        foreach (var block in result.Content)
         {
-            var text = block.Text;
-            if (string.IsNullOrEmpty(text))
+            switch (block)
             {
-                continue;
-            }
+                case TextContentBlock text:
+                    text.Text = await CleanAsync(text.Text, findings, ct);
+                    break;
 
-            var cleaned = await ScrubKnownSecretsAsync(text, ct);
-            if (!string.Equals(cleaned, text, StringComparison.Ordinal))
-            {
-                SensitiveDataScanner.Add(findings, VaultKind, 1);
-            }
+                case EmbeddedResourceBlock { Resource: TextResourceContents resource }:
+                    resource.Text = await CleanAsync(resource.Text, findings, ct);
+                    break;
 
-            var scanned = SensitiveDataScanner.Redact(cleaned);
-            foreach (var finding in scanned.Findings)
-            {
-                SensitiveDataScanner.Add(findings, finding.Kind, finding.Count);
-            }
+                case EmbeddedResourceBlock { Resource: BlobResourceContents }:
+                case ImageContentBlock:
+                case AudioContentBlock:
+                    break;
 
-            block.Text = scanned.Text;
+                default:
+                    throw new InvalidOperationException($"A tool result holds content of type '{block.GetType().Name}', which the secret check cannot read.");
+            }
+        }
+
+        if (result.StructuredContent is { } structured)
+        {
+            result.StructuredContent = await CleanJsonAsync(structured, findings, ct);
         }
 
         return findings;
+    }
+
+    // One piece of text: vault values first (they get their name), then everything the scanner knows.
+    private async Task<string> CleanAsync(string? text, List<RedactionFinding> findings, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return text ?? string.Empty;
+        }
+
+        var cleaned = await ScrubKnownSecretsAsync(text, ct);
+        if (!string.Equals(cleaned, text, StringComparison.Ordinal))
+        {
+            SensitiveDataScanner.Add(findings, VaultKind, 1);
+        }
+
+        var scanned = SensitiveDataScanner.Redact(cleaned);
+        foreach (var finding in scanned.Findings)
+        {
+            SensitiveDataScanner.Add(findings, finding.Kind, finding.Count);
+        }
+
+        return scanned.Text;
+    }
+
+    // Every string in the JSON (property values and array items) is cleaned like a text block; names and numbers stay.
+    private async Task<JsonElement> CleanJsonAsync(JsonElement element, List<RedactionFinding> findings, CancellationToken ct)
+    {
+        var node = JsonNode.Parse(element.GetRawText());
+        if (node is null)
+        {
+            return element;
+        }
+
+        var replaced = await CleanNodeAsync(node, findings, ct);
+        return JsonSerializer.SerializeToElement(replaced ?? node);
+    }
+
+    // Cleans the node in place where it can. Returns a new node to put in its place (a string that changed), or null when it stays as it is; a
+    // node that already has a parent cannot be assigned again, so unchanged nodes are never reassigned.
+    private async Task<JsonNode?> CleanNodeAsync(JsonNode? node, List<RedactionFinding> findings, CancellationToken ct)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var name in obj.Select(pair => pair.Key).ToList())
+                {
+                    var replacement = await CleanNodeAsync(obj[name], findings, ct);
+                    if (replacement is not null)
+                    {
+                        obj[name] = replacement;
+                    }
+                }
+
+                return null;
+
+            case JsonArray array:
+                for (var index = 0; index < array.Count; index++)
+                {
+                    var replacement = await CleanNodeAsync(array[index], findings, ct);
+                    if (replacement is not null)
+                    {
+                        array[index] = replacement;
+                    }
+                }
+
+                return null;
+
+            case JsonValue value when value.TryGetValue<string>(out var text):
+                var cleaned = await CleanAsync(text, findings, ct);
+                return string.Equals(cleaned, text, StringComparison.Ordinal) ? null : JsonValue.Create(cleaned);
+
+            default:
+                return null;
+        }
     }
 
     /// <summary>
@@ -84,9 +168,10 @@ public sealed class ToolResultGuard(
                 "Never write a marker into a file or command; tell the user to rotate the affected credentials.");
         }
 
+        // The scanner replaces a text it could not fully check by a fixed line, so nothing that was only partly checked is sent.
         if (findings.Any(f => f.Kind == SensitiveDataScanner.IncompleteKind))
         {
-            parts.Add("Waymark could not finish checking this output for secrets.");
+            parts.Add("Waymark could not finish checking this output for secrets, so the unchecked part was withheld.");
         }
 
         if (options.AppendFooter)

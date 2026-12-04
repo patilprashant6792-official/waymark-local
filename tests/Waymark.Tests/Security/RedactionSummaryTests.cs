@@ -46,4 +46,22 @@ public sealed class RedactionSummaryTests
         Assert.Null(RedactionSummary.Of([new RedactionFinding(SensitiveDataScanner.IncompleteKind, 1)]));
         Assert.Equal(new HiddenSecrets(3, "jwt x3"), RedactionSummary.Of([new RedactionFinding("jwt", 3)]));
     }
+
+    [Fact]
+    public void ProviderKindsThatStartWithADigitReadBack()
+    {
+        RedactionFinding[] findings = [new("1password-secret-key", 2), new("abuseipdb-api-key-1", 1)];
+
+        var parsed = RedactionSummary.Parse(SensitiveDataScanner.Summarize(findings));
+
+        Assert.Equal(findings.OrderBy(f => f.Kind), parsed.OrderBy(f => f.Kind));
+    }
+
+    [Fact]
+    public void AKindLongerThanTheMarkerLimitIsNotAKind()
+    {
+        var tooLong = new string('a', SensitiveDataScanner.MaxKindLength + 1);
+
+        Assert.Empty(RedactionSummary.Parse(tooLong + " x2"));
+    }
 }

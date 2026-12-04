@@ -15,11 +15,19 @@ public sealed record SafetyOptions(bool RedactSecrets, bool AppendFooter, string
 
     public const int MaxFooterChars = 500;
 
+    /// <summary>
+    /// Read the secret values of this computer's credential files, the .NET user-secrets folders, the workspaces' settings files and Waymark's own
+    /// environment, keep them in memory only, and hide them wherever they appear (Waymark:Safety:HarvestKnownValues, default true). Only with
+    /// <see cref="RedactSecrets"/>.
+    /// </summary>
+    public bool HarvestKnownValues { get; init; } = true;
+
     public static SafetyOptions FromConfiguration(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var redact = ReadBool(configuration["Waymark:Safety:RedactSecrets"], "Waymark:Safety:RedactSecrets", defaultValue: true);
         var footer = ReadBool(configuration["Waymark:Safety:AppendFooter"], "Waymark:Safety:AppendFooter", defaultValue: false);
+        var harvest = ReadBool(configuration["Waymark:Safety:HarvestKnownValues"], "Waymark:Safety:HarvestKnownValues", defaultValue: true);
         var text = configuration["Waymark:Safety:FooterText"]?.Trim();
         if (string.IsNullOrEmpty(text))
         {
@@ -30,7 +38,7 @@ public sealed record SafetyOptions(bool RedactSecrets, bool AppendFooter, string
             throw new InvalidOperationException($"Waymark:Safety:FooterText must be at most {MaxFooterChars} characters.");
         }
 
-        return new SafetyOptions(redact, footer, text);
+        return new SafetyOptions(redact, footer, text) { HarvestKnownValues = harvest };
     }
 
     private static bool ReadBool(string? value, string name, bool defaultValue)

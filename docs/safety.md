@@ -13,6 +13,22 @@ One class, `ToolResultGuard` (`Waymark.Host/Mcp`), is applied by `ToolPipeline` 
 
 If the check itself fails, the result is withheld, not sent unchecked.
 
+## How secrets are found
+
+`SensitiveDataScanner.Redact` runs in layers, in this order, and each layer sees what the previous one left. It adds no model and no network call: one keyword pass decides which rules can apply, so a typical result costs a few milliseconds.
+
+1. **The values themselves.** `RedactionRefreshService` (`Waymark.Host/Redaction`) collects the secret values that are already on this computer and keeps them in memory only, never on disk or in logs: secret-named environment variables, machine credential files (`~/.aws/credentials`, Azure CLI, gcloud, kubeconfig, Docker, `.npmrc`, `.pypirc`, `pip.conf`, `.netrc`, `.git-credentials`, GitHub CLI, NuGet, Terraform, `.pgpass`, MySQL, Gradle, Maven), .NET user-secrets, and settings files in your workspaces (`.env*`, `appsettings*.json`, `*.config`, `local.settings.json` and similar). It refreshes every minute, when a settings file changes, and walks the workspaces every 10 minutes. `KnownValueSet` then masks each value wherever it appears, whatever its shape, and also its JSON-escaped, URL-encoded and base64 forms, in one pass, longest value first.
+2. **Waymark's own rules:** the original shapes (private keys, AWS, GitHub, Slack, NuGet, Google, Voyage and `sk-` keys, JWTs, `user:password@` in URLs, connection strings, JSON and environment lines, `Authorization` headers, `--password` options), then cloud formats: Azure SAS signatures, tenant, client, subscription and object ids under their names, Google service-account key ids, and secret-named XML elements and `<add key=... value=...>` settings.
+3. **453 provider formats** adapted from [Betterleaks](https://github.com/betterleaks/betterleaks) v1.10.1 (MIT, see [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)): Stripe, GitLab, npm, Docker Hub, DigitalOcean, Hugging Face, OpenAI, Azure, GCP and hundreds more, each with its own keywords and entropy floor. `tools/redaction-rules/generate_provider_rules.py` regenerates them from a pinned, hash-checked file, and a test checks the generated code against its fingerprint.
+4. **Catch-alls:** any secret-named key with a quoted value (code, JSON, YAML, TOML), a secret-named key on a configuration line of its own, and long machine-made tokens with no name at all (mixed case and digits, high entropy, few dictionary-like runs). Git hashes, GUIDs, package integrity hashes, data URIs, identifiers and paths stay readable.
+5. **Your own rules** in `custom-redaction-rules.json` in Waymark's data folder: `{ "rules": [ { "id": "corp-token", "pattern": "corp_[A-Za-z0-9]{32}", "keywords": ["corp_"], "secretGroup": 0, "minEntropy": 3.0 } ] }`. A rule is refused, with the reason in the log, if its pattern does not compile, needs backtracking, can match empty text, or is slow on a 64 KB test text. Changes are picked up within a minute.
+
+Every rule that looks at values leaves alone placeholders (`${DB_PASSWORD}`, `<your-token>`, `password: string`), references in code (`process.env.API_KEY`, `settings.Password`, `${{ secrets.X }}`) and anything that already is a marker, so hiding twice changes nothing.
+
+**Fail closed.** Every pattern has a time limit and the new ones use .NET's linear-time regex engine. If any rule times out or cannot run, the whole text is replaced by `[could not be checked for secrets]` and Claude is told so; nothing unchecked is sent. Stored run logs are the one exception: they keep what was checked, because the owner reads them on this computer.
+
+The bias is deliberate: hiding a harmless value is a small cost, missing a secret is not.
+
 ## Markers cannot be written back
 
 A Confirm tool (file writes, commands) whose input contains a finished marker is refused, so a hidden secret never becomes text in a file. A source file that merely mentions the marker prefix is fine.
@@ -23,7 +39,7 @@ A Confirm tool (file writes, commands) whose input contains a finished marker is
 
 ## Words from member bodies in the code index
 
-`code_search` can find code by what it does because the code index keeps, per member, a bag of lower-case words taken from its body (identifier parts, comment words and string words; at most 64 per member, 3 to 32 letters, keywords and filler words left out). The text is passed through `SensitiveDataScanner.Redact` first. A second mask then removes the value after a secret-like name: a quoted value after `password`, `passwd`, `passphrase`, `pwd`, `secret`, `token`, `apiKey`, `credential` or `privateKey` followed by `=`, `:` or `=>` (also inside an escaped JSON string), and a bare value after `password`, `pwd`, `secret` or `apiKey` followed by `=` or `:`. The name itself stays. Runs of more than 80 letters and digits (keys, hashes, encoded blobs) are skipped.
+`code_search` can find code by what it does because the code index keeps, per member, a bag of lower-case words taken from its body (identifier parts, comment words and string words; at most 64 per member, 3 to 32 letters, keywords and filler words left out). The text is passed through `SensitiveDataScanner.Redact` first, and a member whose check cannot finish keeps no body words at all. A second mask then removes the value after a secret-like name: a quoted value after `password`, `passwd`, `passphrase`, `pwd`, `secret`, `token`, `apiKey`, `credential` or `privateKey` followed by `=`, `:` or `=>` (also inside an escaped JSON string), and a bare value after `password`, `pwd`, `secret` or `apiKey` followed by `=` or `:`. The name itself stays. Runs of more than 80 letters and digits (keys, hashes, encoded blobs) are skipped.
 
 Only single words are stored, never lines or sentences, kept in the order of first use; the search does not look at adjacency in them. A word from a comment or a string is still source-derived text on disk in `waymark.db`. The masks are patterns, not proof: a credential written without one of these names (a bare literal, an unusual variable name) can still be stored as a word, so keep credentials out of source. The owner can switch the feature off: `Waymark:Code:IndexBodyTerms=false` stores only names, signatures and doc summaries; `Waymark:Code:MaxTermsPerMember` lowers the number kept. A change takes effect for a file when it is indexed again (delete the index or touch the files). Package indexes (NuGet, PyPI, npm) never store body words.
 
@@ -32,6 +48,7 @@ Only single words are stored, never lines or sentences, kept in the order of fir
 | Key | Default | Meaning |
 |---|---|---|
 | `Waymark:Safety:RedactSecrets` | true | hide secrets in results |
+| `Waymark:Safety:HarvestKnownValues` | true | collect secret values from the environment, credential files, user-secrets and workspace settings files, and hide them wherever they appear |
 | `Waymark:Safety:AppendFooter` | false | add the safety line to every result |
 | `Waymark:Safety:FooterText` | built-in line | the safety line (at most 500 characters) |
 
@@ -61,7 +78,7 @@ Every tool call has details with what the AI sent and what it received. They ope
 - **Loaded on demand.** The call details show the input at once; the output is read from the database only when you click **Show output**.
 - **On this computer only, and under your control.** Switch it off, choose how long it is kept (1 to 30 days, default 14) or delete everything kept, on the Audit page. A change and a deletion are each written to the audit trail. The audit rows stay for 90 days either way.
 - **Limits.** An input is cut at 100,000 characters and an output at 200,000; the page says when that happened. Calls made before this was added, or while it was off, have nothing kept.
-- **Treat the database like your source code.** It already holds names and signatures from your code; with this switched on it also holds the text of files and command output that tools returned. Secret hiding goes by shape and is not a guarantee.
+- **Treat the database like your source code.** It already holds names and signatures from your code; with this switched on it also holds the text of files and command output that tools returned. Secrets are hidden in it with the same layers as in results; that is strong, but not a guarantee.
 ## Notes and search by meaning (Waymark Memory)
 
 - **Notes are text, checked like memory_save.** A note that `IContentInspector` flags (a vault value, a recognisable key shape, a finished redaction marker) is refused, from Claude and from the admin UI alike; nothing is stored with a marker in it. The same check covers an import of notes (the whole bundle is inspected, then each note is cleaned).
@@ -91,7 +108,7 @@ Hiding is by shape, as everywhere: `TOKEN=`, `PASSWORD=`, `API_KEY=` lines (bare
 ## What this does not do
 
 - **No sandbox.** Code that runs (a test, the app, a script) can read your keys and use the network. The only protection is that it asks first.
-- **Shape-based.** A secret in an unusual form is not recognised, and a recognised-looking value that is not a secret is hidden.
+- **Detection, not proof.** A secret Waymark has never seen, in a format no rule knows, under a name that does not sound secret, can still get through; keep such values in the Vault or in a settings file so the value itself is known. The other way round, a harmless value that looks machine-made is sometimes hidden, on purpose.
 - **The safety line is advice** to the model, not enforcement.
 - **A running terminal's output is on disk exactly as printed** until the run ends, when recognisable secrets are hidden in it. A crash leaves it as printed until the next start. Everything shown to Claude from it is scrubbed. Free space the file system reuses (an old copy of a rewritten file) is outside what Waymark can clear.
 - **Build is automatic** by default. It runs MSBuild, analyzers and generators from your project files, which are fingerprinted; the source of a project-referenced analyzer is not.

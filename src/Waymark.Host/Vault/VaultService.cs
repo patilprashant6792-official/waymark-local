@@ -21,6 +21,13 @@ public sealed class VaultService(
 
     private readonly IDataProtector _protector = protection.CreateProtector(Purpose);
 
+    // The decrypted values for ScrubAsync, kept in memory between calls so a tool result does not decrypt the whole vault; dropped whenever a
+    // secret is saved or deleted. Only this service writes the vault. _changes rises with every save or delete, so a list read while one was
+    // happening is used once but never kept.
+    private IReadOnlyList<KeyValuePair<string, string>>? _plainValues;
+
+    private long _changes;
+
     public Task<IReadOnlyList<VaultSecret>> ListAsync(CancellationToken ct) => store.ListAsync(ct);
 
     /// <summary>Creates or replaces a secret. Returns true when it was created. Throws ArgumentException for a bad name or value.</summary>
@@ -35,6 +42,7 @@ public sealed class VaultService(
         await audit.AppendAsync(
             AuditEntries.Create(time, AuditCategory.Config, created ? "vault.created" : "vault.replaced", AuthDefaults.AdminActor, normalizedName),
             ct);
+        Forget();
         return created;
     }
 
@@ -43,6 +51,7 @@ public sealed class VaultService(
         var deleted = await store.DeleteAsync(name, ct);
         if (deleted)
         {
+            Forget();
             await audit.AppendAsync(AuditEntries.Create(time, AuditCategory.Config, "vault.deleted", AuthDefaults.AdminActor, name), ct);
         }
 
@@ -71,23 +80,43 @@ public sealed class VaultService(
         }
     }
 
-    /// <summary>Replaces every stored secret value in the text with [secret:NAME]. Used on command output before it leaves the machine.</summary>
+    /// <summary>
+    /// Replaces every stored secret value in the text, and its encoded forms, with [secret:NAME]. Used on command output before it leaves the
+    /// machine. The decrypted values are kept in memory until a secret is saved or deleted.
+    /// </summary>
     public async Task<string> ScrubAsync(string text, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var plain = new List<KeyValuePair<string, string>>();
-        foreach (var item in await store.ListProtectedAsync(ct))
+        var plain = Volatile.Read(ref _plainValues);
+        if (plain is null)
         {
-            try
+            var changes = Interlocked.Read(ref _changes);
+            var decrypted = new List<KeyValuePair<string, string>>();
+            foreach (var item in await store.ListProtectedAsync(ct))
             {
-                plain.Add(new KeyValuePair<string, string>(item.Key, _protector.Unprotect(item.Value)));
+                try
+                {
+                    decrypted.Add(new KeyValuePair<string, string>(item.Key, _protector.Unprotect(item.Value)));
+                }
+                catch (CryptographicException ex)
+                {
+                    logger.LogWarning(ex, "The secret {Name} cannot be decrypted and is skipped while cleaning output.", item.Key);
+                }
             }
-            catch (CryptographicException ex)
+
+            plain = decrypted;
+            if (Interlocked.Read(ref _changes) == changes)
             {
-                logger.LogWarning(ex, "The secret {Name} cannot be decrypted and is skipped while cleaning output.", item.Key);
+                Volatile.Write(ref _plainValues, plain);
             }
         }
 
         return VaultRules.Scrub(text, plain);
+    }
+
+    private void Forget()
+    {
+        Interlocked.Increment(ref _changes);
+        Volatile.Write(ref _plainValues, null);
     }
 }

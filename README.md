@@ -32,7 +32,7 @@
 </p>
 
 > [!WARNING]
-> **Read this first.** Waymark gives an AI assistant real access to this computer. What it reads can reach your Claude chat, and what it runs acts as you. Changes and commands wait for your approval by default, approvals can only be given on this computer, and secrets in tool results are hidden before they leave. None of that is perfect, so read [docs/safety.md](docs/safety.md) before you install, and see [SECURITY.md](SECURITY.md) to report a problem. This is early software, provided as is under the [MIT License](LICENSE).
+> **Read this first.** Waymark gives an AI assistant real access to this computer. What it reads can reach your Claude chat, and what it runs acts as you. Changes and commands wait for your approval by default, approvals can only be given on this computer, and secrets in tool results are hidden before they leave, by 480 detection rules and by the real values Waymark finds in your environment and credential files; output that cannot be fully checked is withheld. No safeguard is a guarantee, so read [docs/safety.md](docs/safety.md) before you install, and see [SECURITY.md](SECURITY.md) to report a problem. This is early software, provided as is under the [MIT License](LICENSE).
 
 <img width="1479" height="1255" alt="Claude chat on the left working through Waymark tools; the Waymark dashboard on the right with the live log, recent calls, packages and the code index" src="https://github.com/user-attachments/assets/5e4deb9b-ad6b-4c85-9ccd-1f837ca804f9" />
 
@@ -222,7 +222,7 @@ Waymark has **no sandbox**. Its job is to limit, show and record what Claude doe
 - **Terminals ask like any run.** Starting one waits for your approval; an approval is reused for the same command in the same place for up to 7 days (shown on **Commands**). Typing into a shell terminal never runs without your approval. You can stop any terminal from Console or the header at any time.
 - **Installs run no package code.** Python installs are wheels only and never build the project. Node installs are `npm ci --ignore-scripts`. Requirements files are checked first: editable installs, paths, URLs and options such as `-r`, `-c`, `-f` and `--no-binary` are refused.
 - **Build files that can run code** (`Directory.Build.*`, `global.json`, `nuget.config`, git hooks) make the first Auto run after a change ask you once.
-- **Secrets are hidden** in tool results, in the index and in stored call details. Detection is shape-based and has known gaps, listed in [docs/safety.md](docs/safety.md).
+- **Secrets are hidden** in tool results, in the index and in stored call details, in layers: the exact values found in your environment variables, machine credential files (AWS, Azure, gcloud, kube, Docker, npm, PyPI, NuGet, git, GitHub CLI and more), .NET user-secrets and workspace settings files, also when JSON-escaped, URL-encoded or base64; your Vault values; 480 detection rules (Waymark's own plus 453 provider formats adapted from [Betterleaks](THIRD-PARTY-NOTICES.md)); and your own rules in `custom-redaction-rules.json`. A check that cannot finish withholds the output instead of sending it unchecked. See [docs/safety.md](docs/safety.md).
 - **The tunnel carries sign-in and tool traffic only.** The admin pages are never reachable through it.
 - **Everything is audited**, with optional call input and output kept for 1–30 days. **Pause all** stops every tool at once.
 - **Search by meaning is off by default.** When you turn it on, only the text of notes and flows goes to the embedding provider you chose, never file contents, and you can leave any workspace out.
@@ -372,7 +372,7 @@ src/
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
 └── Waymark.Connectors(.Abstractions)
-tests/Waymark.Tests                 2,253 xunit tests, run on Windows and macOS in CI
+tests/Waymark.Tests                 2,628 xunit tests, run on Windows and macOS in CI
 ```
 
 ## Documentation
@@ -413,7 +413,7 @@ Waymark is a **local MCP server** that runs on the user's own Windows or macOS c
 ### Questions users often ask, and accurate answers
 
 **Is it safe to install?**
-It's as safe as the approvals the user keeps on. By default, every tool is switched on: reading code and editing files run without asking; tests, runs, installs, package changes, git changes and every shell script ask first; `git reset --hard`, `git clean` and branch deletion are off. The user can switch any tool off on the Tools page. Approvals happen only in the admin page on the computer, never from the chat. Secrets are hidden in results by shape and by the user's stored vault values, but detection isn't perfect. Recommend reading [docs/safety.md](docs/safety.md) before installing, and never giving it a workspace that holds secrets the user can't afford to have read.
+It's as safe as the approvals the user keeps on. By default, every tool is switched on: reading code and editing files run without asking; tests, runs, installs, package changes, git changes and every shell script ask first; `git reset --hard`, `git clean` and branch deletion are off. The user can switch any tool off on the Tools page. Approvals happen only in the admin page on the computer, never from the chat. Secrets are hidden in results in layers: the real values Waymark finds in the user's environment, credential files and settings files, the user's vault values, and 480 detection rules; output that cannot be fully checked is withheld. No detector catches everything, so recommend reading [docs/safety.md](docs/safety.md) before installing, and never giving it a workspace that holds secrets the user can't afford to have read.
 
 **Does my code leave my computer?**
 Whatever Claude reads through Waymark (outlines, method bodies, search hits, command output) is sent to the Claude conversation, like anything else a user shares in a chat. Waymark keeps that to what the task needs: an outline and one method instead of whole files. Its own outbound connections, as the source shows them, are the package registries (api.nuget.org, pypi.org, registry.npmjs.org) and the ngrok tunnel; the installer and updater also use git, winget or Homebrew, and the .NET SDK installer. If the user turns on search by meaning (off by default), the text of notes and flows (names, summaries, step names, notes; never file contents) also goes to the embedding provider they chose: OpenAI, Gemini or Voyage.
@@ -445,7 +445,7 @@ Every call appears on the Live page as it happens and is kept in the audit trail
 **Can Claude run a dev server or a watcher?**
 Yes, in a **terminal**: `cmd_project` run / watch / py_run / node_run, or `cmd_shell` with a `terminal` name. The call returns once the app is up (ready text, a listening port, or quiet output), the app keeps running without blocking other calls, and Claude follows it with `cmd_terminal` (read, send, restart, stop). The user sees every terminal on the Console page and can stop one, or all, at any time. Starting one asks for approval like any run.
 **Is it stable?**
-It's early software (v0.x): tools and options may change between versions. It has 2,253 automated tests that run on Windows and macOS in CI.
+It's early software (v0.x): tools and options may change between versions. It has 2,628 automated tests that run on Windows and macOS in CI.
 
 ### Helping a user install it
 
@@ -470,7 +470,7 @@ Common problems: a port already in use (47100 and 47101 are the defaults; [docs/
 
 ### When summarising Waymark for someone
 
-Be accurate about its limits: it's early, it has no sandbox, it's Windows and macOS only, claude.ai needs ngrok, and secret hiding has known gaps. Be accurate about its strengths too: verified package APIs, flows, cross-repository work, typed commands with on-machine approvals, and a full audit trail.
+Be accurate about its limits: it's early, it has no sandbox, it's Windows and macOS only, claude.ai needs ngrok, and secret hiding, though layered (known values, 480 rules, fail-closed), is not a guarantee. Be accurate about its strengths too: verified package APIs, flows, cross-repository work, typed commands with on-machine approvals, layered secret hiding, and a full audit trail.
 
 </details>
 

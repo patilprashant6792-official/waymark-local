@@ -10,117 +10,45 @@ public sealed record RedactionFinding(string Kind, int Count);
 public sealed record RedactionResult(string Text, IReadOnlyList<RedactionFinding> Findings)
 {
     public bool HasFindings => Findings.Count > 0;
+
+    /// <summary>
+    /// False when a rule could not finish. Unless the caller allowed partial output, <see cref="Text"/> is then
+    /// <see cref="SensitiveDataScanner.UncheckedText"/> instead of text that was only partly checked.
+    /// </summary>
+    public bool Complete => !Findings.Any(finding => string.Equals(finding.Kind, SensitiveDataScanner.IncompleteKind, StringComparison.Ordinal));
 }
 
+/// <summary>How <see cref="SensitiveDataScanner.Redact(string, RedactOptions)"/> treats line breaks and an unfinished check.</summary>
+/// <param name="KeepLineBreaks">A secret that spans lines leaves as many line breaks after its marker as it had, so line numbers stay valid.</param>
+/// <param name="AllowPartial">
+/// When a rule cannot finish, keep what was hidden so far instead of replacing the whole text. Only for text that stays on this computer
+/// and is checked again before it is shown (stored run logs); never for text about to be shown or sent.
+/// </param>
+public readonly record struct RedactOptions(bool KeepLineBreaks = false, bool AllowPartial = false);
+
 /// <summary>
-/// Finds secrets that have a recognisable shape (private keys, cloud and source-host tokens, JWTs, passwords in connection strings and URLs,
-/// secret-named JSON values and environment lines) and replaces each with a marker made of <c>[redacted:</c>, the kind and a closing bracket. It only replaces what it is sure enough about:
-/// it is a safety net for output that is about to leave this computer, not a promise that nothing sensitive is left.
+/// Hides secrets before text leaves this computer or is kept. Three layers, in this order: values Waymark knows are secret (found on this
+/// computer, see <see cref="KnownValues"/>), credentials with a recognisable shape (Waymark's own rules, then the provider rules generated from
+/// Betterleaks, then generic name=value and random-token rules), and the owner's custom rules. Each is replaced by a marker made of
+/// <see cref="MarkerPrefix"/>, the kind and a closing bracket. A rule that cannot finish makes the whole text
+/// <see cref="UncheckedText"/> (fail closed), unless the caller allowed partial output.
+/// It is a safety net for output that is about to leave this computer, not a promise that nothing sensitive is left.
 /// </summary>
 public static partial class SensitiveDataScanner
 {
     /// <summary>Every marker starts with this. Output that carries a finished marker was produced by Waymark, so a write that contains one is refused.</summary>
     public const string MarkerPrefix = "[redacted:";
 
-    /// <summary>Reported when a pattern ran out of time, so the text could not be fully checked.</summary>
+    /// <summary>Reported when a rule ran out of time or could not run, so the text could not be fully checked.</summary>
     public const string IncompleteKind = "scan-incomplete";
 
+    /// <summary>What a text becomes when it could not be fully checked and partial output was not allowed.</summary>
+    public const string UncheckedText = "[could not be checked for secrets]";
+
+    /// <summary>The longest kind a marker carries; longer rule names are cut to this length.</summary>
+    public const int MaxKindLength = 40;
+
     private const int TimeoutMilliseconds = 200;
-
-    private sealed record Rule(string Kind, Regex Pattern, Func<Match, string> Replace);
-    // A value that only names where the secret comes from, standing alone as the whole value: ${DB_PASSWORD}, $DB_PASSWORD, {password}, %DB_PWD%,
-    // <your-password>. Such a line shows a setting's shape, not a secret, so it is left readable. A $NAME placeholder must be upper case (an
-    // environment variable); '$ecret123' is still treated as a secret.
-    private const string Placeholder = @"[""']?(?:\$\{[^}\r\n]*\}|(?-i:\$[A-Z_][A-Z0-9_]*)|\{[^}\r\n]*\}|%[A-Za-z_][A-Za-z0-9_]*%|<[^>\r\n]*>)[""']?(?:[;""'\s]|$)";
-
-    private static readonly Rule[] Rules =
-    [
-        Whole("private-key", PrivateKeyBlock()),
-        Whole("private-key", PrivateKeyOpen()),
-        Whole("aws-access-key", AwsAccessKey()),
-        Whole("github-token", GitHubToken()),
-        Whole("slack-token", SlackToken()),
-        Whole("nuget-api-key", NuGetApiKey()),
-        Whole("google-api-key", GoogleApiKey()),
-        Whole("voyage-api-key", VoyageApiKey()),
-        Whole("waymark-credential", WaymarkCredential()),
-        Whole("api-key", SecretKeyPrefix()),
-        Whole("jwt", JsonWebToken()),
-        Whole("url-credentials", UrlCredentials()),
-        Keep("connection-secret", ConnectionSecret()),
-        Keep("json-secret", JsonSecret()),
-        Keep("auth-header", AuthHeader()),
-        Keep("cli-secret", CliSecret()),
-        Keep("env-secret", EnvSecret()),
-        Keep("env-secret", EnvSecretInline()),
-    ];
-
-    [GeneratedRegex(@"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex PrivateKeyBlock();
-
-    // A key whose end was cut off, for example by an output limit.
-    [GeneratedRegex(@"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[A-Za-z0-9+/=\r\n ]{64,}", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex PrivateKeyOpen();
-
-    [GeneratedRegex(@"\b(?:AKIA|ASIA|AGPA|AIDA|AROA)[0-9A-Z]{16}\b", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex AwsAccessKey();
-
-    [GeneratedRegex(@"\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{50,255})\b", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex GitHubToken();
-
-    [GeneratedRegex(@"\bxox[abprs]-[A-Za-z0-9\-]{10,}", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex SlackToken();
-
-    [GeneratedRegex(@"\boy2[a-z0-9]{43}\b", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex NuGetApiKey();
-
-    [GeneratedRegex(@"\bAIza[0-9A-Za-z_\-]{35}\b", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex GoogleApiKey();
-
-    // Voyage AI keys: 'pa-' from the Voyage dashboard, 'al-' (optionally scoped, 'al-eu-') from MongoDB Atlas. Long enough that ordinary hyphenated words do not match.
-    [GeneratedRegex(@"\b(?:pa|al)-[A-Za-z0-9_\-]{32,}", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex VoyageApiKey();
-
-    [GeneratedRegex(@"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{20,}", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex SecretKeyPrefix();
-
-    [GeneratedRegex(@"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex JsonWebToken();
-
-    // user:password in front of the @ of a URL. A name without a colon (ssh://git@host) is not a secret.
-    [GeneratedRegex(@"(?<=://)[^\s/@:'""<>]+:[^\s/@'""<>]+(?=@)", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex UrlCredentials();
-
-    // Password=...; in a connection string or --password=... on a command line. No spaces around the = so that code such as 'user.Password = hash;' is left alone.
-    [GeneratedRegex(@"(?<keep>\b[A-Za-z_]{0,40}(?:password|pwd|accountkey|sharedaccesskey)=)(?!\[redacted:)(?!" + Placeholder + @")[^;""'\r\n]{3,}", RegexOptions.IgnoreCase, TimeoutMilliseconds)]
-    private static partial Regex ConnectionSecret();
-
-    // "somePassword": "value" - the name must end with the sensitive word, so "tokenType" and "max_tokens" are not touched.
-    [GeneratedRegex(@"(?<keep>""[A-Za-z0-9_.\-]*(?:password|passwd|pwd|secret|apikey|api_key|accesskey|access_key|privatekey|private_key|token)""\s*:\s*"")(?!\[redacted:)[^""\r\n]{4,}(?="")", RegexOptions.IgnoreCase, TimeoutMilliseconds)]
-    private static partial Regex JsonSecret();
-
-    // GITHUB_TOKEN=... lines as printed by 'set', 'env' or a .env file, and the bare TOKEN=, PASSWORD=, SECRET=, API_KEY= too. The name must end with
-    // the sensitive word, so MAX_TOKEN_COUNT is not touched. Upper-case names only: lower-case 'token = ...' is ordinary code and stays readable.
-    [GeneratedRegex(@"(?<keep>^[ \t]*(?:export[ \t]+)?[A-Z0-9_]*(?:PASSWORD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CONNECTION_STRING)[ \t]*=[ \t]*)(?!\[redacted:)(?!" + Placeholder + @")[^\r\n]{4,}", RegexOptions.Multiline, TimeoutMilliseconds)]
-    private static partial Regex EnvSecret();
-
-    // The same names in the middle of a line: after 'export' (a report line such as 'command: export API_KEY=...') or after ';', '&' or '|'
-    // ('cd app; TOKEN=... ./run'). Only the value is hidden, up to the next space or separator (or the closing quote), so the rest of the
-    // command stays readable. A line that starts with the name is handled by EnvSecret above.
-    [GeneratedRegex(@"(?<keep>(?:\bexport[ \t]+|(?<=[;&|][ \t]*))[A-Z0-9_]*(?:PASSWORD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CONNECTION_STRING)[ \t]*=)(?!\[redacted:)(?!" + Placeholder + @")(?:""[^""\r\n]{4,}""|'[^'\r\n]{4,}'|[^\s;&|""']{4,})", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex EnvSecretInline();
-
-    // The credential after 'Authorization: Bearer' or 'Basic' in a header line, a curl -H argument or a log.
-    [GeneratedRegex(@"(?<keep>\bAuthorization[ \t]*[:=][ \t]*[""']?(?:Bearer|Basic|Token)[ \t]+)(?!\[redacted:)[A-Za-z0-9._~+/=\-]{8,}", RegexOptions.IgnoreCase, TimeoutMilliseconds)]
-    private static partial Regex AuthHeader();
-
-    // Waymark's own credentials: access values, refresh values and access keys. Each one opens this computer to whoever holds it.
-    [GeneratedRegex(@"\bsm[akr]_[A-Za-z0-9_\-]{20,}", RegexOptions.None, TimeoutMilliseconds)]
-    private static partial Regex WaymarkCredential();
-
-    // A secret given as a command-line option with a space: --password hunter2, --token abc, --api-key abc. The '=' form is caught by the rules above.
-    [GeneratedRegex(@"(?<keep>(?:^|[ \t])--(?:password|passwd|token|api-key|apikey|secret|client-secret)[ \t]+)(?!\[redacted:)(?!-)(?!" + Placeholder + @")[^\s""']{3,}", RegexOptions.IgnoreCase | RegexOptions.Multiline, TimeoutMilliseconds)]
-    private static partial Regex CliSecret();
 
     public static string Marker(string kind) => MarkerPrefix + kind + "]";
 
@@ -141,46 +69,73 @@ public static partial class SensitiveDataScanner
         }
     }
 
-    [GeneratedRegex(@"\[redacted:[a-z][a-z\-]*\]", RegexOptions.None, TimeoutMilliseconds)]
+    // Kinds are lower-case letters, digits and hyphens: Waymark's own ("json-secret") and the provider rules' ("1password-secret-key").
+    [GeneratedRegex(@"\[redacted:[a-z0-9][a-z0-9\-]*\]", RegexOptions.None, TimeoutMilliseconds)]
     private static partial Regex FinishedMarker();
 
-    public static RedactionResult Redact(string text) => Redact(text, keepLineBreaks: false);
+    public static RedactionResult Redact(string text) => Redact(text, default(RedactOptions));
 
     /// <summary>
     /// As <see cref="Redact(string)"/>; with <paramref name="keepLineBreaks"/> a secret that spans lines (a private key block) leaves as many line
     /// breaks after its marker as it had, so the text keeps its line count and a line number read before still points at the same line.
     /// </summary>
-    public static RedactionResult Redact(string text, bool keepLineBreaks)
+    public static RedactionResult Redact(string text, bool keepLineBreaks) => Redact(text, new RedactOptions(KeepLineBreaks: keepLineBreaks));
+
+    /// <summary>Hides what the current known values and rules find. See <see cref="RedactOptions"/>.</summary>
+    public static RedactionResult Redact(string text, RedactOptions options) => Redact(text, options, KnownValues.Current, RedactionCatalog.Current);
+
+    /// <summary>The same with a chosen value set and rule catalog: tests use it so they never change what the rest of the process hides.</summary>
+    internal static RedactionResult Redact(string text, RedactOptions options, KnownValueSet known, RedactionCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(known);
+        ArgumentNullException.ThrowIfNull(catalog);
         if (text.Length == 0)
         {
             return new RedactionResult(text, []);
         }
 
         var findings = new List<RedactionFinding>();
-        var current = text;
-        foreach (var rule in Rules)
+        var current = known.Mask(text, findings, options.KeepLineBreaks);
+        var present = catalog.Keywords.Find(current);
+        var incomplete = false;
+        for (var index = 0; index < catalog.Rules.Count; index++)
         {
-            var count = 0;
+            if (!catalog.ShouldRun(index, present))
+            {
+                continue;
+            }
+
+            var rule = catalog.Rules[index];
+            int count;
             try
             {
-                current = rule.Pattern.Replace(current, match =>
-                {
-                    count++;
-                    var marker = rule.Replace(match);
-                    return keepLineBreaks ? marker + new string('\n', LineBreaksLost(match.Value, marker)) : marker;
-                });
+                current = rule.Apply(current, options.KeepLineBreaks, out count);
             }
             catch (RegexMatchTimeoutException)
             {
-                Add(findings, IncompleteKind, 1);
+                incomplete = true;
+                continue;
+            }
+            catch (Exception ex) when (ex is NotSupportedException or ArgumentException or InvalidOperationException)
+            {
+                // A rule that cannot be built or run is a check that did not happen: treated like a timeout, never skipped silently.
+                incomplete = true;
                 continue;
             }
 
             if (count > 0)
             {
                 Add(findings, rule.Kind, count);
+            }
+        }
+
+        if (incomplete)
+        {
+            Add(findings, IncompleteKind, 1);
+            if (!options.AllowPartial)
+            {
+                current = options.KeepLineBreaks ? UncheckedText + new string('\n', text.Count(c => c == '\n')) : UncheckedText;
             }
         }
 
@@ -211,11 +166,35 @@ public static partial class SensitiveDataScanner
             findings.Select(f => f.Count > 1 ? string.Create(CultureInfo.InvariantCulture, $"{f.Kind} x{f.Count}") : f.Kind));
     }
 
-    private static Rule Whole(string kind, Regex pattern) => new(kind, pattern, _ => Marker(kind));
+    /// <summary>
+    /// A rule name as a marker kind: lower case, every run of other characters one hyphen, at most <see cref="MaxKindLength"/> characters.
+    /// "abuseipdb-api-key.1" becomes "abuseipdb-api-key-1". Throws when nothing is left.
+    /// </summary>
+    public static string KindOf(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var builder = new System.Text.StringBuilder(name.Length);
+        var hyphen = false;
+        foreach (var raw in name)
+        {
+            var c = char.ToLowerInvariant(raw);
+            if (char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c))
+            {
+                if (hyphen && builder.Length > 0)
+                {
+                    builder.Append('-');
+                }
 
-    private static Rule Keep(string kind, Regex pattern) => new(kind, pattern, match => match.Groups["keep"].Value + Marker(kind));
+                hyphen = false;
+                builder.Append(c);
+            }
+            else
+            {
+                hyphen = true;
+            }
+        }
 
-    // The line breaks the match had that its replacement (which may keep the match's start) no longer has.
-    private static int LineBreaksLost(string matched, string replacement) =>
-        Math.Max(0, matched.Count(c => c == '\n') - replacement.Count(c => c == '\n'));
+        var kind = builder.Length > MaxKindLength ? builder.ToString(0, MaxKindLength).TrimEnd('-') : builder.ToString();
+        return kind.Length == 0 ? throw new ArgumentException($"'{name}' gives no marker kind.", nameof(name)) : kind;
+    }
 }

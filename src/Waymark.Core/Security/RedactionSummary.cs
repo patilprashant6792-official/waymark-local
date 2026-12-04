@@ -58,8 +58,10 @@ public static class RedactionSummary
         return count == 0 ? null : new HiddenSecrets(count, SensitiveDataScanner.Summarize(hidden));
     }
 
+    // Waymark's kinds ("json-secret") and the provider rules' kinds, some of which start with a digit ("1password-secret-key").
     private static bool IsKind(string text) =>
-        text.Length is > 0 and <= 40 && char.IsAsciiLetterLower(text[0]) && text.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-');
+        text.Length is > 0 and <= SensitiveDataScanner.MaxKindLength && char.IsAsciiLetterOrDigit(text[0])
+        && text.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-');
 }
 
 /// <summary>How many secrets were hidden in one result, and their kinds as summary text ("github-token, json-secret x3"). Never a value.</summary>

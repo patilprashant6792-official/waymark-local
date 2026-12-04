@@ -36,17 +36,25 @@ public static partial class VaultRules
         value.Length > HintLength * 2 ? value[^HintLength..] : string.Empty;
 
     /// <summary>
-    /// Replaces every secret value found in the text with [secret:NAME]. Longer values go first so a value that
-    /// contains another is replaced whole. Values shorter than six characters are not scrubbed: they would match too much.
+    /// Replaces every secret value found in the text with [secret:NAME], and its encoded forms too (JSON-escaped, URL-encoded, base64; see
+    /// <see cref="Waymark.Core.Security.KnownValueVariants"/>). Longer values go first so a value that contains another is replaced whole.
+    /// Values shorter than six characters are not scrubbed: they would match too much.
     /// </summary>
     public static string Scrub(string text, IEnumerable<KeyValuePair<string, string>> secretsByName)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(secretsByName);
-        var result = text;
-        foreach (var secret in secretsByName.Where(s => s.Value.Length >= MinScrubLength).OrderByDescending(s => s.Value.Length))
+        var forms = new List<KeyValuePair<string, string>>();
+        foreach (var secret in secretsByName.Where(s => s.Value.Length >= MinScrubLength))
         {
-            result = result.Replace(secret.Value, "[secret:" + secret.Key + "]", StringComparison.Ordinal);
+            forms.Add(secret);
+            forms.AddRange(Waymark.Core.Security.KnownValueVariants.Of(secret.Value).Select(form => new KeyValuePair<string, string>(secret.Key, form)));
+        }
+
+        var result = text;
+        foreach (var form in forms.OrderByDescending(s => s.Value.Length))
+        {
+            result = result.Replace(form.Value, "[secret:" + form.Key + "]", StringComparison.Ordinal);
         }
 
         return result;

@@ -59,6 +59,10 @@ builder.Services.AddWaymarkEdge();
 builder.Services.AddWaymarkAuth();
 builder.Services.AddWaymarkUi();
 
+// Secret hiding: keeps the known secret values of this computer (credential files, user secrets, workspace settings files, environment) and the
+// owner's custom redaction rules current, in memory only. Off with Waymark:Safety:RedactSecrets or Waymark:Safety:HarvestKnownValues.
+builder.Services.AddHostedService<Waymark.Host.Redaction.RedactionRefreshService>();
+
 // Waymark Memory: notes and search by meaning (providers, encrypted keys, settings, admin services). Off until the owner switches it on.
 builder.Services.AddWaymarkMemory();
 

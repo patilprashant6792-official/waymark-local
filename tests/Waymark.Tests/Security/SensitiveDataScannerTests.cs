@@ -211,11 +211,10 @@ public sealed class SensitiveDataScannerTests
 
         var result = SensitiveDataScanner.Redact(text);
 
-        var expected = $"NAME=app\nGITHUB_TOKEN={marker}\nexport DB_SECRET={marker}\n  STRIPE_API_KEY={marker}\nMAX_TOKEN_COUNT=5000\nlower_token=abcdefgh";
+        // Upper-case environment lines are env-secret; a lower-case name on a configuration line of its own is hidden too (config-secret).
+        var expected = $"NAME=app\nGITHUB_TOKEN={marker}\nexport DB_SECRET={marker}\n  STRIPE_API_KEY={marker}\nMAX_TOKEN_COUNT=5000\nlower_token={SensitiveDataScanner.Marker("config-secret")}";
         Assert.Equal(expected, result.Text);
-        var finding = Assert.Single(result.Findings);
-        Assert.Equal("env-secret", finding.Kind);
-        Assert.Equal(3, finding.Count);
+        Assert.Equal([new RedactionFinding("env-secret", 3), new RedactionFinding("config-secret", 1)], result.Findings);
     }
 
     [Fact]
