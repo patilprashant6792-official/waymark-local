@@ -18,7 +18,6 @@
   <img src="https://img.shields.io/badge/status-v0.4-orange" alt="Status: v0.4">
   <a href="https://mcpservers.org/servers/patilprashant6792-official/waymark-local"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
   <a href="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local"><img src="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local/badges/score.svg" alt="patilprashant6792-official/waymark-local MCP server"></a>
-  <a href="https://freemcp.in/servers/patilprashant6792-official-waymark-local"><img src="https://freemcp.in/badges/listed.svg" alt="Listed on FreeMCP"></a>
   <a href="https://mcptoplist.com/server/glama%2Fpatilprashant6792-official%2Fwaymark-local"><img src="https://mcptoplist.com/badge/glama%2Fpatilprashant6792-official%2Fwaymark-local.svg" alt="MCP Toplist"></a>
 </p>
 
