@@ -6,7 +6,7 @@ Waymark gives an AI agent real access to this computer: what it reads can reach 
 
 One class, `ToolResultGuard` (`Waymark.Host/Mcp`), is applied by `ToolPipeline` to every result, error messages included. A tool does not have to do anything.
 
-1. **Hide.** Values saved in the Vault are replaced by `[secret:NAME]`. Then `SensitiveDataScanner` (`Waymark.Core/Security`) replaces secrets that have a recognisable shape with `[redacted:kind]`: private keys, AWS, GitHub, Slack, NuGet, Google and `sk-` keys, JWTs, `user:password@` in URLs, `Password=` in connection strings and command lines, JSON values whose key ends in password, secret, token, key ..., and `NAME_TOKEN=...` lines.
+1. **Hide.** Values saved in the Vault are replaced by `[secret:NAME]`, also in their JSON-escaped, URL-encoded and base64 forms. Then `SensitiveDataScanner` (`Waymark.Core/Security`) replaces every other secret it finds with `[redacted:kind]`: the secret values already on this computer, then the detection rules (private keys, cloud keys and ids, 453 provider formats, `Password=` in connection strings and command lines, secret-named values in any settings format, `NAME_TOKEN=...` lines, long machine-made tokens), then your own rules. See [How secrets are found](#how-secrets-are-found).
 2. **Cut.** The output limit is applied after hiding, so a cut can never leave half a secret.
 3. **Tell.** If something was hidden, a closing text block names the kinds and counts. The safety line (discard a secret you were shown, do not repeat it, advise the user to rotate it and delete the chat) is in the overview, and is added to every result only if `AppendFooter` is on.
 4. **Record.** Each time something is hidden, one `exposure.redacted` row (category Config) is written: tool, client, kinds and counts, never a value. The Safety page lists them.
@@ -103,7 +103,7 @@ Every tool call has details with what the AI sent and what it received. They ope
 | Audit rows and saved tool inputs and outputs | `audit`, `audit_payloads` | hidden |
 | Older versions of changed rows | the database file and its journal (`waymark.db-wal`) | the old bytes are zeroed in place (`secure_delete=FAST`); the journal is emptied at start-up and every 6 hours |
 
-Hiding is by shape, as everywhere: `TOKEN=`, `PASSWORD=`, `API_KEY=` lines (bare or prefixed), `Authorization: Bearer|Basic`, `--password value`, Waymark's own `sma_`/`smr_`/`smk_` values, keys and tokens with a known shape. A value that only names its source (`${DB_PASSWORD}`, `$TOKEN`, `<your-token>`) is left readable.
+Hiding works as everywhere (see [How secrets are found](#how-secrets-are-found)): the secret values already on this computer, wherever they appear; the detection rules, including `TOKEN=`, `PASSWORD=`, `API_KEY=` lines (bare or prefixed), `Authorization: Bearer|Basic`, `--password value`, Waymark's own `sma_`/`smr_`/`smk_` values, provider keys and long machine-made tokens; and your own rules. A value that only names its source (`${DB_PASSWORD}`, `$TOKEN`, `<your-token>`) is left readable.
 
 ## What this does not do
 
