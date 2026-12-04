@@ -45,10 +45,17 @@ public static partial class MemberTerms
             return null;
         }
 
+        // A text that could not be fully checked for secrets gives no terms: its words are not indexed.
+        var redacted = SensitiveDataScanner.Redact(text);
+        if (!redacted.Complete)
+        {
+            return null;
+        }
+
         string clean;
         try
         {
-            clean = MaskSecretValues(SensitiveDataScanner.Redact(text).Text);
+            clean = MaskSecretValues(redacted.Text);
         }
         catch (RegexMatchTimeoutException)
         {

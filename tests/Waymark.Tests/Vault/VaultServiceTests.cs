@@ -200,4 +200,49 @@ public sealed class VaultServiceTests
 
         await Assert.ThrowsAsync<ArgumentNullException>(() => service.ScrubAsync(null!, _ct));
     }
+
+    [Fact]
+    public async Task ScrubSeesASecretSavedAfterAnEarlierScrub()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var service = CreateService(db, new FakeAuditStore());
+        await service.SaveAsync("FIRST_VALUE", "correct-horse-battery", _ct);
+        _ = await service.ScrubAsync("warm the cache", _ct);
+
+        await service.SaveAsync("SECOND_VALUE", "another-long-value", _ct);
+        var scrubbed = await service.ScrubAsync("correct-horse-battery and another-long-value", _ct);
+
+        Assert.DoesNotContain("correct-horse-battery", scrubbed, StringComparison.Ordinal);
+        Assert.DoesNotContain("another-long-value", scrubbed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ScrubForgetsADeletedSecret()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var service = CreateService(db, new FakeAuditStore());
+        await service.SaveAsync("OLD_VALUE", "correct-horse-battery", _ct);
+        _ = await service.ScrubAsync("warm the cache", _ct);
+
+        await service.DeleteAsync("OLD_VALUE", _ct);
+
+        Assert.Equal("correct-horse-battery", await service.ScrubAsync("correct-horse-battery", _ct));
+    }
+
+    [Fact]
+    public async Task ScrubHidesTheEncodedFormsOfASavedValue()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var service = CreateService(db, new FakeAuditStore());
+        const string Value = "correct horse+battery/staple";
+        await service.SaveAsync("DB_PASS", Value, _ct);
+        var base64 = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Value));
+        var url = Uri.EscapeDataString(Value);
+
+        var scrubbed = await service.ScrubAsync("b64=" + base64 + " url=" + url, _ct);
+
+        Assert.DoesNotContain(base64, scrubbed, StringComparison.Ordinal);
+        Assert.DoesNotContain(url, scrubbed, StringComparison.Ordinal);
+        Assert.Contains("[secret:DB_PASS]", scrubbed, StringComparison.Ordinal);
+    }
 }

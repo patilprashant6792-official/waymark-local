@@ -77,7 +77,9 @@ public static class RunOutputFiles
             {
                 foreach (var part in Parts(reader))
                 {
-                    var result = SensitiveDataScanner.Redact(part, keepLineBreaks: true);
+                    // A part that cannot be fully checked keeps what was hidden so far: the log stays on this computer, and anything read from it
+                    // later passes the result guard again.
+                    var result = SensitiveDataScanner.Redact(part, new RedactOptions(KeepLineBreaks: true, AllowPartial: true));
                     foreach (var finding in result.Findings)
                     {
                         SensitiveDataScanner.Add(findings, finding.Kind, finding.Count);

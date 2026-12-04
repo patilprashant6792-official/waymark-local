@@ -66,7 +66,18 @@ public sealed class ToolOptionsTests
 
         Assert.True(options.RedactSecrets);
         Assert.False(options.AppendFooter);
+        Assert.True(options.HarvestKnownValues);
         Assert.Equal(SafetyOptions.DefaultFooterText, options.FooterText);
+    }
+
+    [Fact]
+    public void ReadingKnownValuesCanBeSwitchedOff()
+    {
+        var options = SafetyOptions.FromConfiguration(new TestConfiguration(("Waymark:Safety:HarvestKnownValues", "false")));
+
+        Assert.False(options.HarvestKnownValues);
+        Assert.True(options.RedactSecrets);
+        Assert.True(new SafetyOptions(true, false, SafetyOptions.DefaultFooterText).HarvestKnownValues);
     }
 
     [Fact]
@@ -108,6 +119,7 @@ public sealed class ToolOptionsTests
     [Theory]
     [InlineData("Waymark:Safety:RedactSecrets")]
     [InlineData("Waymark:Safety:AppendFooter")]
+    [InlineData("Waymark:Safety:HarvestKnownValues")]
     public void NonBooleanSafetySettingStopsStartUpNamingTheSetting(string key)
     {
         var exception = Assert.Throws<InvalidOperationException>(

@@ -339,4 +339,74 @@ public sealed class ToolResultGuardTests
 
         Assert.Throws<ArgumentNullException>(() => h.Guard.Record(null!, "t"));
     }
+
+    [Fact]
+    public async Task TheTextOfAnEmbeddedResourceIsCheckedToo()
+    {
+        await using var h = await CreateAsync();
+        var resource = new TextResourceContents { Uri = "file:///notes.txt", Text = "key " + GitHubToken() };
+        var result = new CallToolResult { Content = [new EmbeddedResourceBlock { Resource = resource }] };
+
+        var findings = await h.Guard.RedactAsync(result, _ct);
+
+        Assert.Equal("key " + SensitiveDataScanner.Marker("github-token"), resource.Text);
+        Assert.Contains(findings, f => f.Kind == "github-token");
+    }
+
+    [Fact]
+    public async Task ImagesAndBinaryResourcesHoldNoTextAndAreLeftAlone()
+    {
+        await using var h = await CreateAsync();
+        var result = new CallToolResult
+        {
+            Content =
+            [
+                new ImageContentBlock { MimeType = "image/png", Data = new byte[] { 1, 2, 3 } },
+                new EmbeddedResourceBlock { Resource = new BlobResourceContents { Uri = "file:///a.bin", Blob = new byte[] { 4, 5, 6 } } },
+            ],
+        };
+
+        var findings = await h.Guard.RedactAsync(result, _ct);
+
+        Assert.Empty(findings);
+        Assert.Equal(2, result.Content.Count);
+    }
+
+    [Fact]
+    public async Task ContentTheGuardCannotReadIsRefusedSoThePipelineWithholdsTheResult()
+    {
+        await using var h = await CreateAsync();
+        var result = new CallToolResult { Content = [new ResourceLinkBlock { Uri = "file:///x", Name = GitHubToken() }] };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => h.Guard.RedactAsync(result, _ct));
+    }
+
+    [Fact]
+    public async Task EveryStringOfTheStructuredContentIsChecked()
+    {
+        await using var h = await CreateAsync();
+        var json = "{\"name\":\"build\",\"count\":3,\"items\":[\"plain\",\"use " + GitHubToken() + "\"],\"nested\":{\"value\":\"" + GitHubToken('B') + "\"}}";
+        var result = new CallToolResult { Content = [], StructuredContent = System.Text.Json.JsonDocument.Parse(json).RootElement.Clone() };
+
+        var findings = await h.Guard.RedactAsync(result, _ct);
+
+        var text = result.StructuredContent!.Value.GetRawText();
+        Assert.DoesNotContain(GitHubToken(), text, StringComparison.Ordinal);
+        Assert.DoesNotContain(GitHubToken('B'), text, StringComparison.Ordinal);
+        Assert.Contains("\"build\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"plain\"", text, StringComparison.Ordinal);
+        Assert.Equal(3, result.StructuredContent.Value.GetProperty("count").GetInt32());
+        Assert.Equal(2, Assert.Single(findings, f => f.Kind == "github-token").Count);
+    }
+
+    [Fact]
+    public async Task AnIncompleteScanNoticeSaysTheUncheckedPartWasWithheld()
+    {
+        await using var h = await CreateAsync();
+        var result = ResultOf(SensitiveDataScanner.UncheckedText);
+
+        h.Guard.AppendNotice(result, [new RedactionFinding(SensitiveDataScanner.IncompleteKind, 1)]);
+
+        Assert.Contains("withheld", TextOf(result, 1), StringComparison.Ordinal);
+    }
 }
