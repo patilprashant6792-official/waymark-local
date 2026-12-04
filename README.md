@@ -34,10 +34,6 @@
 > [!WARNING]
 > **Read this first.** Waymark gives an AI assistant real access to this computer. What it reads can reach your Claude chat, and what it runs acts as you. Changes and commands wait for your approval by default, approvals can only be given on this computer, and secrets in tool results are hidden before they leave, by 480 detection rules and by the real values Waymark finds in your environment and credential files; output that cannot be fully checked is withheld. No safeguard is a guarantee, so read [docs/safety.md](docs/safety.md) before you install, and see [SECURITY.md](SECURITY.md) to report a problem. This is early software, provided as is under the [MIT License](LICENSE).
 
-<img width="1479" height="1255" alt="Claude chat on the left working through Waymark tools; the Waymark dashboard on the right with the live log, recent calls, packages and the code index" src="https://github.com/user-attachments/assets/5e4deb9b-ad6b-4c85-9ccd-1f837ca804f9" />
-
-<img width="1234" height="362" alt="Waymark status tiles: workspaces, tunnel, approvals and index state" src="https://github.com/user-attachments/assets/8a625ac0-0022-4953-bca0-68425d34d407" />
-
 ---
 
 ## In one paragraph
@@ -78,12 +74,12 @@ Everything Claude does is visible and controllable on this computer at `http://l
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/admin-home.jpg" alt="Home: a live line for every tool call, with why Claude asked, Waymark's decision and what ran on this machine"></td>
-    <td width="50%"><img src="docs/images/admin-approvals.jpg" alt="Approvals: requests waiting for you and the connected Claude apps"></td>
+    <td width="50%"><img src="docs/images/admin-home.jpg" alt="Home: a request held for you on the top line of the live call list, with Deny and Approve"></td>
+    <td width="50%"><img src="docs/images/admin-approvals.jpg" alt="On any other page, the same request pops up as a card in the bottom right with Deny and Approve"></td>
   </tr>
   <tr>
-    <td><b>Home.</b> Every tool call as it happens: why Claude asked, Waymark's decision, what ran here.</td>
-    <td><b>Approvals.</b> Pairing and Ask-gated commands wait here; only this computer can say yes.</td>
+    <td><b>Home.</b> Every tool call as it happens. A request that needs you sits on the top line, held, with Deny and Approve.</td>
+    <td><b>On any page.</b> The same request pops up in the bottom right, so you never miss one. Only this computer can say yes.</td>
   </tr>
   <tr>
     <td colspan="2"><img src="docs/images/admin-secrets-hidden.jpg" alt="Stats, Secrets hidden: counts by kind (connection strings, env and settings-file values, URL credentials, random tokens, Azure SAS, cloud ids, provider keys) and the sources that keep showing up"></td>
