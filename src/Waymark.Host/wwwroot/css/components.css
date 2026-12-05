@@ -85,6 +85,10 @@ a.wm-chip:hover { color: var(--wm-text); background: var(--wm-hover); }
 .wm-table th.wm-rowhead { min-width: 14rem; white-space: normal; }
 .wm-table th.wm-rowhead .wm-mono { font-size: var(--wm-text-xs); font-weight: 400; overflow-wrap: anywhere; color: var(--wm-muted); }
 .wm-table td.wm-stats { min-width: 13rem; }
+/* dense: one line per row, smaller type, for tables of figures (Stats, Packages) */
+.wm-table.dense th, .wm-table.dense td, .wm-table.dense tbody th[scope="row"] { padding: 6px var(--wm-space-3); }
+.wm-table.dense th { font-size: var(--wm-text-xs); }
+.wm-table.dense td, .wm-table.dense tbody th[scope="row"] { font-size: var(--wm-text-sm); }
 
 /* ---------- code, pairing, steps, definition lists ---------- */
 .wm-code, .wm-pre, .wm-cmd-pre { font-family: var(--wm-mono); font-size: var(--wm-text-sm); padding: var(--wm-space-2) var(--wm-space-3); border-radius: var(--wm-r-sm); background: var(--wm-surface-2); border: 1px solid var(--wm-line); overflow-x: auto; white-space: pre-wrap; word-break: break-word; }

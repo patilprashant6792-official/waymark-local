@@ -9,7 +9,18 @@
 
 <PageFrame Wide="true" Title="@NuGetLinks.DecodeId(PackageId)" Back="@Back">
     <LeadContent>
-        <span class="wm-muted wm-mono">@Version</span>
+        <p class="wm-ex-meta">
+            <span class="wm-mono">@Version</span>
+            <WmTag Text="@NuGetLinks.EcosystemLabel(Key)" />
+            @if (_outline is { Package.State: NuGetIndexState.Ready } ready)
+            {
+                <span>@DisplayFormat.Count(ready.Package.TypeCount) types</span>
+                <span>@DisplayFormat.Count(ready.Package.SymbolCount) symbols</span>
+                <span>@DisplayFormat.Count(ready.Namespaces.Count) @ContainerWord</span>
+            }
+            <a href="@NuGetLinks.OnNuGetOrg(Key)" target="_blank" rel="noopener noreferrer">@NuGetLinks.RegistryName(Key)</a>
+            <span class="wm-muted">The same index Claude searches, with the same matching and ranking.</span>
+        </p>
     </LeadContent>
     <ChildContent>
 
@@ -36,38 +47,33 @@
     }
     else
     {
-        var package = _outline.Package;
-        <p class="wm-lead">
-            <WmTag Text="@NuGetLinks.EcosystemLabel(Key)" /> @DisplayFormat.Count(package.TypeCount) types, @DisplayFormat.Count(package.SymbolCount) symbols, @DisplayFormat.Count(_outline.Namespaces.Count) @(PackageEcosystems.Of(Key) == PackageEcosystems.NuGet ? "namespaces" : "modules") -
-            <a href="@NuGetLinks.OnNuGetOrg(Key)" target="_blank" rel="noopener noreferrer">@NuGetLinks.RegistryName(Key)</a>.
-            This is the same index Claude searches, with the same matching and ranking.
-        </p>
-
         <div class="wm-explorer">
-            <aside class="wm-card wm-ex-ns" aria-label="@ContainerWord">
-                <WmTextField @bind-Value="_nsFilter" Immediate="true" Label="@($"Filter {ContainerWord}")" Width="FieldWidth.Full" />
+            <aside class="wm-panel wm-ex-ns" aria-label="@ContainerWord">
+                <div class="wm-ex-ns-head">
+                    <WmTextField @bind-Value="_nsFilter" Immediate="true" Label="@($"Filter {ContainerWord}")" Width="FieldWidth.Full" />
+                </div>
                 <ul class="wm-ex-list">
-                    <li><a class="@(string.IsNullOrEmpty(Ns) ? "on" : string.Empty)" href="@Href(ns: null, type: null)">All @ContainerWord</a></li>
+                    <li><a class="@(string.IsNullOrEmpty(Ns) ? "on" : null)" href="@Href(ns: null, type: null)"><span>All @ContainerWord</span><span class="wm-ex-count">@DisplayFormat.Count(_outline.Package.TypeCount)</span></a></li>
                     @foreach (var item in VisibleNamespaces)
                     {
                         var label = NamespaceLabel(item.Namespace);
-                        <li><a class="@(string.Equals(Ns, label, StringComparison.Ordinal) ? "on" : string.Empty)" href="@Href(ns: label, type: null)"><span class="wm-mono">@label</span> <span class="wm-muted">@item.TypeCount</span></a></li>
+                        <li><a class="@(string.Equals(Ns, label, StringComparison.Ordinal) ? "on" : null)" href="@Href(ns: label, type: null)" title="@label"><span class="wm-mono wm-ex-ns-name">@label</span><span class="wm-ex-count">@item.TypeCount</span></a></li>
                     }
                 </ul>
                 @if (HiddenNamespaces > 0)
                 {
-                    <p class="wm-muted">@HiddenNamespaces more. Type in the filter to narrow the list.</p>
+                    <p class="wm-muted wm-ex-more">@HiddenNamespaces more. Type in the filter to narrow the list.</p>
                 }
             </aside>
 
             <section class="wm-ex-results" aria-label="Search">
-                <div class="wm-row">
+                <div class="wm-ex-toolbar">
                     <WmTextField @bind-Value="_text" Immediate="true" Label="Search types and methods" Placeholder="for example: http client, retry, JsonSerializer" Width="FieldWidth.Full" OnKeyUp="OnSearchKey" />
                     <WmSelect TValue="string" Label="Kind" Width="FieldWidth.Small" Value="_kind" ValueChanged="OnKindChanged" Options="@(KindOptions.Select(kind => new WmOption<string>(kind, kind.Length == 0 ? "All kinds" : kind)).ToList())" />
                     <WmButton Kind="ButtonKind.Primary" OnClick="Search">Search</WmButton>
                 </div>
 
-                <p class="wm-muted" aria-live="polite">
+                <p class="wm-muted wm-ex-describe" aria-live="polite">
                     @Describe()
                     @if (HasFilters)
                     {
@@ -81,107 +87,128 @@
                 }
                 else
                 {
-                    <ul class="wm-ex-hits">
+                    <ul class="wm-panel wm-ex-hits">
                         @foreach (var item in _result.Items)
                         {
-                            <li class="@(string.Equals(item.Sid, Sid, StringComparison.Ordinal) ? "on" : string.Empty)">
-                                <a href="@Href(sid: item.Sid)"><span class="wm-ex-kind">@KindLabel(item.Kind)</span> <span class="wm-mono">@item.FullName</span></a>
-                                @if (!string.IsNullOrWhiteSpace(item.Card))
-                                {
-                                    <div class="wm-muted wm-ex-card">@item.Card</div>
-                                }
+                            var current = string.Equals(item.Sid, Sid, StringComparison.Ordinal);
+                            var ns = NamespaceLabel(item.Namespace);
+                            <li class="@(current ? "on" : null)">
+                                <a href="@Href(sid: item.Sid)" aria-current="@(current ? "true" : null)" title="@item.FullName">
+                                    <span class="wm-ex-hit-line">
+                                        <span class="wm-ex-kind">@KindLabel(item.Kind)</span>
+                                        <span class="wm-mono wm-ex-name">@ShortName(item.FullName, item.Namespace)</span>
+                                        @if (item.Namespace.Length > 0 && !string.Equals(Ns, ns, StringComparison.Ordinal))
+                                        {
+                                            <span class="wm-mono wm-ex-hit-ns">@ns</span>
+                                        }
+                                    </span>
+                                    @if (!string.IsNullOrWhiteSpace(item.Card))
+                                    {
+                                        <span class="wm-muted wm-ex-card">@CardTail(item.Kind, item.FullName, item.Card)</span>
+                                    }
+                                </a>
                             </li>
                         }
                     </ul>
                     @if (_result.Items.Count < _result.Total && _limit < MaxLimit)
                     {
-                        <WmButton OnClick="ShowMoreAsync">Show more</WmButton>
+                        <div class="wm-ex-more">
+                            <WmButton Small="true" OnClick="ShowMoreAsync">Show more</WmButton>
+                        </div>
                     }
                 }
             </section>
 
-            <section class="wm-card wm-ex-detail" aria-label="Symbol">
+            <section class="wm-panel wm-ex-detail" aria-label="Symbol">
                 @if (_detailLoading)
                 {
-                    <p class="wm-muted" aria-live="polite">Loading...</p>
+                    <p class="wm-muted wm-ex-pad" aria-live="polite">Loading...</p>
                 }
                 else if (_detail is null)
                 {
-                    <EmptyState Icon="@Icons.Material.Outlined.Code" Title="@(string.IsNullOrEmpty(Sid) ? "Pick a type or method" : "Symbol not found")" Text="@(string.IsNullOrEmpty(Sid) ? "Its constructors, members and documentation appear here, exactly as Claude receives them." : "It is not in this index. It may have been cleared or reloaded.")" />
+                    <div class="wm-ex-pad">
+                        <EmptyState Icon="@Icons.Material.Outlined.Code" Title="@(string.IsNullOrEmpty(Sid) ? "Pick a type or method" : "Symbol not found")" Text="@(string.IsNullOrEmpty(Sid) ? "Its constructors, members and documentation appear here, exactly as Claude receives them." : "It is not in this index. It may have been cleared or reloaded.")" />
+                    </div>
                 }
                 else
                 {
                     var detail = _detail;
-                    <h2 class="wm-card-title wm-mono">@detail.FullName</h2>
-                    <div class="wm-row">
-                        <span class="wm-ex-kind">@KindLabel(detail.Kind)</span>
-                        <a href="@Href(ns: NamespaceLabel(detail.Namespace), type: null, sid: null)" class="wm-mono">@NamespaceLabel(detail.Namespace)</a>
-                        <CopyButton Text="@detail.FullName" Label="Copy name" />
-                        <CopyButton Text="@detail.Sid" Label="Copy id" />
+                    <div class="wm-ex-detail-head">
+                        <div class="wm-ex-hit-line">
+                            <span class="wm-ex-kind">@KindLabel(detail.Kind)</span>
+                            <a href="@Href(ns: NamespaceLabel(detail.Namespace), type: null, sid: null)" class="wm-mono wm-ex-hit-ns">@NamespaceLabel(detail.Namespace)</a>
+                        </div>
+                        <h2 class="wm-mono wm-ex-title">@ShortName(detail.FullName, detail.Namespace)</h2>
+                        <div class="wm-actions">
+                            <CopyButton Text="@detail.FullName" Label="Copy name" />
+                            <CopyButton Text="@detail.Sid" Label="Copy id" />
+                            @if (detail.MemberFilter is not null)
+                            {
+                                <a class="wm-ex-link" href="@Href(q: null, kind: null, type: detail.MemberFilter, sid: detail.Sid)">List its methods</a>
+                            }
+                        </div>
                     </div>
-                    @if (detail.Owner is not null)
-                    {
-                        <p>Declared in <a href="@Href(sid: detail.Owner.Sid)" class="wm-mono">@detail.Owner.FullName</a></p>
-                    }
-                    @if (!string.IsNullOrWhiteSpace(detail.Card))
-                    {
-                        <p class="wm-muted">@detail.Card</p>
-                    }
-                    @if (detail.MemberFilter is not null)
-                    {
-                        <p><a href="@Href(q: null, kind: null, type: detail.MemberFilter, sid: detail.Sid)">List the methods of this type</a></p>
-                    }
+                    <div class="wm-ex-detail-body">
+                        @if (detail.Owner is not null)
+                        {
+                            <p>Declared in <a href="@Href(sid: detail.Owner.Sid)" class="wm-mono">@detail.Owner.FullName</a></p>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(detail.Card))
+                        {
+                            <p class="wm-muted">@CardTail(detail.Kind, detail.FullName, detail.Card)</p>
+                        }
 
-                    @if (!string.IsNullOrWhiteSpace(detail.Documentation.Summary))
-                    {
-                        <h3 class="wm-section">Summary</h3>
-                        <p>@detail.Documentation.Summary</p>
-                    }
-                    @Block("Constructors and signatures", detail.Constructors)
-                    @Block("Methods", detail.Methods)
-                    @Block("Properties", detail.Properties)
-                    @Block(detail.Kind == NuGetSymbolKind.Enum ? "Values" : "Fields and events", detail.Fields)
-                    @if (detail.Documentation.Parameters.Count > 0)
-                    {
-                        <h3 class="wm-section">Parameters</h3>
-                        <dl class="wm-dl">
-                            @foreach (var parameter in detail.Documentation.Parameters)
-                            {
-                                <dt class="wm-mono">@parameter.Key</dt>
-                                <dd>@parameter.Value</dd>
-                            }
-                        </dl>
-                    }
-                    @if (!string.IsNullOrWhiteSpace(detail.Documentation.Returns))
-                    {
-                        <h3 class="wm-section">Returns</h3>
-                        <p>@detail.Documentation.Returns</p>
-                    }
-                    @if (detail.Documentation.Exceptions.Count > 0)
-                    {
-                        <h3 class="wm-section">Throws</h3>
-                        <dl class="wm-dl">
-                            @foreach (var exception in detail.Documentation.Exceptions)
-                            {
-                                <dt class="wm-mono">@exception.Key</dt>
-                                <dd>@exception.Value</dd>
-                            }
-                        </dl>
-                    }
-                    @if (detail.Related.Count > 0)
-                    {
-                        <h3 class="wm-section">Related</h3>
-                        <ul class="wm-ex-related">
-                            @foreach (var related in detail.Related)
-                            {
-                                <li><a href="@Href(sid: related.Sid)" class="wm-mono">@related.FullName</a> <span class="wm-muted">@related.Label</span></li>
-                            }
-                        </ul>
-                    }
-                    @if (IsBare(detail))
-                    {
-                        <p class="wm-muted">This package ships no documentation for this symbol. That is normal for many packages.</p>
-                    }
+                        @if (!string.IsNullOrWhiteSpace(detail.Documentation.Summary))
+                        {
+                            <h3 class="wm-section">Summary</h3>
+                            <p>@detail.Documentation.Summary</p>
+                        }
+                        @Block("Constructors and signatures", detail.Constructors)
+                        @Block("Methods", detail.Methods)
+                        @Block("Properties", detail.Properties)
+                        @Block(detail.Kind == NuGetSymbolKind.Enum ? "Values" : "Fields and events", detail.Fields)
+                        @if (detail.Documentation.Parameters.Count > 0)
+                        {
+                            <h3 class="wm-section">Parameters</h3>
+                            <dl class="wm-dl">
+                                @foreach (var parameter in detail.Documentation.Parameters)
+                                {
+                                    <dt class="wm-mono">@parameter.Key</dt>
+                                    <dd>@parameter.Value</dd>
+                                }
+                            </dl>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(detail.Documentation.Returns))
+                        {
+                            <h3 class="wm-section">Returns</h3>
+                            <p>@detail.Documentation.Returns</p>
+                        }
+                        @if (detail.Documentation.Exceptions.Count > 0)
+                        {
+                            <h3 class="wm-section">Throws</h3>
+                            <dl class="wm-dl">
+                                @foreach (var exception in detail.Documentation.Exceptions)
+                                {
+                                    <dt class="wm-mono">@exception.Key</dt>
+                                    <dd>@exception.Value</dd>
+                                }
+                            </dl>
+                        }
+                        @if (detail.Related.Count > 0)
+                        {
+                            <h3 class="wm-section">Related</h3>
+                            <ul class="wm-ex-related">
+                                @foreach (var related in detail.Related)
+                                {
+                                    <li><a href="@Href(sid: related.Sid)" class="wm-mono">@related.FullName</a> <span class="wm-muted">@related.Label</span></li>
+                                }
+                            </ul>
+                        }
+                        @if (IsBare(detail))
+                        {
+                            <p class="wm-muted">This package ships no documentation for this symbol. That is normal for many packages.</p>
+                        }
+                    </div>
                 }
             </section>
         </div>

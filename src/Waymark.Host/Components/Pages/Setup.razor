@@ -7,7 +7,7 @@
 
 <PageFrame Title="Setup">
     <LeadContent>
-        <p class="wm-lead">Four steps to let Claude reach this computer from the internet. An agent that runs on this computer can skip them: see <a href="#setup-local">Local agents on this computer</a>.</p>
+        <p class="wm-lead">Four steps let Claude reach this computer from the internet. An agent that runs on this computer can skip them: see <a href="setup#setup-local">Agents on this computer</a>.</p>
     </LeadContent>
     <ChildContent>
         @if (_error is not null)
@@ -15,163 +15,246 @@
             <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
         }
 
-        <section class="wm-card" aria-labelledby="setup-1">
-            <h2 id="setup-1" class="wm-card-title">1. Public address</h2>
-            <p class="wm-muted">Create a free static domain at ngrok.com (Universal Gateway, Domains) and paste it here with your authtoken. Waymark installs and starts ngrok itself.</p>
-            <div class="wm-row">
-                <WmTextField Label="Address" @bind-Value="_address" Width="FieldWidth.Large" HelperText="For example https://your-name.ngrok-free.app" />
-                <WmTextField Label="ngrok authtoken" @bind-Value="_authtoken" InputType="InputType.Password" Width="FieldWidth.Large"
-                             HelperText="@(_authInfo.IsSet ? $"A token is saved (ends in {_authInfo.Hint}). Leave empty to keep it." : "Paste your authtoken. It is stored encrypted and never shown again.")" />
-                <WmButton Kind="ButtonKind.Primary" OnClick="SaveAsync" Disabled="@(_busy || string.IsNullOrWhiteSpace(_address))">Save and start tunnel</WmButton>
-            </div>
-            @if (SavedUrl is not null)
+        @{
+            var steps = Steps;
+            var current = steps.FirstOrDefault(s => !s.Done)?.Number;
+            var chip = TunnelChip();
+        }
+        <nav class="wm-setup-steps" aria-label="Setup progress">
+            @foreach (var step in steps)
             {
-                <p class="wm-note">Saved address: <span class="wm-mono">@SavedUrl</span></p>
+                <a class="wm-setup-step" href="@($"setup#{step.Anchor}")" aria-current="@(step.Number == current ? "step" : null)">
+                    <span class="wm-mark @(step.Done ? "done" : step.Number == current ? "current" : null)" aria-hidden="true">@step.Number</span>
+                    <span class="wm-setup-step-text">
+                        <span class="wm-setup-step-name">@step.Name</span>
+                        <span class="wm-muted">@step.Detail</span>
+                    </span>
+                </a>
             }
-        </section>
+        </nav>
 
-        <section class="wm-card" aria-labelledby="setup-2">
-            <div class="wm-row spread">
-                <h2 id="setup-2" class="wm-card-title">2. Check the tunnel</h2>
-                @{ var chip = TunnelChip(); }
+        <section class="wm-panel wm-setup-section" aria-labelledby="setup-remote">
+            <div class="wm-panel-head">
+                <h2 id="setup-remote">Claude on the web</h2>
                 <WmStatus State="chip.State" Text="@chip.Text" />
             </div>
-            <p class="wm-muted">@TunnelNow.Message</p>
-            <div class="wm-row">
-                <WmButton OnClick="CheckAsync" Disabled="@(_busy || SavedUrl is null)">Check again</WmButton>
-                <WmButton Kind="ButtonKind.Ghost" OnClick="StopAsync" Disabled="@(_busy || SavedUrl is null)">Stop tunnel</WmButton>
-                <WmButton Kind="ButtonKind.Danger" OnClick="DisconnectAsync" Disabled="@(_busy || SavedUrl is null)">Disconnect</WmButton>
-            </div>
 
-            @if (_check is { } check)
-            {
-                <ul class="wm-checks" aria-live="polite">
-                    @foreach (var step in check.Steps)
-                    {
-                        <li>
-                            <WmStatus State="@(step.Passed ? StatusState.Healthy : StatusState.Failed)" Text="@(step.Passed ? "Passed" : "Failed")" />
-                            <strong>@step.Name</strong> <span class="wm-muted">@step.Detail</span>
-                        </li>
-                    }
-                </ul>
-            }
-
-            @if (HasFailure)
-            {
-                <div class="wm-card quiet wm-card-actions" role="alert">
-                    <strong>That did not work, and nothing is broken.</strong>
-                    <p class="wm-muted">Read the failed line above. If ngrok could not start on its own, run this in a terminal on this computer, then choose Check again:</p>
+            <div class="wm-setting" id="setup-1">
+                <div class="wm-setting-label">
+                    <h3>1. Public address</h3>
+                    <p>Create a free static domain at ngrok.com (Universal Gateway, Domains) and paste it here with your authtoken. Waymark installs and starts ngrok itself.</p>
+                </div>
+                <div class="wm-setting-body">
+                    <div class="wm-setting-fields">
+                        <WmTextField Label="Address" @bind-Value="_address" Width="FieldWidth.Full" HelperText="For example https://your-name.ngrok-free.app" />
+                        <WmTextField Label="ngrok authtoken" @bind-Value="_authtoken" InputType="InputType.Password" Width="FieldWidth.Full"
+                                     HelperText="@(_authInfo.IsSet ? $"A token is saved (ends in {_authInfo.Hint}). Leave empty to keep it." : "Stored encrypted and never shown again.")" />
+                    </div>
                     <div class="wm-row">
-                        <code class="wm-code">@TunnelCommand</code>
-                        <WmButton Small="true" OnClick="() => CopyAsync(TunnelCommand)">Copy command</WmButton>
+                        <WmButton Kind="ButtonKind.Primary" OnClick="SaveAsync" Disabled="@(_busy || string.IsNullOrWhiteSpace(_address))">Save and start tunnel</WmButton>
+                        @if (SavedUrl is not null)
+                        {
+                            <span class="wm-muted wm-setup-small">Saved: <span class="wm-mono">@SavedUrl</span></span>
+                        }
                     </div>
                 </div>
-            }
-        </section>
+            </div>
 
-        <section class="wm-card" aria-labelledby="setup-3">
-            <h2 id="setup-3" class="wm-card-title">3. Add Waymark to Claude</h2>
-            @if (ConnectorUnlocked)
-            {
-                <p class="wm-muted">In Claude, add a custom connector and paste this address. Claude will ask to pair; approve it in the approvals bell at the top of any page, or on the Approvals page.</p>
-                <div class="wm-row">
-                    <code class="wm-code">@ConnectorUrl</code>
-                    <WmButton Kind="ButtonKind.Primary" Small="true" OnClick="() => CopyAsync(ConnectorUrl!)">Copy connector address</WmButton>
+            <div class="wm-setting" id="setup-2">
+                <div class="wm-setting-label">
+                    <h3>2. Tunnel</h3>
+                    <p>Waymark checks the tunnel by itself once it is online. Check again after a change.</p>
                 </div>
-            }
-            else
-            {
-                <WmStatus State="StatusState.Off" Text="Locked" />
-                <span class="wm-muted"> The address appears here once the tunnel is online and step 2 passes. Waymark runs that check for you.</span>
-            }
+                <div class="wm-setting-body">
+                    <p class="wm-setup-small">@TunnelNow.Message</p>
+                    <div class="wm-row">
+                        <WmButton Small="true" OnClick="CheckAsync" Disabled="@(_busy || SavedUrl is null)">Check again</WmButton>
+                        <WmButton Small="true" Kind="ButtonKind.Ghost" OnClick="StopAsync" Disabled="@(_busy || SavedUrl is null)">Stop tunnel</WmButton>
+                        <WmButton Small="true" Kind="ButtonKind.Danger" OnClick="DisconnectAsync" Disabled="@(_busy || SavedUrl is null)">Disconnect</WmButton>
+                    </div>
+
+                    @if (_check is { } check)
+                    {
+                        <ul class="wm-setup-checks" aria-live="polite">
+                            @foreach (var step in check.Steps)
+                            {
+                                <li>
+                                    <WmStatus State="@(step.Passed ? StatusState.Healthy : StatusState.Failed)" Text="@(step.Passed ? "Passed" : "Failed")" />
+                                    <strong>@step.Name</strong>
+                                    <span class="wm-muted">@step.Detail</span>
+                                </li>
+                            }
+                        </ul>
+                    }
+
+                    @if (HasFailure)
+                    {
+                        <div class="wm-setup-alert" role="alert">
+                            <strong>That did not work, and nothing is broken.</strong>
+                            <p class="wm-muted">Read the failed line above. If ngrok could not start on its own, run this in a terminal on this computer, then choose Check again:</p>
+                            <div class="wm-snippet">
+                                <code class="wm-code">@TunnelCommand</code>
+                                <WmButton Small="true" OnClick="() => CopyAsync(TunnelCommand)">Copy command</WmButton>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="wm-setting" id="setup-3">
+                <div class="wm-setting-label">
+                    <h3>3. Add Waymark to Claude</h3>
+                    <p>In Claude, add a custom connector with this address. Claude asks to pair; approve it in the approvals bell or on the <a href="approvals">Approvals</a> page.</p>
+                </div>
+                <div class="wm-setting-body">
+                    @if (ConnectorUnlocked)
+                    {
+                        <div class="wm-snippet">
+                            <code class="wm-code">@ConnectorUrl</code>
+                            <WmButton Kind="ButtonKind.Primary" Small="true" OnClick="() => CopyAsync(ConnectorUrl!)">Copy connector address</WmButton>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="wm-row">
+                            <WmStatus State="StatusState.Off" Text="Locked" />
+                            <span class="wm-muted wm-setup-small">The address appears once the tunnel is online and step 2 passes.</span>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="wm-setting" id="setup-4">
+                <div class="wm-setting-label">
+                    <h3>4. Add a workspace</h3>
+                    <p>Claude sees only the folders you add: a C#, Python or Node project, several projects in one folder, or an empty folder to start a new one.</p>
+                </div>
+                <div class="wm-setting-body">
+                    <div class="wm-row">
+                        @if (_workspaceCount > 0)
+                        {
+                            <WmStatus State="StatusState.Healthy" Text="@($"{_workspaceCount} added")" />
+                            <a class="wm-setup-small" href="workspaces">Manage workspaces</a>
+                        }
+                        else
+                        {
+                            <WmStatus State="StatusState.Off" Text="None yet" />
+                            <a class="wm-setup-small" href="workspaces">Add your first workspace</a>
+                        }
+                    </div>
+                </div>
+            </div>
         </section>
 
-        <section class="wm-card" aria-labelledby="setup-local">
-            <div class="wm-row spread">
-                <h2 id="setup-local" class="wm-card-title">Local agents on this computer</h2>
+        <section id="setup-local" class="wm-panel wm-setup-section" aria-labelledby="setup-local-title">
+            <div class="wm-panel-head">
+                <h2 id="setup-local-title">Agents on this computer</h2>
                 <WmStatus State="StatusState.Working" Text="No tunnel needed" />
             </div>
-            <p class="wm-muted">Claude Code, Cursor, Codex and other agents that run on this computer and speak MCP over HTTP can connect straight to Waymark. This address works while the tunnel is off, and only this computer can reach it.</p>
 
-            <p class="wm-muted wm-sublabel">MCP address</p>
-            <div class="wm-row">
-                <code class="wm-code">@LocalMcpUrl</code>
-                <CopyButton Text="@LocalMcpUrl" Label="Copy address" />
+            <div class="wm-setting">
+                <div class="wm-setting-label">
+                    <h3>MCP address</h3>
+                    <p>Claude Code, Cursor, Codex and other agents that speak MCP over HTTP connect here. It works while the tunnel is off, and only this computer can reach it.</p>
+                </div>
+                <div class="wm-setting-body">
+                    <div class="wm-snippet">
+                        <code class="wm-code">@LocalMcpUrl</code>
+                        <CopyButton Text="@LocalMcpUrl" Label="Copy address" />
+                    </div>
+                </div>
             </div>
 
-            <p class="wm-muted wm-sublabel">Claude Code: run this in a terminal</p>
-            <div class="wm-row">
-                <code class="wm-code">@ClaudeCodeCommand</code>
-                <CopyButton Text="@ClaudeCodeCommand" Label="Copy command" />
+            <div class="wm-setting">
+                <div class="wm-setting-label">
+                    <h3>Connect an agent</h3>
+                    <p>Pick the agent, then copy its command or config entry.</p>
+                </div>
+                <div class="wm-setting-body">
+                    <WmTabs Label="Agent" Tabs="AgentTabs" @bind-Selected="_agentTab" />
+                    @switch (_agentTab)
+                    {
+                        case "other":
+                            <p class="wm-muted wm-setup-small">An entry for a config file with an mcpServers list. Some agents name the type differently, for example streamable-http; the address stays the same.</p>
+                            <div class="wm-snippet">
+                                <pre class="wm-code">@McpConfigJson</pre>
+                                <CopyButton Text="@McpConfigJson" Label="Copy entry" />
+                            </div>
+                            break;
+                        case "claude-desktop":
+                            <p class="wm-muted wm-setup-small">Add this under mcpServers in claude_desktop_config.json. Claude Desktop cannot load an HTTP entry directly, so mcp-remote (needs Node.js) bridges to Waymark. Create an <a href="access-keys">access key</a>, replace YOUR_ACCESS_KEY, then quit and reopen Claude Desktop.</p>
+                            <div class="wm-snippet">
+                                <pre class="wm-code">@ClaudeDesktopConfigJson</pre>
+                                <CopyButton Text="@ClaudeDesktopConfigJson" Label="Copy entry" />
+                            </div>
+                            break;
+                        default:
+                            <p class="wm-muted wm-setup-small">Run this in a terminal.</p>
+                            <div class="wm-snippet">
+                                <code class="wm-code">@ClaudeCodeCommand</code>
+                                <CopyButton Text="@ClaudeCodeCommand" Label="Copy command" />
+                            </div>
+                            break;
+                    }
+                </div>
             </div>
 
-            <p class="wm-muted wm-sublabel">Other agents: an entry for a config file with an mcpServers list. Some agents name the type differently, for example streamable-http. The address stays the same.</p>
-            <div class="wm-row wm-align-start">
-                <div class="wm-code">@McpConfigJson</div>
-                <CopyButton Text="@McpConfigJson" Label="Copy entry" />
+            <div class="wm-setting">
+                <div class="wm-setting-label">
+                    <h3>Signing in</h3>
+                    <p>How a local agent proves who it is.</p>
+                </div>
+                <div class="wm-setting-body">
+                    <p class="wm-muted wm-setup-small">An agent that opens a browser sign-in and returns to localhost, as Claude Code does, pairs as usual, and you approve it on the <a href="approvals">Approvals</a> page. Any other agent, including Claude Desktop through mcp-remote, needs an <a href="access-keys">access key</a>, sent as an Authorization: Bearer header. mcp-remote's own browser sign-in does not work, because Waymark accepts only a /callback path for loopback sign-ins.</p>
+                </div>
             </div>
-
-            <p class="wm-muted wm-sublabel">Claude Desktop: add this under mcpServers in claude_desktop_config.json. Claude Desktop cannot load an HTTP entry directly, so mcp-remote (needs Node.js) bridges to Waymark. Create an <a href="access-keys">access key</a>, replace YOUR_ACCESS_KEY, then quit and reopen Claude Desktop.</p>
-            <div class="wm-row wm-align-start">
-                <div class="wm-code">@ClaudeDesktopConfigJson</div>
-                <CopyButton Text="@ClaudeDesktopConfigJson" Label="Copy entry" />
-            </div>
-
-            <p class="wm-muted wm-note">Signing in: an agent that opens a browser sign-in and returns to localhost, as Claude Code does, pairs as usual, and you approve it on the <a href="approvals">Approvals</a> page. Any other agent, including Claude Desktop through mcp-remote, needs an <a href="access-keys">access key</a>, sent as an Authorization: Bearer header. mcp-remote's own browser sign-in does not work, because Waymark accepts only a /callback path for loopback sign-ins.</p>
-        </section>
-
-        <section class="wm-card" aria-labelledby="setup-4">
-            <h2 id="setup-4" class="wm-card-title">4. Add a workspace</h2>
-            @if (_workspaceCount > 0)
-            {
-                <WmStatus State="StatusState.Healthy" Text="@($"{_workspaceCount} added")" />
-                <span class="wm-muted"> Manage them on the <a href="workspaces">Workspaces</a> page.</span>
-            }
-            else
-            {
-                <p class="wm-muted">Claude can only see folders you add: a C#, Python or Node project, several projects in one folder, or an empty folder to start a new one. <a href="workspaces">Add your first workspace</a>.</p>
-            }
         </section>
 
         <MemorySearchCard />
 
-        <section class="wm-card" aria-labelledby="setup-notify">
-            <div class="wm-row spread">
-                <h2 id="setup-notify" class="wm-card-title">Desktop notifications</h2>
-                @if (Notifier.IsSupported)
-                {
-                    <WmSwitch Value="_notifyEnabled" ValueChanged="SetNotifyAsync" Disabled="_busy" Label="Desktop notifications for approvals"
-                              Tooltip="@(_notifyEnabled ? "On: a notification tells you when something waits" : "Off: only this page's tab shows it")" />
-                }
-                else
-                {
-                    <WmStatus State="StatusState.Off" Text="Not available here" />
-                }
-            </div>
-            @if (Notifier.IsSupported)
-            {
-                <p class="wm-muted">When a command or an app connection waits for your approval, Waymark shows a notification on this computer, so you notice it from any app. You still decide here, in the approvals bell at the top of every page; the notification opens it. It says only how many requests wait, never what they are.</p>
-                <div class="wm-row">
-                    <WmButton OnClick="SendTestNotificationAsync" Disabled="_busy">Send a test notification</WmButton>
+        <div class="wm-setup-pair">
+            <section class="wm-panel wm-setup-section" aria-labelledby="setup-notify">
+                <div class="wm-panel-head">
+                    <h2 id="setup-notify">Desktop notifications</h2>
+                    @if (Notifier.IsSupported)
+                    {
+                        <WmSwitch Value="_notifyEnabled" ValueChanged="SetNotifyAsync" Disabled="_busy" Label="Desktop notifications for approvals"
+                                  Tooltip="@(_notifyEnabled ? "On: a notification tells you when something waits" : "Off: only this page's tab shows it")" />
+                    }
+                    else
+                    {
+                        <WmStatus State="StatusState.Off" Text="Not available here" />
+                    }
                 </div>
-                <p class="wm-muted wm-note">Nothing appeared? Check that Do not disturb (Focus) is off. On Windows the notification comes from Windows PowerShell; on macOS it comes from Script Editor, and macOS may ask once whether Script Editor may show notifications (System Settings, Notifications).</p>
-            }
-            else
-            {
-                <p class="wm-muted">Desktop notifications are available on Windows and macOS. Here, the tab title and icon of the admin UI show when something waits for you.</p>
-            }
-        </section>
+                <div class="wm-setup-body">
+                    @if (Notifier.IsSupported)
+                    {
+                        <p class="wm-muted">When a command or an app connection waits for your approval, Waymark shows a notification on this computer, so you notice it from any app. You still decide here, in the approvals bell; the notification opens it. It says only how many requests wait, never what they are.</p>
+                        <div class="wm-row">
+                            <WmButton Small="true" OnClick="SendTestNotificationAsync" Disabled="_busy">Send a test notification</WmButton>
+                        </div>
+                        <p class="wm-muted wm-setup-small">Nothing appeared? Check that Do not disturb (Focus) is off. On Windows the notification comes from Windows PowerShell; on macOS it comes from Script Editor, and macOS may ask once whether Script Editor may show notifications (System Settings, Notifications).</p>
+                    }
+                    else
+                    {
+                        <p class="wm-muted">Desktop notifications are available on Windows and macOS. Here, the tab title and icon of the admin UI show when something waits for you.</p>
+                    }
+                </div>
+            </section>
 
-        <section class="wm-card" aria-labelledby="setup-leaves">
-            <h2 id="setup-leaves" class="wm-card-title">What leaves this machine</h2>
-            <ul>
-                <li>Only what a tool returns to Claude: file text, search results, package signatures. Each call is limited in size and listed in the audit trail.</li>
-                <li>Your files stay on this computer. Nothing is uploaded in the background.</li>
-                <li>Secrets and your ngrok authtoken are stored encrypted here and are never sent to Claude.</li>
-                <li>To show a package's API, Waymark itself contacts nuget.org, pypi.org or registry.npmjs.org and sends only the package name and version. Nothing from your projects goes with it.</li>
-                <li>The tunnel carries sign-in and tool traffic only; the admin pages are never reachable through it.</li>
-                <MemoryLeavesLine />
-            </ul>
-        </section>
+            <section class="wm-panel wm-setup-section" aria-labelledby="setup-leaves">
+                <div class="wm-panel-head"><h2 id="setup-leaves">What leaves this machine</h2></div>
+                <div class="wm-setup-body">
+                    <ul class="wm-setup-list">
+                        <li>Only what a tool returns to Claude: file text, search results, package signatures. Each call is limited in size and listed in the audit trail.</li>
+                        <li>Your files stay on this computer. Nothing is uploaded in the background.</li>
+                        <li>Secrets and your ngrok authtoken are stored encrypted here and are never sent to Claude.</li>
+                        <li>To show a package's API, Waymark itself contacts nuget.org, pypi.org or registry.npmjs.org and sends only the package name and version. Nothing from your projects goes with it.</li>
+                        <li>The tunnel carries sign-in and tool traffic only; the admin pages are never reachable through it.</li>
+                        <MemoryLeavesLine />
+                    </ul>
+                </div>
+            </section>
+        </div>
     </ChildContent>
 </PageFrame>

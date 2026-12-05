@@ -7,11 +7,14 @@ using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Pages;
 
-/// <summary>The figures behind Home, for today, the last 7 days or the last 30 days. Reloads when a call is recorded, at most every few seconds.</summary>
+/// <summary>
+/// The figures behind Home, for today, the last 7 days or the last 30 days: the secrets Waymark hid first, then the use. Plain figures and tables,
+/// no chart. Reloads when a call is recorded, at most every few seconds.
+/// </summary>
 public partial class Stats : LiveComponentBase
 {
-    private const double ChartWidth = 720;
-    private const double ChartHeight = 120;
+    /// <summary>Ledger rows shown before the owner asks for all of them.</summary>
+    private const int LedgerPreview = 10;
     private static readonly TimeSpan ReloadAtMostEvery = TimeSpan.FromSeconds(5);
 
     private static readonly IReadOnlyList<WmOption<StatsPeriod>> PeriodOptions =
@@ -27,6 +30,7 @@ public partial class Stats : LiveComponentBase
     private DateTimeOffset _loadedAt;
     private int _loading;
     private int _again;
+    private bool _allLedger;
 
     [Inject]
     private StatsService Service { get; set; } = default!;
@@ -37,22 +41,47 @@ public partial class Stats : LiveComponentBase
     [Inject]
     private ILogger<Stats> Logger { get; set; } = default!;
 
-    private double BarStep => _stats is { Bars.Count: > 0 } stats ? ChartWidth / stats.Bars.Count : ChartWidth;
-
-    private long MaxBarTokens => Math.Max(1, _stats?.Bars.Max(bar => bar.Usage.Tokens) ?? 1);
-
-    private long MaxToolTokens => Math.Max(1, _stats?.ByTool.Max(tool => tool.Usage.Tokens) ?? 1);
-
-    private string PeriodText => _period switch
+    private string PeriodName => _period switch
     {
-        StatsPeriod.Week => "per day, the last 7 days",
-        StatsPeriod.Month => "per day, the last 30 days",
-        _ => "per hour, today",
+        StatsPeriod.Week => "the last 7 days",
+        StatsPeriod.Month => "the last 30 days",
+        _ => "today",
     };
 
-    private string ChartLabel => _stats is { } stats
-        ? $"Tokens sent {PeriodText}: {DisplayFormat.Count(stats.Usage.Tokens)} in all, the most in one bar {DisplayFormat.Count(MaxBarTokens)}."
-        : "Tokens sent";
+    private string HeroLine
+    {
+        get
+        {
+            if (_stats is not { } stats || stats.SecretsHidden == 0)
+            {
+                return $"No result carried a secret {PeriodName}. Every result is checked against the detection rules, the secret values found on this computer and your vault before it leaves.";
+            }
+
+            var workspaces = stats.Workspaces.Count(w => w.Hidden > 0);
+            var where = workspaces > 0 ? $" from {workspaces} {Plural(workspaces, "workspace", "workspaces")}" : "";
+            return $"Caught in {DisplayFormat.Count(stats.Reach.Calls)} {Plural(stats.Reach.Calls, "result", "results")}{where} {PeriodName}, each replaced with a marker before it left this computer.";
+        }
+    }
+
+    // "1 in 53": how often a result had a secret, among every call of the period. Old ledger rows count as reach but not as calls,
+    // so the ratio is shown only when it is at least 1 in 2.
+    private string ReachShare => _stats is { Reach.Calls: > 0, Usage.Calls: > 0 } stats && stats.Usage.Calls >= 2L * stats.Reach.Calls
+        ? $"1 in {DisplayFormat.Count((long)Math.Round((double)stats.Usage.Calls / stats.Reach.Calls))}"
+        : "";
+
+    private IReadOnlyList<LedgerRow> VisibleLedger => _stats is not { } stats
+        ? []
+        : _allLedger ? stats.Ledger : stats.Ledger.Take(LedgerPreview).ToList();
+
+    private long TokensPerCall => _stats is { Usage.Calls: > 0 } stats ? stats.Usage.Tokens / stats.Usage.Calls : 0;
+
+    // Calls a rule refused, across the workspaces listed (calls that named no workspace are not counted here).
+    private long Refused => _stats?.Workspaces.Sum(w => (long)w.Refused) ?? 0;
+
+    private string BusiestTitle => _period == StatsPeriod.Today ? "Busiest hour" : "Busiest day";
+
+    // The hour or day that sent the most tokens; none when nothing was sent.
+    private UsageBar? Busiest => _stats?.Bars.Where(bar => bar.Usage.Tokens > 0).MaxBy(bar => bar.Usage.Tokens);
 
     protected override async Task OnInitializedAsync()
     {
@@ -60,20 +89,34 @@ public partial class Stats : LiveComponentBase
         await LoadAsync();
     }
 
-    private double BarHeight(long tokens) => tokens <= 0 ? 0 : Math.Max(2, ChartHeight * tokens / MaxBarTokens);
+    private string BusiestText(UsageBar bar) => _period == StatsPeriod.Today ? $"{bar.Label}:00" : bar.Label;
 
-    private static string Num(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+    private string WhenText(DateTimeOffset atUtc) =>
+        _period == StatsPeriod.Today ? DisplayFormat.Clock(atUtc) : DisplayFormat.DayAndClock(atUtc);
 
-    // The first, middle and last bars' labels, under the chart's left edge, middle and right edge.
-    private IReadOnlyList<string> AxisLabels => _stats is { Bars.Count: > 0 } stats
-        ? [stats.Bars[0].Label, stats.Bars[stats.Bars.Count / 2].Label, stats.Bars[^1].Label]
-        : [];
+    // A tool's share of every token sent in the period; ByTool holds only the top tools, so the shares need not add up to 100%.
+    private string Share(long tokens)
+    {
+        if (_stats is not { Usage.Tokens: > 0 } stats || tokens <= 0)
+        {
+            return "-";
+        }
+
+        var percent = 100d * tokens / stats.Usage.Tokens;
+        return percent < 1 ? "<1%" : percent.ToString("0", CultureInfo.InvariantCulture) + "%";
+    }
+
+    private static string Plural(long count, string one, string many) => count == 1 ? one : many;
+
     private async Task OnPeriodChangedAsync(StatsPeriod period)
     {
         _period = period;
         _stats = null;
+        _allLedger = false;
         await LoadAsync();
     }
+
+    private void ToggleLedger() => _allLedger = !_allLedger;
 
     private Task OnCallRecordedAsync(ToolCallRecorded recorded) =>
         Time.GetUtcNow() - _loadedAt < ReloadAtMostEvery ? Task.CompletedTask : LoadAsync();

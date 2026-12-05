@@ -256,6 +256,17 @@ public partial class NuGetExplorerPage : LiveComponentBase
 
     private static string KindLabel(NuGetSymbolKind kind) => kind == NuGetSymbolKind.MethodGroup ? "method" : kind.ToString().ToLowerInvariant();
 
+    // The name without its namespace or module, for a dense list where the namespace is shown on its own.
+    private static string ShortName(string fullName, string ns) =>
+        ns.Length > 0 && fullName.Length > ns.Length + 1 && fullName.StartsWith(ns + ".", StringComparison.Ordinal) ? fullName[(ns.Length + 1)..] : fullName;
+
+    // A card starts with "class Ns.Type — ", which the row already shows; only that exact prefix is dropped, anything else is kept whole.
+    private static string CardTail(NuGetSymbolKind kind, string fullName, string card)
+    {
+        var prefix = $"{KindLabel(kind)} {fullName} \u2014 ";
+        return card.StartsWith(prefix, StringComparison.Ordinal) ? card[prefix.Length..] : card;
+    }
+
     private static bool IsBare(NuGetSymbolDetail detail) =>
         string.IsNullOrWhiteSpace(detail.Documentation.Summary) && detail.Documentation.Parameters.Count == 0 && string.IsNullOrWhiteSpace(detail.Documentation.Returns);
 

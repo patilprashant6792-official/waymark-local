@@ -6,6 +6,7 @@ using Waymark.Core.Edge;
 using Waymark.Core.Events;
 using Waymark.Core.Workspaces;
 using Waymark.Host.Components.Shared;
+using Waymark.Host.Components.Ui;
 using Waymark.Host.Edge;
 using Waymark.Host.Notifications;
 
@@ -110,6 +111,26 @@ public partial class Setup : LiveComponentBase
     private bool ConnectorUnlocked => _verified && ConnectorUrl is not null;
 
     private bool HasFailure => _check is { Success: false } || TunnelNow.Phase == TunnelPhase.Failed;
+
+    private static readonly IReadOnlyList<WmTab> AgentTabs =
+    [
+        new("claude-code", "Claude Code"),
+        new("other", "Other agents"),
+        new("claude-desktop", "Claude Desktop"),
+    ];
+
+    private string _agentTab = "claude-code";
+
+    /// <summary>The four steps for Claude on the web, as the progress strip at the top shows them. The first step not done is the current one.</summary>
+    private IReadOnlyList<SetupStep> Steps =>
+    [
+        new(1, "Public address", SavedUrl is null ? "Not set" : "Saved", SavedUrl is not null, "setup-1"),
+        new(2, "Tunnel", _verified ? "Online, checked" : TunnelChip().Text, _verified, "setup-2"),
+        new(3, "Claude connector", ConnectorUnlocked ? "Ready to add" : "Locked", ConnectorUnlocked, "setup-3"),
+        new(4, "Workspaces", _workspaceCount > 0 ? $"{_workspaceCount} added" : "None yet", _workspaceCount > 0, "setup-4"),
+    ];
+
+    private sealed record SetupStep(int Number, string Name, string Detail, bool Done, string Anchor);
 
     protected override async Task OnInitializedAsync()
     {

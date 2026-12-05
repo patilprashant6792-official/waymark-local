@@ -83,6 +83,21 @@ public sealed class StatsServiceTests
     }
 
     [Fact]
+    public void ReachCountsOnlyCallsThatHidASecretAndKeepsTheLatest()
+    {
+        var old = DateTimeOffset.UnixEpoch;
+        RedactionGroup[] groups =
+        [
+            new("jwt x2", "code_read", "api", "a.json", 3, old.AddDays(1)),
+            new("github-token", "cmd_shell", null, null, 1, old),
+            new(SensitiveDataScanner.IncompleteKind, "code_read", "web", "big.log", 4, old.AddDays(5)),
+        ];
+
+        Assert.Equal(new SecretReach(4, old.AddDays(1)), StatsService.ReachOf(groups));
+        Assert.Equal(new SecretReach(0, null), StatsService.ReachOf([]));
+    }
+
+    [Fact]
     public void SourcesAreGroupedByWhatWasReadOrTheToolAndRankedByHiddenSecrets()
     {
         var old = DateTimeOffset.UnixEpoch;
@@ -181,7 +196,8 @@ public sealed class StatsServiceTests
         Assert.Equal(new ToolUsage(3, 101), today.Usage);
         Assert.Equal(101, today.Bars.Sum(b => b.Usage.Tokens));
         Assert.Equal(1, today.SecretsHidden);
-        Assert.Equal(1, today.HeldNow);
+        Assert.Equal(1, today.SecretsHidden);
+        Assert.Equal(new SecretReach(1, now.AddMinutes(-4)), today.Reach);
         Assert.Equal("code_read", Assert.Single(today.Ledger).Tool);
         Assert.Equal([("api", (long?)7), ("gone", (long?)null)], today.Workspaces.Select(w => (w.Name, w.WorkspaceId)));
         Assert.Equal("Polly", Assert.Single(today.Packages).Id);

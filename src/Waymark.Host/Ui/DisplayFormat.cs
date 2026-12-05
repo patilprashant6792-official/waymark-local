@@ -31,6 +31,10 @@ public static class DisplayFormat
     public static string DateAndClock(DateTimeOffset moment) =>
         moment.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
+    /// <summary>A short local date and time for dense tables ("4 Dec 19:15").</summary>
+    public static string DayAndClock(DateTimeOffset moment) =>
+        moment.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
+
     public static string Duration(int? milliseconds) =>
         milliseconds is not { } ms ? "-" : ms < 1000 ? $"{ms} ms" : (ms / 1000d).ToString("0.0", CultureInfo.InvariantCulture) + " s";
 

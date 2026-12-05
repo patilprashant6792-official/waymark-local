@@ -16,6 +16,7 @@
     @if (!_editing && IsSet)
     {
         <div class="wm-row">
+            @Actions
             <WmButton OnClick="StartEdit">Rotate</WmButton>
             @if (OnClear.HasDelegate)
             {
@@ -59,6 +60,10 @@
 
     [Parameter]
     public EventCallback OnClear { get; set; }
+
+    /// <summary>More buttons beside Rotate and Remove (such as Test), so the stored key's actions sit on one line.</summary>
+    [Parameter]
+    public RenderFragment? Actions { get; set; }
 
     private string StoredText => string.IsNullOrEmpty(Hint) ? "Stored" : $"Stored \u00b7 ends in {Hint}";
 

@@ -33,6 +33,9 @@ public sealed record WorkspaceRow(string Name, ToolUsage Usage, int Refused, int
 /// <summary>One package looked up in the period: its ecosystem, id and the versions asked for, how often, from which workspaces.</summary>
 public sealed record PackageRow(string Ecosystem, string Id, IReadOnlyList<string> Versions, int Calls, DateTimeOffset LastUtc, IReadOnlyList<string> Workspaces);
 
+/// <summary>How far the hidden secrets reached in a period: the calls whose result had at least one secret hidden, and when the last one was.</summary>
+public sealed record SecretReach(int Calls, DateTimeOffset? LastUtc);
+
 public sealed record StatsSnapshot(
     StatsPeriod Period,
     DateTimeOffset SinceUtc,
@@ -43,6 +46,7 @@ public sealed record StatsSnapshot(
     DecisionCounts Decisions,
     int HeldNow,
     int SecretsHidden,
+    SecretReach Reach,
     IReadOnlyList<KindCount> ByKind,
     IReadOnlyList<SecretSource> Sources,
     IReadOnlyList<LedgerRow> Ledger,
@@ -89,6 +93,7 @@ public sealed class StatsService(IAuditStore audit, ICommandRuns runs, IWorkspac
             decisions,
             held,
             kinds.Sum(kind => kind.Count),
+            ReachOf(groups),
             kinds,
             SourcesOf(groups, TopSources),
             ledger.Select(LedgerRowOf).ToList(),
@@ -169,6 +174,14 @@ public sealed class StatsService(IAuditStore audit, ICommandRuns runs, IWorkspac
         }
 
         return totals.Select(pair => new KindCount(pair.Key, pair.Value)).OrderByDescending(k => k.Count).ThenBy(k => k.Kind, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>The calls whose result had a secret hidden, and the latest of them. An unfinished check is not a secret and is left out, as in KindsOf.</summary>
+    public static SecretReach ReachOf(IReadOnlyList<RedactionGroup> groups)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+        var hiding = groups.Where(g => RedactionSummary.Count(RedactionSummary.Parse(g.Kinds)) > 0).ToList();
+        return new SecretReach(hiding.Sum(g => g.Calls), hiding.Count == 0 ? null : hiding.Max(g => g.LastUtc));
     }
 
     /// <summary>The sources that hid the most secrets: what the call read, or the tool when it read nothing named.</summary>

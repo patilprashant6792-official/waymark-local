@@ -3,6 +3,7 @@ using MudBlazor;
 using Waymark.Core.Events;
 using Waymark.Core.NuGetIndex;
 using Waymark.Host.Components.Shared;
+using Waymark.Host.Components.Ui;
 using Waymark.Host.NuGetAdmin;
 
 namespace Waymark.Host.Components.Pages;
@@ -44,6 +45,24 @@ public partial class NuGetCache : LiveComponentBase
 
     private int CountOf(string ecosystem) =>
         _overview?.Entries.Count(entry => PackageEcosystems.Of(entry.Package.Key) == ecosystem) ?? 0;
+
+    // The ecosystem filter as a segmented control, each choice with its count.
+    private IReadOnlyList<WmOption<string>> EcosystemOptions =>
+    [
+        new(string.Empty, $"All {_overview?.Entries.Count ?? 0}"),
+        new(PackageEcosystems.NuGet, $"NuGet {CountOf(PackageEcosystems.NuGet)}", Title: ".NET"),
+        new(PackageEcosystems.PyPI, $"PyPI {CountOf(PackageEcosystems.PyPI)}", Title: "Python"),
+        new(PackageEcosystems.Npm, $"npm {CountOf(PackageEcosystems.Npm)}", Title: "JavaScript and TypeScript"),
+    ];
+
+    private static string EcosystemName(NuGetPackageKey key) => PackageEcosystems.Of(key) switch
+    {
+        PackageEcosystems.PyPI => "PyPI",
+        PackageEcosystems.Npm => "npm",
+        _ => "NuGet",
+    };
+
+    private void OnEcosystemChanged(string ecosystem) => _ecosystem = ecosystem ?? string.Empty;
 
     protected override async Task OnInitializedAsync()
     {
