@@ -127,13 +127,16 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
     private async Task ToggleThemeAsync()
     {
         _dark = !_dark;
+        var theme = _dark ? "dark" : "light";
         try
         {
-            await Js.InvokeVoidAsync("localStorage.setItem", ThemeKey, _dark ? "dark" : "light");
+            // The palette follows _dark; the root's data-theme makes the scrollbars and native controls follow too.
+            await Js.InvokeVoidAsync("waymark.setTheme", theme);
+            await Js.InvokeVoidAsync("localStorage.setItem", ThemeKey, theme);
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException)
         {
-            Logger.LogDebug(ex, "The theme choice could not be saved");
+            Logger.LogDebug(ex, "The theme choice could not be applied to the page or saved");
         }
     }
 

@@ -4,7 +4,8 @@
 @using Waymark.Host.Components.Shared
 @using Waymark.Host.Components.Ui
 
-<MudThemeProvider @ref="_themeProvider" Theme="_theme" @bind-IsDarkMode="_dark" />
+@* DefaultScrollbar: MudBlazor would inject its own one-colour scrollbar rule (html, body *) that outranks base.css; the app styles scrollbars per theme itself. *@
+<MudThemeProvider @ref="_themeProvider" Theme="_theme" @bind-IsDarkMode="_dark" DefaultScrollbar="true" />
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />

@@ -33,8 +33,19 @@ window.waymark = {
     roomBelow: function (id) {
         const element = document.getElementById(id);
         return element ? Math.max(0, Math.floor(window.innerHeight - element.getBoundingClientRect().top)) : 0;
+    },
+    // Marks the page root with the theme ('dark' or 'light') so CSS can follow it where the MudBlazor palette cannot (scrollbars, native controls).
+    setTheme: function (theme) {
+        document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
     }
 };
+
+// Apply the saved theme at once, before Blazor starts, so scrollbars do not flash light. Dark is the default, as in MainLayout.
+try {
+    window.waymark.setTheme(localStorage.getItem('wm-theme'));
+} catch {
+    window.waymark.setTheme('dark');
+}
 
 // The live console follows new output while the reader is at the bottom and stays put once they scroll up to read.
 window.wmConsole = {

@@ -44,8 +44,13 @@ kbd, .wm-kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; font: 
 .wm-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .wm-cap { text-transform: capitalize; }
 
-/* Scrollbars follow the palette. */
-* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--wm-muted) 45%, transparent) transparent; }
+/* Scrollbars: slim everywhere, thumb colour from the theme (--wm-scroll-thumb), no track. Safari ignores scrollbar-color, so it gets the same look through the webkit parts. */
+* { scrollbar-width: thin; scrollbar-color: var(--wm-scroll-thumb) transparent; }
+@supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--wm-scroll-thumb); border-radius: 999px; }
+}
 
 /* Blazor's own error banner. */
 .blazor-error-boundary { padding: 1rem; color: var(--mud-palette-error-text); background: var(--wm-err); border-radius: var(--wm-r-sm); }
