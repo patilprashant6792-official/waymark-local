@@ -11,13 +11,13 @@ public sealed class CodeGrepTools(ITextSearchService grep)
 {
     [McpServerTool(Name = "code_grep", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Finds literal TEXT in any readable file of a workspace, not only C#: config keys, routes, log messages, SQL, JSON, YAML, Razor, scripts, markdown. " +
-        "WILDCARD SUPPORT: pass workspace='*' to search ALL enabled workspaces at once. " +
-        "Files are read from disk on every call, so results are never stale and every line number is the real line (valid for code_read and file_edit_lines until the file changes). " +
-        "Matching is plain text on one line (no regex), any letter case unless caseSensitive=true. Results come in path order with the matching lines. " +
-        "Use code_search for C# type and member NAMES (ranked, forgiving); use code_grep when the text is not a name. " +
-        "Not searched: files the access policy blocks, vendored folders (wwwroot/lib, dist, vendor), *.min.* and minified files, binary files and files over about 1 MB; the result says how many were left out. " +
-        "Examples: code_grep('MyApi', 'ConnectionStrings') | code_grep('*', 'api/orders', pathGlob='**/*.cs') | code_grep('MyApi', 'TODO', pathGlob='src/Orders/**').")]
+        "Finds literal text in any readable file of a workspace: config keys, routes, log messages, SQL, JSON, YAML, Razor, scripts, Markdown and code. Unlike code_search it matches raw text, not symbol names.\n" +
+        "USE: the text is not a type or member name. Not for names (→ code_search) or a whole file (→ code_read).\n" +
+        "PARAMS: workspace: one name, or '*' to search every enabled workspace at once; query: one line of plain text, no regex; pathGlob: narrow to a folder or file type before paging through a broad match; " +
+        "caseSensitive: true only when letter case tells matches apart; page/pageSize: continue a long result; guide: true on your first code call adds the code guide.\n" +
+        "BEHAVIOR: files are read from disk on every call, so results are never stale and line numbers are real (valid for code_read and file_edit_lines until the file changes). " +
+        "Not searched: files the access policy blocks, vendored folders (wwwroot/lib, dist, vendor), *.min.* and minified files, binary files and files over about 1 MB. A search too broad to finish says its results are partial: narrow it.\n" +
+        "RETURNS: matching lines grouped by file in path order, with line numbers, the match and page counts, and how many files were left out; no match returns 'No matches.'.")]
     public Task<string> Grep(
         [Description("Workspace name as shown in Waymark, or '*' for ALL enabled workspaces")]
         string workspace,

@@ -12,13 +12,12 @@ public sealed class CodeReadTools(ICodeReadService reader, ILogger<CodeReadTools
 {
     [McpServerTool(Name = "code_outline", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "PREFERRED METHOD: Analyzes source file(s) (C#, Python, TypeScript and JavaScript, including .tsx and .jsx) and returns structured metadata WITHOUT loading full content. " +
-        "Returns: namespace (module in Python and TypeScript), using directives (imports), types (classes, interfaces, records, enums, type aliases...), their members with signatures, attributes (decorators) and line ranges, module-level functions and variables, and the file classification. " +
-        "In TypeScript and JavaScript the functions declared inside a function (a React component's handlers and useCallback/useMemo values, a hook's helpers) are listed indented under it as local members. " +
-        "BATCH MODE: pass 'File1.cs,File2.py,File3.tsx' (comma-separated, NO SPACES) to analyze several files in one call, of any language. " +
-        "Use this BEFORE code_method to understand the structure, and instead of code_read for C#, Python, TypeScript and JavaScript files: it costs far fewer tokens than the full text. For other files use code_read. " +
-        "Set includePrivateMembers=true when debugging internals, analyzing dependency injection (constructors), refactoring private methods or needing the full class architecture; the default shows the public API only. " +
-        "The file is parsed from disk on every call, so the result is never stale.")]
+        "Returns the structure of one or more source files (C#, Python, TypeScript, JavaScript, .tsx and .jsx) without their bodies, for far fewer tokens than code_read: namespace or module, imports, types and their members with signatures, attributes or decorators and line ranges, module-level functions and variables, and the file's classification.\n" +
+        "USE: before code_method, to see what a file holds and where. Not for other file types (→ code_read) or member bodies (→ code_method).\n" +
+        "PARAMS: relativeFilePath: several files in one call, comma separated with no spaces, any mix of languages; includePrivateMembers: true for constructors (dependency injection), private helpers or a refactor of internals, false for the public API; guide: true on your first code call adds the code guide.\n" +
+        "BEHAVIOR: each file is parsed from disk on every call, so the result is never stale. In TypeScript and JavaScript, functions declared inside a function (a React component's handlers, useCallback and useMemo values, a hook's helpers) are listed indented under it. " +
+        "A file that is not C#, Python, TypeScript or JavaScript is refused with a pointer to code_read, which also works when a language parser cannot start.\n" +
+        "RETURNS: one section per file; its line numbers are real file lines, usable with code_method and file_edit_lines.")]
     public Task<string> Outline(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
@@ -34,13 +33,11 @@ public sealed class CodeReadTools(ICodeReadService reader, ILogger<CodeReadTools
 
     [McpServerTool(Name = "code_method", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "PREFERRED METHOD: Fetches the complete source of method(s) (also constructors, properties, module-level functions, the local functions of a TypeScript or JavaScript function such as a React component's handlers, and other members) with line numbers. " +
-        "Returns: kind, class or declaring function, namespace, line range, return type, modifiers, doc summary (XML comment, docstring or JSDoc) and the full body including attributes or decorators. " +
-        "A member too large for one answer (a big React component) comes back as a map instead: its local members with line ranges and its opening lines; fetch the parts you need by name. " +
-        "BATCH MODE: pass 'Method1,Method2,Method3' (comma-separated, NO SPACES) to fetch several members in one call. " +
-        "Overloads of the same name are all returned. " +
-        "Use AFTER code_outline to drill into specific members; to find a member whose file you do not know use code_search first. For a whole small file or a non-code file use code_read. " +
-        "CRITICAL: the line numbers are the real file lines, so they can be used directly with file_edit_lines.")]
+        "Returns the full source of named members of one file, with real line numbers: methods, constructors, properties, module-level functions, and the local functions of a TypeScript or JavaScript function such as a React component's handlers.\n" +
+        "USE: after code_outline or code_search, to read only the members a task needs. Not for a whole small or non-code file (→ code_read); when you do not know the file, code_search first.\n" +
+        "PARAMS: methodName: several members in one call, comma separated with no spaces; every overload of a name is returned; className: needed only when two types, or two components, in the file declare that name; guide: true on your first code call adds the code guide.\n" +
+        "BEHAVIOR: the file is parsed from disk on every call. A member too large for one answer (a big React component) comes back as a map of its local members with line ranges and its opening lines: fetch the parts you need by name.\n" +
+        "RETURNS: per member its kind, declaring type or function, namespace, line range, return type, modifiers, doc summary (XML comment, docstring or JSDoc) and body with attributes or decorators; the line numbers go straight into file_edit_lines.")]
     public Task<string> Method(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
@@ -55,19 +52,11 @@ public sealed class CodeReadTools(ICodeReadService reader, ILogger<CodeReadTools
 
     [McpServerTool(Name = "code_read", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "LAST RESORT: Reads raw file content for source code and safe configuration files.\n" +
-        "SECURITY: sensitive files (appsettings*.json, secrets, credentials, keys, .env, database files) and build output are refused.\n" +
-        "DECISION RULE: use ONLY for files of about 15 KB or less, or for files the code tools cannot outline (Dockerfile, launchSettings.json, project files, pyproject.toml, .razor).\n" +
-        "For larger C#, Python, TypeScript or JavaScript files use code_outline + code_method instead (large token savings).\n\n" +
-        "MODES (mutually exclusive, pick one):\n" +
-        "  - Full file: omit all optional parameters\n" +
-        "  - Line range: provide startLine + endLine to fetch a slice (1-based, inclusive)\n" +
-        "  - Search: provide query to return all lines containing it, with line numbers (case-insensitive)\n\n" +
-        "EXAMPLES:\n" +
-        "  code_read(workspace, 'Program.cs')                           - full file\n" +
-        "  code_read(workspace, 'Program.cs', startLine=10, endLine=40) - lines 10-40 only\n" +
-        "  code_read(workspace, 'Program.cs', query='AddSingleton')     - all lines containing 'AddSingleton'\n\n" +
-        "RETURNS: numbered lines.")]
+        "Returns the raw text of one file with line numbers: whole, as a line range, or only the lines that contain a word. For files the code tools cannot outline (Dockerfile, launchSettings.json, project files, pyproject.toml, .razor) and source files up to about 15 KB.\n" +
+        "USE: when code_outline and code_method do not fit. Not for larger C#, Python, TypeScript or JavaScript files (→ code_outline + code_method, far fewer tokens) or text across many files (→ code_grep).\n" +
+        "PARAMS: choose one mode, they do not combine: no optional parameter = the whole file; startLine + endLine = a slice; query = only the lines that contain it, any letter case. guide: true on your first code call adds the code guide.\n" +
+        "BEHAVIOR: refused, with the reason: sensitive files (appsettings*.json, secrets, credentials, keys, .env, database files) and build output; a refusal is final, so do not read the file another way. The file is read from disk on every call.\n" +
+        "RETURNS: the requested lines, numbered with their real line numbers (valid for file_edit_lines until the file changes).")]
     public Task<string> Read(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,

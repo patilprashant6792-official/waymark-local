@@ -23,12 +23,12 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
 
     [McpServerTool(Name = "pkg_search", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Finds a package when you do not know its exact id. Each hit: id, latest version, download count when the registry gives one, and a one-line description; " +
-        "the reply ends with the pkg_find call to make next. Reads the public registry and changes nothing.\n" +
-        "How each ecosystem searches: NuGet (default) searches nuget.org by keyword. npm (ecosystem='npm') searches the npm registry by keyword. " +
-        "PyPI (ecosystem='pypi') has no search, so the query is tried as project names: the words joined with '-', then each word alone; only projects that exist come back, and none means no project has that name.\n" +
-        "WHEN TO USE: only to discover or confirm a package id. Skip it when the id is already in the project's package list or lock file and go straight to pkg_find; " +
-        "for the namespaces or modules of a known package use pkg_outline.")]
+        "Finds a package in its public registry when you do not know its exact id: NuGet and npm by keyword, PyPI by project name.\n" +
+        "USE: only to discover or confirm an id. Skip it when the id is in the project's package list or lock file and go straight to pkg_find; for the namespaces or modules of a known package use pkg_outline.\n" +
+        "PARAMS: query: keywords for NuGet and npm; for PyPI the project name as in 'pip install name'; ecosystem: nuget unless the package is PyPI or npm; take: raise it when the first hits miss; " +
+        "includePrerelease: NuGet only, when you need a preview package; guide: true on your first packages call adds the packages guide.\n" +
+        "BEHAVIOR: PyPI has no search, so the query is tried as project names: the words joined with '-', then each word alone; only projects that exist come back, and none means no project has that name. NuGet and npm hits come in the registry's own relevance order.\n" +
+        "RETURNS: per hit the id, latest version, download count when the registry gives one and a one-line description, then the pkg_find call to make next.")]
     public Task<string> Search(
         [Description("NuGet and npm: keywords or a name ('polly retry', 'react query'). PyPI: the project name as in 'pip install name' ('requests'); words are joined with '-' ('scikit learn' tries scikit-learn).")]
         string query,
@@ -43,11 +43,13 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
 
     [McpServerTool(Name = "pkg_outline", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Shows the map of a package (namespaces for NuGet, modules for PyPI and npm, each with a count), never a listing of types. " +
-        "Use it for a completely unfamiliar package, or with refresh=true after a version bump. Otherwise go straight to pkg_find. " +
-        "The first call for a package version downloads and indexes it, which can take a few seconds; later calls are instant. " +
-        "Pin the version (and for NuGet the targetFramework) of the project so the API matches what the project runs against. " +
-        "PyPI packages are read from their wheel and npm packages from their declaration files, without installing, importing or running anything.")]
+        "Shows the map of one package: its namespaces (NuGet) or modules (PyPI, npm), each with a count, never a listing of types.\n" +
+        "USE: for a completely unfamiliar package, or with refresh after a version bump; otherwise go straight to pkg_find. Not for finding a package id (→ pkg_search).\n" +
+        "PARAMS: version, or workspace (+ project) for PyPI and npm so the lock file decides, and targetFramework for NuGet: pin what the project runs against, so the map matches its API; namespace: only the part that starts with it; " +
+        "refresh: rebuild the index from the package, after a bump or a broken index; additionalPackageIds: only after an error that names a missing assembly; ecosystem: nuget unless the package is PyPI or npm; guide: true on your first packages call adds the packages guide.\n" +
+        "BEHAVIOR: the first call for a package version downloads and indexes it, which can take a few seconds; later calls are instant. PyPI packages are read from their wheel and npm packages from their declaration files, without installing, importing or running anything. " +
+        "A package that cannot be resolved is an error that names it and points to pkg_search.\n" +
+        "RETURNS: the package's namespaces or modules with their counts.")]
     public Task<string> Outline(
         [Description("Package id (NuGet, e.g. 'Polly'), project name (PyPI, e.g. 'requests') or package name (npm, e.g. 'zod' or '@tanstack/react-query')")]
         string packageId,
@@ -78,14 +80,13 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
 
     [McpServerTool(Name = "pkg_find", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Finds types, classes, functions and methods inside one package, by name or by describing what you need ('chat completion', 'retry policy'). " +
-        "Each hit is a symbol id with a one-line card (a type: kind, full name, member counts and summary; a method: parameter types and return type), ranked by relevance and how prominent the symbol is in the package; the reply gives the total and the next call. " +
-        "An empty query lists the package's most prominent symbols. Nothing matched gives hints instead of an error. " +
-        "The first call for a package version downloads and indexes it (a few seconds); later calls are instant. Reads only.\n" +
-        "Narrow with kind, namespace (exact; the module for PyPI and npm) or declaringType (all methods of one type; for PyPI and npm a module name lists its functions).\n" +
-        "Pin the version the project uses: pass version, or for PyPI and npm pass workspace so the lock file decides.\n" +
-        "WHEN TO USE: the usual first call for a known package. Before it, pkg_search only when the package id is unknown, and pkg_outline only when the package is completely unfamiliar. " +
-        "Next: pkg_expand with up to 5 of the ids for exact signatures. For code in the workspace itself use code_search.")]
+        "Finds types, classes, functions and methods inside one package by name or by describing what you need ('chat completion', 'retry policy'), ranked by relevance and by how prominent each symbol is in the package.\n" +
+        "USE: the usual first call for a known package. Before it, pkg_search only when the id is unknown and pkg_outline only for a completely unfamiliar package; next, pkg_expand with up to 5 of the ids for exact signatures. Not for code in the workspace (→ code_search).\n" +
+        "PARAMS: query: a name, camel-case or snake_case words, or a description; empty lists the most prominent symbols; kind, namespace (exact; for PyPI and npm the module) and declaringType (all methods of one type, or for PyPI and npm all functions of a module) narrow it; " +
+        "limit: raise it when the total shows more you need; version, or workspace (+ project) for PyPI and npm so the lock file decides, and targetFramework for NuGet: pin what the project uses; " +
+        "additionalPackageIds: only after an error that names a missing assembly; ecosystem: nuget unless the package is PyPI or npm; guide: true on your first packages call adds the packages guide.\n" +
+        "BEHAVIOR: the first call for a package version downloads and indexes it (a few seconds); later calls are instant. Nothing matched gives hints, not an error; a package that cannot be resolved is an error that names it and points to pkg_search.\n" +
+        "RETURNS: symbol ids, each with a one-line card (a type: kind, full name, member counts and summary; a method: parameter and return types), then the total and the next call.")]
     public Task<string> Find(
         [Description("Package id (NuGet, e.g. 'Polly'), project name (PyPI, e.g. 'requests') or package name (npm, e.g. 'zod' or '@tanstack/react-query')")]
         string packageId,
@@ -125,12 +126,14 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
 
     [McpServerTool(Name = "pkg_expand", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Shows the exact API of up to 5 symbols of a package: constructor and overload signatures, methods, properties, enum values, documentation (XML comments, docstrings or JSDoc) and the ids of related types. " +
-        "The signatures are read from the package itself (NuGet: the compiled assembly; PyPI: the wheel, plus its stub package when it has no types; npm: the declaration files or the @types package), " +
-        "so they are the source of truth for what exists: write calls from them, not from memory. Reads only.\n" +
-        "An id that is not in the package is reported as not found while the others are still shown; more than 5 is an error. The first call for a package version downloads and indexes it.\n" +
-        "WHEN TO USE: after pkg_find gave you ids, before you write code that calls them; pass a related id back to follow a parameter or return type. " +
-        "To locate symbols use pkg_find, for the namespace map pkg_outline, to find a package id pkg_search.")]
+        "Shows the exact API of up to 5 symbols of a package: constructors and overload signatures, methods, properties, enum values, documentation (XML comments, docstrings or JSDoc) and the ids of related types. " +
+        "It is read from the package itself (the compiled assembly, the wheel or its stub package, the declaration files or their @types package), so it is the source of truth for what exists: write calls from it, not from memory.\n" +
+        "USE: after pkg_find gave you ids, before you write code that calls them. Not for locating symbols (→ pkg_find), the namespace map (→ pkg_outline) or a package id (→ pkg_search).\n" +
+        "PARAMS: identifiers: ids from pkg_find, or from a 'rel' section to follow a parameter or return type; sections: ask for one section of a large type, such as 'methods'; " +
+        "version, or workspace (+ project) for PyPI and npm so the lock file decides, and targetFramework for NuGet: pin what the project runs against, or the signatures may not match its code; ecosystem: nuget unless the package is PyPI or npm; guide: true on your first packages call adds the packages guide.\n" +
+        "BEHAVIOR: the first call for a package version downloads and indexes it (a few seconds); later calls are instant. An id that is not in the package is reported as not found while the others are still shown; more than 5 ids is an error. " +
+        "A package that cannot be resolved is an error that names it and points to pkg_search.\n" +
+        "RETURNS: one block per symbol with the sections asked for (by default a type gets sig, methods, props, doc and rel; a method sig, doc and rel; an enum data and doc).")]
     public Task<string> Expand(
         [Description("Package id (NuGet), project name (PyPI) or package name (npm)")]
         string packageId,

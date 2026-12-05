@@ -12,15 +12,13 @@ public sealed class CodeSkeletonTools(ISkeletonService skeleton, ILogger<CodeSke
 {
     [McpServerTool(Name = "code_skeleton", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Retrieves the structure of a workspace, or of one folder in it: ASCII folder tree with file sizes and line counts, solution files, " +
-        "and a NuGet summary per project (package versions, SDK, target framework). " +
-        "WILDCARD: pass workspace='*' to list all registered workspaces. " +
-        "OVERVIEW (no depth): folders open level by level until a size budget is used; every folder left closed is marked ▸ with a one-line " +
-        "summary (folders, files, size, large files, main extensions, project file), so even a very large workspace fits. " +
-        "Open a ▸ folder by calling again with its path; pass depth to show an exact number of levels (a large depth shows the whole tree). " +
-        "A folder with many entries is paged with page; folders with many files are collapsed, list them with code_folder_files. " +
-        "To see what changed since a point in time use code_changes_since. " +
-        "Use this BEFORE any change to understand the existing structure.")]
+        "Shows the folder tree of a workspace, or of one folder in it, with file sizes and line counts, solution files and, per project, its pinned packages, SDK and target framework. Unlike code_folder_files it covers many levels in one answer.\n" +
+        "USE: first, before any change, to learn the layout. Not for every file of one crowded folder (→ code_folder_files) or what changed lately (→ code_changes_since).\n" +
+        "PARAMS: workspace: '*' lists every registered workspace instead of a tree; path: a folder to open, such as one marked ▸ in an earlier answer; " +
+        "depth: leave it out for the overview, or set an exact number of levels (a large depth shows the whole tree); page: the next entries of a folder too wide for one answer; guide: true on your first code call adds the code guide.\n" +
+        "BEHAVIOR: the overview opens folders level by level until a size budget is used and closes the rest as ▸ with a one-line summary (folders, files, size, large files, main extensions, project file), so even a very large workspace fits. " +
+        "Folders with many files are collapsed. Files the tools may not open (build output, .git, secrets, keys, the workspace's access rules) are neither listed nor counted.\n" +
+        "RETURNS: the tree with a legend (✓ small file, ⚠️ large file, ▸ closed folder) and the call that opens the largest closed folders.")]
     public Task<string> Skeleton(
         [Description("Workspace name as shown in Waymark. Use '*' to list all workspaces.")]
         string workspace,
@@ -35,12 +33,12 @@ public sealed class CodeSkeletonTools(ISkeletonService skeleton, ILogger<CodeSke
 
     [McpServerTool(Name = "code_folder_files", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Lists the files directly inside one folder of a workspace (not its subfolders), sorted by name and paged, each with its path, size and line count. " +
-        "Each file is marked small (read it with code_read) or large (use code_outline + code_method). Optionally only names that contain some text. " +
-        "Files tools may not open (build output, .git, secrets, keys, the workspace's access rules) are not listed. A folder that does not exist is an error. Reads only.\n" +
-        "WHEN TO USE: code_skeleton showed a folder as collapsed or too big to list, or you need every file of one folder, e.g. all '*Transaction*' files in Entities/Exchange. " +
-        "For the folder tree use code_skeleton; to find a type or member anywhere use code_search; for text inside files use code_grep.\n" +
-        "RETURNS: 'Showing N of M file(s) - page p/q', the files, and the call for the next page.")]
+        "Lists the files directly inside one folder of a workspace (not its subfolders), sorted by name and paged, each with path, size, line count and a mark: small (read it with code_read) or large (use code_outline + code_method).\n" +
+        "USE: code_skeleton showed the folder collapsed or too big, or you need every file of one folder, such as all '*Transaction*' files in Entities/Exchange. " +
+        "Not for the folder tree (→ code_skeleton), a type or member anywhere (→ code_search) or text inside files (→ code_grep).\n" +
+        "PARAMS: folderPath: '.' for the workspace root; searchPattern: part of a file name, matched anywhere in the name and in any letter case, never a glob; page/pageSize: walk a folder with more files than one page; guide: true on your first code call adds the code guide.\n" +
+        "BEHAVIOR: files the tools may not open (build output, .git, secrets, keys, the workspace's access rules) are not listed. A folder that does not exist is an error.\n" +
+        "RETURNS: 'Showing N of M file(s) - page p/q', the files, and the exact call for the next page.")]
     public Task<string> FolderFiles(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
@@ -57,10 +55,11 @@ public sealed class CodeSkeletonTools(ISkeletonService skeleton, ILogger<CodeSke
 
     [McpServerTool(Name = "code_changes_since", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Lists every file in a workspace, in all folders, whose last-modified time on disk is after a point in time, in path order, each with its modified time (UTC), size and line count. " +
-        "Files tools may not open (build output, .git, secrets, the workspace's access rules) are left out. At most 500 files are listed; the reply says when the list was cut, so use a later time to narrow it. Reads only.\n" +
-        "WHEN TO USE: resuming work after a break, or checking what you, the owner or a tool changed since a moment. " +
-        "It reads file times, not git: for uncommitted changes against the last commit use cmd_git status or diff; for the folder layout use code_skeleton.")]
+        "Lists every file in a workspace, in all folders, whose last-modified time on disk is after a point in time, in path order, with its modified time (UTC), size and line count. Unlike cmd_git it reads file times, not commits.\n" +
+        "USE: resuming work after a break, or checking what you, the owner or a tool changed since a moment. Not for changes against the last commit (→ cmd_git status or diff) or the folder layout (→ code_skeleton).\n" +
+        "PARAMS: sinceTimestamp: add the owner's offset for a local time, because a time without one is read as UTC; a later time narrows a list that was cut; guide: true on your first code call adds the code guide.\n" +
+        "BEHAVIOR: at most 500 files are listed. Files the tools may not open (build output, .git, secrets, the workspace's access rules) are left out.\n" +
+        "RETURNS: the files with time, size and line count, and a note when the list was cut at the limit.")]
     public Task<string> ChangesSince(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,

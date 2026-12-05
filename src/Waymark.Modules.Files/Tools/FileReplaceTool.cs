@@ -20,20 +20,16 @@ public sealed class FileReplaceTool(IReplaceService replacer, ToolPipelineOption
     [McpServerTool(Name = "file_replace", ReadOnly = false, Destructive = true, Idempotent = false)]
     [ToolGate(ToolGate.Confirm)]
     [Description(
-        "Find and replace text across the files of one workspace, in two calls.\n" +
-        "1. PREVIEW (no planId): reads and matches, writes nothing. Shows every match with its line, the count, and a planId (a preview without a planId shows only counts per file).\n" +
-        "2. APPLY: the SAME arguments plus planId and confirmCount (the count after exclusions). Writes exactly the previewed matches in every file, or nothing.\n" +
-        "Only the matched characters change: encoding, byte order mark and every line ending stay as they were.\n\n" +
-        "mode 'literal' (default): find is plain text on one line; caseSensitive (default true), wholeWord (default false).\n" +
-        "mode 'csharp': find and with are C# identifiers; every identifier token with that name in .cs files is renamed by syntax (strings and comments never). " +
-        "Same-named members of other types change too: check the preview and drop wrong lines with excludeJson.\n\n" +
-        "Scope: pathGlob ('**/*.cs', 'src/Orders/**', '**' for everything) or pathsJson (exact files, e.g. from code_grep), exactly one of them. " +
-        "The access rules apply; vendored, minified, binary and files over 1 MB are left out and counted.\n" +
-        "A plan lasts 10 minutes and is used once. A wrong confirmCount or different arguments are refused and the plan stays usable; " +
-        "a planned file that changed after the preview is refused too, and that plan is used up: preview again. " +
-        "A preview whose scan was partial (too many files, too slow, over the limits) gives no planId: narrow the scope.\n" +
-        "WHEN TO USE: the same text or identifier changes in many places or files. For edits at known lines of one file use file_edit_lines; to create or rewrite whole files use file_write.\n" +
-        "RETURNS: preview - matches per file with marked lines and the planId; apply - replacements per file.")]
+        "Finds and replaces text, or renames a C# identifier, across the files of one workspace, in two calls: a preview that writes nothing, then an apply that writes exactly the previewed matches in every file, or nothing.\n" +
+        "USE: the same text or identifier changes in many places or files. Not for edits at known lines of one file (→ file_edit_lines) or whole files (→ file_write).\n" +
+        "STEPS: 1. preview without planId: every match with its line, the count and a planId. 2. apply: the same arguments plus planId and confirmCount, the count after exclusions.\n" +
+        "PARAMS: mode: 'literal' matches find as plain text on one line (caseSensitive and wholeWord apply only here); 'csharp' renames every identifier token named find in .cs files by syntax, never in strings or comments, " +
+        "so same-named members of other types change too: drop wrong lines with excludeJson; pathGlob or pathsJson, exactly one: a glob such as '**/*.cs', or the exact files code_grep found; " +
+        "with: an empty string deletes the matches; guide: true on your first files call adds the files guide.\n" +
+        "BEHAVIOR: only the matched characters change; encoding, byte order mark and line endings stay. The access rules apply; vendored, minified, binary and files over 1 MB are left out and counted. " +
+        "A plan lasts 10 minutes and is used once. A wrong confirmCount or changed arguments are refused and the plan stays usable; a planned file that changed after the preview (another editor, git, an agent) is refused and uses the plan up: preview again. " +
+        "A partial scan (too many files, too slow, over the limits) shows only counts per file and no planId: narrow the scope.\n" +
+        "RETURNS: the preview's marked lines per file and its planId, or the apply's replacements per file and the paths to restore with cmd_git if it must be undone.")]
     public async Task<string> Replace(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,

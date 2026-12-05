@@ -11,17 +11,16 @@ public sealed class CodeSearchTools(ICodeSearchService search, ICodeCallersServi
 {
     [McpServerTool(Name = "code_search", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Global code search across workspace(s): finds types (classes, interfaces, records, structs, enums, delegates, type aliases), members (methods, constructors, properties, fields, events, functions, variables) and attributes (decorators) in C#, Python, TypeScript and JavaScript files. " +
-        "Two ways to ask. (1) By name: 'UserService', 'PSS' (camel-case initials find ProjectSkeletonService), 'Skeleton' (word start), 'search global' (several words in one name). An exact name always comes first. " +
-        "(2) By description: 'refresh token rotation', 'retry failed upload'. Besides names, the search reads the split words of names, doc comments, file paths and the words used inside member bodies (identifiers, comments, string words), so code is found even when its name says none of the query. Stemming applies (creating finds Create). " +
-        "Results are ranked best first (words covered, kind of symbol, how often a method is called, tests last); each hit of a multi-word query lists the words it matched. " +
-        "Query syntax: plain words all help and more matches rank higher; \"two words\" in quotes must be adjacent; +word must match; -word must not match. " +
-        "Pass terms with synonyms or other spellings you expect in the code (terms=['jwt','bearer']) to widen the search; they count half as much as query words. " +
-        "Narrow with memberType, pathGlob ('src/Billing/**'), matchIn (Names = symbol names only, Docs, Code = body words) and includeTests=false. " +
-        "Workspace '*' searches ALL enabled workspaces. Interface also finds the base-list entries of types ('IUserService' finds its implementers); Attribute finds attribute use ('HttpPost'). " +
-        "Examples: code_search('MyApi', 'Redis') | code_search('MyApi', 'refresh token rotate', terms=['jwt']) | code_search('*', 'Authorize', memberType='Attribute') | code_search('MyApi', 'retry -test', pathGlob='src/**'). " +
-        "Not for literal text that is not a name, such as config keys, routes, log messages or SQL: use code_grep. Next steps: read a hit with code_outline + code_method; who calls a member: code_callers; who implements a type: code_types. " +
-        "Results come from the syntax index (no symbol resolution). Body words are stored as single words in order of first use, never as lines of code, with secrets redacted first (values after names such as password, secret, token or apiKey are masked as well, but a secret written in another way can remain: keep credentials out of source). The match count shows '+' when the full-text index found more candidates than it ranks.")]
+        "Finds types, members and attributes (decorators) in C#, Python, TypeScript and JavaScript by name or by what the code does, ranked best first. Unlike code_grep it searches symbols, not raw text.\n" +
+        "USE: to locate code whose file you do not know. Not for config keys, routes, log messages or SQL (→ code_grep). Next: read a hit with code_outline + code_method; its callers with code_callers; its implementers with code_types.\n" +
+        "PARAMS: query: a name ('UserService'), camel-case initials ('PSS' finds ProjectSkeletonService), a word start ('Skeleton'), several words of one name ('search global'), or 2 to 5 words describing the code ('refresh token rotation'); " +
+        "\"quoted\" words must be adjacent, +word must match, -word must not; terms: synonyms or other spellings the code may use, each worth half a query word; " +
+        "memberType: one kind; Interface also finds the types that list it as a base, Attribute finds where an attribute is used; matchIn: Names ignores bodies and docs, Code searches body words only; " +
+        "pathGlob and includeTests: narrow by place; caseSensitive: applies to names only; page/pageSize: continue; workspace: '*' searches every enabled workspace; guide: true on your first code call adds the code guide.\n" +
+        "BEHAVIOR: reads a syntax index, not compiled symbols. Besides names it matches doc comments, file paths and the words inside member bodies (identifiers, comments, strings), with stemming, so code is found even when its name says none of the query. " +
+        "An exact name always ranks first, then words covered, kind of symbol and how often a method is called; tests come last. " +
+        "Body words are stored as single words with secrets masked first, never as lines of code; a secret written in an unusual way can remain, so keep credentials out of source.\n" +
+        "RETURNS: hits with kind, name, file and line and, for a multi-word query, the words each matched; a count ending in '+' means more candidates than were ranked: narrow the query.")]
     public Task<string> Search(
         [Description("What to find: a type or member name, camel-case initials, or a description in a few words ('Redis', 'UserService', 'refresh token rotation'). Syntax: \"phrase\", +required, -excluded. At most 200 characters and 16 words (terms included); a query of only filler words (how, does, the) is rejected. Quoted phrases need adjacent words in a name, signature or doc; with matchIn=Code they mean 'all these words'.")]
         string query,
@@ -48,13 +47,15 @@ public sealed class CodeSearchTools(ICodeSearchService search, ICodeCallersServi
 
     [McpServerTool(Name = "code_callers", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Shows WHO calls a method and WHERE exactly, and what the method itself calls. " +
-        "CRITICAL for impact analysis. Returns caller locations (file, line, calling type and member, receiver) and the calls made inside the method. " +
-        "Use this BEFORE: changing a method signature (prevents breaking callers), modifying behavior, deleting a method, or renaming a method (find all references). " +
-        "Example: before changing GetUser(), verify which services depend on its parameter order. " +
-        "Callers are found by method NAME in the syntax index, then sorted by the declared type of their receiver: calls on an unrelated type are left out and counted (includeUnrelated=true lists them), and '?' marks a call whose receiver type is unknown. All overloads share one result. " +
-        "In TypeScript and JavaScript a local function (a handler or useCallback inside a React component) works too, and the calls inside it are reported under its own name, not its component's. " +
-        "For implementations and overrides of an interface or virtual member use code_types; to find the method's file first use code_search.")]
+        "Lists the call sites of one method or function (file, line, calling type and member, receiver) and the calls the method itself makes.\n" +
+        "USE: before changing a method's signature or behavior, renaming it or deleting it, to see what breaks. Not for implementations or overrides (→ code_types); when you do not know the method's file, code_search first.\n" +
+        "PARAMS: relativeFilePath + methodName: where the method is declared, not a call site; a Python class name or '__init__' finds the calls that create the class; " +
+        "className: needed when two types, or two components, in the file declare that name; includeUnrelated: true lists calls whose receiver has an unrelated declared type, false only counts them; " +
+        "includeTests: true when tests must change too; page/pageSize: continue a long list; guide: true on your first code call adds the code guide.\n" +
+        "BEHAVIOR: callers are matched by name in the syntax index, then sorted by their receiver's declared type; '?' marks a receiver whose type is unknown, common in Python and JavaScript. All overloads share one result. " +
+        "A TypeScript or JavaScript local function (a handler or useCallback in a React component) works too, and calls inside it are reported under its own name. " +
+        "With no symbol resolution, zero callers is not proof of none (reflection, generated or dynamic code): a clean build is.\n" +
+        "RETURNS: the callers page by page with the total, how many test and unrelated calls were left out, and the calls made inside the method.")]
     public Task<string> Callers(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
@@ -77,12 +78,13 @@ public sealed class CodeSearchTools(ICodeSearchService search, ICodeCallersServi
 
     [McpServerTool(Name = "code_types", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Shows a type's whole inheritance tree in one call: every type that implements or derives from it (directly or through others) and every base type and interface it builds on, each with kind, file and line. " +
-        "With memberName it also marks which of those types declare that member, which finds the implementations and overrides of a method.\n" +
-        "WHEN TO USE: before changing an interface, base class or virtual member (every implementer and subclass is affected), or to answer 'who implements IFoo' or 'what does this class inherit'. " +
-        "For call sites use code_callers; when you do not know the exact type name use code_search first.\n" +
-        "HOW IT MATCHES: from the base lists in the syntax index, by simple name and exact letter case (no symbol resolution). Several types with the same name are merged and named in a note; " +
-        "a base type from a library is shown as not in the index; a name that is not in the index is an error. Very deep or wide trees stop at a limit and say so. Reads only.")]
+        "Shows a type's whole inheritance tree in one call: every type that implements or derives from it, directly or through others, and every base type and interface it builds on, each with kind, file and line.\n" +
+        "USE: before changing an interface, base class or virtual member (every implementer and subclass is affected), or to answer 'who implements IFoo' or 'what does this class inherit'. " +
+        "Not for call sites (→ code_callers); when you do not know the exact name, code_search first.\n" +
+        "PARAMS: typeName: the simple name in its exact letter case; direction: 'derived' when only implementers matter, 'bases' when only what it builds on matters; " +
+        "memberName: marks each listed type that declares that member, which finds the implementations and overrides of a method; includeTests: false to leave out test doubles; guide: true on your first code call adds the code guide.\n" +
+        "BEHAVIOR: built from the base lists in the syntax index, with no symbol resolution. Types that share the name are merged and named in a note; a base type from a library shows as not in the index; very deep or wide trees stop at a limit and say so.\n" +
+        "RETURNS: the tree with kind, file and line per type, plus notes; a name that is not in the index is an error.")]
     public Task<string> Types(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,

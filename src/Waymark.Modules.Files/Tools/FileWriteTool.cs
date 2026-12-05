@@ -21,29 +21,18 @@ public sealed class FileWriteTool(IFileEditor editor, ToolPipelineOptions pipeli
     [McpServerTool(Name = "file_write", ReadOnly = false, Destructive = true, Idempotent = true)]
     [ToolGate(ToolGate.Confirm)]
     [Description(
-        "Create or overwrite one or more files. Each entry has its own mode:\n" +
-        "  - create: fails if the file already exists (safe default for new files)\n" +
-        "  - overwrite: fails if the file does NOT exist (explicit replacement)\n" +
-        "  - upsert: create or overwrite unconditionally\n" +
-        "Parent folders are created automatically. An existing file keeps its encoding and line endings; new files are UTF-8.\n" +
-        "BATCH: pass several entries to scaffold a feature in one call.\n" +
-        "COPY, DO NOT RETYPE: an entry may carry \"from\" instead of content. The server copies a whole file or a line range of a file (any enabled workspace), so you write none of it.\n" +
-        "  \"from\": { \"workspace\": \"Legacy\" (default: this workspace), \"file\": \"Services/A.cs\" (required),\n" +
-        "            \"startLine\": 40, \"endLine\": 80 (leave both out for the whole file),\n" +
-        "            \"expectFirstLine\" / \"expectLastLine\": (trimmed; the copy is refused if the lines moved),\n" +
-        "            \"replace\": [{\"find\": \"Invoice\", \"with\": \"Order\", \"count\": 12}] (literal text, the match count must equal count),\n" +
-        "            \"csharp\": {\"namespaces\": {\"Old.Ns\": \"New.Ns\"}, \"identifiers\": {\"OldName\": \"NewName\"}} (C# files only, by syntax; strings and comments are never touched; use replace for other languages),\n" +
-        "            \"indent\": -4 (shift every line) }\n" +
-        "A copied new file keeps the encoding and line endings of its source. Use it to duplicate, migrate or split files; use mode create so nothing is overwritten by accident.\n" +
-        "Copied text that holds a secret is refused. Run the build after a copy: the build is the proof.\n" +
-        "BULK (migrations): an entry {\"fromFolder\": {\"workspace\": \"Legacy\", \"folder\": \"src/Billing\", \"toFolder\": \"src/Orders\", \"glob\": \"**/*.cs\" (below folder, optional),\n" +
-        "            \"pathRename\": [{\"find\": \"Invoice\", \"with\": \"Order\"}] (literal, on the path below folder), \"replace\" / \"csharp\" / \"indent\": as above, applied to every file,\n" +
-        "            \"mode\": \"create\" (default), \"confirmCount\": 37}} copies every file of a folder tree (at most 500 per call). Blocked folders, links and refused files are left out.\n" +
-        "  Always run it with dryRun=true first: it lists every file and the count; then repeat without dryRun and pass that count as confirmCount (a changed tree is refused).\n" +
-        "  A file that fails (binary, a secret, an existing target) fails alone; the rest are copied. Keep the result as the migration record.\n" +
-        "dryRun=true runs every check and copy and reports what would happen without writing.\n" +
-        "WHEN TO USE: new files, full rewrites, copies and folder migrations. For targeted edits use file_edit_lines; for the same change across many files file_replace; to move or rename file_move.\n" +
-        "RETURNS: per-file success or error, line count, size in bytes, last-modified time and, for copies, where the text came from.")]
+        "Creates, overwrites or copies one or more files of a workspace in one call, including whole folder trees for migrations. Parent folders are created as needed.\n" +
+        "USE: new files, full rewrites, copies and folder migrations. Not for edits at known lines (→ file_edit_lines), the same change across many files (→ file_replace) or a move or rename (→ file_move).\n" +
+        "PARAMS: filesJson: one entry per file (several scaffold a feature in one call), each with a mode: create fails if the file exists (use it for new files and copies, so nothing is overwritten by accident), " +
+        "overwrite fails if it does not exist, upsert does either; dryRun: true runs every check and copy and reports without writing; guide: true on your first files call adds the files guide.\n" +
+        "COPY, DO NOT RETYPE: an entry may carry \"from\" instead of content, and the server copies a whole file or a line range from any enabled workspace, to duplicate, migrate or split files. Keys of from:\n" +
+        "  file (required), workspace (default this one), startLine + endLine (both out = the whole file); expectFirstLine, expectLastLine: compared trimmed, the copy is refused if the lines moved\n" +
+        "  replace: [{find, with, count}] literal, the match count must equal count; csharp: {namespaces: {old: new}, identifiers: {old: new}}, C# only, by syntax, strings and comments untouched; indent: shift every line\n" +
+        "BULK: an entry {fromFolder: {folder, toFolder, workspace, glob (below folder), pathRename: [{find, with}] (literal, on the path below folder), replace / csharp / indent as above, mode (default create), confirmCount}} copies a folder tree, at most 500 files per call. " +
+        "Run it with dryRun first: it lists every file and the count; then repeat without dryRun with that count as confirmCount (a tree that changed meanwhile is refused).\n" +
+        "BEHAVIOR: each entry succeeds or fails on its own, so a retry needs only the failed ones. An existing file keeps its encoding and line endings; a new file is UTF-8, a copied one keeps its source's. " +
+        "Copied text that holds a secret is refused; in a bulk copy, blocked folders, links and refused files (binary, a secret, an existing target) are left out and the rest are copied. Build after a copy: the build is the proof.\n" +
+        "RETURNS: per file success or error, line count, size in bytes, last-modified time and, for copies, where the text came from; keep a bulk result as the migration record.")]
     public async Task<string> WriteFiles(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,

@@ -15,8 +15,10 @@ public sealed class CommandRunTools(CommandService service)
     [McpServerTool(Name = "cmd_project", ReadOnly = false, Destructive = false, Idempotent = false)]
     [ToolGate(ToolGate.Confirm)]
     [Description(
-        "Run a project command in a workspace as a typed action (no shell): .NET (build, test, packages, EF Core, run), Python (actions that start with py_) or Node (actions that start with node_). The owner watches it live in the Waymark Console. Some actions run at once, others wait for the owner's approval - the result says which.\n" +
-        "Pick the project with options: .NET uses 'target' (a .sln, .slnx or project file); Python and Node use 'project' (a folder, or its pyproject.toml, requirements or package.json; default the workspace folder) and the command runs in that folder.\n" +
+        "Runs a project command in a workspace as a typed action, without a shell: .NET (build, test, packages, EF Core, run), Python (py_ actions) or Node (node_ actions). Each action has its own gate: some run at once, others wait for the owner's approval, and the result says which. The owner watches every run live in the Waymark Console.\n" +
+        "PARAMS: action + optionsJson: the action decides the keys listed below; .NET picks the project with 'target' (a .sln, .slnx or project file; when omitted, the only .sln or .slnx in the workspace root), " +
+        "Python and Node with 'project' (a folder, or its pyproject.toml, requirements or package.json; default the workspace folder), where the command then runs; " +
+        "purpose: what the owner reads before approving; waitSeconds: how long this call waits before returning a run id; guide: true on your first commands call adds the commands guide.\n" +
         ".NET ACTIONS and their optionsJson keys (* = required, all paths relative to the workspace, unknown keys are refused):\n" +
         "  build, rebuild, clean, restore: target, configuration, framework, noRestore, verbosity (quiet|minimal|normal|detailed), timeoutMinutes\n" +
         "  test: target, configuration, framework, filter, noBuild, noRestore\n" +
@@ -60,8 +62,8 @@ public sealed class CommandRunTools(CommandService service)
         "TERMINAL OPTIONS (run, watch, py_run, node_run): terminal (a name such as web or api; default the project folder's name), readyPattern (text it prints when it is up), " +
         "readyPort (a port it listens on when it is up), readyTimeoutSeconds (5-600, default 120), replace (true: stop what runs in that terminal first), timeoutMinutes (most it may run; default no limit). " +
         "These keep running in a named terminal and the call returns as soon as the program is up (or crashed, or waits for the owner), never when it ends. Follow them with cmd_terminal.\n" +
-        "When 'target' is omitted the only .sln/.slnx file in the workspace root is used. For git use cmd_git; for ports and locked build files cmd_proc; for anything without a typed action cmd_shell.\n" +
-        "RETURNS: result, compiler or linter findings (workspace-relative paths), test summary and the last output lines. If it takes longer than waitSeconds you get a run id for cmd_wait / cmd_output.")]
+        "USE: building, testing, packages, migrations and running apps. Not for git (→ cmd_git), ports and locked build files (→ cmd_proc) or anything without a typed action (→ cmd_shell).\n" +
+        "RETURNS: result, compiler or linter findings with workspace-relative paths, test summary and the last output lines; a run id for cmd_wait and cmd_output when it waits for approval or takes longer than waitSeconds.")]
     public Task<string> Project(
         [Description(WorkspaceHelp)] string workspace,
         [Description("One of: build, rebuild, clean, restore, test, format_check, format, info, list, new, sln, reference, package_add, package_remove, tool_restore, ef_list, ef_migrations_add, ef_migrations_remove, ef_database_update, run, watch, py_info, py_list, py_venv, py_install, py_test, py_lint, py_format, py_typecheck, py_run, py_package_add, py_package_remove, node_info, node_list, node_install, node_typecheck, node_build, node_test, node_lint, node_script, node_run, node_package_add, node_package_remove")]
@@ -111,16 +113,17 @@ public sealed class CommandRunTools(CommandService service)
     [McpServerTool(Name = "cmd_proc", ReadOnly = false, Destructive = true, Idempotent = false)]
     [ToolGate(ToolGate.Confirm)]
     [Description(
-        "Port, process and build-output helpers for a workspace, done by Waymark itself (no shell). Two actions change things: stop_port kills a program and clean_outputs deletes folders.\n" +
+        "Lists listening ports, stops the program on a port, shuts down .NET build servers, or deletes bin and obj folders in a workspace, done by Waymark itself without a shell. Unlike cmd_stop it reaches programs Waymark did not start.\n" +
+        "USE: a port is already in use, a build fails because files are locked, or stale build output must go. Not for runs Waymark started (→ cmd_stop), building or running (→ cmd_project) or anything else (→ cmd_shell).\n" +
         "ACTIONS and optionsJson keys (* = required):\n" +
-        "  ports: port (1-65535, show only that port)   - reads only: a PORT, PID, PROGRAM, ADDRESS table of listening TCP ports\n" +
-        "  stop_port: port*   - kills the program listening on that port with its child processes. Only a dotnet, Python or Node program, or one that runs from the workspace; " +
-        "never Waymark or a system process, and any other program is refused with its path. A port that belongs to a terminal is refused: stop the terminal instead. Nothing listening is not an error\n" +
-        "  build_server: timeoutMinutes (1-10, default 2)   - dotnet build-server shutdown: frees files that compiler servers keep locked after a build\n" +
-        "  clean_outputs: path (folder, default the workspace), dryRun (true: only list)   - deletes the bin and obj folders next to each .csproj, .fsproj or .vbproj; node_modules, .git, .vs and .idea are skipped\n" +
-        "WHEN TO USE: a port is already in use, a build fails because files are locked, or stale build output must go. " +
-        "Not for runs Waymark started (cmd_stop), building or running (cmd_project) or anything else (cmd_shell). Like every cmd_* call it may wait for the owner's approval.\n" +
-        "RETURNS: status, exit code and what was done (the ports table, each program ended or refused, each folder deleted or listed); a slow run returns a run id for cmd_wait.")]
+        "  ports: port (1-65535, show only that port)   - a PORT, PID, PROGRAM, ADDRESS table of listening TCP ports; changes nothing\n" +
+        "  stop_port: port*   - kills the program listening on that port and its child processes. It must be a dotnet, Python or Node program, or one that runs from the workspace; " +
+        "Waymark itself, system processes and any other program are refused with their path. A port that belongs to a terminal is refused: stop the terminal instead. Nothing listening is not an error\n" +
+        "  build_server: timeoutMinutes (1-10, default 2)   - runs dotnet build-server shutdown, which frees files that compiler servers keep locked after a build\n" +
+        "  clean_outputs: path (a folder; default the workspace), dryRun (true: list only)   - deletes the bin and obj folders next to each .csproj, .fsproj or .vbproj, skipping node_modules, .git, .vs and .idea\n" +
+        "PARAMS: purpose: what the owner reads before approving; waitSeconds: how long this call waits before returning a run id; guide: true on your first commands call adds the commands guide.\n" +
+        "BEHAVIOR: a kill and a deletion cannot be undone, so run clean_outputs with dryRun first. Like every cmd_* call it may wait for the owner's approval.\n" +
+        "RETURNS: status, exit code and what was done (the ports table, each program ended or refused, each folder deleted or listed); a run id for cmd_wait when it is slow.")]
     public Task<string> Proc(
         [Description(WorkspaceHelp)] string workspace,
         [Description("One of: ports, stop_port, build_server, clean_outputs")] string action,
@@ -134,16 +137,17 @@ public sealed class CommandRunTools(CommandService service)
     [McpServerTool(Name = "cmd_shell", ReadOnly = false, Destructive = true, Idempotent = false)]
     [ToolGate(ToolGate.Confirm)]
     [Description(
-        "Run a script in the computer's shell (PowerShell or cmd on Windows, zsh or bash on macOS - chosen automatically unless you name one). This is the owner's real computer, and this can do anything the owner's user account can do, " +
-        "so EVERY call waits for the owner to read the script and approve it in the Waymark admin UI; it can never run by itself. The owner may edit the script before approving.\n" +
-        "USE IT for any question about the computer itself, not only projects: displays and monitors, hardware, OS version and settings, installed apps, running processes, network, disks, files outside a workspace. Leave workspace out for these system scripts. " +
-        "Do not tell the user you cannot reach their computer; run a read-only script instead.\n" +
-        "For project work prefer the typed tools (cmd_project, cmd_git, cmd_proc) when one fits: they are checked and can run without waiting.\n" +
-        "Write the script for the shell that will run it; a short script that does one thing is approved faster.\n" +
-        "KEEPS RUNNING: give 'terminal' (a name such as tunnel or worker) and the script runs in that terminal until it is stopped, with no time limit (timeoutSeconds is then the most it may run). " +
-        "The call returns when it is up: when it prints readyPattern, listens on readyPort, or, given neither, goes quiet after its first output. Follow it with cmd_terminal (read, send, restart, stop). " +
-        "Without 'terminal' the script runs to its end and nothing can be typed to it.\n" +
-        "RETURNS: result and the end of the output; waits up to waitSeconds (the owner needs time to approve - use cmd_wait).")]
+        "Runs a script in the computer's own shell (PowerShell or cmd on Windows, zsh or bash on macOS; picked automatically unless you name one) with the owner's user rights. " +
+        "Unlike the typed cmd_* tools it can do anything that account can do, so every call waits for the owner to read the script, possibly edit it, and approve it in the Waymark admin UI.\n" +
+        "USE: any question about the computer itself (displays, hardware, OS version and settings, installed apps, processes, network, disks, files outside a workspace): leave workspace out and keep the script read-only; never tell the user you cannot reach their computer. " +
+        "For project work prefer cmd_project, cmd_git or cmd_proc: they are checked and can run without waiting.\n" +
+        "PARAMS: script: written for the shell that runs it; a short script that does one thing is approved faster; purpose: what the owner reads on the approval card; " +
+        "workspace: start in that workspace, with cwd relative to it; without it the script is a system script that starts in the home folder; shell: name one only when the script needs it; " +
+        "terminal: keep the script running in a named terminal until it is stopped (a tunnel, a worker); timeoutSeconds is then its longest lifetime, and the call returns once it prints readyPattern, listens on readyPort or, given neither, goes quiet after its first output; " +
+        "waitSeconds: how long this call waits, approval time included; guide: true on your first commands call adds the commands guide.\n" +
+        "BEHAVIOR: the script runs exactly as approved (the owner's edit wins) with the owner's permissions, so a mistake can change or delete the owner's files. A denied script is final: do not send it again unchanged; ask the user why. " +
+        "An undecided request is denied after about 10 minutes. Without terminal the script runs to its end and nothing can be typed into it; with terminal, follow it with cmd_terminal (read, send, restart, stop).\n" +
+        "RETURNS: status, exit code and the end of the output; a run id for cmd_wait while approval or the run takes longer than waitSeconds.")]
     public Task<string> Shell(
         [Description("The script text.")] string script,
         [Description(PurposeHelp)] string purpose,

@@ -21,34 +21,21 @@ public sealed class FileEditLinesTool(IFileEditor editor, ToolPipelineOptions pi
     [McpServerTool(Name = "file_edit_lines", ReadOnly = false, Destructive = true, Idempotent = false)]
     [ToolGate(ToolGate.Confirm)]
     [Description(
-        "Apply one or more edits to a single file in one atomic operation.\n" +
-        "All patches are validated and then applied bottom-up - supply the ORIGINAL line numbers from your last read.\n\n" +
-        "actions:\n" +
-        "  - patch: replace startLine..endLine with content (both inclusive, 1-based)\n" +
-        "  - insert: insert content after startLine; use startLine=0 to prepend\n" +
-        "  - delete: remove startLine..endLine; content is ignored\n" +
-        "  - append: add content at the end of the file; line numbers are ignored\n" +
-        "Content is lines separated by line breaks; one final line break does not add an empty line.\n\n" +
-        "COPY, DO NOT RETYPE: patch, insert and append may carry \"from\" instead of content. The server copies the lines (same file, another file, another workspace); you write none of them.\n" +
-        "  \"from\": { \"file\": \"Services/A.cs\" (default: this file), \"workspace\": \"Other\" (default: this workspace),\n" +
-        "            \"startLine\": 40, \"endLine\": 80 (leave both out for the whole file),\n" +
-        "            \"expectFirstLine\": \"public void Foo()\", \"expectLastLine\": \"}\" (compared trimmed; the copy is refused if the lines moved),\n" +
-        "            \"remove\": true (cut: the lines are deleted from their file too; both expect lines required),\n" +
-        "            \"replace\": [{\"find\": \"Invoice\", \"with\": \"Order\", \"count\": 12}] (literal text, the match count must equal count),\n" +
-        "            \"csharp\": {\"namespaces\": {\"Old.Ns\": \"New.Ns\"}, \"identifiers\": {\"OldName\": \"NewName\"}} (C# files only, by syntax; strings and comments are never touched; use replace for other languages),\n" +
-        "            \"indent\": -4 (shift every line; negative removes leading spaces or tabs) }\n" +
-        "Use from whenever you move or duplicate more than about 10 lines that stay mostly the same. Take the line numbers from code_outline or code_method.\n" +
-        "Copied text that holds a secret is refused. Line numbers in from refer to the source as it is now.\n\n" +
-        "dryRun=true runs every check and copy and reports what would happen without writing.\n\n" +
-        "MANDATORY BATCHING RULE - violations cause wrong-place edits:\n" +
-        "  When making several changes to the same file, send ALL patches in a SINGLE file_edit_lines call.\n" +
-        "  Waymark applies them bottom-up, so line numbers stay correct across all patches. A second call uses\n" +
-        "  line numbers that changed with the first one and lands at the WRONG LINE.\n" +
-        "  Correct: one call with patches [{lines 10-12}, {lines 45-50}, {lines 80-85}]\n" +
-        "  Wrong: three separate file_edit_lines calls for the same file.\n\n" +
-        "OVERLAP RULE: ranges must not overlap - this is checked before anything is written.\n" +
-        "The file keeps its encoding and line endings. A cut from another file changes both files or neither.\n" +
-        "RETURNS: final line count, size in bytes, last-modified time, lines affected and, for copies, where the text came from.")]
+        "Applies one or more line edits to a single file in one atomic operation: every patch is checked first, then all are applied, or none.\n" +
+        "USE: changes at known lines of one file. Not for whole files or new ones (→ file_write) or the same change across many files (→ file_replace).\n" +
+        "ACTIONS (per patch; lines 1-based, inclusive):\n" +
+        "  patch: replace startLine..endLine with content; insert: content after startLine (0 prepends); delete: remove startLine..endLine; append: content at the end, lines ignored\n" +
+        "PARAMS: patchesJson: every change to this file in one call, with the original line numbers from your last read. They are applied bottom-up, so they stay correct; " +
+        "a second call would use numbers the first one shifted and land on the wrong lines. Ranges must not overlap. Content is lines separated by line breaks; one final line break adds no empty line. " +
+        "dryRun: true runs every check and copy and reports without writing; guide: true on your first files call adds the files guide.\n" +
+        "COPY, DO NOT RETYPE: patch, insert and append may carry \"from\" instead of content, and the server copies the lines (this file, another file or another workspace). Use it for more than about 10 lines that stay mostly the same; take line numbers from code_outline or code_method. Keys of from:\n" +
+        "  file (default this file), workspace (default this one), startLine + endLine (the source as it is now; both out = the whole file)\n" +
+        "  expectFirstLine, expectLastLine: compared trimmed; the copy is refused if the lines moved\n" +
+        "  remove: true cuts the lines from their file too (needs both expect lines); a cut changes both files or neither\n" +
+        "  replace: [{find, with, count}] literal, the match count must equal count; csharp: {namespaces: {old: new}, identifiers: {old: new}}, C# only, by syntax, strings and comments untouched\n" +
+        "  indent: shift every line (negative removes leading spaces or tabs)\n" +
+        "BEHAVIOR: the file keeps its encoding and line endings. Copied text that holds a secret is refused.\n" +
+        "RETURNS: final line count, size in bytes, last-modified time, lines affected and, for copies, where the text came from; a 🧭 line when the edit broke a step of a saved flow.")]
     public async Task<string> EditLines(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
