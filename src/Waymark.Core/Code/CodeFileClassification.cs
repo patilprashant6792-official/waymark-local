@@ -3,8 +3,17 @@
 /// <summary>The values stored in <see cref="CodeFileIndex.Classification"/>. One value per file; the first matching rule in this order wins.</summary>
 public static class CodeFileClassification
 {
-    /// <summary>A UI component file: a .tsx or .jsx file that declares exported PascalCase functions or classes.</summary>
+    /// <summary>A UI component file: a .tsx or .jsx file that declares exported PascalCase functions or classes, a .vue or .svelte single-file component, or a .razor component without @page.</summary>
     public const string Component = "component";
+
+    /// <summary>A routable page: a .razor component or a .cshtml Razor Page with an @page directive.</summary>
+    public const string Page = "page";
+
+    /// <summary>An MVC view: a .cshtml file without @page.</summary>
+    public const string View = "view";
+
+    /// <summary>A Jupyter notebook.</summary>
+    public const string Notebook = "notebook";
     /// <summary>Declares MCP tools (a type or member carries an McpServerTool attribute).</summary>
     public const string Tools = "tools";
 

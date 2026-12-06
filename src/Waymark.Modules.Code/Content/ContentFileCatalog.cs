@@ -8,9 +8,12 @@ namespace Waymark.Modules.Code.Content;
 /// <summary>
 /// The files code_grep would read, offered to other modules through <see cref="ITextFileCatalog"/> (file_replace uses it).
 /// A glob walks the workspace with <see cref="ContentFileWalker"/>; named paths go through the path guard and the same eligibility rules one by one.
+/// Jupyter notebooks are left out: a literal replacement in their JSON could break it, and their cells are edited with file_edit_lines.
 /// </summary>
 internal sealed class ContentFileCatalog(IPathGuard guard, IAccessRuleCache ruleCache, FileAccessPolicy policy, ContentOptions options) : ITextFileCatalog
 {
+    private const string NotebookReason = "is a Jupyter notebook; edit its cells with file_edit_lines";
+
     public bool IsAvailable => true;
 
     public int MaxFileBytes => options.MaxFileBytes;
@@ -21,7 +24,11 @@ internal sealed class ContentFileCatalog(IPathGuard guard, IAccessRuleCache rule
         EnsureFolder(workspace);
         var rules = await ruleCache.GetAsync(workspace.Id, ct).ConfigureAwait(false);
         var walk = await Task.Run(() => ContentFileWalker.Enumerate(workspace.Path, policy, rules, options, glob, ct), ct).ConfigureAwait(false);
-        var files = walk.Files.Select(file => new CatalogFile(file.RelativePath, file.AbsolutePath, file.Size)).ToList();
+        // A glob leaves notebooks out without blocking the plan (Refused is for named paths only); a named notebook is refused with the reason.
+        var files = walk.Files
+            .Where(file => !Waymark.Core.Code.EmbeddedFormats.IsNotebook(file.RelativePath))
+            .Select(file => new CatalogFile(file.RelativePath, file.AbsolutePath, file.Size))
+            .ToList();
         return new CatalogListing(files, walk.Coverage.TooLarge, walk.Coverage.VendoredOrMinified, walk.Coverage.Unreadable, walk.Truncated, []);
     }
 
@@ -78,6 +85,10 @@ internal sealed class ContentFileCatalog(IPathGuard guard, IAccessRuleCache rule
             return "is a folder, not a file";
         }
 
+        if (Waymark.Core.Code.EmbeddedFormats.IsNotebook(path.RelativePath))
+        {
+            return NotebookReason;
+        }
         var info = new FileInfo(path.AbsolutePath);
         if (!info.Exists)
         {

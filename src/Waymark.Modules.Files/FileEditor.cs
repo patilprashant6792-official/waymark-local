@@ -1,6 +1,8 @@
 ﻿using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Waymark.Core.Code;
+using Waymark.Core.Code.Notebooks;
 using Waymark.Core.Events;
 using Waymark.Core.Security;
 using Waymark.Core.Workspaces;
@@ -94,12 +96,20 @@ internal sealed class FileEditor(
                 return FileWriteResult.Failure(label, "The file does not exist. Use file_write to create it.");
             }
 
-            if (info.Length > options.MaxWriteBytes)
+            // A notebook's size is mostly outputs that an edit leaves as they are, so it is held to the notebook limit.
+            var notebook = EmbeddedFormats.IsNotebook(target.RelativePath);
+            var sizeLimit = notebook ? Math.Max(options.MaxWriteBytes, NotebookView.MaxBytes) : options.MaxWriteBytes;
+            if (info.Length > sizeLimit)
             {
-                return FileWriteResult.Failure(label, $"The file is larger than the limit of {options.MaxWriteBytes} bytes.");
+                return FileWriteResult.Failure(label, $"The file is larger than the limit of {sizeLimit} bytes.");
             }
 
             var original = await File.ReadAllBytesAsync(target.AbsolutePath, ct).ConfigureAwait(false);
+            if (notebook)
+            {
+                return await EditNotebookAsync(workspace, target, label, original, patches, dryRun, sizeLimit, ct).ConfigureAwait(false);
+            }
+
             var format = TextFileFormat.Detect(original);
             var text = format.DecodeStrict(original);
             var document = LineDocument.Parse(text);
@@ -180,6 +190,79 @@ internal sealed class FileEditor(
         }
     }
 
+    /// <summary>
+    /// file_edit_lines on a notebook. The lines are those of its view (the decoded cells, as every reader shows them); each edit must stay inside one
+    /// cell, and only the cells' source arrays are rewritten, so outputs, metadata and the JSON layout keep their bytes and the result is a notebook.
+    /// </summary>
+    private async Task<FileWriteResult> EditNotebookAsync(
+        Workspace workspace, GuardedPath target, string label, byte[] original, IReadOnlyList<PatchOperation> patches, bool dryRun, int sizeLimit, CancellationToken ct)
+    {
+        var view = NotebookView.TryParse(original);
+        if (view is null)
+        {
+            return FileWriteResult.Failure(label, "The file is not a Jupyter notebook Waymark can read (JSON with a cells list); it will not be edited by line.");
+        }
+
+        if (!view.IsAligned)
+        {
+            return FileWriteResult.Failure(label, $"This notebook cannot be edited by line: {view.Problem}. Saving it once in Jupyter or VS Code writes one source line per line.");
+        }
+
+        if (patches.Any(patch => patch.Action == PatchAction.Append))
+        {
+            return FileWriteResult.Failure(label, "append adds lines after the end of the notebook's JSON. In a notebook, insert after a line of the last cell (or after its '# %%' line) instead.");
+        }
+
+        var format = TextFileFormat.Detect(original);
+        var session = new CopySession();
+        CopySourceReader.Seed(session, workspace, target, original, format, view.Text, isNotebookView: true);
+        var plan = await copyResolver.ResolveAsync(session, workspace, target, patches, ct).ConfigureAwait(false);
+
+        // The line patcher checks ranges and overlaps on the view and gives the line count after the edit; the notebook editor writes the JSON.
+        var preview = new List<string>(view.Lines);
+        var affected = LinePatcher.Apply(preview, plan.Patches);
+        byte[] bytes;
+        try
+        {
+            bytes = view.ApplyEdits(original, plan.Patches.Select(ToNotebookEdit).ToList());
+        }
+        catch (NotebookEditException ex)
+        {
+            return FileWriteResult.Failure(label, ex.Message);
+        }
+
+        if (bytes.Length > sizeLimit)
+        {
+            return FileWriteResult.Failure(label, $"The edited notebook would be larger than the limit of {sizeLimit} bytes.");
+        }
+
+        var note = plan.Notes.Count == 0 ? null : string.Join("; ", plan.Notes);
+        if (dryRun)
+        {
+            return new FileWriteResult(target.RelativePath, true, null, preview.Count, bytes.Length, null, affected, note);
+        }
+
+        await CommitEditAsync(workspace, target, original, bytes, plan, ct).ConfigureAwait(false);
+        logger.LogInformation("file_edit_lines {Workspace}/{Path} (notebook, {Patches} patches, {Lines} lines)", workspace.Name, target.RelativePath, patches.Count, preview.Count);
+        return new FileWriteResult(
+            target.RelativePath,
+            true,
+            null,
+            preview.Count,
+            bytes.Length,
+            new DateTimeOffset(File.GetLastWriteTimeUtc(target.AbsolutePath), TimeSpan.Zero),
+            affected,
+            note);
+    }
+
+    private static NotebookEdit ToNotebookEdit(PatchOperation patch) => patch.Action switch
+    {
+        PatchAction.Patch => new NotebookEdit(NotebookEditKind.Replace, patch.StartLine, patch.EndLine, LineDocument.SplitContent(patch.Content!)),
+        PatchAction.Insert => new NotebookEdit(NotebookEditKind.Insert, patch.StartLine, patch.StartLine, LineDocument.SplitContent(patch.Content!)),
+        PatchAction.Delete => new NotebookEdit(NotebookEditKind.Delete, patch.StartLine, patch.EndLine, []),
+        _ => throw new PatchValidationException("In a notebook, use patch, insert or delete."),
+    };
+
     private async Task<FileWriteResult> WriteOneAsync(Workspace workspace, WriteFileEntry entry, CopySession session, bool dryRun, CancellationToken ct)
     {
         var label = entry.RelativeFilePath ?? string.Empty;
@@ -223,6 +306,11 @@ internal sealed class FileEditor(
                 content = piece.Text;
                 sourceFormat = piece.Source.Format;
                 note = piece.Summary;
+            }
+
+            if (EmbeddedFormats.IsNotebook(target.RelativePath) && NotebookView.TryParse(Encoding.UTF8.GetBytes(content!)) is null)
+            {
+                return FileWriteResult.Failure(label, "A notebook is written as its JSON (nbformat), and this content is not a notebook. To change its cells, edit the notebook with file_edit_lines: its lines are the cells' lines.");
             }
 
             if (Encoding.UTF8.GetByteCount(content!) > options.MaxWriteBytes)

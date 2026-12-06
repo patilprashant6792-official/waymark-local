@@ -68,10 +68,17 @@ internal sealed class TypeScriptExtractor(string moduleName, int lineCount, Code
     /// <summary>Identifies a syntax node by its type and span; node objects are not reused between reads, so they cannot be compared by reference.</summary>
     private readonly record struct NodeKey(string Type, int StartRow, int StartColumn, int EndRow, int EndColumn);
 
+    /// <summary>
+    /// Set for the script of a Vue or Svelte single-file component (the name is the component's, from its file name). Every top-level name is then
+    /// public, because the component's template uses them without an export, and a default-exported options object (<c>export default { methods: {...} }</c>
+    /// or <c>export default defineComponent({...})</c>) is a namespace named after the component, with the entries of methods, computed and watch as members.
+    /// </summary>
+    internal string? SfcComponentName { get; init; }
+
     public TypeScriptExtraction Extract(Node root)
     {
         ArgumentNullException.ThrowIfNull(root);
-        _topLevelPublic = !root.NamedChildren.Any(n => n.Type is "export_statement" or "import_statement");
+        _topLevelPublic = SfcComponentName is not null || !root.NamedChildren.Any(n => n.Type is "export_statement" or "import_statement");
 
         // export { A, B as C };  names a local declaration as exported without the export keyword on it.
         // export default A;  export default memo(A);  does the same for the default export.
@@ -220,6 +227,11 @@ internal sealed class TypeScriptExtractor(string moduleName, int lineCount, Code
 
         if (declaration is null)
         {
+            if (source is null && isDefault && TryAddSfcOptions(node, context))
+            {
+                return;
+            }
+
             // export { a } from "x";  export * from "x";  export default someValue;
             if (source is not null)
             {
@@ -548,6 +560,39 @@ internal sealed class TypeScriptExtractor(string moduleName, int lineCount, Code
             entry.Type == "method_definition"
             || (entry.Type == "pair" && entry.GetChildForField("value") is { } value && UnwrapFunction(value, out _, out _) is not null));
 
+    /// <summary>
+    /// The options API of a Vue component: <c>export default { ... }</c>, or a call that wraps the object (<c>defineComponent({ ... })</c>,
+    /// <c>Vue.extend({ ... })</c>). Only for a single-file component's script (<see cref="SfcComponentName"/>); false leaves the statement to the caller.
+    /// </summary>
+    private bool TryAddSfcOptions(Node statement, Context context)
+    {
+        if (SfcComponentName is null || context.Scope is not null)
+        {
+            return false;
+        }
+
+        var value = statement.GetChildForField("value")
+            ?? statement.NamedChildren.FirstOrDefault(c => c.Type is not ("comment" or "decorator" or "export_clause"));
+        while (value is not null && value.Type == "parenthesized_expression" && value.NamedChildren.Count == 1)
+        {
+            value = value.NamedChildren[0];
+        }
+
+        if (value is not null && value.Type == "call_expression")
+        {
+            value = value.GetChildForField("arguments")?.NamedChildren.FirstOrDefault(argument => argument.Type != "comment");
+        }
+
+        if (value is null || value.Type != "object" || !CanAddType())
+        {
+            return false;
+        }
+
+        var scope = BeginType(CodeTypeKind.Namespace, SfcComponentName, statement, context, [], "public default", statement);
+        WalkObjectEntries(value, scope);
+        return true;
+    }
+
     /// <summary>The entries of an object recorded as a namespace: functions and methods become methods, other named values properties.</summary>
     private void WalkObjectEntries(Node objectNode, TypeScope scope)
     {
@@ -589,6 +634,13 @@ internal sealed class TypeScriptExtractor(string moduleName, int lineCount, Code
             {
                 // A shorthand ({ load }), a spread (...base) or a computed key: no member, but its calls still count.
                 AddCalls(entry, scope.Name, null);
+                continue;
+            }
+
+            // A Vue options object keeps its handlers one level down: methods: { save() {} }, computed: { total() {} }, watch: { query(value) {} }.
+            if (SfcComponentName is not null && name is ("methods" or "computed" or "watch") && value.Type == "object")
+            {
+                WalkObjectEntries(value, scope);
                 continue;
             }
 

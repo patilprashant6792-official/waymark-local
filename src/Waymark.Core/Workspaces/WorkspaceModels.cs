@@ -3,10 +3,10 @@
 /// <summary>What the folder scan found. File names are relative to the workspace folder.</summary>
 /// <param name="PythonProjects">One marker file per Python project folder: pyproject.toml, else setup.py, else Pipfile, else a requirements file.</param>
 /// <param name="PythonTool">The tool that manages the first Python project: uv, poetry, pdm, pipenv, pylock or pip.</param>
-/// <param name="PythonSourceFiles">How many .py and .pyi files the scan saw; a folder of plain scripts has these and no project file.</param>
+/// <param name="PythonSourceFiles">How many .py, .pyi and .ipynb files the scan saw; a folder of plain scripts has these and no project file.</param>
 /// <param name="NodeProjects">The package.json of every Node project folder.</param>
 /// <param name="PackageManager">The package manager of the first Node project: npm, pnpm, yarn or bun.</param>
-/// <param name="NodeSourceFiles">How many JavaScript and TypeScript files the scan saw.</param>
+/// <param name="NodeSourceFiles">How many JavaScript and TypeScript files (Vue and Svelte components included) the scan saw.</param>
 public sealed record WorkspaceMetadata(
     IReadOnlyList<string> SolutionFiles,
     IReadOnlyList<string> ProjectFiles,

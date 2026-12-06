@@ -189,7 +189,9 @@ internal sealed class TextSearchService(
             return FileScan.Skipped(ScanOutcome.Unreadable);
         }
 
-        return ContentEligibility.LooksMinified(file.Size, loaded.LineCount, options)
+        // A notebook is searched in its view: its size on disk counts outputs that are not searched, so the view's length decides.
+        var size = loaded.IsNotebookView ? loaded.Text.Length : file.Size;
+        return ContentEligibility.LooksMinified(size, loaded.LineCount, options)
             ? FileScan.Skipped(ScanOutcome.Minified)
             : FindMatches(loaded, query, comparison);
     }

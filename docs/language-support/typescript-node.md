@@ -1,6 +1,6 @@
 # Language support: TypeScript / JavaScript (Node)
 
-Branch: `feature/node-typescript`. Status: implemented and tested on a TypeScript sample (outline, callers, search, skeleton pins, `node_*` commands, npm package lookup). Still open: reading `node_modules` instead of downloading, pnpm and yarn installs, Vue and Svelte parsing, the xUnit test project. Decisions D1 and D2 were taken as recommended (`pkg_*`, `cmd_project`); D4: npm installs first.
+Branch: `feature/node-typescript`. Status: implemented and tested on a TypeScript sample (outline, callers, search, skeleton pins, `node_*` commands, npm package lookup). Still open: reading `node_modules` instead of downloading, pnpm and yarn installs, the xUnit test project. Vue and Svelte components are indexed since `feature/embedded-formats-indexing` ([embedded-formats.md](embedded-formats.md)). Decisions D1 and D2 were taken as recommended (`pkg_*`, `cmd_project`); D4: npm installs first.
 Sibling plans: [python.md](python.md). This file also defines the shared groundwork (language registry, migration 013, `pkg_*` / `cmd_project`) that every language plan builds on.
 
 ## Goal
@@ -13,7 +13,7 @@ One Waymark session works on a .NET backend and a JS/TS frontend at the same tim
 |---|---|---|---|
 | D1 | Package tools | A: rename `nuget_*` to `pkg_*` + `ecosystem`/`project` params (module `packages`). B: keep `nuget_*` names, add the params. | A, but as its own phase (it touches guides, tool switches, UI routes) |
 | D2 | Command tool | A: rename `cmd_dotnet` to `cmd_project`, toolchain from the target manifest. B: keep `cmd_dotnet`, add a `node` family behind it. | A |
-| D3 | Languages in v1 | TS/TSX/JS/JSX (+ .mts/.cts/.mjs/.cjs). Vue/Svelte later (no grammar bundled in TreeSitter.DotNet). | as stated |
+| D3 | Languages in v1 | TS/TSX/JS/JSX (+ .mts/.cts/.mjs/.cjs). Vue/Svelte later (no grammar bundled in TreeSitter.DotNet). | as stated; Vue/Svelte later done without a grammar of their own, see embedded-formats.md |
 | D4 | Package managers in v1 | npm (package-lock.json) first; pnpm second; yarn last. | as stated |
 | D5 | Tests | `tests/Waymark.Tests` is empty. Create an xUnit project for the new parsers and readers? | yes |
 

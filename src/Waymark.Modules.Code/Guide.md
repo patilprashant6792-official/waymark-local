@@ -1,6 +1,6 @@
 # Waymark code tools
 
-Find before you read, and read only what the task needs: a full read of a large file costs context that the targeted calls avoid. Workspace names are exact; `code_skeleton('*')` lists them. The code tools understand C# (`.cs`), Python (`.py`, `.pyi`) and TypeScript and JavaScript (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`); other files go through `code_read` and `code_grep`.
+Find before you read, and read only what the task needs: a full read of a large file costs context that the targeted calls avoid. Workspace names are exact; `code_skeleton('*')` lists them. The code tools understand C# (`.cs`), Python (`.py`, `.pyi`) and TypeScript and JavaScript (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`), also inside `.razor .cshtml .vue .svelte .ipynb` (the outline says how); other files go through `code_read` and `code_grep`.
 
 ## Which call
 
@@ -129,9 +129,10 @@ Numbers from `code_method`, `code_read` and `code_outline` are real file lines a
 - A top-level name is public when it is exported, including `export { a }`, `export default a` and `export default memo(a)` (in a file with no import or export, such as a script or a `.d.ts`, everything is public); class members are public unless marked `private`, `protected` or `#name`. Non-public names show with `includePrivateMembers: true`; the locals of a function that is shown are always shown.
 - `.d.ts` files are classified *declarations*; `.tsx` / `.jsx` files that export PascalCase functions are *component* files; `*.test.*`, `*.spec.*` and `__tests__` are tests; `vite.config.ts` and friends are configuration.
 - `code_callers` sees `foo()`, `obj.foo()` and `new Foo()`. A receiver type is known only for `this` and guessed for a capitalised name, so expect `?` for everything else. JSX tags (`<Button />`) and handlers passed as props (`onClick={handleSave}`) are not calls: search them with `code_grep`.
-- Minified and bundled files and build output (`dist`, `out`, `.output`, JavaScript in `build`) are left out of the index, and `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.angular`, `coverage`, `node_modules` are blocked folders for every tool. Vue and Svelte single-file components are not parsed (`code_read` and `code_grep` work).
+- Minified and bundled files and build output (`dist`, `out`, `.output`, JavaScript in `build`) are left out of the index, and `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.angular`, `coverage`, `node_modules` are blocked folders for every tool.
 - A JSON field is `userName` in TypeScript, `UserName` in C# and `user_name` in Python: search for each spelling when a name crosses a boundary.
 - `code_skeleton` lists Node projects (every `package.json`) with the version the lock file pins for each dependency, the package manager, TypeScript and Node versions, workspaces and scripts.
+- Components: Razor, Vue and Svelte markup is one member (`BuildRenderTree`, `ExecuteAsync` in .cshtml, `template`) whose calls are its handlers and expressions, so `code_callers` and flows see them. A notebook is read as its cells (`# %%` opens one); edit its code lines with `file_edit_lines`.
 ## Overview
 
 - Without `depth`, `code_skeleton` opens folders level by level until a size budget is used, so it fits any workspace. A folder left closed is marked ▸ with a summary in brackets: folders, files, size, large files (⚠️), main extensions, project file. Counts cover only what the tools may open.

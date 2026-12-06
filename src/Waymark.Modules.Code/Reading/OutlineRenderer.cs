@@ -79,6 +79,11 @@ internal static class OutlineRenderer
             output.TryAppendLine("_The file hit the indexing limits; the last members are not listed._");
         }
 
+        if (!string.IsNullOrEmpty(file.Notice))
+        {
+            output.TryAppendLine($"_{file.Notice}_");
+        }
+
         var tree = new LocalTree(file);
         if (tree.LocalCount > 0)
         {

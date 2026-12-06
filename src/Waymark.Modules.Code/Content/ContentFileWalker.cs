@@ -106,7 +106,9 @@ internal static class ContentFileWalker
             return false;
         }
 
-        if (size > options.MaxFileBytes)
+        // A notebook is read as its cells, without the outputs that make up most of its size.
+        var limit = Waymark.Core.Code.EmbeddedFormats.IsNotebook(relative) ? Math.Max(options.MaxFileBytes, Waymark.Core.Code.Notebooks.NotebookView.MaxBytes) : options.MaxFileBytes;
+        if (size > limit)
         {
             coverage.TooLarge++;
             return false;
