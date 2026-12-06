@@ -4,11 +4,12 @@
 
 @if (Compact)
 {
-    <WmIconButton Icon="@Icons.Material.Outlined.ContentCopy" Label="@Label" OnClick="CopyAsync" />
+    @* The icon itself says it worked (a tick that fades), so a successful copy shows no snackbar. *@
+    <WmActionIcon Icon="@Icons.Material.Outlined.ContentCopy" Label="@Label" ResultText="Copied" OnRun="CopyAsync" />
 }
 else
 {
-    <WmButton Small="true" Icon="@Icons.Material.Outlined.ContentCopy" OnClick="CopyAsync">@Label</WmButton>
+    <WmButton Small="true" Icon="@Icons.Material.Outlined.ContentCopy" OnClick="CopyWithSnackbarAsync">@Label</WmButton>
 }
 
 @code {
@@ -18,20 +19,29 @@ else
     [Parameter]
     public string Label { get; set; } = "Copy";
 
-    /// <summary>Only the copy icon, for tight places such as a tile. The label becomes its tooltip and its accessible name.</summary>
+    /// <summary>Only the copy icon, for tight places such as a tile or inside a code box. The label becomes its tooltip and its accessible name.</summary>
     [Parameter]
     public bool Compact { get; set; }
 
-    private async Task CopyAsync()
+    private async Task<bool?> CopyAsync()
     {
         try
         {
             await Js.InvokeVoidAsync("navigator.clipboard.writeText", Text);
-            Snackbar.Add("Copied.", Severity.Success);
+            return true;
         }
         catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException)
         {
             Snackbar.Add("Copying is blocked by the browser. Select the text and copy it by hand.", Severity.Warning);
+            return false;
+        }
+    }
+
+    private async Task CopyWithSnackbarAsync()
+    {
+        if (await CopyAsync() == true)
+        {
+            Snackbar.Add("Copied.", Severity.Success);
         }
     }
 }

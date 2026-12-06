@@ -7,7 +7,7 @@
 
 <PageFrame Title="Setup">
     <LeadContent>
-        <p class="wm-lead">Four steps let Claude reach this computer from the internet. An agent that runs on this computer can skip them: see <a href="setup#setup-local">Agents on this computer</a>.</p>
+        <p class="wm-lead">Three steps let Claude reach this computer from the internet. An agent that runs on this computer can skip them: see <a href="setup#setup-local">Agents on this computer</a>.</p>
     </LeadContent>
     <ChildContent>
         @if (_error is not null)
@@ -24,13 +24,31 @@
             @foreach (var step in steps)
             {
                 <a class="wm-setup-step" href="@($"setup#{step.Anchor}")" aria-current="@(step.Number == current ? "step" : null)">
-                    <span class="wm-mark @(step.Done ? "done" : step.Number == current ? "current" : null)" aria-hidden="true">@step.Number</span>
+                    @* A finished step is a quiet grey tick; it flashes green once at the moment it finishes. *@
+                    <span class="wm-mark @StepCss(step, current)" aria-hidden="true">
+                        @if (step.Done)
+                        {
+                            <MudIcon Icon="@Icons.Material.Outlined.Check" Size="Size.Small" />
+                        }
+                        else
+                        {
+                            @step.Number
+                        }
+                    </span>
                     <span class="wm-setup-step-text">
                         <span class="wm-setup-step-name">@step.Name</span>
                         <span class="wm-muted">@step.Detail</span>
                     </span>
                 </a>
             }
+            @* Not a step but an option further down: it shows its state, not a number, and jumps to its section. *@
+            <a class="wm-setup-step" href="setup#setup-search">
+                <span class="wm-mark @(_searchOn ? "done" : null)" aria-hidden="true"><MudIcon Icon="@Icons.Material.Outlined.ManageSearch" Size="Size.Small" /></span>
+                <span class="wm-setup-step-text">
+                    <span class="wm-setup-step-name">Search by meaning</span>
+                    <span class="wm-muted">@SearchDetail</span>
+                </span>
+            </a>
         </nav>
 
         <section class="wm-panel wm-setup-section" aria-labelledby="setup-remote">
@@ -51,10 +69,13 @@
                                      HelperText="@(_authInfo.IsSet ? $"A token is saved (ends in {_authInfo.Hint}). Leave empty to keep it." : "Stored encrypted and never shown again.")" />
                     </div>
                     <div class="wm-row">
-                        <WmButton Kind="ButtonKind.Primary" OnClick="SaveAsync" Disabled="@(_busy || string.IsNullOrWhiteSpace(_address))">Save and start tunnel</WmButton>
+                        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.PlayArrow" OnClick="SaveAsync" Busy="_busy" Disabled="@(_busy || string.IsNullOrWhiteSpace(_address))">Save and start</WmButton>
                         @if (SavedUrl is not null)
                         {
-                            <span class="wm-muted wm-setup-small">Saved: <span class="wm-mono">@SavedUrl</span></span>
+                            <span class="wm-setup-saved" title="The saved public address">
+                                <span @key="_saveCount" class="wm-tick @(_saveCount > 0 ? "fresh" : null)" aria-hidden="true"><MudIcon Icon="@Icons.Material.Outlined.Check" Size="Size.Small" /></span>
+                                <span class="wm-mono">@SavedUrl</span>
+                            </span>
                         }
                     </div>
                 </div>
@@ -66,20 +87,25 @@
                     <p>Waymark checks the tunnel by itself once it is online. Check again after a change.</p>
                 </div>
                 <div class="wm-setting-body">
-                    <p class="wm-setup-small">@TunnelNow.Message</p>
-                    <div class="wm-row">
-                        <WmButton Small="true" OnClick="CheckAsync" Disabled="@(_busy || SavedUrl is null)">Check again</WmButton>
-                        <WmButton Small="true" Kind="ButtonKind.Ghost" OnClick="StopAsync" Disabled="@(_busy || SavedUrl is null)">Stop tunnel</WmButton>
-                        <WmButton Small="true" Kind="ButtonKind.Danger" OnClick="DisconnectAsync" Disabled="@(_busy || SavedUrl is null)">Disconnect</WmButton>
+                    <div class="wm-setup-tunnel">
+                        <span class="wm-setup-small">@TunnelNow.Message</span>
+                        <span class="wm-setup-acts">
+                            <WmActionIcon Icon="@Icons.Material.Outlined.Refresh" Label="Check again" ResultText="@CheckResultText" OnRun="CheckRunAsync" Disabled="@(_busy || SavedUrl is null)" />
+                            <WmActionIcon Icon="@Icons.Material.Outlined.Stop" Label="Stop the tunnel" ResultText="Tunnel stopped" OnRun="StopRunAsync" Disabled="@(_busy || SavedUrl is null)" />
+                            <WmActionIcon Icon="@Icons.Material.Outlined.LinkOff" Label="Disconnect: stop the tunnel and forget the address" ResultText="Disconnected" Danger="true" OnRun="DisconnectRunAsync" Disabled="@(_busy || SavedUrl is null)" />
+                        </span>
                     </div>
 
                     @if (_check is { } check)
                     {
-                        <ul class="wm-setup-checks" aria-live="polite">
+                        @* A new check draws a new list, so its ticks resolve one after another again: green for a moment, then grey. *@
+                        <ul @key="check" class="wm-setup-checks" aria-live="polite">
                             @foreach (var step in check.Steps)
                             {
-                                <li>
-                                    <WmStatus State="@(step.Passed ? StatusState.Healthy : StatusState.Failed)" Text="@(step.Passed ? "Passed" : "Failed")" />
+                                <li class="@(step.Passed ? null : "failed")">
+                                    <span class="wm-check-mark" role="img" aria-label="@(step.Passed ? "Passed" : "Failed")" title="@(step.Passed ? "Passed" : "Failed")">
+                                        <MudIcon Icon="@(step.Passed ? Icons.Material.Outlined.Check : Icons.Material.Outlined.Close)" Size="Size.Small" />
+                                    </span>
                                     <strong>@step.Name</strong>
                                     <span class="wm-muted">@step.Detail</span>
                                 </li>
@@ -91,10 +117,10 @@
                     {
                         <div class="wm-setup-alert" role="alert">
                             <strong>That did not work, and nothing is broken.</strong>
-                            <p class="wm-muted">Read the failed line above. If ngrok could not start on its own, run this in a terminal on this computer, then choose Check again:</p>
+                            <p class="wm-muted">Read the failed line above. If ngrok could not start on its own, run this in a terminal on this computer, then check again:</p>
                             <div class="wm-snippet">
                                 <code class="wm-code">@TunnelCommand</code>
-                                <WmButton Small="true" OnClick="() => CopyAsync(TunnelCommand)">Copy command</WmButton>
+                                <CopyButton Text="@TunnelCommand" Label="Copy command" Compact="true" />
                             </div>
                         </div>
                     }
@@ -111,7 +137,7 @@
                     {
                         <div class="wm-snippet">
                             <code class="wm-code">@ConnectorUrl</code>
-                            <WmButton Kind="ButtonKind.Primary" Small="true" OnClick="() => CopyAsync(ConnectorUrl!)">Copy connector address</WmButton>
+                            <CopyButton Text="@(ConnectorUrl ?? string.Empty)" Label="Copy the connector address" Compact="true" />
                         </div>
                     }
                     else
@@ -121,27 +147,6 @@
                             <span class="wm-muted wm-setup-small">The address appears once the tunnel is online and step 2 passes.</span>
                         </div>
                     }
-                </div>
-            </div>
-
-            <div class="wm-setting" id="setup-4">
-                <div class="wm-setting-label">
-                    <h3>4. Add a workspace</h3>
-                    <p>Claude sees only the folders you add: a C#, Python or Node project, several projects in one folder, or an empty folder to start a new one.</p>
-                </div>
-                <div class="wm-setting-body">
-                    <div class="wm-row">
-                        @if (_workspaceCount > 0)
-                        {
-                            <WmStatus State="StatusState.Healthy" Text="@($"{_workspaceCount} added")" />
-                            <a class="wm-setup-small" href="workspaces">Manage workspaces</a>
-                        }
-                        else
-                        {
-                            <WmStatus State="StatusState.Off" Text="None yet" />
-                            <a class="wm-setup-small" href="workspaces">Add your first workspace</a>
-                        }
-                    </div>
                 </div>
             </div>
         </section>
@@ -160,7 +165,7 @@
                 <div class="wm-setting-body">
                     <div class="wm-snippet">
                         <code class="wm-code">@LocalMcpUrl</code>
-                        <CopyButton Text="@LocalMcpUrl" Label="Copy address" />
+                        <CopyButton Text="@LocalMcpUrl" Label="Copy the MCP address" Compact="true" />
                     </div>
                 </div>
             </div>
@@ -178,21 +183,21 @@
                             <p class="wm-muted wm-setup-small">An entry for a config file with an mcpServers list. Some agents name the type differently, for example streamable-http; the address stays the same.</p>
                             <div class="wm-snippet">
                                 <pre class="wm-code">@McpConfigJson</pre>
-                                <CopyButton Text="@McpConfigJson" Label="Copy entry" />
+                                <CopyButton Text="@McpConfigJson" Label="Copy the config entry" Compact="true" />
                             </div>
                             break;
                         case "claude-desktop":
                             <p class="wm-muted wm-setup-small">Add this under mcpServers in claude_desktop_config.json. Claude Desktop cannot load an HTTP entry directly, so mcp-remote (needs Node.js) bridges to Waymark. Create an <a href="access-keys">access key</a>, replace YOUR_ACCESS_KEY, then quit and reopen Claude Desktop.</p>
                             <div class="wm-snippet">
                                 <pre class="wm-code">@ClaudeDesktopConfigJson</pre>
-                                <CopyButton Text="@ClaudeDesktopConfigJson" Label="Copy entry" />
+                                <CopyButton Text="@ClaudeDesktopConfigJson" Label="Copy the config entry" Compact="true" />
                             </div>
                             break;
                         default:
                             <p class="wm-muted wm-setup-small">Run this in a terminal.</p>
                             <div class="wm-snippet">
                                 <code class="wm-code">@ClaudeCodeCommand</code>
-                                <CopyButton Text="@ClaudeCodeCommand" Label="Copy command" />
+                                <CopyButton Text="@ClaudeCodeCommand" Label="Copy the command" Compact="true" />
                             </div>
                             break;
                     }
@@ -231,9 +236,9 @@
                     {
                         <p class="wm-muted">When a command or an app connection waits for your approval, Waymark shows a notification on this computer, so you notice it from any app. You still decide here, in the approvals bell; the notification opens it. It says only how many requests wait, never what they are.</p>
                         <div class="wm-row">
-                            <WmButton Small="true" OnClick="SendTestNotificationAsync" Disabled="_busy">Send a test notification</WmButton>
+                            <WmActionIcon Icon="@Icons.Material.Outlined.NotificationsActive" Label="Send a test notification" ResultText="Sent. Nothing appeared? Read the note beside this." OnRun="SendTestNotificationAsync" Disabled="_busy" />
+                            <p class="wm-muted wm-setup-small wm-flush">Nothing appeared? Check that Do not disturb (Focus) is off. On Windows the notification comes from Windows PowerShell; on macOS it comes from Script Editor, and macOS may ask once whether Script Editor may show notifications (System Settings, Notifications).</p>
                         </div>
-                        <p class="wm-muted wm-setup-small">Nothing appeared? Check that Do not disturb (Focus) is off. On Windows the notification comes from Windows PowerShell; on macOS it comes from Script Editor, and macOS may ask once whether Script Editor may show notifications (System Settings, Notifications).</p>
                     }
                     else
                     {

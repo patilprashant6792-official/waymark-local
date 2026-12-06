@@ -61,7 +61,8 @@ public sealed class AnsiBuffer(int maxLines = AnsiBuffer.DefaultMaxLines)
     /// <summary>How many lines scrolled out of the top because of the line limit.</summary>
     public long DroppedLines { get; private set; }
 
-    public bool IsEmpty => _lineCount == 1 && Last.Lines[^1].Cells.Count == 0 && DroppedLines == 0;
+    /// <summary>True when nothing was written yet, or only an empty line. Reading it never starts a block.</summary>
+    public bool IsEmpty => DroppedLines == 0 && (_blocks.Count == 0 || (_lineCount == 1 && _blocks[^1].Lines[^1].Cells.Count == 0));
 
     private TerminalBlock Last => _blocks.Count > 0 ? _blocks[^1] : StartBlock();
 

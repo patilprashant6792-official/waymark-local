@@ -1,0 +1,101 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Commands
+@using Waymark.Host.Ui
+@* A workspace card's running apps in one line: how many, linking to the workspace's Terminals section where each one is listed, and one button
+   that stops them all. The card stays the same height however many run. *@
+
+<div class="wm-ws-apps">
+    <a class="wm-app-chip ok" href="@WorkspaceSections.Terminals.Href(WorkspaceId)" title="@ChipTitle">
+        <MudIcon Icon="@Icons.Material.Outlined.Terminal" Size="Size.Small" />
+        <span>@(Live.Count == 1 ? "1 app running" : $"{Live.Count} apps running")</span>
+        <span class="wm-seq-dot" aria-hidden="true"></span>
+    </a>
+    <WmButton Kind="ButtonKind.Danger" Small="true" Icon="@Icons.Material.Outlined.Stop" Busy="_busy" Disabled="_busy" OnClick="StopAllAsync">@(Live.Count == 1 ? "Stop" : "Stop all")</WmButton>
+</div>
+
+@code {
+    private bool _busy;
+
+    [Parameter, EditorRequired]
+    public long WorkspaceId { get; set; }
+
+    [Parameter, EditorRequired]
+    public string WorkspaceName { get; set; } = string.Empty;
+
+    /// <summary>The workspace's running terminals.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<TerminalInfo> Live { get; set; } = [];
+
+    [Inject]
+    private ITerminals Terminals { get; set; } = default!;
+
+    [Inject]
+    private IDialogService Dialogs { get; set; } = default!;
+
+    [Inject]
+    private ISnackbar Snackbar { get; set; } = default!;
+
+    [Inject]
+    private ILogger<WorkspaceAppsLine> Logger { get; set; } = default!;
+
+    // The names and addresses, so the tooltip says what runs without opening the workspace.
+    private string ChipTitle => string.Join(", ", Live.Select(info => TerminalView.ShortAddress(info.Terminal) is { } address ? $"{info.Terminal.Name} ({address})" : info.Terminal.Name))
+        + ". Open the workspace's terminals.";
+
+    // Stopping every app at once is asked first: one click must not take a whole workspace down. Each is stopped as the Stop button of one does.
+    private async Task StopAllAsync()
+    {
+        if (_busy || Live.Count == 0)
+        {
+            return;
+        }
+
+        var names = string.Join(", ", Live.Select(info => info.Terminal.Name));
+        var ids = Live.Select(info => info.Terminal.Id).ToList();
+        if (ids.Count > 1 && !await ConfirmDialogs.AskAsync(
+                Dialogs,
+                $"Stop all {ids.Count} apps?",
+                $"Stop every app running in {WorkspaceName}? Claude can start them again.",
+                "Stop all",
+                detail: names,
+                destructive: true))
+        {
+            return;
+        }
+
+        _busy = true;
+        var failed = 0;
+        try
+        {
+            foreach (var id in ids)
+            {
+                try
+                {
+                    await Terminals.StopAsync(id, TerminalActors.Owner, Cancel);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    Logger.LogError(ex, "Terminal {TerminalId} could not be stopped", id);
+                }
+            }
+
+            if (failed > 0)
+            {
+                Snackbar.Add($"{failed} of {ids.Count} could not be stopped. Open the workspace's terminals to try each one.", Severity.Error);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

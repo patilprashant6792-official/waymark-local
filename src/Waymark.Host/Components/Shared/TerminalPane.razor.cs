@@ -13,15 +13,12 @@ namespace Waymark.Host.Components.Shared;
 /// </summary>
 public partial class TerminalPane : LiveComponentBase
 {
-    private const string ElementId = "wm-pane-out";
+    // Unique per pane: a terminal can show under the Home line and inside a call's details on the same page.
+    private string ElementId { get; } = "wm-pane-out-" + Guid.NewGuid().ToString("N")[..8];
 
-    private readonly List<CommandOutputChunk> _early = [];
+    private readonly OutputFeed _feed = new();
     private TerminalInfo? _info;
-    private AnsiBuffer _buffer = new();
     private long _shownTerminal;
-    private long? _runId;
-    private long _lastSeq;
-    private long _loadingRun;
     private long _selection;
     private bool _scroll;
     private bool _forceScroll;
@@ -41,6 +38,10 @@ public partial class TerminalPane : LiveComponentBase
     /// <summary>True when the terminal fills the Home page (its view switch) instead of sitting under the line.</summary>
     [Parameter]
     public bool Tall { get; set; }
+
+    /// <summary>True inside a call's details: the output only, without the Stop button.</summary>
+    [Parameter]
+    public bool ReadOnly { get; set; }
 
     private IReadOnlyList<TerminalInfo> TabsShown => _info is { } shown && Tabs.All(tab => tab.Terminal.Id != shown.Terminal.Id)
         ? [.. Tabs, shown]
@@ -154,28 +155,15 @@ public partial class TerminalPane : LiveComponentBase
                 return;
             }
 
-            _loadingRun = info.Terminal.CurrentRunId ?? info.Terminal.LastRunId ?? 0;
-            _early.Clear();
+            _feed.Begin(info.Terminal.CurrentRunId ?? info.Terminal.LastRunId ?? 0);
             var output = await Terminals.GetOutputAsync(id, Cancel);
             if (selection != _selection)
             {
                 return;
             }
 
-            var buffer = new AnsiBuffer();
-            var text = output?.Text ?? string.Empty;
-            buffer.Write(TerminalView.AfterClear(text) ?? text);
-            var seq = output?.Seq ?? 0;
-            foreach (var chunk in _early.Where(c => c.RunId == output?.RunId && c.Seq > seq).OrderBy(c => c.Seq))
-            {
-                buffer.Write(chunk.Text);
-                seq = chunk.Seq;
-            }
-
+            _feed.Show(output?.RunId, output?.Text, output?.Seq ?? 0, followsClears: true);
             _info = info;
-            _runId = output?.RunId;
-            _buffer = buffer;
-            _lastSeq = seq;
             _error = null;
             _scroll = true;
             _forceScroll = true;
@@ -196,29 +184,15 @@ public partial class TerminalPane : LiveComponentBase
         {
             if (selection == _selection)
             {
-                _loadingRun = 0;
-                _early.Clear();
+                _feed.End();
             }
         }
     }
 
     private Task OnChunkAsync(CommandOutputChunk chunk)
     {
-        if (_loadingRun != 0 && chunk.RunId == _loadingRun)
+        if (_feed.Accept(chunk))
         {
-            _early.Add(chunk);
-        }
-        else if (chunk.RunId == _runId && chunk.Seq > _lastSeq)
-        {
-            var text = chunk.Text;
-            if (TerminalView.AfterClear(text) is { } rest)
-            {
-                _buffer = new AnsiBuffer();
-                text = rest;
-            }
-
-            _buffer.Write(text);
-            _lastSeq = chunk.Seq;
             _scroll = true;
         }
 
@@ -235,7 +209,7 @@ public partial class TerminalPane : LiveComponentBase
         if (change.Closed)
         {
             _info = null;
-            _buffer = new AnsiBuffer();
+            _feed.Clear();
             _error = "This terminal was closed.";
             return;
         }
@@ -249,7 +223,7 @@ public partial class TerminalPane : LiveComponentBase
             }
 
             // A new program started in the terminal: read it from its start, with the earlier runs above it.
-            if ((info.Terminal.CurrentRunId ?? info.Terminal.LastRunId) != _runId)
+            if ((info.Terminal.CurrentRunId ?? info.Terminal.LastRunId) != _feed.RunId)
             {
                 await LoadAsync();
                 return;

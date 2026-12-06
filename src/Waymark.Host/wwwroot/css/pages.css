@@ -6,8 +6,10 @@
 .wm-seq {
     --wm-band: color-mix(in srgb, var(--wm-text) 6%, var(--wm-surface));
     --wm-band-edge: color-mix(in srgb, var(--wm-text) 16%, var(--wm-surface));
+    /* the resting colour of a line that went well: a quiet grey of the theme. Green only flashes on a call that just came back. */
+    --wm-seq-rest: color-mix(in srgb, var(--wm-text) 26%, var(--wm-surface));
     /* as tall as the page area, so the line and the terminal view fill the same box and the page itself never scrolls */
-    display: flex; flex-direction: column; gap: 28px; box-sizing: border-box; height: 100%; max-width: 1440px; margin: 0 auto; padding: 20px 48px 24px;
+    display: flex; flex-direction: column; gap: 28px; box-sizing: border-box; height: 100%; margin: 0 auto; padding: 20px 16px 24px;
 }
 .wm-seq-view { flex: 1 1 0; min-height: 0; }
 .wm-seq > * { margin: 0; }
@@ -37,7 +39,7 @@
 .wm-seq-line { display: flex; flex-direction: column; }
 .wm-seq-line > .wm-seq-inner { flex: 1 1 0; min-height: 0; overflow: auto; }
 .wm-seq-line > .wm-seq-pager { flex: none; }
-.wm-seq-inner { --wm-seq-cols: minmax(0, 1.6fr) 124px minmax(0, 1fr); }
+.wm-seq-inner { --wm-seq-cols: minmax(0, 1.6fr) 44px minmax(0, 1fr); }
 .wm-seq-inner > * { min-width: 880px; }
 .wm-seq-grid { display: grid; grid-template-columns: var(--wm-seq-cols); align-items: stretch; min-height: 30px; }
 .wm-seq-lanes-1 .wm-seq-grid { grid-template-columns: var(--wm-seq-cols) 56px; }
@@ -52,6 +54,9 @@
 .wm-seq-cols { position: sticky; top: 0; z-index: 1; min-height: 0; font-size: 13px; background: var(--wm-surface); border-bottom: 1px solid var(--wm-line); }
 .wm-seq-col { gap: 6px; padding: 9px 12px; }
 .wm-seq-col strong { font-weight: 600; }
+/* the Waymark band's head is the logo itself */
+.wm-seq-col.wm-seq-brand { justify-content: center; padding: 6px 0; }
+.wm-seq-brand img { display: block; width: 18px; height: 18px; }
 .wm-seq-lane-head { justify-content: center; }
 .wm-pick.wm-seq-lane-pick { flex: none; flex-direction: column; align-items: center; gap: 3px; min-height: 0; padding: 6px 2px; font-size: 12px; text-align: center; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
 .wm-pick.wm-seq-lane-pick.on { background: transparent; border-bottom-color: var(--wm-text); }
@@ -62,10 +67,11 @@
 .wm-seq-lane-pick.er .wm-seq-dot { background: var(--wm-err); border-radius: 2px; }
 .wm-seq-lane-pick.off .wm-seq-dot { background: transparent; border: 2px solid var(--wm-hint); }
 
-/* one compact line per call: it is a log, so as many as possible fit at once. The colour of the connectors is the phase. */
+/* one compact line per call: it is a log, so as many as possible fit at once. The connectors rest in a quiet grey; colour is kept for what needs
+   the eye: amber waits for you, red failed or was refused, blue is on the machine now, and green flashes once as a call comes back. */
 .wm-seq-list { margin: 0; padding: 0; list-style: none; }
 .wm-seq-row {
-    --wm-verdict: var(--wm-ok); --wm-row-bg: var(--wm-surface);
+    --wm-verdict: var(--wm-seq-rest, var(--wm-band-edge)); --wm-row-bg: var(--wm-surface);
     font-size: 12.5px; line-height: 1.3; background: var(--wm-row-bg); border-top: 1px solid color-mix(in srgb, var(--wm-line) 60%, transparent);
 }
 .wm-seq-row:first-child { border-top: 0; }
@@ -90,26 +96,27 @@
 .wm-disclosure.wm-seq-toggle { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .wm-seq-tool { overflow: hidden; font-family: var(--wm-mono); font-size: 12px; text-overflow: ellipsis; }
 
-/* Claude's connector says where the call is: drawn to the band as it arrives, amber and breathing while it waits for you, green once it passed
+/* Claude's connector says where the call is: drawn to the band as it arrives, amber and breathing while it waits for you, grey once it passed
    (even when the machine then failed it: that shows on the machine side), red when a rule refused it, grey when you denied it. The reason Claude
    gave rides in its middle, cut to fit, whole in its tooltip. */
 .wm-seq-in { position: relative; flex: 1 1 auto; align-self: stretch; display: flex; align-items: center; justify-content: center; min-width: 16px; padding: 0 10px 0 8px; }
 .wm-seq-in::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--wm-in, var(--wm-verdict)); transform-origin: left center; }
-.wm-seq-row.failed { --wm-in: var(--wm-ok); }
+.wm-seq-row.failed { --wm-in: var(--wm-seq-rest, var(--wm-band-edge)); }
 .wm-seq-row.held .wm-seq-in::before { animation: wm-wait 1.6s ease-in-out infinite; }
 .wm-seq-why { position: relative; max-width: 100%; padding: 0 8px; overflow: hidden; color: var(--wm-muted); text-overflow: ellipsis; white-space: nowrap; background: var(--wm-row-bg); }
 .wm-seq-row.held .wm-seq-why { color: var(--wm-text); }
 /* no reason given: what the call asked for, read from its arguments, in italics so it is never taken for Claude's own words */
 .wm-seq-why.asked { font-style: italic; }
 
-/* the Waymark band */
-.wm-seq-gate { white-space: nowrap; font-size: 12px; }
-.wm-seq-verdict { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; }
-.wm-seq-verdict .wm-seq-dot { width: 7px; height: 7px; margin-right: 6px; background: var(--wm-verdict); }
-.wm-seq-row.refused .wm-seq-verdict .wm-seq-dot, .wm-seq-row.failed .wm-seq-verdict .wm-seq-dot { border-radius: 2px; }
-.wm-seq-row.denied .wm-seq-verdict .wm-seq-dot { background: transparent; border: 2px solid var(--wm-hint); }
-.wm-seq-row.held .wm-seq-verdict { font-weight: 600; color: var(--wm-warn); box-shadow: inset 0 0 0 1px var(--wm-warn); animation: wm-hold 1.8s ease-in-out infinite; }
-.wm-seq-row.processing .wm-seq-verdict .wm-seq-dot { animation: wm-ping 1.2s ease-out infinite; }
+/* the Waymark band: one small icon per call, its word and meaning in the tooltip; the icon's colour follows the line's */
+.wm-seq-gate { font-size: 12px; }
+.wm-seq-verdict { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; color: var(--wm-muted); border-radius: 6px; }
+.wm-seq-verdict .mud-icon-root { font-size: 15px; }
+.wm-seq-row.held .wm-seq-verdict { color: var(--wm-warn); box-shadow: inset 0 0 0 1px var(--wm-warn); animation: wm-hold 1.8s ease-in-out infinite; }
+.wm-seq-row.refused .wm-seq-verdict, .wm-seq-row.failed .wm-seq-verdict { color: var(--wm-err); }
+.wm-seq-row.denied .wm-seq-verdict { color: var(--wm-hint); }
+.wm-seq-row.notice .wm-seq-verdict, .wm-seq-row.processing .wm-seq-verdict { color: var(--wm-info); }
+.wm-seq-verdict.spin .mud-icon-root { animation: wm-spin 1.6s linear infinite; }
 
 /* The line onto the machine says where the call is, like the line from Claude: a faint dash while it waits for you (or was denied), blue dashes
    marching while the machine works on it, a solid line once it came back (red when it failed), nothing when a rule refused it. What the call acted
@@ -117,7 +124,7 @@
 .wm-seq-machine { gap: 0; padding-right: 12px; }
 .wm-seq-out { position: relative; flex: 1 1 auto; align-self: stretch; display: flex; align-items: center; justify-content: center; min-width: 40px; padding: 0 8px; }
 .wm-seq-out::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 1px dashed var(--wm-band-edge); transform-origin: left center; }
-.wm-seq-row.done .wm-seq-out::before { height: 1px; border: 0; background: var(--wm-ok); }
+.wm-seq-row.done .wm-seq-out::before { height: 1px; border: 0; background: var(--wm-seq-rest, var(--wm-band-edge)); }
 .wm-seq-row.failed .wm-seq-out::before { height: 1px; border: 0; background: var(--wm-err); }
 .wm-seq-row.processing .wm-seq-out::before { top: calc(50% - 1px); height: 2px; border: 0; background: repeating-linear-gradient(90deg, var(--wm-info) 0 6px, transparent 6px 10px); background-size: 20px 2px; animation: wm-march 0.7s linear infinite; }
 .wm-seq-row.held .wm-seq-out::before { animation: wm-wait 1.6s ease-in-out infinite; }
@@ -145,6 +152,13 @@
 .wm-seq-row.fresh .wm-seq-out::before { animation: wm-draw 0.4s ease-out both; }
 .wm-seq-row.fresh.first .wm-seq-in::before { animation: wm-draw 0.3s ease-out both; }
 .wm-seq-row.fresh.first .wm-seq-out::before { animation-delay: 0.25s; }
+/* a call that comes back done flashes green along its whole line and its icon, then settles into the resting grey over about two seconds.
+   Only the call that just happened is green, so the line reads calm and the newest success still catches the eye. */
+.wm-seq-row.fresh.done .wm-seq-in::before { animation: wm-settle 2.4s ease-out 0.2s both; }
+.wm-seq-row.fresh.done .wm-seq-out::before { animation: wm-draw 0.4s ease-out both, wm-settle 2.4s ease-out 0.4s both; }
+.wm-seq-row.fresh.first.done .wm-seq-in::before { animation: wm-draw 0.3s ease-out both, wm-settle 2.4s ease-out 0.55s both; }
+.wm-seq-row.fresh.first.done .wm-seq-out::before { animation-delay: 0.25s, 0.55s; }
+.wm-seq-row.fresh.done .wm-seq-verdict { animation: wm-settle-icon 2.4s ease-out 0.2s both; }
 @keyframes wm-wait { 50% { opacity: 0.35; } }
 /* a call that just came into view glows faintly, with a thin blue mark on its left edge, and fades back over about two seconds. The row's
    background is a registered colour property, so the words that sit on the lines (and stop them) glow with the row instead of standing out. */
@@ -157,7 +171,9 @@
 @keyframes wm-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes wm-march { to { background-position: 20px 0; } }
 @keyframes wm-hold { 50% { box-shadow: inset 0 0 0 1px var(--wm-warn), 0 0 0 3px color-mix(in srgb, var(--wm-warn) 22%, transparent); } }
-@keyframes wm-ping { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--wm-ok) 60%, transparent); } to { box-shadow: 0 0 0 6px transparent; } }
+@keyframes wm-settle { from { background-color: var(--wm-ok); } to { background-color: var(--wm-seq-rest, var(--wm-band-edge)); } }
+@keyframes wm-settle-icon { from { color: var(--wm-ok); } to { color: var(--wm-muted); } }
+@keyframes wm-spin { to { transform: rotate(360deg); } }
 
 /* terminal lanes: a 2 px line while the program runs, a dot where it started, a cross where it crashed, a dot where it printed errors */
 .wm-seq-lane { position: relative; justify-content: center; }
@@ -184,7 +200,10 @@
 
 /* an open line: when, how long, why, what went in, what came back */
 .wm-line-body { display: flex; flex-direction: column; gap: 10px; padding: 4px 16px 14px 36px; font-size: 13px; }
+/* the facts on the left; for a call that ran a command, the switch between what Claude saw and what the machine printed on the right */
+.wm-line-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .wm-line-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: var(--wm-text-sm); color: var(--wm-muted); }
+.wm-seg.wm-line-switch button { min-height: 26px; padding: 2px 12px; font-size: var(--wm-text-sm); }
 .wm-line-why { margin: 0; }
 .wm-line-why::before { content: "why "; color: var(--wm-muted); }
 .wm-line-why.asked { font-style: italic; }
@@ -193,10 +212,18 @@
 .wm-line-io.one { grid-template-columns: minmax(0, 1fr); }
 .wm-line-io > section { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .wm-line-io-title { display: flex; justify-content: space-between; gap: 8px; font-size: var(--wm-text-sm); color: var(--wm-muted); }
-.wm-line-pre { max-height: 220px; margin: 0; padding: 12px 14px; overflow: auto; font-family: var(--wm-mono); font-size: 12.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--wm-text); background: var(--wm-bg); border: 1px solid var(--wm-line); border-radius: 10px; }
+.wm-line-pre { max-height: 220px; margin: 0; padding: 12px 14px; overflow: auto; overscroll-behavior: contain; font-family: var(--wm-mono); font-size: 12.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--wm-text); background: var(--wm-bg); border: 1px solid var(--wm-line); border-radius: 10px; }
 .wm-line-pre .wm-redacted { padding: 0 4px; color: var(--wm-shield); background: color-mix(in srgb, var(--wm-shield) 14%, transparent); border: 1px solid color-mix(in srgb, var(--wm-shield) 45%, transparent); border-radius: 4px; }
 .wm-line-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; margin: 0; font-size: var(--wm-text-sm); color: var(--wm-muted); }
 .wm-line-link-set { display: inline-flex; gap: 14px; }
+
+/* a command's console inside a call's details: one run's output, live while it runs, read-only */
+.wm-runcon { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.wm-runcon-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: var(--wm-text-sm); }
+.wm-runcon-cmd { flex: 1 1 240px; min-width: 0; overflow: hidden; font-family: var(--wm-mono); font-size: 12.5px; color: var(--wm-muted); text-overflow: ellipsis; white-space: nowrap; }
+.wm-runcon-tools { display: inline-flex; align-items: center; gap: 12px; margin-left: auto; }
+.wm-term.wm-runcon-out { flex: none; height: 320px; resize: vertical; }
+.wm-runcon-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: var(--wm-text-sm); color: var(--wm-muted); }
 
 /* the terminal card: tabs and tools on top, the log below */
 .wm-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font: inherit; text-align: left; color: var(--wm-text); background: transparent; border: 0; cursor: pointer; }
@@ -212,7 +239,9 @@
 .wm-seq-term-meta { max-width: 520px; overflow: hidden; font-size: var(--wm-text-sm); text-overflow: ellipsis; white-space: nowrap; }
 .wm-seq-term-tools .mud-button-root { min-height: 36px; }
 .wm-term.wm-seq-log { flex: none; height: 200px; padding: 12px 18px; font-size: 12.5px; line-height: 1.7; background: var(--wm-bg); border: 0; border-radius: 0; }
-.wm-term.wm-seq-log.live::after { content: ""; display: inline-block; width: 8px; height: 15px; vertical-align: text-bottom; background: var(--wm-text); animation: wm-blink 1s steps(1) infinite; }
+.wm-term.wm-seq-log.live::after, .wm-term.wm-runcon-out.live::after { content: ""; display: inline-block; width: 8px; height: 15px; vertical-align: text-bottom; background: var(--wm-text); animation: wm-blink 1s steps(1) infinite; }
+/* the run console keeps the always-dark terminal colours, so its cursor is the terminal's own text colour */
+.wm-term.wm-runcon-out.live::after { background: var(--term-fg); }
 .wm-seq-read { margin: 4px 0; padding-top: 4px; color: var(--wm-hint); border-top: 1px dashed var(--wm-band-edge); }
 .wm-pane-empty { margin: 0; padding: 18px; color: var(--wm-muted); }
 .wm-pane-banner { padding: 8px 16px; font-weight: 600; color: var(--wm-warn); border-bottom: 1px solid var(--wm-line); }
@@ -246,8 +275,8 @@
 @media (max-width: 900px) { .wm-seq { height: auto; padding: 20px 16px 40px; } .wm-seq-view { flex: none; height: 75vh; } }
 @media (forced-colors: active) { .wm-seq-row.held .wm-seq-verdict { outline: 2px solid CanvasText; } .wm-line-pre .wm-redacted { outline: 1px solid CanvasText; } }
 @media (prefers-reduced-motion: reduce) {
-    .wm-seq-wait, .wm-seq-took.running, .wm-term.wm-seq-log.live::after { animation: none; }
-    .wm-seq-row .wm-seq-in::before, .wm-seq-row .wm-seq-out::before, .wm-seq-row .wm-seq-verdict, .wm-seq-row .wm-seq-dot { animation: none !important; }
+    .wm-seq-wait, .wm-seq-took.running, .wm-term.wm-seq-log.live::after, .wm-term.wm-runcon-out.live::after { animation: none; }
+    .wm-seq-row .wm-seq-in::before, .wm-seq-row .wm-seq-out::before, .wm-seq-row .wm-seq-verdict, .wm-seq-verdict .mud-icon-root, .wm-seq-row .wm-seq-dot { animation: none !important; }
     .wm-seq-row.enter, .wm-seq-row.fresh.first { animation: none; }
 }
 /* ---------- stats ---------- */
@@ -400,6 +429,8 @@
 .wm-ws-terminal-name { font-weight: 600; }
 .wm-ws-terminal-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wm-muted); }
 .wm-ws-none { font-size: var(--wm-text-sm); color: var(--wm-muted); }
+/* a workspace card's running apps in one line: the count (to the workspace's Terminals section) and Stop all, above the card's own link */
+.wm-ws-apps { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--wm-space-2); }
 .wm-running { display: grid; grid-template-columns: minmax(120px, 0.8fr) minmax(0, 1.6fr) auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px 14px; }
 .wm-running-head { font-size: var(--wm-text-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--wm-hint); }
 .wm-running > .wm-running-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -564,11 +595,27 @@
 .wm-setting-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--wm-space-3); align-items: start; }
 .wm-setup-model { grid-template-columns: minmax(9rem, 1fr) minmax(12rem, 2fr) minmax(7rem, 1fr); }
 .wm-setup-small { font-size: var(--wm-text-sm); }
-/* a command or config next to its copy button; the code takes the width so the buttons line up */
-.wm-snippet { display: flex; align-items: flex-start; gap: var(--wm-space-2); }
-.wm-snippet > .wm-code { flex: 1 1 auto; min-width: 0; margin: 0; }
+/* a command or config in one box with its copy icon inside, top right; the code takes the width so the icons line up */
+.wm-snippet { display: flex; align-items: flex-start; gap: var(--wm-space-2); padding: 3px 3px 3px 0; background: var(--wm-surface-2); border: 1px solid var(--wm-line); border-radius: var(--wm-r-sm); }
+.wm-snippet > .wm-code { flex: 1 1 auto; min-width: 0; margin: 0; background: transparent; border: 0; }
+.wm-snippet > .wm-act { border-color: transparent; }
+.wm-snippet > .wm-act:hover:not(:disabled) { border-color: var(--wm-line-input); }
+/* the saved address beside Save and start, with a tick that flashes once after a save */
+.wm-setup-saved { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--wm-text-sm); color: var(--wm-muted); }
+/* the tunnel's state on the left, its actions as icons on the right */
+.wm-setup-tunnel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--wm-space-2) var(--wm-space-3); }
+.wm-setup-acts { display: inline-flex; align-items: center; gap: var(--wm-space-2); }
+/* the tunnel checks: a tick per step, no repeated word. A new check resolves its ticks one after another, green for a moment, then grey. */
 .wm-setup-checks { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: var(--wm-text-sm); }
-.wm-setup-checks li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--wm-space-2); }
+.wm-setup-checks li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--wm-space-2); }
+.wm-check-mark { display: inline-flex; flex: none; color: var(--wm-muted); animation: wm-act-pop 0.2s ease-out both, wm-tick-done 2.4s ease-out both; }
+.wm-check-mark .mud-icon-root { font-size: 16px; }
+.wm-setup-checks li:nth-child(2) .wm-check-mark { animation-delay: 0.15s, 0.15s; }
+.wm-setup-checks li:nth-child(3) .wm-check-mark { animation-delay: 0.3s, 0.3s; }
+.wm-setup-checks li:nth-child(n + 4) .wm-check-mark { animation-delay: 0.45s, 0.45s; }
+.wm-setup-checks li.failed .wm-check-mark { color: var(--wm-err); animation: wm-act-pop 0.2s ease-out both, wm-act-shake 0.32s ease-in-out 0.2s 1; }
+.wm-setup-checks li.failed strong { color: var(--wm-err); }
+@media (prefers-reduced-motion: reduce) { .wm-check-mark { animation: none !important; } }
 .wm-setup-alert { display: flex; flex-direction: column; gap: var(--wm-space-2); padding: var(--wm-space-3) var(--wm-space-4); border: 1px solid var(--wm-line); border-radius: var(--wm-r-sm); }
 .wm-setup-alert p { margin: 0; font-size: var(--wm-text-sm); }
 /* notifications and what leaves this machine, side by side */

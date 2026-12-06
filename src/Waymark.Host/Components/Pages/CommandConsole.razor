@@ -183,14 +183,14 @@
                 </div>
 
                 <div id="wm-term" class="wm-term @(_wrap ? string.Empty : "nowrap")" tabindex="0" role="log" aria-label="Output of the terminal">
-                    @if (_buffer.DroppedLines > 0)
+                    @if (_feed.Buffer.DroppedLines > 0)
                     {
-                        <div class="wm-term-gap">@DisplayFormat.Count(_buffer.DroppedLines) earlier lines are not shown here. The whole output is stored with the run.</div>
+                        <div class="wm-term-gap">@DisplayFormat.Count(_feed.Buffer.DroppedLines) earlier lines are not shown here. The whole output is stored with the run.</div>
                     }
 
-                    @foreach (var block in _buffer.Blocks)
+                    @foreach (var block in _feed.Buffer.Blocks)
                     {
-                        <ConsoleBlock @key="block.Id" Block="block" Buffer="_buffer" Version="block.Version" />
+                        <ConsoleBlock @key="block.Id" Block="block" Buffer="_feed.Buffer" Version="block.Version" />
                     }
 
                     @if (_selected?.Status == CommandRunStatus.WaitingApproval)
@@ -273,14 +273,14 @@
                 </div>
 
                 <div id="wm-term" class="wm-term @(_wrap ? string.Empty : "nowrap")" tabindex="0" role="log" aria-label="Output of the command">
-                    @if (_buffer.DroppedLines > 0)
+                    @if (_feed.Buffer.DroppedLines > 0)
                     {
-                        <div class="wm-term-gap">@DisplayFormat.Count(_buffer.DroppedLines) earlier lines are not shown here. The whole output is stored with the run.</div>
+                        <div class="wm-term-gap">@DisplayFormat.Count(_feed.Buffer.DroppedLines) earlier lines are not shown here. The whole output is stored with the run.</div>
                     }
 
-                    @foreach (var block in _buffer.Blocks)
+                    @foreach (var block in _feed.Buffer.Blocks)
                     {
-                        <ConsoleBlock @key="block.Id" Block="block" Buffer="_buffer" Version="block.Version" />
+                        <ConsoleBlock @key="block.Id" Block="block" Buffer="_feed.Buffer" Version="block.Version" />
                     }
 
                     @if (run.Status == CommandRunStatus.WaitingApproval)

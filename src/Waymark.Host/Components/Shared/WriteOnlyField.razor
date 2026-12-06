@@ -17,10 +17,10 @@
     {
         <div class="wm-row">
             @Actions
-            <WmButton OnClick="StartEdit">Rotate</WmButton>
-            @if (OnClear.HasDelegate)
+            <WmIconButton Icon="@Icons.Material.Outlined.Key" Label="Rotate: enter a new value" OnClick="StartEdit" />
+            @if (OnClear is not null)
             {
-                <WmButton Kind="ButtonKind.Danger" OnClick="ClearAsync">Remove</WmButton>
+                <WmActionIcon Icon="@Icons.Material.Outlined.DeleteOutline" Label="Remove the stored value" ResultText="Removed" Danger="true" OnRun="OnClear" />
             }
         </div>
     }
@@ -58,10 +58,11 @@
     [Parameter, EditorRequired]
     public EventCallback<string> OnSave { get; set; }
 
+    /// <summary>Removes the stored value: true when it worked, false when it failed, null when the owner cancelled (the icon shows which). Null hides Remove.</summary>
     [Parameter]
-    public EventCallback OnClear { get; set; }
+    public Func<Task<bool?>>? OnClear { get; set; }
 
-    /// <summary>More buttons beside Rotate and Remove (such as Test), so the stored key's actions sit on one line.</summary>
+    /// <summary>More actions beside Rotate and Remove (such as Test), so the stored key's actions sit on one line.</summary>
     [Parameter]
     public RenderFragment? Actions { get; set; }
 
@@ -92,19 +93,6 @@
             await OnSave.InvokeAsync(_value);
             _value = null;
             _editing = false;
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
-
-    private async Task ClearAsync()
-    {
-        _busy = true;
-        try
-        {
-            await OnClear.InvokeAsync();
         }
         finally
         {

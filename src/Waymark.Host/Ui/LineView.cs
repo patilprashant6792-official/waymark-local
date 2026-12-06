@@ -39,6 +39,16 @@ public static class LineView
     private const string ThisComputer = "this computer";
     private const int CommandChars = 80;
 
+    // The words of the Waymark band, one per state; the band shows each as an icon with the word in its tooltip.
+    public const string PassedGate = "Passed";
+    public const string ApprovedGate = "Approved";
+    public const string RunningGate = "Running";
+    public const string HeldGate = "Held for you";
+    public const string RefusedGate = "Refused";
+    public const string DeniedGate = "Denied";
+    public const string NoticeGate = "Notice";
+    public const string FailedGate = "Failed";
+
     /// <summary>The workspace the line belongs to, "system" for the computer itself, "terminal" for a terminal event, or empty when the call names none.</summary>
     public static string Scope(LineItem item)
     {
@@ -154,14 +164,14 @@ public static class LineView
         ArgumentNullException.ThrowIfNull(item);
         return phase switch
         {
-            LinePhase.Held => "Held for you",
-            LinePhase.Refused => "Refused",
-            LinePhase.Denied => "Denied",
-            LinePhase.Notice => "Notice",
-            LinePhase.Failed => "Failed",
-            LinePhase.Processing => item.Verdict == LineVerdict.Approved ? "Approved" : "Running",
-            _ when item.Verdict == LineVerdict.Approved => "Approved",
-            _ => "Passed",
+            LinePhase.Held => HeldGate,
+            LinePhase.Refused => RefusedGate,
+            LinePhase.Denied => DeniedGate,
+            LinePhase.Notice => NoticeGate,
+            LinePhase.Failed => FailedGate,
+            LinePhase.Processing => item.Verdict == LineVerdict.Approved ? ApprovedGate : RunningGate,
+            _ when item.Verdict == LineVerdict.Approved => ApprovedGate,
+            _ => PassedGate,
         };
     }
 

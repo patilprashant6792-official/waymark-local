@@ -1,7 +1,7 @@
 @inherits LiveComponentBase
 @using Waymark.Core.Memory
 
-<section class="wm-panel wm-setup-section" aria-labelledby="setup-memory">
+<section id="setup-search" class="wm-panel wm-setup-section" aria-labelledby="setup-memory">
     <div class="wm-panel-head">
         <h2 id="setup-memory">Search notes and flows by meaning</h2>
         <WmSwitch Value="_enabled" ValueChanged="SetEnabledAsync" Disabled="@(_busy || (!_enabled && !_tested))" Label="Search by meaning"
@@ -28,7 +28,7 @@
                     <WmTextField Label="Dimension" @bind-Value="_dimension" Disabled="_busy" Width="FieldWidth.Full" MaxLength="4" HelperText="1024 fits every provider" />
                 </div>
                 <div class="wm-row">
-                    <WmButton Small="true" Disabled="@(_busy || !ModelChanged)" OnClick="SaveModelAsync">Use this model</WmButton>
+                    <WmActionIcon Icon="@Icons.Material.Outlined.Check" Label="@(ModelChanged ? "Use this model" : "Use this model (change the provider, model or dimension first)")" ResultText="Saved: test the key with this model next" OnRun="SaveModelAsync" Disabled="@(_busy || !ModelChanged)" />
                 </div>
             </div>
         </div>
@@ -42,15 +42,13 @@
                 <WriteOnlyField Label="@($"{ProviderName} API key")" IsSet="@(_key?.Saved == true)" Hint="@_key?.LastFour"
                                 HelperText="Stored encrypted on this computer and sent only to the provider." OnSave="SaveKeyAsync" OnClear="ClearKeyAsync">
                     <Actions>
-                        <WmButton Disabled="@(_busy || _key?.Saved != true || ModelChanged)" OnClick="TestAsync">Test</WmButton>
+                        <WmActionIcon Icon="@Icons.Material.Outlined.NetworkCheck" Label="Test the key with this model" ResultText="@TestText" OnRun="TestAsync" Disabled="@(_busy || _key?.Saved != true || ModelChanged)" />
                     </Actions>
                 </WriteOnlyField>
                 @if (_test is not null)
                 {
-                    <div class="wm-row">
-                        <WmStatus State="@(_test.Ok ? StatusState.Healthy : StatusState.Failed)" Text="@(_test.Ok ? $"OK · {_test.Dimension} numbers · {(int)_test.Latency.TotalMilliseconds} ms" : "Failed")" Title="@_test.Message" />
-                        <span class="wm-muted wm-setup-small">@_test.Message</span>
-                    </div>
+                    @* The Test icon already says whether it passed; this line adds only the figures or the reason. *@
+                    <p class="wm-setup-small wm-flush @(_test.Ok ? "wm-muted" : "wm-err-text")">@TestText</p>
                 }
                 @if (_key?.Unreadable == true)
                 {
@@ -74,8 +72,8 @@
                     <p class="wm-muted wm-setup-small">Last error: @_status.LastError</p>
                 }
                 <div class="wm-row">
-                    <WmButton Small="true" Disabled="@(_busy || !_enabled)" OnClick="ReembedAsync">Re-embed all</WmButton>
-                    <WmButton Small="true" Kind="ButtonKind.Danger" Disabled="_busy" OnClick="DeleteVectorsAsync">Delete stored vectors</WmButton>
+                    <WmActionIcon Icon="@Icons.Material.Outlined.Refresh" Label="Re-embed all" ResultText="@_lastResult" OnRun="ReembedAsync" Disabled="@(_busy || !_enabled)" />
+                    <WmActionIcon Icon="@Icons.Material.Outlined.DeleteSweep" Label="Delete the stored vectors" ResultText="@_lastResult" Danger="true" OnRun="DeleteVectorsAsync" Disabled="_busy" />
                 </div>
             </div>
         </div>
