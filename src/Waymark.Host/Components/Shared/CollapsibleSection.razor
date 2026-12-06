@@ -5,7 +5,11 @@
         <h2 id="@HeadingId" class="wm-section wm-collapse-title @TitleClass">
             <button type="button" class="wm-collapse-btn" aria-expanded="@(_expanded ? "true" : "false")" aria-controls="@BodyId" @onclick="Toggle">
                 <MudIcon Icon="@(_expanded ? Icons.Material.Outlined.ExpandMore : Icons.Material.Outlined.ChevronRight)" Size="Size.Small" />
-                <span>@Title</span>
+                @if (TitleIcon is not null)
+                {
+                    <span class="wm-collapse-icon" aria-hidden="true"><MudIcon Icon="@TitleIcon" Size="Size.Small" /></span>
+                }
+                <span title="@TitleHint">@Title</span>
             </button>
         </h2>
         @if (Summary is not null)
@@ -32,6 +36,14 @@
 
     [Parameter]
     public string? TitleClass { get; set; }
+
+    // An icon after the chevron, before the title (a tool family's, say); its colour comes from the section's CssClass.
+    [Parameter]
+    public string? TitleIcon { get; set; }
+
+    // The title's tooltip.
+    [Parameter]
+    public string? TitleHint { get; set; }
 
     // Whether the section starts open. Later changes by the person are kept for the life of the component.
     [Parameter]

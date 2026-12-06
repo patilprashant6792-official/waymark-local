@@ -1,5 +1,6 @@
 using System.Globalization;
 using Waymark.Core.Commands;
+using Waymark.Core.Tools;
 
 namespace Waymark.Host.Ui;
 
@@ -96,6 +97,21 @@ public static class LineView
             "" => (LineCategory.Waymark, string.Empty),
             _ => (LineCategory.Workspace, scope),
         };
+    }
+
+    /// <summary>
+    /// The tool family of a line, for its colour and icon: a line that started a command is a command even when it is named by its operation
+    /// ("dotnet.test" while it waits); a terminal event is no tool call, so it has no family.
+    /// </summary>
+    public static ToolGroup Group(LineItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.Notice is not null)
+        {
+            return ToolGroup.Other;
+        }
+
+        return item.Run is not null ? ToolGroup.Commands : ToolGroups.Of(item.Tool);
     }
 
     /// <summary>The tooltip of a line's category icon.</summary>

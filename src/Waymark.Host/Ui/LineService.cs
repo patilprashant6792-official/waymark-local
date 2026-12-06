@@ -2,6 +2,7 @@ using System.Globalization;
 using Waymark.Core.Audit;
 using Waymark.Core.Commands;
 using Waymark.Core.LiveFeed;
+using Waymark.Core.Tools;
 
 namespace Waymark.Host.Ui;
 
@@ -33,7 +34,7 @@ public enum LineVerdict
     Running,
 }
 
-/// <summary>The filters above the Home line.</summary>
+/// <summary>The filters of the Home line: by what happened, or by tool family (the family switch above the line).</summary>
 public enum LineFilter
 {
     All,
@@ -45,6 +46,8 @@ public enum LineFilter
     Packages,
     Memory,
     Notices,
+    Guide,
+    Files,
 }
 
 /// <summary>
@@ -99,13 +102,15 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
     private const int MaxNotices = 100;
     private const int MaxWhatChars = 160;
 
-    /// <summary>The tool-name prefixes a filter keeps; empty for the filters that do not look at the tool.</summary>
+    /// <summary>The tool-name prefixes a filter keeps, one tool family each (<see cref="ToolGroups"/>); empty for the filters that do not look at the tool.</summary>
     public static IReadOnlyList<string> PrefixesOf(LineFilter filter) => filter switch
     {
-        LineFilter.Commands => ["cmd_"],
-        LineFilter.Code => ["code_", "file_", "folder_"],
-        LineFilter.Packages => ["pkg_"],
-        LineFilter.Memory => ["memory_"],
+        LineFilter.Guide => ToolGroups.PrefixesOf(ToolGroup.Guide),
+        LineFilter.Code => ToolGroups.PrefixesOf(ToolGroup.Code),
+        LineFilter.Memory => ToolGroups.PrefixesOf(ToolGroup.Memory),
+        LineFilter.Files => ToolGroups.PrefixesOf(ToolGroup.Files),
+        LineFilter.Packages => ToolGroups.PrefixesOf(ToolGroup.Packages),
+        LineFilter.Commands => ToolGroups.PrefixesOf(ToolGroup.Commands),
         _ => [],
     };
 
@@ -188,7 +193,7 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
             items.AddRange(notices.Recent(since, MaxNotices).Select(FromNotice));
         }
 
-        if (activity is not null && filter is LineFilter.All or LineFilter.Commands or LineFilter.Code or LineFilter.Packages or LineFilter.Memory)
+        if (activity is not null && (filter == LineFilter.All || PrefixesOf(filter).Count > 0))
         {
             // Calls on their way: from the moment Claude's call arrives until its row is stored. A call whose command waits already has its held line.
             var prefixes = PrefixesOf(filter);

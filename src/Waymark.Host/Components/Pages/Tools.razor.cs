@@ -61,7 +61,7 @@ public partial class Tools : LiveComponentBase
 
     private ToolRow? LastUsedRow => _rows.Where(r => r.LastUsedUtc.HasValue).MaxBy(r => r.LastUsedUtc);
 
-    private static string GroupSummary(IGrouping<string, ToolRow> group) =>
+    private static string GroupSummary(IGrouping<ToolGroup, ToolRow> group) =>
         $"{group.Count(r => r.Enabled)} of {group.Count()} on \u00B7 {DisplayFormat.Count(group.Sum(r => r.Tokens))} tokens";
 
     private string CurrentProfile
@@ -87,14 +87,18 @@ public partial class Tools : LiveComponentBase
 
     private int VisibleCount => VisibleRows.Count();
 
-    private IEnumerable<IGrouping<string, ToolRow>> Groups => VisibleRows.GroupBy(r => r.Tool.Module);
+    // One section per tool family, in the order the Home line's switch lists them, so both pages read alike.
+    private IEnumerable<IGrouping<ToolGroup, ToolRow>> Groups => VisibleRows
+        .GroupBy(r => ToolGroups.Of(r.Tool.Name))
+        .OrderBy(g => ToolGroups.Ordered.ToList().IndexOf(g.Key));
 
     private bool RowMatchesFilter(ToolRow row)
     {
         var text = _search.Trim();
         if (text.Length > 0
             && !row.Tool.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
-            && !row.Tool.Module.Contains(text, StringComparison.OrdinalIgnoreCase))
+            && !row.Tool.Module.Contains(text, StringComparison.OrdinalIgnoreCase)
+            && !ToolGroups.Title(ToolGroups.Of(row.Tool.Name)).Contains(text, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
@@ -190,7 +194,7 @@ public partial class Tools : LiveComponentBase
     }
 
     // Acts on the tools the section shows, so an active filter narrows what "all" means.
-    private async Task SetGroupAsync(IGrouping<string, ToolRow> group, bool enabled)
+    private async Task SetGroupAsync(IGrouping<ToolGroup, ToolRow> group, bool enabled)
     {
         if (_busy)
         {
@@ -208,7 +212,7 @@ public partial class Tools : LiveComponentBase
         {
             var confirmed = await ConfirmDialogs.AskAsync(
                 Dialogs,
-                $"Switch on {targets.Count} {group.Key} tools?",
+                $"Switch on {targets.Count} {ToolGroups.Title(group.Key).ToLowerInvariant()} tools?",
                 $"This includes {confirmCount} tools that change files in your workspaces. Each change is still recorded in the audit trail.",
                 "Switch on",
                 destructive: false);

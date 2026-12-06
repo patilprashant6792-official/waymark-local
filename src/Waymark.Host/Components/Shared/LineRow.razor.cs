@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using Waymark.Core.Audit;
 using Waymark.Core.Commands;
+using Waymark.Core.Tools;
 using Waymark.Host.Ui;
 using Waymark.Modules.Commands;
 
@@ -57,6 +58,14 @@ public partial class LineRow : LiveComponentBase
         LineCategory.Terminal => "term",
         _ => "wm",
     };
+
+    // The mark at the start of a line: the tool family's icon, except that a system shell script and a terminal event keep the picture that says
+    // they happened outside every workspace.
+    private static string MarkIcon(ToolGroup group, LineCategory kind) =>
+        kind is LineCategory.System or LineCategory.Terminal || group == ToolGroup.Other ? CategoryIcon(kind) : ToolGroupView.Icon(group);
+
+    private static string MarkTitle(ToolGroup group, LineCategory kind, string name) =>
+        group == ToolGroup.Other ? LineView.CategoryTitle(kind, name) : $"{ToolGroups.Title(group)} · {LineView.CategoryTitle(kind, name)}";
 
     // The Waymark band shows what Waymark did with the call as one small icon; the word and what it means are in its tooltip.
     private static string GateIcon(string gate) => gate switch

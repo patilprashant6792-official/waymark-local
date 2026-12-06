@@ -112,8 +112,10 @@ public sealed class LineServiceTests
         await using var h = await CreateAsync();
         await h.Audit.AppendBatchAsync(
         [
+            Call("waymark_guide", 10),
             Call("code_read", 9),
             Call("file_write", 8),
+            Call("folder_create", 8),
             Call("cmd_git", 7),
             Call("pkg_find", 6),
             Call("memory_save", 5),
@@ -125,7 +127,9 @@ public sealed class LineServiceTests
 
         async Task<string[]> Tools(LineFilter filter) => (await h.Lines.LoadAsync(filter, 20, _ct)).Items.Select(i => i.Tool).ToArray();
 
-        Assert.Equal(["code_grep", "file_write", "code_read"], await Tools(LineFilter.Code));
+        Assert.Equal(["code_grep", "code_read"], await Tools(LineFilter.Code));
+        Assert.Equal(["folder_create", "file_write"], await Tools(LineFilter.Files));
+        Assert.Equal(["waymark_guide"], await Tools(LineFilter.Guide));
         Assert.Equal(["dotnet.test", "cmd_terminal", "cmd_git"], await Tools(LineFilter.Commands));
         Assert.Equal(["pkg_find"], await Tools(LineFilter.Packages));
         Assert.Equal(["memory_save"], await Tools(LineFilter.Memory));

@@ -82,12 +82,17 @@
 .wm-seq-row:hover { --wm-row-bg: color-mix(in srgb, var(--wm-text) 3%, var(--wm-surface)); }
 .wm-seq-row.open { --wm-row-bg: color-mix(in srgb, var(--wm-text) 5%, var(--wm-surface)); }
 .wm-seq-hit { cursor: pointer; }
-/* Claude's cell: the tool, then the reason riding on its connector */
-.wm-seq-ask { gap: 0; padding-left: 8px; }
-/* where the call worked: a small icon before the tool (workspace, system shell, package, terminal, Waymark), the name in its tooltip */
-.wm-seq-cat { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; color: var(--wm-hint); }
+/* Claude's cell: the tool, then the reason riding on its connector. Its left edge carries the tool family's colour (components.css), so a run of
+   one colour shows a stretch of work: reading code, changing files, running commands. */
+.wm-seq-ask { gap: 0; padding-left: 8px; box-shadow: inset 3px 0 0 var(--wm-group, transparent); }
+/* the tool family: a small icon in its colour before the tool (a system shell script and a terminal event keep their own picture); the family
+   and where the call worked are in its tooltip */
+.wm-seq-cat { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; color: var(--wm-group, var(--wm-hint)); }
 .wm-seq-cat .mud-icon-root { font-size: 15px; }
-.wm-seq-cat.sys { color: var(--wm-text); }
+/* a call that did not get through keeps its family, a little quieter, so the line's red or grey speaks first */
+.wm-seq-row.refused .wm-seq-cat, .wm-seq-row.denied .wm-seq-cat { opacity: 0.6; }
+.wm-seq-row.refused .wm-seq-ask, .wm-seq-row.denied .wm-seq-ask { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--wm-group, transparent) 60%, transparent); }
+@media (forced-colors: active) { .wm-seq-ask { box-shadow: none; } }
 .wm-seq-ws { flex: none; max-width: 120px; margin-left: 2px; padding: 0 7px; overflow: hidden; font-size: 11.5px; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; color: var(--wm-muted); border: 1px solid var(--wm-band-edge); border-radius: 999px; }
 .wm-disclosure { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 6px; font: inherit; white-space: nowrap; color: var(--wm-text); background: transparent; border: 0; border-radius: 6px; cursor: pointer; }
 .wm-disclosure:hover { background: var(--wm-hover); }
@@ -245,11 +250,12 @@
 .wm-seq-read { margin: 4px 0; padding-top: 4px; color: var(--wm-hint); border-top: 1px dashed var(--wm-band-edge); }
 .wm-pane-empty { margin: 0; padding: 18px; color: var(--wm-muted); }
 .wm-pane-banner { padding: 8px 16px; font-weight: 600; color: var(--wm-warn); border-bottom: 1px solid var(--wm-line); }
-/* the view switch: two small icons at the top right of the view, the line or the live terminal; a green dot while a terminal runs */
+/* the bar above the view: the tool-family switch on the left (wrapping on a narrow window, never scrolling), the view switch at the top right
+   (two small icons, the line or the live terminal; a green dot while a terminal runs) */
 .wm-seq-viewbar { display: flex; align-items: center; gap: 8px 16px; margin-bottom: -20px; }
 .wm-seq-viewbar > .wm-view-toggle { flex: none; margin-left: auto; }
-/* the apps that run now, beside the switch: one chip each (icon, name, address, state dot), scrolling sideways when they do not fit */
-.wm-seq-apps { display: flex; flex: 1 1 auto; gap: 6px; min-width: 0; padding: 2px 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.wm-seq-viewbar > .wm-groups { flex: 1 1 auto; min-width: 0; }
+/* an app chip (the workspace page's running apps): icon, name, address, state dot */
 .wm-app-chip { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 28px; padding: 0 10px; font-size: 12.5px; white-space: nowrap; color: var(--wm-text); text-decoration: none; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: 8px; }
 .wm-app-chip:hover { border-color: var(--wm-band-edge); background: var(--wm-hover); }
 .wm-app-chip:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: 1px; }

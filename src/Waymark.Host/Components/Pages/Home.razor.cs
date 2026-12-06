@@ -5,6 +5,7 @@ using Waymark.Core.Events;
 using Waymark.Core.LiveFeed;
 using Waymark.Host.Components.Shared;
 using Waymark.Host.Ui;
+using Waymark.Core.Tools;
 using TerminalModel = Waymark.Core.Commands.Terminal;
 
 namespace Waymark.Host.Components.Pages;
@@ -44,6 +45,8 @@ public partial class Home : LiveComponentBase
     // The held lines the page knows, so a new one is told apart from those already waiting. Null until the first read: opening the page jumps nowhere.
     private HashSet<string>? _held;
     private bool _toTop;
+    // The tool family the line shows; null for all of them.
+    private ToolGroup? _group;
 
     [SupplyParameterFromQuery(Name = "terminal")]
     public long? TerminalQuery { get; set; }
@@ -51,6 +54,10 @@ public partial class Home : LiveComponentBase
     /// <summary>"terminal" opens the page on the live terminal instead of the line.</summary>
     [SupplyParameterFromQuery(Name = "view")]
     public string? ViewQuery { get; set; }
+
+    /// <summary>"code", "files" and the other family names show only that family's calls on the line.</summary>
+    [SupplyParameterFromQuery(Name = "group")]
+    public string? GroupQuery { get; set; }
 
     [Inject]
     private LineService Lines { get; set; } = default!;
@@ -128,6 +135,13 @@ public partial class Home : LiveComponentBase
             ? $"The newest {page.Items.Count} lines"
             : $"Lines {(_pageIndex * PageSize) + 1}–{(_pageIndex * PageSize) + page.Items.Count} back";
 
+    /// <summary>True while the line shows commands: every family, or the commands family.</summary>
+    private bool ShowsCommands => _group is null or ToolGroup.Commands;
+
+    private string EmptyText => _group is { } group
+        ? $"No {ToolGroups.Title(group).ToLowerInvariant()} calls among the newest lines. Choose All to see every call."
+        : "No calls yet. When Claude uses Waymark, each call shows here as it happens.";
+
     /// <summary>The colour of a lane's dot: green while it runs, red when it crashed, grey otherwise.</summary>
     public static string LaneTone(TerminalModel lane)
     {
@@ -149,6 +163,8 @@ public partial class Home : LiveComponentBase
         RefreshOn<TerminalNotice>(LiveReloadAsync);
         Status.Changed += OnStatusChanged;
         Running.Changed += OnActivityChanged;
+        _group = ToolGroupView.Parse(GroupQuery);
+        SyncTray();
         await ReloadAsync();
     }
 
@@ -164,7 +180,7 @@ public partial class Home : LiveComponentBase
         _view = string.Equals(ViewQuery, "terminal", StringComparison.OrdinalIgnoreCase) ? HomeView.Terminal : HomeView.Line;
 
         // The line shows every held command with Approve and Deny, so their floating toasts would only repeat it; the terminal view does not.
-        Tray.SetCommandsShownInPage(_view == HomeView.Line);
+        SyncTray();
         PickTerminal();
     }
 
@@ -183,8 +199,50 @@ public partial class Home : LiveComponentBase
         }
 
         _view = view;
-        Tray.SetCommandsShownInPage(view == HomeView.Line);
+        SyncTray();
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("view", view == HomeView.Terminal ? "terminal" : null), replace: true);
+    }
+
+    // The line shows held commands with Approve and Deny only when it shows commands at all; otherwise their toasts must still pop up.
+    private void SyncTray() => Tray.SetCommandsShownInPage(_view == HomeView.Line && ShowsCommands);
+
+    // The family switch above the line: one family, or all of them again. The query keeps the choice across a reload and makes it linkable.
+    private async Task PickGroupAsync(ToolGroup? group)
+    {
+        if (group == _group)
+        {
+            return;
+        }
+
+        ApplyGroup(group);
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("group", group is { } chosen ? ToolGroups.Title(chosen).ToLowerInvariant() : null), replace: true);
+        await ReloadAsync();
+    }
+
+    // Back and forward change the query without a click: follow it.
+    protected override async Task OnParametersSetAsync()
+    {
+        var group = ToolGroupView.Parse(GroupQuery);
+        if (group == _group)
+        {
+            return;
+        }
+
+        ApplyGroup(group);
+        if (_page is not null)
+        {
+            await ReloadAsync();
+        }
+    }
+
+    // A new family starts on the newest page with nothing open; the held lines are learned again, so switching back is no reason to jump.
+    private void ApplyGroup(ToolGroup? group)
+    {
+        _group = group;
+        _pageIndex = 0;
+        _open = null;
+        _held = null;
+        SyncTray();
     }
 
     // Until the owner chooses, the card follows the first lane; a terminal that loses its lane keeps the card while it is chosen.
@@ -272,7 +330,7 @@ public partial class Home : LiveComponentBase
                 var size = PageSize;
 
                 // A page is a slice of the newest lines, so calls, waiting commands and terminal events stay in one order across pages.
-                var loaded = await Lines.LoadAsync(LineFilter.All, Math.Min((index + 1) * size, LineService.MaxLimit), Cancel);
+                var loaded = await Lines.LoadAsync(_group is { } group ? ToolGroupView.FilterOf(group) : LineFilter.All, Math.Min((index + 1) * size, LineService.MaxLimit), Cancel);
                 if (index != _pageIndex)
                 {
                     continue;
