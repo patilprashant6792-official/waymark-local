@@ -16,6 +16,8 @@
     <link rel="stylesheet" href="@Assets["css/terminal.css"]" />
     <link rel="stylesheet" href="@Assets["css/pages.css"]" />
     <link rel="stylesheet" href="@Assets["Waymark.Host.styles.css"]" />
+    @* The tool-family colours (--wm-g-code and friends), from DesignSystem like every other colour. *@
+    <style>@((MarkupString)Waymark.Host.Components.Theme.ToolGroupStyle.Css)</style>
     <ImportMap />
     <link rel="icon" type="image/svg+xml" href="@Assets["brand/waymark-logo.svg"]" />
     <HeadOutlet @rendermode="PageMode" />

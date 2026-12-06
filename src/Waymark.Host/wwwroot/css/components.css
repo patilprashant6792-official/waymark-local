@@ -294,3 +294,31 @@ textarea.wm-input { border-radius: var(--wm-r-card); }
 @media (forced-colors: active) { .wm-act { border-color: ButtonText; } .wm-act.failed { outline: 2px solid CanvasText; } }
 /* a short line that reports a failure in words, beside the red action icon that showed it */
 .wm-err-text { color: var(--wm-err); }
+
+/* Tool families (ToolGroup): a family class sets --wm-group to its colour (--wm-g-*, written from DesignSystem into the page head), so the Home
+   line, its family switch and the Tools page colour a family alike. Colour is identity only, never a state: the family's icon shape always
+   comes with it, and state keeps its own colours (amber, red, blue, green, violet). */
+.wm-g-guide { --wm-group: var(--wm-g-guide); }
+.wm-g-code { --wm-group: var(--wm-g-code); }
+.wm-g-memory { --wm-group: var(--wm-g-memory); }
+.wm-g-files { --wm-group: var(--wm-g-files); }
+.wm-g-packages { --wm-group: var(--wm-g-packages); }
+.wm-g-commands { --wm-group: var(--wm-g-commands); }
+.wm-g-other { --wm-group: var(--wm-g-other); }
+
+/* the family switch: pills with the family's icon in its colour; the chosen one is filled, like a segmented control */
+.wm-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; padding: 0; }
+.wm-group-pick { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px 0 8px; font: inherit; font-size: 12.5px; color: var(--wm-muted); background: transparent; border: 1px solid var(--wm-line); border-radius: var(--wm-r-ctl); cursor: pointer; transition: background var(--wm-dur-fast) var(--wm-ease), color var(--wm-dur-fast) var(--wm-ease), border-color var(--wm-dur-fast) var(--wm-ease); }
+.wm-group-pick .mud-icon-root { font-size: 15px; color: var(--wm-group, var(--wm-hint)); }
+.wm-group-pick:hover { color: var(--wm-text); background: var(--wm-hover); }
+.wm-group-pick:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: 1px; }
+.wm-group-pick.on { color: var(--wm-text); background: var(--wm-selected); border-color: color-mix(in srgb, var(--wm-group, var(--wm-text)) 55%, var(--wm-line)); }
+
+/* a section of one family (the Tools page): its colour on the left edge and on the icon in its title */
+.wm-collapsible[class*="wm-g-"] { box-shadow: inset 3px 0 0 var(--wm-group); }
+.wm-collapse-icon { display: inline-flex; color: var(--wm-group, var(--wm-hint)); }
+.wm-collapse-icon .mud-icon-root { font-size: 18px; }
+@media (forced-colors: active) {
+    .wm-collapsible[class*="wm-g-"] { box-shadow: none; }
+    .wm-group-pick.on { border-width: 2px; }
+}

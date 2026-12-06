@@ -70,16 +70,19 @@
 
     @foreach (var group in Groups)
     {
-        <CollapsibleSection @key="group.Key" Id="@($"tools-group-{group.Key}")" Title="@group.Key" TitleClass="wm-cap">
+        var title = ToolGroups.Title(group.Key);
+        @* Each family in the colour and icon the Home line gives its calls. *@
+        <CollapsibleSection @key="group.Key" Id="@($"tools-group-{title.ToLowerInvariant()}")" Title="@title" TitleIcon="@ToolGroupView.Icon(group.Key)"
+                            TitleHint="@ToolGroupView.Description(group.Key)" CssClass="@ToolGroups.Css(group.Key)">
             <Summary>
                 <span aria-live="polite">@GroupSummary(group)</span>
-                <WmButton Small="true" Disabled="@(_busy || group.All(r => r.Enabled))" OnClick="() => SetGroupAsync(group, true)" aria-label="@($"Switch on all shown {group.Key} tools")">All on</WmButton>
-                <WmButton Small="true" Disabled="@(_busy || group.All(r => !r.Enabled))" OnClick="() => SetGroupAsync(group, false)" aria-label="@($"Switch off all shown {group.Key} tools")">All off</WmButton>
+                <WmButton Small="true" Disabled="@(_busy || group.All(r => r.Enabled))" OnClick="() => SetGroupAsync(group, true)" aria-label="@($"Switch on all shown {title} tools")">All on</WmButton>
+                <WmButton Small="true" Disabled="@(_busy || group.All(r => !r.Enabled))" OnClick="() => SetGroupAsync(group, false)" aria-label="@($"Switch off all shown {title} tools")">All off</WmButton>
             </Summary>
             <ChildContent>
                 <div class="wm-table-wrap">
                     <table class="wm-table">
-                        <caption class="visually-hidden">@group.Key tools</caption>
+                        <caption class="visually-hidden">@title tools</caption>
                         <thead>
                             <tr><th scope="col">On</th><th scope="col">Tool</th><th scope="col">Kind</th><th scope="col" class="num">Tokens</th><th scope="col">Last used</th></tr>
                         </thead>

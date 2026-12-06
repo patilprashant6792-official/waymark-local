@@ -1,5 +1,6 @@
 @inherits LiveComponentBase
 @using Waymark.Core.Commands
+@using Waymark.Core.Tools
 @using Waymark.Host.Ui
 
 @{
@@ -14,13 +15,16 @@
     var machineText = phase is LinePhase.Refused or LinePhase.Notice || (phase == LinePhase.Failed && item.Run is null) ? item.What : subject;
     var canOpen = item.Notice is null;
     var category = LineView.Category(item);
+    var group = LineView.Group(item);
+    var markTitle = MarkTitle(group, category.Kind, category.Name);
 }
-<li class="wm-seq-row @LineView.Css(phase) @MotionCss @(Expanded ? "open" : null)">
+<li class="wm-seq-row @LineView.Css(phase) @ToolGroups.Css(group) @MotionCss @(Expanded ? "open" : null)">
     <div class="wm-seq-grid @(canOpen ? "wm-seq-hit" : null)" @onclick="RowClickAsync">
         <span class="wm-seq-ask">
-            @* Where the call worked, as a small icon (workspace, system shell, package, terminal, Waymark); the name is in its tooltip. *@
-            <span class="wm-seq-cat @CategoryCss(category.Kind)" title="@LineView.CategoryTitle(category.Kind, category.Name)" aria-label="@LineView.CategoryTitle(category.Kind, category.Name)" role="img">
-                <MudIcon Icon="@CategoryIcon(category.Kind)" Size="Size.Small" />
+            @* The tool family as a small icon in its colour (a system shell script and a terminal event keep their own picture); the family and
+               where the call worked are in its tooltip. The row's left edge carries the same colour. *@
+            <span class="wm-seq-cat @CategoryCss(category.Kind)" title="@markTitle" aria-label="@markTitle" role="img">
+                <MudIcon Icon="@MarkIcon(group, category.Kind)" Size="Size.Small" />
             </span>
             @if (canOpen)
             {
