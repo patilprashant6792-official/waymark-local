@@ -98,7 +98,10 @@ a.wm-chip:hover { color: var(--wm-text); background: var(--wm-hover); }
 
 .wm-step { display: grid; grid-template-columns: 32px 1fr; gap: var(--wm-space-3); }
 .wm-mark { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-weight: 600; border: 1px solid var(--wm-line-input); color: var(--wm-muted); }
-.wm-mark.done { border-color: var(--wm-ok); color: var(--wm-ok); }
+/* a finished step rests quiet (a grey tick); one that just finished flashes green once, then settles */
+.wm-mark.done { border-color: var(--wm-line-input); color: var(--wm-muted); }
+.wm-mark.done .mud-icon-root { font-size: 16px; }
+.wm-mark.done.fresh { animation: wm-act-done 2.4s ease-out both; }
 .wm-mark.current { border-color: var(--wm-primary); background: var(--wm-primary); color: var(--wm-on-primary); }
 
 .wm-dl { display: grid; grid-template-columns: 120px 1fr; gap: 6px var(--wm-space-3); margin: 0; }
@@ -262,3 +265,32 @@ textarea.wm-input { border-radius: var(--wm-r-card); }
     @keyframes wm-flash-fc-a { 0%, 12% { outline: 2px solid Highlight; outline-offset: -2px; } 100% { outline: 2px solid transparent; } }
     @keyframes wm-flash-fc-b { 0%, 12% { outline: 2px solid Highlight; outline-offset: -2px; } 100% { outline: 2px solid transparent; } }
 }
+
+/* ---------- action icons: idle, working, done, failed ---------- */
+/* One round icon button per action. It spins while working; a success is a green tick that fades to grey (then the icon comes back); a failure
+   is a red cross with one small shake that stays until the next try. Colour appears only for that moment, so the page rests quiet. */
+.wm-act { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; color: var(--wm-muted); background: transparent; border: 1px solid var(--wm-line-input); border-radius: 50%; cursor: pointer; transition: color var(--wm-dur-fast), border-color var(--wm-dur-fast), background var(--wm-dur-fast); }
+.wm-act:hover:not(:disabled) { color: var(--wm-text); background: var(--wm-hover); border-color: var(--wm-muted); }
+.wm-act:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: 2px; }
+.wm-act:disabled { opacity: 0.4; cursor: not-allowed; }
+.wm-act.busy:disabled { opacity: 1; cursor: progress; }
+.wm-act .mud-icon-root { font-size: 17px; }
+.wm-act.danger { color: var(--wm-err); border-color: color-mix(in srgb, var(--wm-err) 45%, var(--wm-line-input)); }
+.wm-act.danger:hover:not(:disabled) { color: var(--wm-err); border-color: var(--wm-err); background: color-mix(in srgb, var(--wm-err) 8%, transparent); }
+.wm-act.busy .mud-icon-root { animation: wm-act-spin 0.9s linear infinite; }
+.wm-act.done { animation: wm-act-done 2.4s ease-out both; }
+.wm-act.done .mud-icon-root, .wm-act.failed .mud-icon-root, .wm-tick.fresh { animation: wm-act-pop 0.2s ease-out both; }
+.wm-act.failed { color: var(--wm-err); border-color: var(--wm-err); animation: wm-act-shake 0.32s ease-in-out 1; }
+/* a tick that reports something just happened beside a labelled button or a line: green, then grey */
+.wm-tick { display: inline-flex; flex: none; color: var(--wm-muted); }
+.wm-tick .mud-icon-root { font-size: 17px; }
+.wm-tick.fresh { animation: wm-act-pop 0.2s ease-out both, wm-tick-done 2.4s ease-out both; }
+@keyframes wm-act-done { from { color: var(--wm-ok); border-color: var(--wm-ok); } to { color: var(--wm-muted); border-color: var(--wm-line-input); } }
+@keyframes wm-tick-done { from { color: var(--wm-ok); } to { color: var(--wm-muted); } }
+@keyframes wm-act-pop { from { transform: scale(0.55); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes wm-act-shake { 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+@keyframes wm-act-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .wm-act, .wm-act .mud-icon-root, .wm-tick, .wm-mark.done.fresh { animation: none !important; } }
+@media (forced-colors: active) { .wm-act { border-color: ButtonText; } .wm-act.failed { outline: 2px solid CanvasText; } }
+/* a short line that reports a failure in words, beside the red action icon that showed it */
+.wm-err-text { color: var(--wm-err); }

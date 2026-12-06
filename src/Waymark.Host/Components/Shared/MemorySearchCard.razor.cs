@@ -30,6 +30,8 @@ public partial class MemorySearchCard : LiveComponentBase
     private bool _tested;
     private bool _busy;
     private string? _error;
+    // What the last index action did, for its icon's tooltip ("12 vectors deleted").
+    private string? _lastResult;
 
     [Inject]
     private MemoryAdminService Service { get; set; } = default!;
@@ -63,6 +65,13 @@ public partial class MemorySearchCard : LiveComponentBase
         MemoryIndexState.Backoff => (StatusState.Attention, "Waiting to retry"),
         _ => (StatusState.Off, "Off"),
     };
+
+    // The test in one line: the figures when it passed, the reason when it failed. The Test icon's tooltip and the line under the key say it.
+    private string? TestText => _test is null
+        ? null
+        : _test.Ok
+            ? $"Passed · {_test.Dimension} numbers · {(int)_test.Latency.TotalMilliseconds} ms"
+            : $"Failed: {_test.Message}";
 
     protected override async Task OnInitializedAsync()
     {
@@ -108,7 +117,7 @@ public partial class MemorySearchCard : LiveComponentBase
         _key = await Service.GetKeyInfoAsync(provider, Cancel);
     }
 
-    private Task SaveModelAsync() => RunAsync(async () =>
+    private async Task<bool?> SaveModelAsync() => await RunAsync(async () =>
     {
         if (!int.TryParse(_dimension.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var dimension))
         {
@@ -117,7 +126,6 @@ public partial class MemorySearchCard : LiveComponentBase
 
         await Service.SetModelAsync(_provider, string.IsNullOrWhiteSpace(_model) ? DefaultModel : _model.Trim(), dimension, Cancel);
         _test = null;
-        Snackbar.Add("Saved. Test the key with this model next.", Severity.Success);
     });
 
     private Task SaveKeyAsync(string key) => RunAsync(async () =>
@@ -127,18 +135,36 @@ public partial class MemorySearchCard : LiveComponentBase
         Snackbar.Add("Key saved. Test it next.", Severity.Success);
     });
 
-    private Task ClearKeyAsync() => RunAsync(async () =>
+    // Asked first: a removed key stops search by meaning until a new one is saved. Null when the owner cancels, so the icon goes back to rest.
+    private async Task<bool?> ClearKeyAsync()
     {
-        await Service.ClearKeyAsync(_provider, Cancel);
-        _test = null;
-        Snackbar.Add("Key removed.", Severity.Success);
-    });
+        var confirmed = await ConfirmDialogs.AskAsync(
+            Dialogs,
+            $"Remove the {ProviderName} API key?",
+            "The key is deleted from this computer. Search by meaning cannot embed anything new until you save a key again.",
+            "Remove",
+            destructive: true);
+        if (!confirmed)
+        {
+            return null;
+        }
 
-    private Task TestAsync() => RunAsync(async () =>
+        return await RunAsync(async () =>
+        {
+            await Service.ClearKeyAsync(_provider, Cancel);
+            _test = null;
+        });
+    }
+
+    private async Task<bool?> TestAsync()
     {
-        _test = await Service.TestAsync(Cancel);
-        _tested = _settings is not null && Service.IsTested(_settings);
-    });
+        var ran = await RunAsync(async () =>
+        {
+            _test = await Service.TestAsync(Cancel);
+            _tested = _settings is not null && Service.IsTested(_settings);
+        });
+        return ran && _test is { Ok: true };
+    }
 
     private Task SetEnabledAsync(bool enabled) => RunAsync(async () =>
     {
@@ -147,13 +173,13 @@ public partial class MemorySearchCard : LiveComponentBase
         Snackbar.Add(enabled ? "Search by meaning is on. Notes and flows are embedded in the background." : "Search by meaning is off. Nothing more is sent.", Severity.Success);
     });
 
-    private Task ReembedAsync() => RunAsync(async () =>
+    private async Task<bool?> ReembedAsync() => await RunAsync(async () =>
     {
         var removed = await Service.ReembedAllAsync(Cancel);
-        Snackbar.Add($"{removed} stored vectors dropped; everything is embedded again in the background.", Severity.Success);
+        _lastResult = $"{removed} stored vectors dropped; embedding again in the background";
     });
 
-    private async Task DeleteVectorsAsync()
+    private async Task<bool?> DeleteVectorsAsync()
     {
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
@@ -163,36 +189,43 @@ public partial class MemorySearchCard : LiveComponentBase
                 : "Every stored vector is deleted from this computer. Notes and flows themselves are kept.",
             "Delete",
             destructive: true);
-        if (confirmed)
+        if (!confirmed)
         {
-            await RunAsync(async () =>
-            {
-                var removed = await Service.DeleteVectorsAsync(Cancel);
-                Snackbar.Add($"{removed} stored vectors deleted.", Severity.Success);
-            });
+            return null;
         }
+
+        return await RunAsync(async () =>
+        {
+            var removed = await Service.DeleteVectorsAsync(Cancel);
+            _lastResult = $"{removed} stored vectors deleted";
+        });
     }
 
-    private async Task RunAsync(Func<Task> work)
+    // True when the change went through; a failure is said in the alert at the top of the card.
+    private async Task<bool> RunAsync(Func<Task> work)
     {
         _busy = true;
         try
         {
             await work();
             _error = null;
+            return true;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
             _error = ex.Message;
+            return false;
         }
         catch (OperationCanceledException)
         {
             // The page was closed.
+            return false;
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "A search-by-meaning setting could not be changed");
             _error = "The change could not be saved.";
+            return false;
         }
         finally
         {

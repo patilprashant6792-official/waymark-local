@@ -83,7 +83,21 @@
             </dl>
         </section>
 
-        @if (entry.Category != AuditCategory.Tool)
+        @* A call that ran a command can show what the machine printed instead of what Claude saw, in the same place. *@
+        @if (entry.RunId is not null && entry.Category == AuditCategory.Tool)
+        {
+            <div class="wm-row">
+                <WmSegmented TValue="CallDetail" Label="Show" Options="RunConsole.DetailOptions" Value="_view" ValueChanged="ShowView" />
+            </div>
+        }
+
+        @if (entry.RunId is { } consoleRun && entry.Category == AuditCategory.Tool && _view == CallDetail.Terminal)
+        {
+            <section class="wm-card" aria-label="Terminal">
+                <RunConsole RunId="consoleRun" />
+            </section>
+        }
+        else if (entry.Category != AuditCategory.Tool)
         {
             <InlineAlert Severity="Severity.Info">Only tool calls keep an input and an output. This entry is a @entry.Category.ToString().ToLowerInvariant() record: what happened is in the summary above.</InlineAlert>
         }

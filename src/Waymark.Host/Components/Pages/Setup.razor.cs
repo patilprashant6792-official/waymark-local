@@ -1,13 +1,13 @@
 ﻿using Microsoft.AspNetCore.Components;
-using Microsoft.JSInterop;
 using MudBlazor;
 using Waymark.Core.Auth;
 using Waymark.Core.Edge;
 using Waymark.Core.Events;
-using Waymark.Core.Workspaces;
+using Waymark.Core.Memory;
 using Waymark.Host.Components.Shared;
 using Waymark.Host.Components.Ui;
 using Waymark.Host.Edge;
+using Waymark.Host.Memory;
 using Waymark.Host.Notifications;
 
 namespace Waymark.Host.Components.Pages;
@@ -18,12 +18,18 @@ public partial class Setup : LiveComponentBase
     private string _authtoken = string.Empty;
     private NgrokAuthInfo _authInfo = new(false, null);
     private PublicUrlCheck? _check;
-    private int _workspaceCount;
+    private bool _searchOn;
     private bool _verified;
     private bool _busy;
     private bool _autoRunning;
     private string? _error;
     private bool _notifyEnabled = true;
+    // How many times the address was saved here: each save draws its tick afresh. Zero on opening, so the page does not flash on load.
+    private int _saveCount;
+    // The steps seen done, and those that became done while the page was open: only those flash, once.
+    private readonly HashSet<int> _doneSeen = [];
+    private readonly HashSet<int> _justDone = [];
+    private bool _rendered;
 
     [Inject]
     private PublicUrlService Urls { get; set; } = default!;
@@ -37,8 +43,9 @@ public partial class Setup : LiveComponentBase
     [Inject]
     private NgrokTunnel Tunnel { get; set; } = default!;
 
+    /// <summary>Search by meaning: its state shows in the strip at the top, which jumps to its section.</summary>
     [Inject]
-    private IWorkspaceService WorkspaceService { get; set; } = default!;
+    private MemoryAdminService Search { get; set; } = default!;
 
     [Inject]
     private EdgeOptions Edge { get; set; } = default!;
@@ -48,9 +55,6 @@ public partial class Setup : LiveComponentBase
 
     [Inject]
     private ISnackbar Snackbar { get; set; } = default!;
-
-    [Inject]
-    private IJSRuntime Js { get; set; } = default!;
 
     [Inject]
     private ILogger<Setup> Logger { get; set; } = default!;
@@ -121,16 +125,57 @@ public partial class Setup : LiveComponentBase
 
     private string _agentTab = "claude-code";
 
-    /// <summary>The four steps for Claude on the web, as the progress strip at the top shows them. The first step not done is the current one.</summary>
+    /// <summary>The three steps for Claude on the web, as the progress strip at the top shows them. The first step not done is the current one.</summary>
     private IReadOnlyList<SetupStep> Steps =>
     [
         new(1, "Public address", SavedUrl is null ? "Not set" : "Saved", SavedUrl is not null, "setup-1"),
         new(2, "Tunnel", _verified ? "Online, checked" : TunnelChip().Text, _verified, "setup-2"),
         new(3, "Claude connector", ConnectorUnlocked ? "Ready to add" : "Locked", ConnectorUnlocked, "setup-3"),
-        new(4, "Workspaces", _workspaceCount > 0 ? $"{_workspaceCount} added" : "None yet", _workspaceCount > 0, "setup-4"),
     ];
 
+    // The search-by-meaning link at the end of the strip: off, or on with what the index is doing.
+    private string SearchDetail => !_searchOn
+        ? "Off"
+        : Search.Status.State switch
+        {
+            MemoryIndexState.Working => "On · embedding",
+            MemoryIndexState.KeyRejected => "On · key refused",
+            MemoryIndexState.Backoff => "On · waiting to retry",
+            _ => "On",
+        };
+
     private sealed record SetupStep(int Number, string Name, string Detail, bool Done, string Anchor);
+
+    // The class of a step's mark: current, done, and "fresh" for a step that became done while the page was open (it flashes once).
+    private string? StepCss(SetupStep step, int? current)
+    {
+        if (!step.Done)
+        {
+            _doneSeen.Remove(step.Number);
+            _justDone.Remove(step.Number);
+            return step.Number == current ? "current" : null;
+        }
+
+        if (_doneSeen.Add(step.Number) && _rendered)
+        {
+            _justDone.Add(step.Number);
+        }
+
+        return _justDone.Contains(step.Number) ? "done fresh" : "done";
+    }
+
+    // The check icon's tooltip after a check: how many of its steps passed.
+    private string? CheckResultText => _check is { } check
+        ? check.Success ? $"Checked: all {check.Steps.Count} passed" : $"Checked: {check.Steps.Count(s => !s.Passed)} of {check.Steps.Count} failed"
+        : null;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _rendered = true;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -142,7 +187,8 @@ public partial class Setup : LiveComponentBase
             return Task.CompletedTask;
         });
         RefreshOn<PublicUrlChanged>(LoadAsync);
-        RefreshOn<WorkspaceChanged>(LoadAsync);
+        RefreshOn<MemorySettingsChanged>(LoadAsync);
+        RefreshOn<MemoryIndexStatusChanged>(() => Task.CompletedTask);
         _ = AutoVerifyAsync();
     }
 
@@ -151,7 +197,7 @@ public partial class Setup : LiveComponentBase
         try
         {
             _authInfo = await AuthStore.GetInfoAsync(Cancel);
-            _workspaceCount = (await WorkspaceService.ListAsync(Cancel)).Count;
+            _searchOn = (await Search.GetAsync(Cancel)).Enabled;
             _notifyEnabled = await NotifySettings.IsEnabledAsync(Cancel);
         }
         catch (OperationCanceledException)
@@ -208,35 +254,38 @@ public partial class Setup : LiveComponentBase
 
     private async Task SaveAsync()
     {
-        await RunAsync(async () =>
+        var saved = await RunAsync(async () =>
         {
             _check = await Urls.VerifyAndSaveAsync(_address, EmptyToNull(_authtoken), AuthDefaults.AdminActor, Cancel);
             _verified = _check.Success;
             _authtoken = string.Empty;
             await LoadAsync();
         });
+        if (saved && _check is { Success: true })
+        {
+            _saveCount++;
+        }
     }
 
-    private async Task CheckAsync()
+    private async Task<bool?> CheckRunAsync()
     {
-        await RunAsync(async () =>
+        var ran = await RunAsync(async () =>
         {
             _check = await Urls.VerifyCurrentAsync(Cancel);
             _verified = _check.Success;
         });
+        return ran && _check is { Success: true };
     }
 
-    private async Task StopAsync()
+    private Task<bool?> StopRunAsync() => AsResult(RunAsync(async () =>
     {
-        await RunAsync(async () =>
-        {
-            await Urls.StopTunnelAsync(AuthDefaults.AdminActor, Cancel);
-            _verified = false;
-            _check = null;
-        });
-    }
+        await Urls.StopTunnelAsync(AuthDefaults.AdminActor, Cancel);
+        _verified = false;
+        _check = null;
+    }));
 
-    private async Task DisconnectAsync()
+    // Null when the owner cancels the confirm: nothing happened, so the icon goes back to rest.
+    private async Task<bool?> DisconnectRunAsync()
     {
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
@@ -246,10 +295,10 @@ public partial class Setup : LiveComponentBase
             destructive: true);
         if (!confirmed)
         {
-            return;
+            return null;
         }
 
-        await RunAsync(async () =>
+        return await RunAsync(async () =>
         {
             await Urls.DisconnectAsync(AuthDefaults.AdminActor, Cancel);
             _address = string.Empty;
@@ -258,18 +307,7 @@ public partial class Setup : LiveComponentBase
         });
     }
 
-    private async Task CopyAsync(string text)
-    {
-        try
-        {
-            await Js.InvokeVoidAsync("waymark.copy", Cancel, text);
-            Snackbar.Add("Copied.", Severity.Success);
-        }
-        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
-        {
-            Snackbar.Add("Copying was blocked. Select the text and copy it by hand.", Severity.Warning);
-        }
-    }
+    private static async Task<bool?> AsResult(Task<bool> run) => await run;
 
     private async Task SetNotifyAsync(bool enabled)
     {
@@ -280,24 +318,26 @@ public partial class Setup : LiveComponentBase
         });
     }
 
-    // Shown straight away, without the quiet period and the pause between notifications, so the owner sees at once whether it works.
-    private async Task SendTestNotificationAsync()
+    // Shown straight away, without the quiet period and the pause between notifications, so the owner sees at once whether it works. The icon reports
+    // that it was sent; a failure also says why.
+    private async Task<bool?> SendTestNotificationAsync()
     {
         _error = null;
         _busy = true;
         try
         {
             await Notifier.ShowAsync(ApprovalNoticeText.Test(Edge.AdminPort), Cancel);
-            Snackbar.Add("Test notification sent. If nothing appeared, read the note under the button.", Severity.Success);
+            return true;
         }
         catch (OperationCanceledException)
         {
-            // The page was closed.
+            return null;
         }
         catch (Exception ex)
         {
             Logger.LogWarning(ex, "The test desktop notification could not be shown");
             Snackbar.Add("The notification could not be shown: " + ex.Message, Severity.Warning);
+            return false;
         }
         finally
         {
@@ -305,22 +345,26 @@ public partial class Setup : LiveComponentBase
         }
     }
 
-    private async Task RunAsync(Func<Task> work)
+    // True when the step ran without an unexpected error; a failure is said in the alert at the top.
+    private async Task<bool> RunAsync(Func<Task> work)
     {
         _error = null;
         _busy = true;
         try
         {
             await work();
+            return true;
         }
         catch (OperationCanceledException)
         {
             // The page was closed.
+            return false;
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "A setup step failed");
             _error = "That step failed unexpectedly. The log has the details.";
+            return false;
         }
         finally
         {

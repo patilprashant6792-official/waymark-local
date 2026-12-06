@@ -23,14 +23,9 @@ public partial class Home : LiveComponentBase
         Terminal,
     }
 
-    // The page of the line fits the window with no page scrollbar: a compact line is about 31 px; below the card's top come the column heads, the
-    // "now" line, the pager, the card's border and the page's bottom padding, about 140 px.
+    // A page of the line is a fixed number of lines; the rows scroll inside the card, so the page does not depend on the window's height.
     private const string LineCardId = "line-card";
-    private const int RowHeight = 31;
-    private const int ReservedBelowRows = 160;
-    private const int MinPageSize = 8;
-    private const int MaxPageSize = 80;
-    private const int DefaultPageSize = 20;
+    private const int PageSize = 50;
     private static readonly TimeSpan ActivityDebounce = TimeSpan.FromMilliseconds(120);
 
     private LinePage? _page;
@@ -38,7 +33,6 @@ public partial class Home : LiveComponentBase
     private string _client = HomeFactsService.UnknownClient;
     private string? _clientActor;
     private int _pageIndex;
-    private int _pageSize = DefaultPageSize;
     private string? _open;
     private long? _terminalId;
     private bool _terminalChosen;
@@ -47,7 +41,9 @@ public partial class Home : LiveComponentBase
     private int _again;
     private int _activityQueued;
     private HomeView _view = HomeView.Line;
-    private bool _measure;
+    // The held lines the page knows, so a new one is told apart from those already waiting. Null until the first read: opening the page jumps nowhere.
+    private HashSet<string>? _held;
+    private bool _toTop;
 
     [SupplyParameterFromQuery(Name = "terminal")]
     public long? TerminalQuery { get; set; }
@@ -69,10 +65,10 @@ public partial class Home : LiveComponentBase
     private TimeProvider Time { get; set; } = default!;
 
     [Inject]
-    private IJSRuntime Js { get; set; } = default!;
+    private ILogger<Home> Logger { get; set; } = default!;
 
     [Inject]
-    private ILogger<Home> Logger { get; set; } = default!;
+    private IJSRuntime Js { get; set; } = default!;
 
     /// <summary>Calls on their way: a call shows on the line the moment it arrives, not when it returns.</summary>
     [Inject]
@@ -124,13 +120,13 @@ public partial class Home : LiveComponentBase
         }
     }
 
-    private bool CanGoOlder => _page is { HasOlder: true } && (_pageIndex + 2) * _pageSize <= LineService.MaxLimit;
+    private bool CanGoOlder => _page is { HasOlder: true } && (_pageIndex + 2) * PageSize <= LineService.MaxLimit;
 
     private string PageText => _page is not { Items.Count: > 0 } page
         ? string.Empty
         : _pageIndex == 0
             ? $"The newest {page.Items.Count} lines"
-            : $"Lines {(_pageIndex * _pageSize) + 1}–{(_pageIndex * _pageSize) + page.Items.Count} back";
+            : $"Lines {(_pageIndex * PageSize) + 1}–{(_pageIndex * PageSize) + page.Items.Count} back";
 
     /// <summary>The colour of a lane's dot: green while it runs, red when it crashed, grey otherwise.</summary>
     public static string LaneTone(TerminalModel lane)
@@ -187,7 +183,6 @@ public partial class Home : LiveComponentBase
         }
 
         _view = view;
-        _measure = view == HomeView.Line;
         Tray.SetCommandsShownInPage(view == HomeView.Line);
         Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("view", view == HomeView.Terminal ? "terminal" : null), replace: true);
     }
@@ -239,31 +234,23 @@ public partial class Home : LiveComponentBase
     // Live events refresh the newest page only: an earlier page holds still while the owner reads it.
     private Task LiveReloadAsync() => _pageIndex == 0 ? ReloadAsync() : Task.CompletedTask;
 
-    // After the first render, and after the line view comes back, the list is sized to the room left in the window, so a page of lines fits without
-    // scrolling. In the terminal view there is no line to measure.
+    // A call that newly waits for the owner was drawn: bring the line back to its top so it is seen. A new held command also arrives as a
+    // CommandRunChanged, which reloads whatever page is open, so this works from an earlier page too.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!(firstRender || _measure) || _view != HomeView.Line)
+        if (!_toTop)
         {
             return;
         }
 
-        _measure = false;
-
+        _toTop = false;
         try
         {
-            var room = await Js.InvokeAsync<int>("waymark.roomBelow", Cancel, LineCardId);
-            var size = Math.Clamp((room - ReservedBelowRows) / RowHeight, MinPageSize, MaxPageSize);
-            if (room > 0 && size != _pageSize)
-            {
-                _pageSize = size;
-                await ReloadAsync();
-                StateHasChanged();
-            }
+            await Js.InvokeVoidAsync("waymark.toTop", Cancel, LineCardId);
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
         {
-            Logger.LogDebug(ex, "The room for the line could not be measured; the default page size stays");
+            Logger.LogDebug(ex, "The line could not be brought back to its top for a held call");
         }
     }
 
@@ -282,16 +269,34 @@ public partial class Home : LiveComponentBase
             {
                 Volatile.Write(ref _again, 0);
                 var index = _pageIndex;
-                var size = _pageSize;
+                var size = PageSize;
 
                 // A page is a slice of the newest lines, so calls, waiting commands and terminal events stay in one order across pages.
                 var loaded = await Lines.LoadAsync(LineFilter.All, Math.Min((index + 1) * size, LineService.MaxLimit), Cancel);
-                if (index != _pageIndex || size != _pageSize)
+                if (index != _pageIndex)
                 {
                     continue;
                 }
 
                 var items = loaded.Items.Skip(index * size).Take(size).ToList();
+
+                // A call that newly waits for the owner pulls the line back to now and to its top, wherever they were reading. The read holds every
+                // line from now down to this page, so a held line is seen even from an earlier page.
+                var held = loaded.Items.Where(item => item.Verdict == LineVerdict.Held).Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
+                var newlyHeld = _held is not null && held.Any(key => !_held.Contains(key));
+                _held = held;
+                if (newlyHeld && _view == HomeView.Line)
+                {
+                    _toTop = true;
+                    if (index > 0)
+                    {
+                        _pageIndex = 0;
+                        _open = null;
+                        Volatile.Write(ref _again, 1);
+                        continue;
+                    }
+                }
+
                 if (items.Count == 0 && index > 0)
                 {
                     // The lines this page held aged out: step back to the last page that has some.

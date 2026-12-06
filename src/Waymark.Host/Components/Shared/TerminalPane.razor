@@ -29,7 +29,7 @@
                 }
                 <WmButton Kind="ButtonKind.Ghost" Small="true" Icon="@Icons.Material.Outlined.ContentCopy" OnClick="CopyAsync">Copy</WmButton>
                 <WmButton Href="@($"console/terminal/{terminal.Id}")">Open in Console</WmButton>
-                @if (terminal.State.IsLive())
+                @if (!ReadOnly && terminal.State.IsLive())
                 {
                     <WmButton Kind="ButtonKind.Danger" Disabled="_busy" OnClick="StopAsync">Stop</WmButton>
                 }
@@ -45,13 +45,13 @@
         }
 
         <div id="@ElementId" class="wm-term wm-seq-log @(info.Terminal.State.IsLive() ? "live" : null)" tabindex="0" role="log" aria-label="@($"Output of terminal {info.Terminal.Name}")">
-            @if (_buffer.DroppedLines > 0)
+            @if (_feed.Buffer.DroppedLines > 0)
             {
-                <div class="wm-term-gap">@DisplayFormat.Count(_buffer.DroppedLines) earlier lines are not shown here. Open it in the Console for all of it.</div>
+                <div class="wm-term-gap">@DisplayFormat.Count(_feed.Buffer.DroppedLines) earlier lines are not shown here. Open it in the Console for all of it.</div>
             }
-            @foreach (var block in _buffer.Blocks)
+            @foreach (var block in _feed.Buffer.Blocks)
             {
-                <ConsoleBlock @key="block.Id" Block="block" Buffer="_buffer" Version="block.Version" />
+                <ConsoleBlock @key="block.Id" Block="block" Buffer="_feed.Buffer" Version="block.Version" />
             }
             @if (ReadText(info) is { } read)
             {

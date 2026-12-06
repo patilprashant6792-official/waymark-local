@@ -23,6 +23,8 @@ public partial class LineRow : LiveComponentBase
     private long? _loadedCall;
     private bool _busy;
     private bool _approving;
+    private CallDetail _view = CallDetail.InputOutput;
+    private bool _wasExpanded;
 
     [Parameter, EditorRequired]
     public LineItem Item { get; set; } = default!;
@@ -54,6 +56,31 @@ public partial class LineRow : LiveComponentBase
         LineCategory.Package => "pkg",
         LineCategory.Terminal => "term",
         _ => "wm",
+    };
+
+    // The Waymark band shows what Waymark did with the call as one small icon; the word and what it means are in its tooltip.
+    private static string GateIcon(string gate) => gate switch
+    {
+        LineView.HeldGate => MudBlazor.Icons.Material.Outlined.PanTool,
+        LineView.RefusedGate => MudBlazor.Icons.Material.Outlined.Block,
+        LineView.FailedGate => MudBlazor.Icons.Material.Outlined.ErrorOutline,
+        LineView.DeniedGate => MudBlazor.Icons.Material.Outlined.DoNotDisturbOn,
+        LineView.NoticeGate => MudBlazor.Icons.Material.Outlined.Info,
+        LineView.RunningGate => MudBlazor.Icons.Material.Outlined.Autorenew,
+        LineView.ApprovedGate => MudBlazor.Icons.Material.Outlined.HowToReg,
+        _ => MudBlazor.Icons.Material.Outlined.Check,
+    };
+
+    private static string GateTitle(string gate) => gate switch
+    {
+        LineView.HeldGate => "Held for you: it waits for your decision",
+        LineView.RefusedGate => "Refused: a rule stopped it before it reached your files or programs",
+        LineView.FailedGate => "Failed: it passed Waymark, but the call or its command failed",
+        LineView.DeniedGate => "Denied: you said no, so nothing ran",
+        LineView.NoticeGate => "Notice: a terminal reported something on its own",
+        LineView.RunningGate => "Running: on the machine now",
+        LineView.ApprovedGate => "Approved: you approved this command",
+        _ => "Passed: your rules let it through without asking",
     };
 
     [Inject]
@@ -192,8 +219,20 @@ public partial class LineRow : LiveComponentBase
         _ => string.Empty,
     };
 
+    // A run that started can be watched; one that waits for you or was denied printed nothing.
+    private CommandRun? Watchable => Item.Run is { Status: not (CommandRunStatus.WaitingApproval or CommandRunStatus.Denied) } run ? run : null;
+
+    private void ShowView(CallDetail view) => _view = view;
+
     protected override async Task OnParametersSetAsync()
     {
+        // Each time the line opens, a call that ran a command starts on its terminal; any other call on what Claude saw.
+        if (Expanded && !_wasExpanded)
+        {
+            _view = Watchable is not null ? CallDetail.Terminal : CallDetail.InputOutput;
+        }
+
+        _wasExpanded = Expanded;
         if (!Expanded || Item.CallId is not { } id || _loadedCall == id)
         {
             return;

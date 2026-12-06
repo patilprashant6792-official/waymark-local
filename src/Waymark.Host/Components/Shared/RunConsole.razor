@@ -1,0 +1,65 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Commands
+@using Waymark.Host.Ui
+
+@* One command's console inside a call's details: what it printed, live while it runs. Read-only: the Console page is where a run can be stopped.
+   A run in a terminal shows that terminal, after the runs before it, as the Console does. *@
+@if (_terminalId is { } terminalId)
+{
+    <TerminalPane TerminalId="terminalId" ReadOnly="true" />
+}
+else
+{
+    <section class="wm-runcon" aria-label="@AriaLabel">
+        @if (_run is { } run)
+        {
+            var chip = RunView.Chip(run);
+            <div class="wm-runcon-head">
+                <WmStatus State="chip.State" Text="@chip.Text" Live="@(run.Status == CommandRunStatus.Running)" />
+                <span class="wm-runcon-cmd" title="@run.CommandLine">$ @CommandLineDisplay.Compact(run.CommandLine, CommandChars)</span>
+                <span class="wm-runcon-tools">
+                    <WmButton Kind="ButtonKind.Ghost" Small="true" Icon="@Icons.Material.Outlined.ContentCopy" OnClick="CopyAsync">Copy</WmButton>
+                    <a href="@($"console/{run.Id}")">Open in Console</a>
+                </span>
+            </div>
+        }
+
+        @if (_error is not null)
+        {
+            <p class="wm-pane-empty" role="alert">@_error</p>
+        }
+        else if (_loading)
+        {
+            <p class="wm-pane-empty" role="status">Loading the output...</p>
+        }
+        else if (_run is not { } shown)
+        {
+            <p class="wm-pane-empty">This run's output is no longer kept: it was deleted from the Console.</p>
+        }
+        else
+        {
+            <div id="@ElementId" class="wm-term wm-runcon-out @(shown.Status == CommandRunStatus.Running ? "live" : null)" tabindex="0" role="log" aria-label="@AriaLabel">
+                @if (_feed.Buffer.DroppedLines > 0)
+                {
+                    <div class="wm-term-gap">@DisplayFormat.Count(_feed.Buffer.DroppedLines) earlier lines are not shown here. Open it in the Console for all of it.</div>
+                }
+                @foreach (var block in _feed.Buffer.Blocks)
+                {
+                    <ConsoleBlock @key="block.Id" Block="block" Buffer="_feed.Buffer" Version="block.Version" />
+                }
+                @if (_feed.Buffer.IsEmpty && EmptyText(shown) is { } empty)
+                {
+                    <div class="wm-term-wait">@empty</div>
+                }
+            </div>
+            <p class="wm-runcon-foot">
+                <span>@RunView.Elapsed(shown, Time.GetUtcNow())</span>
+                @if (shown.ExitCode is { } exit)
+                {
+                    <span>exit code @exit</span>
+                }
+                <span>run #@shown.Id in @shown.WorkspaceName</span>
+            </p>
+        }
+    </section>
+}

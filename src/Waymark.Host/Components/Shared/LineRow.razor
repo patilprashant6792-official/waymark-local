@@ -47,7 +47,8 @@
             </span>
         </span>
         <span class="wm-seq-band wm-seq-gate">
-            <span class="wm-seq-verdict"><span class="wm-seq-dot" aria-hidden="true"></span>@LineView.Gate(item, phase)</span>
+            @{ var gate = LineView.Gate(item, phase); }
+            <span class="wm-seq-verdict @(gate == LineView.RunningGate ? "spin" : null)" role="img" aria-label="@gate" title="@GateTitle(gate)"><MudIcon Icon="@GateIcon(gate)" Size="Size.Small" /></span>
         </span>
         <span class="wm-seq-machine">
             @* The line onto the machine says where the call is (waiting, working, back, failed); what it acted on and what came back ride in its middle. *@
@@ -100,12 +101,18 @@
     @if (Expanded)
     {
         <div id="@BodyId" class="wm-line-body">
-            <p class="wm-line-meta">
-                @foreach (var fact in Facts(phase))
+            <div class="wm-line-head">
+                <p class="wm-line-meta">
+                    @foreach (var fact in Facts(phase))
+                    {
+                        <span>@fact</span>
+                    }
+                </p>
+                @if (Watchable is not null)
                 {
-                    <span>@fact</span>
+                    <WmSegmented TValue="CallDetail" Label="Show" Options="RunConsole.DetailOptions" Value="_view" ValueChanged="ShowView" CssClass="wm-line-switch" />
                 }
-            </p>
+            </div>
             @if (reason is not null)
             {
                 <p class="wm-line-why">@reason</p>
@@ -115,7 +122,11 @@
                 <p class="wm-line-why asked">@asked</p>
             }
 
-            @if (item.CallId is null)
+            @if (Watchable is { } watched && _view == CallDetail.Terminal)
+            {
+                <RunConsole RunId="watched.Id" />
+            }
+            else if (item.CallId is null)
             {
                 @if (item.Run is { } waiting)
                 {

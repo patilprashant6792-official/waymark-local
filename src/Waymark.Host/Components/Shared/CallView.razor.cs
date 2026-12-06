@@ -26,6 +26,7 @@ public partial class CallView : LiveComponentBase
     private bool _loading = true;
     private bool _loadingOutput;
     private long? _loadedId;
+    private CallDetail _view = CallDetail.InputOutput;
 
     [Parameter]
     public long Id { get; set; }
@@ -67,6 +68,7 @@ public partial class CallView : LiveComponentBase
         _payload = null;
         _output = null;
         _copied = null;
+        _view = CallDetail.InputOutput;
         _error = null;
         _arguments.Clear();
         _expanded.Clear();
@@ -87,6 +89,8 @@ public partial class CallView : LiveComponentBase
 
             _entry = entry;
             _payload = payload;
+            // A call that ran a command opens on its terminal, as the Home line does.
+            _view = entry?.Entry.RunId is not null && entry.Entry.Category == AuditCategory.Tool ? CallDetail.Terminal : CallDetail.InputOutput;
             if (payload is not null)
             {
                 BuildArguments(payload);
@@ -153,6 +157,8 @@ public partial class CallView : LiveComponentBase
             _expanded.Add(name);
         }
     }
+
+    private void ShowView(CallDetail view) => _view = view;
 
     private async Task ShowOutputAsync()
     {

@@ -29,10 +29,19 @@ window.waymark = {
             }
         }
     },
-    // The height left in the window below the top of an element, so a page can size a list to fit without scrolling. 0 when it is not found.
-    roomBelow: function (id) {
-        const element = document.getElementById(id);
-        return element ? Math.max(0, Math.floor(window.innerHeight - element.getBoundingClientRect().top)) : 0;
+    // Brings a card's list back to its top, and the card into view, so a call that waits for the owner is seen wherever they had scrolled.
+    // Smooth unless the owner asked for less motion.
+    toTop: function (id) {
+        const card = document.getElementById(id);
+        if (!card) {
+            return;
+        }
+        const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+        const list = card.querySelector('.wm-seq-inner');
+        if (list) {
+            list.scrollTo({ top: 0, behavior: behavior });
+        }
+        card.scrollIntoView({ block: 'nearest', behavior: behavior });
     },
     // Marks the page root with the theme ('dark' or 'light') so CSS can follow it where the MudBlazor palette cannot (scrollbars, native controls).
     setTheme: function (theme) {

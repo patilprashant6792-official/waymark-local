@@ -1,0 +1,154 @@
+@using MudBlazor
+@implements IDisposable
+@inject ILogger<WmActionIcon> Logger
+
+@* One icon button for an action that takes a moment. It spins while the action runs, becomes a green tick that fades back to grey when it worked,
+   and a red cross with one small shake when it failed (it stays red until the next try). The tooltip says what it does, then what happened, and a
+   screen reader hears the result. The icon itself reports success, so pages show no snackbar for it. *@
+<button type="button" class="wm-act @(Danger ? "danger" : null) @StateCss" aria-label="@Shown" title="@Shown" disabled="@(Disabled || _state == ActionState.Busy)" @onclick="RunAsync">
+    <MudIcon @key="_version" Icon="@IconNow" Size="Size.Small" />
+</button>
+<span class="visually-hidden" role="status">@_announce</span>
+
+@code {
+    // How long a success stays a tick: it fades from green to grey over this time, then the action's own icon comes back.
+    private const int DoneMs = 2400;
+
+    private ActionState _state;
+    private string? _announce;
+    private int _version;
+    private CancellationTokenSource? _settle;
+
+    private enum ActionState
+    {
+        Idle,
+        Busy,
+        Done,
+        Failed,
+    }
+
+    /// <summary>The action's icon at rest, from Icons.Material.Outlined.</summary>
+    [Parameter, EditorRequired]
+    public string Icon { get; set; } = string.Empty;
+
+    /// <summary>What the action does: its tooltip and accessible name. Required: an icon alone is not a name.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>Runs the action. True: it worked. False: it failed (the page says why). Null: nothing happened, such as a confirm the owner cancelled.</summary>
+    [Parameter, EditorRequired]
+    public Func<Task<bool?>> OnRun { get; set; } = default!;
+
+    /// <summary>Red: the action removes or ends something.</summary>
+    [Parameter]
+    public bool Danger { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>What the tooltip says once it worked or failed, such as "Checked: all 3 passed". Without it: "Label: done" or "Label: failed".</summary>
+    [Parameter]
+    public string? ResultText { get; set; }
+
+    private string IconNow => _state switch
+    {
+        ActionState.Busy => Icons.Material.Outlined.Autorenew,
+        ActionState.Done => Icons.Material.Outlined.Check,
+        ActionState.Failed => Icons.Material.Outlined.Close,
+        _ => Icon,
+    };
+
+    private string? StateCss => _state switch
+    {
+        ActionState.Busy => "busy",
+        ActionState.Done => "done",
+        ActionState.Failed => "failed",
+        _ => null,
+    };
+
+    private string Shown => _state switch
+    {
+        ActionState.Busy => Label + ": working",
+        ActionState.Done => ResultText ?? Label + ": done",
+        ActionState.Failed => ResultText ?? Label + ": failed",
+        _ => Label,
+    };
+
+    private async Task RunAsync()
+    {
+        if (_state == ActionState.Busy || Disabled)
+        {
+            return;
+        }
+
+        _settle?.Cancel();
+        _settle?.Dispose();
+        _settle = null;
+        _state = ActionState.Busy;
+        _announce = null;
+        _version++;
+        bool? worked = null;
+        try
+        {
+            // The action changes its owner's state (a test result, a check list, a switch that unlocks), so it runs as an event of the owner, the
+            // component that wrote the method: Blazor then redraws the owner while it runs and when it ends, as it does for a button's OnClick.
+            // Called plainly, only this icon would redraw and the owner's page would not show what changed.
+            var run = OnRun;
+            var owner = run.Target is IHandleEvent handler ? handler : (object)this;
+            await EventCallback.Factory.Create(owner, async () => worked = await run()).InvokeAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            worked = null;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The action {Label} failed", Label);
+            worked = false;
+        }
+
+        _version++;
+        if (worked is not { } ok)
+        {
+            _state = ActionState.Idle;
+            return;
+        }
+
+        _state = ok ? ActionState.Done : ActionState.Failed;
+        _announce = Shown;
+        if (ok)
+        {
+            _ = SettleAsync();
+        }
+    }
+
+    // After a success the tick has faded to grey: the action's own icon comes back, ready for the next try.
+    private async Task SettleAsync()
+    {
+        var settle = new CancellationTokenSource();
+        _settle = settle;
+        try
+        {
+            await Task.Delay(DoneMs, settle.Token);
+            await InvokeAsync(() =>
+            {
+                if (_state == ActionState.Done)
+                {
+                    _state = ActionState.Idle;
+                    _version++;
+                    StateHasChanged();
+                }
+            });
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // A new try started, or the page was closed.
+        }
+    }
+
+    public void Dispose()
+    {
+        _settle?.Cancel();
+        _settle?.Dispose();
+    }
+}

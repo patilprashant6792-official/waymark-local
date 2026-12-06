@@ -28,14 +28,11 @@ public partial class CommandConsole : LiveComponentBase
     private const int ShortChars = 90;
     private const string TerminalId = "wm-term";
 
-    private readonly List<CommandOutputChunk> _early = [];
     private IReadOnlyList<Workspace> _workspaces = [];
     private IReadOnlyList<CommandRun> _allRuns = [];
     private IReadOnlyList<CommandRun> _pending = [];
     private CommandRun? _selected;
-    private AnsiBuffer _buffer = new();
-    private long _lastSeq;
-    private long _loading;
+    private readonly OutputFeed _feed = new();
     // Counts every start of a load (a run or a terminal). A load draws only while it is still the newest, so a slow or overlapping load can
     // never overwrite what a later click asked for.
     private long _selection;
@@ -334,7 +331,7 @@ public partial class CommandConsole : LiveComponentBase
         {
             _terminal = null;
             _selected = null;
-            _buffer = new AnsiBuffer();
+            _feed.Clear();
             return;
         }
 
@@ -385,22 +382,8 @@ public partial class CommandConsole : LiveComponentBase
 
     private Task OnChunkAsync(CommandOutputChunk chunk)
     {
-        if (chunk.RunId == _loading)
+        if (_feed.Accept(chunk))
         {
-            _early.Add(chunk);
-        }
-        else if (chunk.RunId == _selected?.Id && chunk.Seq > _lastSeq)
-        {
-            // Claude cleared the terminal: the view starts again after the marker line.
-            var text = chunk.Text;
-            if (_terminal is not null && AfterClear(text) is { } rest)
-            {
-                _buffer = new AnsiBuffer();
-                text = rest;
-            }
-
-            _buffer.Write(text);
-            _lastSeq = chunk.Seq;
             _scroll = true;
         }
 
@@ -430,8 +413,7 @@ public partial class CommandConsole : LiveComponentBase
             }
 
             var shownRun = info.Terminal.CurrentRunId ?? info.Terminal.LastRunId;
-            _loading = shownRun ?? 0;
-            _early.Clear();
+            _feed.Begin(shownRun ?? 0);
             var output = await Terminals.GetOutputAsync(id, Cancel);
             var run = output?.RunId is { } runId ? await Runs.GetAsync(runId, Cancel) : null;
             // A later click started another load meanwhile: that one wins, this one draws nothing.
@@ -440,20 +422,9 @@ public partial class CommandConsole : LiveComponentBase
                 return;
             }
 
-            var buffer = new AnsiBuffer();
-            var seq = output?.Seq ?? 0;
-            var text = output?.Text ?? string.Empty;
-            buffer.Write(AfterClear(text) ?? text);
-            foreach (var chunk in _early.Where(c => c.RunId == run?.Id && c.Seq > seq).OrderBy(c => c.Seq))
-            {
-                buffer.Write(chunk.Text);
-                seq = chunk.Seq;
-            }
-
+            _feed.Show(run?.Id, output?.Text, output?.Seq ?? 0, followsClears: true);
             _terminal = info;
             _selected = run;
-            _buffer = buffer;
-            _lastSeq = seq;
             _tab = info.Terminal.WorkspaceId ?? SystemTab;
             _tabChosen = true;
             _scroll = true;
@@ -478,8 +449,7 @@ public partial class CommandConsole : LiveComponentBase
             // Only the newest load clears the buffering of early output; an older one must not cut a newer load's chunks off.
             if (selection == _selection)
             {
-                _loading = 0;
-                _early.Clear();
+                _feed.End();
             }
         }
     }
@@ -492,8 +462,7 @@ public partial class CommandConsole : LiveComponentBase
         }
 
         var selection = ++_selection;
-        _loading = id;
-        _early.Clear();
+        _feed.Begin(id);
         try
         {
             var run = await Runs.GetAsync(id, Cancel);
@@ -520,24 +489,9 @@ public partial class CommandConsole : LiveComponentBase
                 return;
             }
 
-            var buffer = new AnsiBuffer();
-            var seq = 0L;
-            if (snapshot is not null)
-            {
-                buffer.Write(snapshot.Text);
-                seq = snapshot.Seq;
-            }
-
-            foreach (var chunk in _early.Where(c => c.Seq > seq).OrderBy(c => c.Seq))
-            {
-                buffer.Write(chunk.Text);
-                seq = chunk.Seq;
-            }
-
+            _feed.Show(run?.Id, snapshot?.Text, snapshot?.Seq ?? 0, followsClears: false);
             _terminal = null;
             _selected = run;
-            _buffer = buffer;
-            _lastSeq = seq;
             if (run is not null)
             {
                 _tab = run.WorkspaceId ?? SystemTab;
@@ -565,8 +519,7 @@ public partial class CommandConsole : LiveComponentBase
         {
             if (selection == _selection)
             {
-                _loading = 0;
-                _early.Clear();
+                _feed.End();
             }
         }
     }
@@ -597,8 +550,7 @@ public partial class CommandConsole : LiveComponentBase
         // Nothing of the previous tab stays on screen while the new one loads.
         _selected = null;
         _terminal = null;
-        _buffer = new AnsiBuffer();
-        _lastSeq = 0;
+        _feed.Clear();
         var live = TabTerminals.FirstOrDefault(t => t.Terminal.State.IsLive());
         var first = AllTabRuns.FirstOrDefault(r => r.Status.IsActive()) ?? AllTabRuns.FirstOrDefault();
         if (first is not null && (first.Status.IsActive() || live is null))
@@ -759,8 +711,7 @@ public partial class CommandConsole : LiveComponentBase
         if (_terminal is null && _selected is { } shown && deleted.RunIds.Contains(shown.Id))
         {
             _selected = null;
-            _buffer = new AnsiBuffer();
-            _lastSeq = 0;
+            _feed.Clear();
             _findInfo = string.Empty;
         }
     }
@@ -824,8 +775,7 @@ public partial class CommandConsole : LiveComponentBase
             : $"Claude read it {ago}";
     }
 
-    private static string Label(CommandRun run) =>
-        CommandCatalog.TryGet(run.Operation, out var info) && info is not null ? info.Label : run.Operation;
+    private static string Label(CommandRun run) => RunView.Label(run);
 
     private static string Short(string commandLine) => CommandLineDisplay.Compact(commandLine, ShortChars);
 
@@ -838,28 +788,9 @@ public partial class CommandConsole : LiveComponentBase
         _ => "off",
     };
 
-    private static (StatusState State, string Text) Chip(CommandRun run) => run.Status switch
-    {
-        CommandRunStatus.Succeeded => (StatusState.Healthy, "Succeeded"),
-        CommandRunStatus.Failed => (StatusState.Failed, run.ExitCode is { } code ? $"Failed (exit {code})" : "Failed"),
-        CommandRunStatus.TimedOut => (StatusState.Failed, "Timed out"),
-        CommandRunStatus.Running => (StatusState.Working, "Running"),
-        CommandRunStatus.Queued => (StatusState.Attention, "Queued"),
-        CommandRunStatus.WaitingApproval => (StatusState.Attention, "Waiting for you"),
-        CommandRunStatus.Denied => (StatusState.Off, "Denied"),
-        _ => (StatusState.Off, "Stopped"),
-    };
+    private static (StatusState State, string Text) Chip(CommandRun run) => RunView.Chip(run);
 
-    private string Elapsed(CommandRun run)
-    {
-        if (run.StartedUtc is not { } start)
-        {
-            return run.Status == CommandRunStatus.WaitingApproval ? "not started" : "0.0 s";
-        }
-
-        var seconds = ((run.EndedUtc ?? Time.GetUtcNow()) - start).TotalSeconds;
-        return seconds < 60 ? $"{seconds:0.0} s" : $"{(int)(seconds / 60)} min {(int)(seconds % 60)} s";
-    }
+    private string Elapsed(CommandRun run) => RunView.Elapsed(run, Time.GetUtcNow());
 
     // Redraws once a second while something is waiting or running, so times and the expiry countdown move.
     private async Task TickAsync()
