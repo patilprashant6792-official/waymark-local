@@ -94,6 +94,8 @@ public sealed record CodeCallSiteEntry(
 /// <summary>Everything the index keeps about one source file. Replaced as a unit.</summary>
 /// <param name="Usings">The using directives of a C# file, or the import statements of a Python file, one text per entry.</param>
 /// <param name="Language">Which indexer produced the entry. C# when not said, so older callers keep working.</param>
+/// <param name="Notice">A line for the outline about how the file was read (an embedded format, a notebook that could not be read by line). Shown when the
+/// file is parsed for a reader; never stored, so an entry read back from the index has none.</param>
 public sealed record CodeFileIndex(
     CodeFileStamp Stamp,
     int LineCount,
@@ -102,7 +104,8 @@ public sealed record CodeFileIndex(
     IReadOnlyList<CodeTypeEntry> Types,
     IReadOnlyList<CodeMemberEntry> Members,
     IReadOnlyList<CodeCallSiteEntry> CallSites,
-    CodeLanguage Language = CodeLanguage.CSharp);
+    CodeLanguage Language = CodeLanguage.CSharp,
+    string? Notice = null);
 
 /// <param name="FilesByLanguage">Indexed files per language; null when the store did not count them.</param>
 public sealed record CodeIndexStats(

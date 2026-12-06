@@ -8,7 +8,7 @@ A question about the computer itself (which monitors are connected, hardware, OS
 
 | Group | Use it to | Guide: send `guide: true` on your first call to it |
 |---|---|---|
-| code | find, read and trace source code (C#, Python, TypeScript and JavaScript) | any `code_*` tool |
+| code | find, read and trace source code (C#, Python, TypeScript and JavaScript, also inside Razor, Vue and Svelte components and Jupyter notebooks) | any `code_*` tool |
 | packages | check what a NuGet, PyPI or npm package exposes at the version the project uses | any `pkg_*` tool |
 | files | create, edit, copy, move and delete files and folders | any `file_*` or `folder_*` tool |
 | commands | build, test and run .NET, Python or Node projects, run git, and run scripts on the computer itself (`cmd_shell`) | any `cmd_*` tool |

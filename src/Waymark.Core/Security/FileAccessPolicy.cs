@@ -17,7 +17,7 @@ public sealed class FileAccessPolicy
     private static readonly HashSet<string> BlockedDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
         ".git", ".ssh", "node_modules", "bin", "obj", "packages", ".vs", ".idea", "backups", "logs",
-        ".venv", "venv", "__pycache__", "site-packages", ".tox", ".nox", ".eggs", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+        ".venv", "venv", "__pycache__", "site-packages", ".tox", ".nox", ".eggs", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".ipynb_checkpoints",
         ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".angular", ".nx", "coverage",
     };
 
@@ -41,7 +41,7 @@ public sealed class FileAccessPolicy
     private static readonly string[] DefaultAllowedExtensions =
     [
         ".cs", ".vb", ".fs", ".csx",
-        ".py", ".pyi",
+        ".py", ".pyi", ".ipynb",
         ".csproj", ".vbproj", ".fsproj", ".sln", ".slnx", ".props", ".targets", ".config",
         ".md", ".txt", ".rst",
         ".html", ".htm", ".css", ".scss", ".less", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte", ".razor", ".cshtml",

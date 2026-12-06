@@ -60,6 +60,12 @@ internal sealed class CopyResolver(CopySourceReader reader)
         var pending = new List<PendingFile>();
         foreach (var (source, deletes) in cuts)
         {
+            if (source.IsNotebookView)
+            {
+                // The snapshot holds the notebook's cells, not its JSON: writing it back would destroy the notebook.
+                throw new PatchValidationException($"Cutting lines out of the notebook {source.Workspace.Name}:{source.Path.RelativePath} is not supported; copy them without remove, then delete them with file_edit_lines on the notebook.");
+            }
+
             var document = LineDocument.Parse(source.Text);
             var removed = LinePatcher.Apply(document.Lines, deletes);
             var bytes = source.Format.Encode(document.ToText());

@@ -1,6 +1,9 @@
-﻿using Microsoft.Extensions.Hosting;
+﻿using System.Globalization;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Waymark.Core.Code;
 using Waymark.Core.Events;
+using Waymark.Core.Settings;
 using Waymark.Core.Workspaces;
 
 namespace Waymark.Modules.Code.Scheduling;
@@ -9,15 +12,18 @@ namespace Waymark.Modules.Code.Scheduling;
 /// The single worker behind the code index. Requests are merged per workspace (a reconcile covers any pending file or folder,
 /// too many pending files or folders turn into a reconcile) and processed one workspace at a time. Inside a workspace the files
 /// are read and parsed in parallel and stored in batches (see <see cref="WorkspaceIndexer"/>).
+/// At start-up a stored index built by an older <see cref="CodeIndexFormat.Version"/> is rebuilt once instead of reconciled.
 /// </summary>
 internal sealed class IndexScheduler(
     IWorkspaceService workspaceService,
     WorkspaceIndexer indexer,
     IEventBus events,
+    IConfigStore config,
     CodeIndexOptions options,
     ILogger<IndexScheduler> logger) : BackgroundService, IIndexScheduler
 {
     private const int MaxPendingFolders = 64;
+    private const string SystemActor = "system";
 
     private readonly Lock _gate = new();
     private readonly Dictionary<long, PendingWork> _pending = [];
@@ -93,18 +99,52 @@ internal sealed class IndexScheduler(
     {
         try
         {
+            var rebuild = await IndexFormatChangedAsync(ct).ConfigureAwait(false);
             foreach (var workspace in await workspaceService.ListAsync(ct).ConfigureAwait(false))
             {
-                if (workspace.Enabled)
+                if (!workspace.Enabled)
+                {
+                    continue;
+                }
+
+                if (rebuild)
+                {
+                    RequestRebuild(workspace.Id);
+                }
+                else
                 {
                     RequestReconcile(workspace.Id);
                 }
+            }
+
+            if (rebuild)
+            {
+                logger.LogInformation("The code index was built by an older indexer format; every enabled workspace is rebuilt once (format {Version})", CodeIndexFormat.Version);
+                await config.SetAsync(SettingScope.Global, SettingKeys.CodeIndexFormat, CurrentFormat, SystemActor, ct).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(ex, "The code index could not list the workspaces at start-up");
         }
+    }
+
+    private static string CurrentFormat => CodeIndexFormat.Version.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// True when the stored index was built with another <see cref="CodeIndexFormat.Version"/>. A first start records the current version: an index
+    /// without a stamp was built by this format or the one before it, which stores the same thing for every file it had.
+    /// </summary>
+    private async Task<bool> IndexFormatChangedAsync(CancellationToken ct)
+    {
+        var stored = await config.GetAsync(SettingScope.Global, SettingKeys.CodeIndexFormat, ct).ConfigureAwait(false);
+        if (stored is null)
+        {
+            await config.TryAddAsync(SettingScope.Global, SettingKeys.CodeIndexFormat, CurrentFormat, SystemActor, ct).ConfigureAwait(false);
+            return false;
+        }
+
+        return !string.Equals(stored.ValueJson.Trim(), CurrentFormat, StringComparison.Ordinal);
     }
 
     private ValueTask OnWorkspaceChanged(WorkspaceChanged change)

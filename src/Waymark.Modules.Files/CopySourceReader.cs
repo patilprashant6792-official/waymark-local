@@ -15,8 +15,8 @@ internal sealed class CopySourceReader(IPathGuard guard, IContentInspector inspe
     private const int ShownCharacters = 100;
 
     /// <summary>Registers a file the caller has already read, so it is not read again and every part of the call sees the same bytes.</summary>
-    public static void Seed(CopySession session, Workspace workspace, GuardedPath path, byte[] bytes, TextFileFormat format, string text) =>
-        session.Snapshots[path.AbsolutePath] = new SourceSnapshot(workspace, path, bytes, format, text);
+    public static void Seed(CopySession session, Workspace workspace, GuardedPath path, byte[] bytes, TextFileFormat format, string text, bool isNotebookView = false) =>
+        session.Snapshots[path.AbsolutePath] = new SourceSnapshot(workspace, path, bytes, format, text, isNotebookView);
 
     /// <exception cref="PatchValidationException">The source is missing, unreadable, binary, stale, over a limit, or holds a secret.</exception>
     /// <exception cref="FileAccessDeniedException">The path guard refuses the source.</exception>
@@ -45,12 +45,17 @@ internal sealed class CopySourceReader(IPathGuard guard, IContentInspector inspe
         }
 
         CheckExpectations(source, document.Lines, start, end, display);
+        // A whole notebook copied as a file keeps its JSON; a range of it is taken from its cells (the lines every tool shows).
         var text = whole && keepWholeFileExact
-            ? snapshot.Text.Replace("\r\n", "\n", StringComparison.Ordinal)
+            ? (snapshot.IsNotebookView ? snapshot.Format.DecodeStrict(snapshot.Bytes) : snapshot.Text).Replace("\r\n", "\n", StringComparison.Ordinal)
             : LinesToText(document.Lines.GetRange(start - 1, end - start + 1));
         var notes = new List<string>();
         text = Transform(text, source, snapshot.Path.RelativePath, notes);
-        await RejectSecretsAsync(text, display, ct).ConfigureAwait(false);
+        // A whole notebook carries its outputs: base64 images would read as random tokens, so they are left out of the scan (text outputs are scanned).
+        var scanned = whole && keepWholeFileExact && EmbeddedFormats.IsNotebook(snapshot.Path.RelativePath)
+            ? Waymark.Core.Code.Notebooks.NotebookView.WithoutBinaryPayloads(text)
+            : text;
+        await RejectSecretsAsync(scanned, display, ct).ConfigureAwait(false);
 
         var lineCount = CountLines(text);
         var summary = new StringBuilder()
@@ -85,9 +90,12 @@ internal sealed class CopySourceReader(IPathGuard guard, IContentInspector inspe
             throw new PatchValidationException($"The source file '{workspace.Name}:{path.RelativePath}' does not exist.");
         }
 
-        if (info.Length > options.MaxCopySourceBytes)
+        // A notebook is copied from its view, so its size on disk (mostly outputs) is held to the notebook limit.
+        var notebook = Waymark.Core.Code.EmbeddedFormats.IsNotebook(path.RelativePath);
+        var limit = notebook ? Math.Max(options.MaxCopySourceBytes, Waymark.Core.Code.Notebooks.NotebookView.MaxBytes) : options.MaxCopySourceBytes;
+        if (info.Length > limit)
         {
-            throw new PatchValidationException($"The source file '{workspace.Name}:{path.RelativePath}' is larger than the copy limit of {options.MaxCopySourceBytes} bytes.");
+            throw new PatchValidationException($"The source file '{workspace.Name}:{path.RelativePath}' is larger than the copy limit of {limit} bytes.");
         }
 
         var bytes = await File.ReadAllBytesAsync(path.AbsolutePath, ct).ConfigureAwait(false);
@@ -100,6 +108,13 @@ internal sealed class CopySourceReader(IPathGuard guard, IContentInspector inspe
         catch (DecoderFallbackException)
         {
             throw new PatchValidationException($"The source file '{workspace.Name}:{path.RelativePath}' is not valid text (it may be binary); Waymark will not copy it.");
+        }
+
+        if (notebook && Waymark.Core.Code.Notebooks.NotebookView.TryParse(bytes) is { IsAligned: true } view)
+        {
+            var cells = new SourceSnapshot(workspace, path, bytes, format, view.Text, IsNotebookView: true);
+            session.Snapshots[path.AbsolutePath] = cells;
+            return cells;
         }
 
         var snapshot = new SourceSnapshot(workspace, path, bytes, format, text);

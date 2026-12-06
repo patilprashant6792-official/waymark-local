@@ -25,6 +25,10 @@ public sealed class FileAccessPolicyTests
     [InlineData(".github/workflows/build.yml")]
     [InlineData("src/App.razor")]
     [InlineData("a/b/c/d.tsx")]
+    [InlineData("notebooks/analysis.ipynb")]
+    [InlineData("src/App.vue")]
+    [InlineData("src/routes/+page.svelte")]
+    [InlineData("Views/Home/Index.cshtml")]
     public void OrdinaryPathsAreAllowed(string? path) => Assert.Null(Policy.Evaluate(path));
 
     [Theory]
@@ -41,6 +45,7 @@ public sealed class FileAccessPolicyTests
     [InlineData("packages/x/y.cs", "packages")]
     [InlineData("src/__pycache__/a.pyi", "__pycache__")]
     [InlineData("src\\obj\\a.cs", "obj")]
+    [InlineData("nb/.ipynb_checkpoints/a-checkpoint.ipynb", ".ipynb_checkpoints")]
     public void RestrictedFoldersAreRefusedAnywhereInThePath(string path, string folder)
     {
         var reason = Policy.Evaluate(path);

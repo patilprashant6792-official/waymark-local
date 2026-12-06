@@ -37,7 +37,7 @@
 
 ## In one paragraph
 
-Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on your computer and lets Claude work across all your repositories in one conversation. It reads C#, Python, TypeScript and JavaScript through a syntax index, so Claude reads an outline and one method instead of whole files. It checks NuGet, PyPI and npm APIs against the exact versions your lock files pin, so Claude stops inventing methods. It **remembers how each feature flows** through your code and keeps **notes** on what the code doesn't say, so the next chat starts where the last one stopped. And it builds, tests and runs your projects through typed commands that you approve, on your machine, with every call audited.
+Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on your computer and lets Claude work across all your repositories in one conversation. It reads C#, Python, TypeScript and JavaScript through a syntax index, also inside Razor, Vue and Svelte components and Jupyter notebooks, so Claude reads an outline and one method instead of whole files. It checks NuGet, PyPI and npm APIs against the exact versions your lock files pin, so Claude stops inventing methods. It **remembers how each feature flows** through your code and keeps **notes** on what the code doesn't say, so the next chat starts where the last one stopped. And it builds, tests and runs your projects through typed commands that you approve, on your machine, with every call audited.
 
 ## What changes when Claude has Waymark
 
@@ -169,6 +169,7 @@ Downloads use HTTPS, integrity hashes are checked where the registry publishes t
 ### 🔎 Your code, by name or by meaning
 
 - **Roslyn** for C#, **tree-sitter** for Python, TypeScript and JavaScript. Parse-only: nothing is compiled or executed.
+- **Components and notebooks:** Razor (`.razor`, `.cshtml`), Vue and Svelte components and Jupyter notebooks are read by the same parsers, with the line numbers of the file. A component's markup is one member whose calls are its handlers and expressions; a notebook is shown and edited as its cells, never as JSON.
 - **Search by description:** split names, doc comments, paths and up to 64 words from each member's body, with stemming, ranking, `"phrases"`, `+required` and `-excluded`. The index stores words, never lines of code.
 - **Across workspaces:** `code_search('*', ...)` finds a C# backend and a Python service together. Claude searches every casing of a name that crosses a boundary (`TotalAmount`, `totalAmount`, `total_amount`).
 - **React-aware:** handlers, `useCallback`s and inner helpers inside a component are indexed as local members, so Claude reads `handleSave` without the other 1,900 lines.
@@ -251,12 +252,14 @@ Waymark has **no sandbox**. Its job is to limit, show and record what Claude doe
 | | C# | Python | TypeScript / JavaScript |
 |---|---|---|---|
 | Parser | Roslyn | tree-sitter | tree-sitter |
-| Files | `.cs` | `.py` `.pyi` | `.ts .tsx .mts .cts .js .jsx .mjs .cjs` |
+| Files | `.cs` `.razor` `.cshtml` | `.py` `.pyi` `.ipynb` | `.ts .tsx .mts .cts .js .jsx .mjs .cjs .vue .svelte` |
 | Packages | NuGet | PyPI | npm |
 | Commands | dotnet, EF Core | uv, pip, pytest, ruff, pyright, mypy | npm, tsc, `package.json` scripts |
 | Details | built in | [docs/language-support/python.md](docs/language-support/python.md) | [docs/language-support/typescript-node.md](docs/language-support/typescript-node.md) |
 
-Platforms: Windows 10 and 11; macOS 14 (Sonoma) or later. Not yet: Linux, Poetry and PDM installs, pnpm/yarn/bun installs (their scripts still run), Vue and Svelte single-file components.
+Razor (`.razor`, `.cshtml`), Vue (`.vue`), Svelte (`.svelte`) and Jupyter notebooks (`.ipynb`) are read as the C#, TypeScript, JavaScript or Python inside them, on the file's own line numbers: see [docs/language-support/embedded-formats.md](docs/language-support/embedded-formats.md).
+
+Platforms: Windows 10 and 11; macOS 14 (Sonoma) or later. Not yet: Linux, Poetry and PDM installs, pnpm/yarn/bun installs (their scripts still run).
 
 ---
 
@@ -388,7 +391,7 @@ src/
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
 └── Waymark.Connectors(.Abstractions)
-tests/Waymark.Tests                 2,628 xunit tests, run on Windows and macOS in CI
+tests/Waymark.Tests                 2,655 xunit tests, run on Windows and macOS in CI
 ```
 
 ## Documentation
@@ -444,7 +447,7 @@ Waymark is free (MIT). claude.ai needs a plan that allows custom connectors and 
 It's built and tested for **claude.ai** (web, desktop and mobile apps, through a custom connector and the user's ngrok tunnel) and **Claude Code** (on the same computer at `http://localhost:47101/mcp`). It speaks standard MCP over HTTP with OAuth, so other clients may connect, but they aren't tested. Clients that start a server as a child process can run it with `--stdio` (see [Other local clients: stdio](#other-local-clients-stdio)).
 
 **Which languages and ecosystems?**
-C# (Roslyn), Python, TypeScript and JavaScript (tree-sitter), with package lookup for NuGet, PyPI and npm. Commands cover .NET (including EF Core), Python (uv or pip, pytest, ruff, pyright, mypy), Node (npm, tsc, `package.json` scripts), git and a general shell. Not yet: Poetry and PDM installs, pnpm/yarn/bun installs, Vue and Svelte single-file components.
+C# (Roslyn), Python, TypeScript and JavaScript (tree-sitter), also inside Razor, Vue and Svelte components and Jupyter notebooks, with package lookup for NuGet, PyPI and npm. Commands cover .NET (including EF Core), Python (uv or pip, pytest, ruff, pyright, mypy), Node (npm, tsc, `package.json` scripts), git and a general shell. Not yet: Poetry and PDM installs, pnpm/yarn/bun installs.
 
 **How is it different from Claude Code on its own?**
 Claude Code already reads files and runs commands locally. Waymark adds: use from claude.ai on any device; one conversation across many repositories; package APIs checked at the pinned version; flows that remember how features run and are verified against the code; a syntax index for token-efficient reading; and per-operation gates, on-machine approvals, secret hiding and an audit trail. They work together: Claude Code connects to Waymark with one command.
@@ -461,7 +464,7 @@ Every call appears on the Live page as it happens and is kept in the audit trail
 **Can Claude run a dev server or a watcher?**
 Yes, in a **terminal**: `cmd_project` run / watch / py_run / node_run, or `cmd_shell` with a `terminal` name. The call returns once the app is up (ready text, a listening port, or quiet output), the app keeps running without blocking other calls, and Claude follows it with `cmd_terminal` (read, send, restart, stop). The user sees every terminal on the Console page and can stop one, or all, at any time. Starting one asks for approval like any run.
 **Is it stable?**
-It's early software (v0.x): tools and options may change between versions. It has 2,628 automated tests that run on Windows and macOS in CI.
+It's early software (v0.x): tools and options may change between versions. It has 2,655 automated tests that run on Windows and macOS in CI.
 
 ### Helping a user install it
 

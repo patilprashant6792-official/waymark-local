@@ -89,7 +89,7 @@ internal static partial class WorkspaceScanner
                     continue;
                 }
 
-                if (name.EndsWith(".py", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".pyi", StringComparison.OrdinalIgnoreCase))
+                if (name.EndsWith(".py", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".pyi", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".ipynb", StringComparison.OrdinalIgnoreCase))
                 {
                     sources++;
                 }
@@ -151,7 +151,7 @@ internal static partial class WorkspaceScanner
         return (solutions, projects, python, sources, node, nodeSources, truncated);
     }
 
-    /// <summary>A JavaScript or TypeScript source file, which a folder of plain scripts has without any package.json.</summary>
+    /// <summary>A JavaScript or TypeScript source file (or a Vue or Svelte component), which a folder of plain scripts has without any package.json.</summary>
     private static bool IsNodeSource(string fileName)
     {
         var extension = Path.GetExtension(fileName);
@@ -162,7 +162,9 @@ internal static partial class WorkspaceScanner
             || extension.Equals(".mjs", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".cjs", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".mts", StringComparison.OrdinalIgnoreCase)
-            || extension.Equals(".cts", StringComparison.OrdinalIgnoreCase);
+            || extension.Equals(".cts", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".vue", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".svelte", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The package manager of the first Node project: its lock file, then the packageManager field of its package.json, else npm.</summary>

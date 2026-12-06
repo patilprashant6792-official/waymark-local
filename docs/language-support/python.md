@@ -17,7 +17,7 @@ Builds on the shared groundwork in [typescript-node.md](typescript-node.md): lan
 | P1 | Tools to support first | uv, pip + requirements.txt, Poetry, PDM, pip + pylock.toml | uv and pip first (uv.lock / requirements.txt with `==` pins), Poetry second, pylock.toml when pip's support leaves experimental |
 | P2 | Order relative to TypeScript | after TS phase 1, or in the same phase | Same migration 013 either way (the CHECK lists `python` from the start); Python indexer right after TS phase 1, since it reuses all of its plumbing |
 | P3 | TOML reader | add a TOML package, or a minimal reader for the few keys needed | a package (pyproject.toml, uv.lock, poetry.lock and pylock.toml are all TOML); confirm its API with the nuget tools when adding it |
-| P4 | Jupyter notebooks | index `.ipynb` code cells, or grep only | grep only for now |
+| P4 | Jupyter notebooks | index `.ipynb` code cells, or grep only | indexed: see [embedded-formats.md](embedded-formats.md) |
 
 ## Facts the plan rests on
 
@@ -132,7 +132,7 @@ Each phase ends with a clean `rebuild`, the owner's reinstall task and the owner
 ## Limits to state in the guide
 
 - Python is dynamic: monkeypatching, `getattr`, `**kwargs` forwarding and decorators that change signatures are invisible to a syntax index. Receiver types are known mostly for `self`, so `code_callers` returns many `?` receivers. A test run is the proof, not the index.
-- Notebooks (`.ipynb`) are searchable with `code_grep` only.
+- Notebooks (`.ipynb`) are indexed and shown as their cells; see [embedded-formats.md](embedded-formats.md).
 - Private package indexes, conda environments and system-wide installs are out of scope.
 - Native extensions without stubs have no shape.
 

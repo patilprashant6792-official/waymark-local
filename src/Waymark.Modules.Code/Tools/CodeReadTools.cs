@@ -12,17 +12,18 @@ public sealed class CodeReadTools(ICodeReadService reader, ILogger<CodeReadTools
 {
     [McpServerTool(Name = "code_outline", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Returns the structure of one or more source files (C#, Python, TypeScript, JavaScript, .tsx and .jsx) without their bodies, for far fewer tokens than code_read: namespace or module, imports, types and their members with signatures, attributes or decorators and line ranges, module-level functions and variables, and the file's classification.\n" +
+        "Returns the structure of one or more source files (C#, Python, TypeScript, JavaScript, Razor .razor/.cshtml, Vue, Svelte and Jupyter notebooks) without their bodies, for far fewer tokens than code_read: namespace or module, imports, types and their members with signatures, attributes or decorators and line ranges, module-level functions and variables, and the file's classification.\n" +
         "USE: before code_method, to see what a file holds and where. Not for other file types (→ code_read) or member bodies (→ code_method).\n" +
         "PARAMS: relativeFilePath: several files in one call, comma separated with no spaces, any mix of languages; includePrivateMembers: true for constructors (dependency injection), private helpers or a refactor of internals, false for the public API; guide: true on your first code call adds the code guide.\n" +
         "BEHAVIOR: each file is parsed from disk on every call, so the result is never stale. In TypeScript and JavaScript, functions declared inside a function (a React component's handlers, useCallback and useMemo values, a hook's helpers) are listed indented under it. " +
-        "A file that is not C#, Python, TypeScript or JavaScript is refused with a pointer to code_read, which also works when a language parser cannot start.\n" +
+        "A component's markup is one member (BuildRenderTree in Razor, template in Vue and Svelte) whose calls are its handlers and expressions; a notebook is read as its cells. " +
+        "A file of any other type is refused with a pointer to code_read, which also works when a language parser cannot start.\n" +
         "RETURNS: one section per file; its line numbers are real file lines, usable with code_method and file_edit_lines.")]
     public Task<string> Outline(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
         [Description(
-            "Path(s) of source file(s) (.cs, .py, .pyi, .ts, .tsx, .js, .jsx, .mts, .cts, .mjs, .cjs) relative to the workspace root. " +
+            "Path(s) of source file(s) (.cs, .py, .pyi, .ts, .tsx, .js, .jsx, .mts, .cts, .mjs, .cjs, .razor, .cshtml, .vue, .svelte, .ipynb) relative to the workspace root. " +
             "Single: 'Services/UserService.cs' | " +
             "Batch: 'Services/UserService.cs,app/models/user.py,src/components/Table.tsx' (NO SPACES), any mix of languages")]
         string relativeFilePath,

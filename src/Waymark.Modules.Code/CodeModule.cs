@@ -10,6 +10,7 @@ using Waymark.Modules.Code.Content;
 using Waymark.Modules.Code.Reading;
 using Waymark.Modules.Code.Scheduling;
 using Waymark.Modules.Code.Rewriting;
+using Waymark.Modules.Code.Razor;
 using Waymark.Modules.Code.Search;
 using Waymark.Modules.Code.Memory;
 using Waymark.Modules.Code.Memory.Semantic;
@@ -36,6 +37,11 @@ public sealed class CodeModule : IMcpModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, CSharpIndexer>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, PythonIndexer>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, TypeScriptIndexer>());
+
+        // Code inside another format, each read by its host language's parser through a projection with the same lines (EmbeddedFormats).
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, RazorIndexer>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, SfcIndexer>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, NotebookIndexer>());
         services.TryAddSingleton<LanguageIndexers>();
         services.TryAddSingleton<WorkspaceIndexer>();
         services.TryAddSingleton<IndexScheduler>();

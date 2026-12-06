@@ -47,6 +47,14 @@ Each rule prevents a known failure:
 5. Read the changed range again afterwards to confirm the placement.
 6. Several files: one call per file, and finish all of them before building.
 
+### Jupyter notebooks (.ipynb)
+
+Every tool shows a notebook as its cells, in the lines of the file: a `# %% [code] cell 3` line opens each cell, code lines hold the code, markdown lines start with `# `, and outputs and JSON are not shown (blank lines).
+
+- `file_edit_lines` works on those lines: patch, insert and delete must stay inside one cell (insert after its `# %%` line to add at its top). Only the cell's source changes; outputs, metadata and the JSON keep their bytes, and the result is checked to be a notebook. Outputs of an edited cell are not rerun.
+- `append`, new cells and cuts (`from` with `remove`) out of a notebook into another file are refused; copying lines out of a notebook works.
+- `file_write` on a notebook must be the whole notebook JSON; `file_replace` leaves notebooks out.
+- A notebook not stored one source line per line (written by a tool other than Jupyter, VS Code or Colab) is shown as JSON and cannot be edited by line.
 ## file_replace
 
 Find and replace across the files of one workspace, in two calls. The server changes only the matched characters: encoding, byte order mark and every line ending stay as they were, so it is safe on files with mixed line endings. It also works on lines that hold a secret (you would see `[redacted:...]` there and could not retype the line).

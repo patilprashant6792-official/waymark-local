@@ -39,5 +39,8 @@ public static class SettingKeys
     /// <summary>Workspace scope: true when the owner excluded the workspace from search by meaning.</summary>
     public const string MemorySemanticExcluded = "memory.semantic_excluded";
 
+    /// <summary>The <see cref="Waymark.Core.Code.CodeIndexFormat.Version"/> the stored code index was built with; a different number rebuilds it at start-up.</summary>
+    public const string CodeIndexFormat = "code.index_format";
+
     public static string MemoryKey(string provider) => MemoryKeyPrefix + provider;
 }

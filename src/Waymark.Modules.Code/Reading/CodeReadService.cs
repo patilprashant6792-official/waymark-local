@@ -221,7 +221,9 @@ internal sealed class CodeReadService(
         return result.Outcome switch
         {
             SyntaxIndexOutcome.Indexed => (result.File!, result.Truncated),
-            SyntaxIndexOutcome.TooLarge => throw new ArgumentException($"'{target.RelativePath}' is too large to analyze. Read a range of it with code_read."),
+            SyntaxIndexOutcome.TooLarge => throw new ArgumentException(Waymark.Core.Code.EmbeddedFormats.IsNotebook(target.RelativePath)
+                ? $"'{target.RelativePath}' is a notebook too large to read, almost always because of its outputs. Clear its outputs in Jupyter or VS Code to read it here."
+                : $"'{target.RelativePath}' is too large to analyze. Read a range of it with code_read."),
             SyntaxIndexOutcome.NotText => throw new ArgumentException($"'{target.RelativePath}' looks binary and cannot be analyzed."),
             SyntaxIndexOutcome.Unavailable => throw new ArgumentException(
                 $"'{target.RelativePath}' cannot be analyzed on this computer: the {CodeLanguages.DisplayName(indexer.Language)} parser did not load. Use code_read."),
