@@ -147,6 +147,10 @@
 .wm-seq-took { flex: none; padding-left: 8px; font-family: var(--wm-mono); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; color: var(--wm-muted); }
 .wm-seq-row.failed .wm-seq-took { color: var(--wm-err); }
 .wm-seq-took.running { color: var(--wm-info); animation: wm-blink 1.6s ease-in-out infinite; }
+/* a running command: 'running' and a small Stop icon where its time will show; sized to the line so the row keeps its height */
+.wm-seq-halt { display: inline-flex; flex: none; align-items: center; gap: 6px; }
+.wm-seq-halt .wm-act { width: 22px; height: 22px; border-radius: 6px; }
+.wm-seq-halt .wm-act .mud-icon-root { font-size: 15px; }
 .wm-seq-shield { flex: none; color: var(--wm-shield); }
 .wm-seq-decide { position: relative; display: flex; flex-wrap: nowrap; gap: 6px; padding: 2px 6px; background: var(--wm-row-bg); }
 .wm-seq-decide .mud-button-root { min-height: 26px; padding: 0 10px; font-size: 12px; }
@@ -554,22 +558,123 @@
 .wm-gh-link:hover, .wm-gh-link:focus-visible { color: var(--wm-text); text-decoration: underline; }
 .wm-caption { margin: var(--wm-space-3) 0 0; }
 .wm-stack-item { margin-top: var(--wm-space-4); }
-/* Flow steps. Not .wm-step: that name is the numbered-list grid in components.css, which turned this table cell into a grid and broke the row. */
-.wm-table th.wm-flow-step { min-width: 18rem; max-width: 34rem; white-space: normal; overflow-wrap: anywhere; }
-.wm-flow-member { display: block; font-size: var(--wm-text-sm); font-weight: 600; color: var(--wm-text); }
-.wm-flow-path { display: block; font-size: var(--wm-text-xs); font-weight: 400; color: var(--wm-muted); }
-.wm-table td.wm-flow-note { min-width: 12rem; overflow-wrap: anywhere; }
-.wm-table td.wm-flow-state { white-space: nowrap; }
-/* Nesting depth. The selector is as specific as '.wm-table tbody th[scope=row]' in components.css, which would otherwise reset the padding. */
-.wm-table tbody th.wm-flow-step.wm-indent-0 { padding-left: 16px; }
-.wm-table tbody th.wm-flow-step.wm-indent-1 { padding-left: 32px; }
-.wm-table tbody th.wm-flow-step.wm-indent-2 { padding-left: 48px; }
-.wm-table tbody th.wm-flow-step.wm-indent-3 { padding-left: 64px; }
-.wm-table tbody th.wm-flow-step.wm-indent-4 { padding-left: 80px; }
-.wm-table tbody th.wm-flow-step.wm-indent-5 { padding-left: 96px; }
-.wm-table tbody th.wm-flow-step.wm-indent-6 { padding-left: 112px; }
-.wm-table tbody th.wm-flow-step.wm-indent-7 { padding-left: 128px; }
-.wm-table tbody th.wm-flow-step.wm-indent-8 { padding-left: 144px; }
+/* ---------- list beside details (Flows, Notes) ---------- */
+/* Flows: a narrow list, the chosen flow wide. Notes: the list wide, the chosen note in a narrower pane that stays in view. One column on small screens. */
+.wm-split { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr); gap: var(--wm-space-4); align-items: start; margin-top: var(--wm-space-3); }
+.wm-split.wm-split-wide { grid-template-columns: minmax(0, 1fr) minmax(20rem, 27rem); }
+@media (max-width: 1000px) { .wm-split, .wm-split.wm-split-wide { grid-template-columns: minmax(0, 1fr); } }
+.wm-master-head { display: flex; flex-direction: column; gap: var(--wm-space-2); padding: var(--wm-space-3) var(--wm-space-4); border-bottom: 1px solid var(--wm-line); }
+.wm-master-head .mud-input-control { margin: 0; }
+.wm-master-list { max-height: calc(100vh - 16rem); min-height: 12rem; overflow-y: auto; }
+.wm-detail-sticky { position: sticky; top: calc(var(--wm-header-h) + var(--wm-space-3)); max-height: calc(100vh - var(--wm-header-h) - var(--wm-space-5)); overflow-y: auto; }
+@media (max-width: 1000px) { .wm-detail-sticky { position: static; max-height: none; } .wm-master-list { max-height: none; } }
+.wm-pad { margin: 0; padding: var(--wm-space-4); }
+.wm-caption-tight { margin: 0; font-size: var(--wm-text-sm); }
+.wm-strip dd.warn { color: var(--wm-warn); }
+.wm-strip dd .wm-progress { margin-top: 6px; height: 4px; }
+.wm-strip-switch { display: flex; align-items: center; gap: var(--wm-space-2); font-size: var(--wm-text-md); font-weight: 500; }
+.wm-seg.wm-seg-wrap { flex-wrap: wrap; border-radius: var(--wm-r-sm); }
+.wm-seg.wm-seg-wrap button { min-height: 26px; padding: 2px 10px; font-size: var(--wm-text-sm); border-radius: 6px; }
+
+/* a whole row that picks an item (WmListRow) */
+.wm-list-row { display: flex; align-items: center; gap: var(--wm-space-3); width: 100%; min-height: 44px; padding: 10px var(--wm-space-4); border: 0; border-bottom: 1px solid var(--wm-line); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.wm-list-row:hover { background: var(--wm-hover); }
+.wm-list-row.selected { background: var(--wm-selected); box-shadow: inset 2px 0 0 var(--wm-primary); }
+.wm-list-row:focus-visible { outline: 2px solid var(--wm-info); outline-offset: -2px; }
+.wm-list-row:disabled { cursor: default; opacity: 0.6; }
+.wm-list-head { padding: 6px var(--wm-space-4); border-bottom: 1px solid var(--wm-line); font-size: var(--wm-text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--wm-hint); }
+
+/* the pager (WmPager) */
+.wm-pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wm-space-2) var(--wm-space-3); padding: var(--wm-space-2) var(--wm-space-4); border-top: 1px solid var(--wm-line); font-size: var(--wm-text-sm); color: var(--wm-muted); }
+.wm-pager-range { flex: 1; min-width: 8rem; font-variant-numeric: tabular-nums; }
+.wm-pager-size .mud-input-control { margin: 0; }
+.wm-pager-size .wm-w-sm { width: 6.5rem; }
+.wm-pager-pages { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.wm-pager-num { min-width: 32px; height: 32px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--wm-r-sm); background: transparent; color: var(--wm-muted); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.wm-pager-num:hover:not(:disabled):not(.active) { background: var(--wm-hover); color: var(--wm-text); }
+.wm-pager-num.active { background: var(--wm-primary); border-color: var(--wm-primary); color: var(--wm-on-primary); font-weight: 600; }
+.wm-pager-num:focus-visible { outline: 2px solid var(--wm-info); outline-offset: 1px; }
+.wm-pager-num:disabled { cursor: default; opacity: 0.5; }
+.wm-pager-gap { padding: 0 4px; color: var(--wm-hint); }
+
+/* ---------- flows ---------- */
+/* a list row: a dot whose shape says the state (round ok, square off branch, diamond broken, ring not checked), the name, a meta line, last used */
+.wm-flow-dot { flex: none; box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; background: var(--wm-hint); }
+.wm-flow-dot.ok { background: var(--wm-ok); }
+.wm-flow-dot.warn { background: var(--wm-warn); border-radius: 2px; }
+.wm-flow-dot.err { background: var(--wm-err); border-radius: 1px; transform: rotate(45deg); }
+.wm-flow-dot.off { background: transparent; border: 2px solid var(--wm-hint); }
+.wm-flow-row-main { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.wm-flow-row-name { overflow: hidden; font-family: var(--wm-mono); font-size: var(--wm-text-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.wm-flow-row-meta { overflow: hidden; font-size: var(--wm-text-xs); color: var(--wm-muted); text-overflow: ellipsis; white-space: nowrap; }
+.wm-flow-row-used { flex: none; font-size: var(--wm-text-xs); color: var(--wm-hint); white-space: nowrap; }
+
+/* the chosen flow (and the chosen note): a head with the name, tags and icon actions, then the body */
+.wm-detail-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--wm-space-3); padding: var(--wm-space-4) var(--wm-space-5) var(--wm-space-3); border-bottom: 1px solid var(--wm-line); }
+.wm-detail-title { flex: 1; min-width: 16rem; }
+.wm-detail-title h3 { margin: 0; font-family: var(--wm-mono); font-size: var(--wm-text-lg); font-weight: 600; overflow-wrap: anywhere; }
+.wm-detail-title p { margin: var(--wm-space-2) 0 0; line-height: 1.55; }
+.wm-detail-tools { display: flex; flex: none; align-items: center; gap: 2px; }
+.wm-detail-meta { display: flex; flex-wrap: wrap; gap: var(--wm-space-1) var(--wm-space-4); margin-top: var(--wm-space-2); font-size: var(--wm-text-xs); color: var(--wm-muted); }
+.wm-detail-body { padding: var(--wm-space-3) var(--wm-space-5) var(--wm-space-5); }
+.wm-detail-body > h4 { margin: var(--wm-space-4) 0 var(--wm-space-2); font-size: var(--wm-text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--wm-hint); }
+.wm-detail-body > h4:first-child { margin-top: var(--wm-space-2); }
+
+/* the path as a tree: a rail per depth, a node whose shape and colour say the check (trigger, ok, off branch, does not call, not checked) */
+.wm-tree { margin: 0; padding: 0; list-style: none; }
+.wm-tree-step { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; column-gap: var(--wm-space-3); align-items: start; border-radius: var(--wm-r-sm); }
+.wm-tree-step:hover { background: var(--wm-hover); }
+.wm-tree-num { padding-top: 10px; font-family: var(--wm-mono); font-size: var(--wm-text-xs); color: var(--wm-hint); text-align: right; }
+.wm-tree-body { position: relative; min-width: 0; padding: 8px 0 8px 18px; border-left: 1px solid var(--wm-line); }
+.wm-tree-first .wm-tree-body { border-left-color: transparent; }
+.wm-depth-1 .wm-tree-body { margin-left: 22px; }
+.wm-depth-2 .wm-tree-body { margin-left: 44px; }
+.wm-depth-3 .wm-tree-body { margin-left: 66px; }
+.wm-depth-4 .wm-tree-body { margin-left: 88px; }
+.wm-depth-5 .wm-tree-body { margin-left: 110px; }
+.wm-depth-6 .wm-tree-body { margin-left: 132px; }
+.wm-depth-7 .wm-tree-body { margin-left: 154px; }
+.wm-depth-8 .wm-tree-body { margin-left: 176px; }
+.wm-depth-0 .wm-tree-body { margin-left: 0; }
+.wm-tree-node { position: absolute; top: 14px; left: -5px; box-sizing: border-box; width: 9px; height: 9px; border: 1.5px solid var(--wm-hint); border-radius: 50%; background: var(--wm-surface); }
+.wm-tree-node.ok { border-color: var(--wm-ok); }
+.wm-tree-node.trigger { border-color: var(--wm-g-memory); background: var(--wm-g-memory); }
+.wm-tree-node.warn { border-color: var(--wm-warn); border-radius: 2px; background: var(--wm-warn); }
+.wm-tree-node.err { border-color: var(--wm-err); border-radius: 1px; background: var(--wm-err); transform: rotate(45deg); }
+.wm-tree-node.off { border-style: dashed; }
+.wm-tree-member { font-family: var(--wm-mono); font-size: var(--wm-text-sm); font-weight: 600; overflow-wrap: anywhere; }
+.wm-tree-label { color: var(--wm-muted); }
+.wm-tree-path { display: block; margin-top: 2px; font-family: var(--wm-mono); font-size: var(--wm-text-xs); color: var(--wm-hint); overflow-wrap: anywhere; }
+.wm-tree-side { display: flex; align-items: center; gap: var(--wm-space-2); padding-top: 4px; white-space: nowrap; }
+.wm-tree-acts { display: inline-flex; opacity: 0; transition: opacity var(--wm-dur-fast) var(--wm-ease); }
+.wm-tree-step:hover .wm-tree-acts, .wm-tree-step:focus-within .wm-tree-acts { opacity: 1; }
+@media (hover: none) { .wm-tree-acts { opacity: 1; } }
+.wm-tree-notes { margin-top: var(--wm-space-2); }
+@media (max-width: 700px) { .wm-tree-step { grid-template-columns: 1.5rem minmax(0, 1fr); } .wm-tree-side { grid-column: 2; padding: 0 0 var(--wm-space-2) 18px; } .wm-tree-acts { opacity: 1; } }
+
+/* ---------- notes ---------- */
+/* a kind tag: identity hues borrowed from the tool families (never a state); the word is always shown */
+.wm-kind { display: inline-flex; align-items: center; justify-self: start; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--wm-kind) 40%, var(--wm-line)); border-radius: 6px; background: color-mix(in srgb, var(--wm-kind) 10%, transparent); color: var(--wm-kind); font-size: var(--wm-text-xs); font-weight: 600; letter-spacing: 0.03em; line-height: 20px; text-transform: uppercase; white-space: nowrap; }
+.wm-kind-why { --wm-kind: var(--wm-g-code); }
+.wm-kind-gotcha { --wm-kind: var(--wm-g-files); }
+.wm-kind-convention { --wm-kind: var(--wm-g-packages); }
+.wm-kind-decision { --wm-kind: var(--wm-g-memory); }
+.wm-kind-howto { --wm-kind: var(--wm-g-commands); }
+.wm-kind-note { --wm-kind: var(--wm-muted); }
+/* a list row of notes: kind, title and meta, anchor, last used */
+.wm-note-row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 13rem) 5.5rem; gap: var(--wm-space-3); align-items: center; }
+.wm-note-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wm-note-row-title { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; }
+.wm-note-row-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-note-row-meta { overflow: hidden; font-size: var(--wm-text-xs); color: var(--wm-muted); text-overflow: ellipsis; white-space: nowrap; }
+.wm-note-row-anchor { overflow: hidden; font-family: var(--wm-mono); font-size: var(--wm-text-xs); color: var(--wm-muted); text-overflow: ellipsis; white-space: nowrap; }
+.wm-note-row-used { font-size: var(--wm-text-xs); color: var(--wm-hint); text-align: right; white-space: nowrap; }
+.wm-note-flag { flex: none; color: var(--wm-muted); }
+.wm-note-flag.warn { color: var(--wm-warn); }
+/* the chosen note in the narrow pane: the anchor gets its own line and long paths wrap instead of running out of the pane */
+.wm-detail-sticky .wm-note > .wm-row:first-child .wm-mono { flex-basis: 100%; overflow-wrap: anywhere; }
+.wm-detail-sticky .wm-note-body { overflow-wrap: anywhere; }
+@media (max-width: 700px) { .wm-note-row { grid-template-columns: 6.5rem minmax(0, 1fr); } .wm-note-row-anchor, .wm-note-row-used { display: none; } }
 
 /* Shared small helpers */
 .wm-note { margin: var(--wm-space-2) 0; }
@@ -761,3 +866,60 @@
 @media (forced-colors: active) { .wm-appr-tray, .wm-appr-dialog, .wm-appr-row.toast, .wm-appr-bell { border: 1px solid CanvasText; } }
 /* No keyboard on a phone: the shortcut hint under the tray would only take room. */
 @media (max-width: 600px) { .wm-appr-foot { display: none; } }
+
+/* ---------- tools ---------- */
+/* the profile in the page header, with when it applies under it */
+.wm-tools-profile { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.wm-tools-profile .wm-caption-tight { display: inline-flex; align-items: center; gap: var(--wm-space-2); font-size: var(--wm-text-xs); }
+/* the budget: the figure strip, then the bar of where the tokens go */
+.wm-panel.wm-tools-budget { margin: 0 0 var(--wm-space-3); }
+.wm-tools-share { display: flex; flex-direction: column; gap: var(--wm-space-2); padding: var(--wm-space-3) var(--wm-space-5) var(--wm-space-4); }
+.wm-tools-share .wm-caption-tight { font-size: var(--wm-text-xs); }
+/* a bar of coloured slices with a legend of keys (WmShareBar); a slice takes its family's colour from --wm-group */
+.wm-share { display: flex; flex-direction: column; gap: var(--wm-space-2); }
+.wm-share-bar { display: block; width: 100%; height: 10px; border-radius: 5px; overflow: hidden; }
+.wm-share-track { fill: var(--wm-surface-2); }
+.wm-share-seg { fill: var(--wm-group, var(--wm-hint)); stroke: var(--wm-surface); stroke-width: 2px; vector-effect: non-scaling-stroke; transition: opacity var(--wm-dur-fast) var(--wm-ease); }
+.wm-share-seg.dim { opacity: 0.3; }
+.wm-share-legend { display: flex; flex-wrap: wrap; gap: 2px var(--wm-space-2); }
+.wm-share-key { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--wm-r-sm); background: transparent; color: var(--wm-text); font: inherit; font-size: var(--wm-text-sm); cursor: pointer; }
+.wm-share-key:hover:not(:disabled) { background: var(--wm-hover); }
+.wm-share-key.active { border-color: var(--wm-line-input); background: var(--wm-selected); }
+.wm-share-key:focus-visible { outline: 2px solid var(--wm-info); outline-offset: 1px; }
+.wm-share-key:disabled { cursor: default; opacity: 0.6; }
+.wm-share-dot { flex: none; width: 9px; height: 9px; border-radius: 2px; background: var(--wm-group, var(--wm-hint)); }
+/* a one-line hint with an action (the unused tools) */
+.wm-hint-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wm-space-2) var(--wm-space-3); margin: 0 0 var(--wm-space-3); padding: var(--wm-space-2) var(--wm-space-4); border: 1px solid color-mix(in srgb, var(--wm-warn) 30%, var(--wm-line)); border-radius: var(--wm-r-sm); background: color-mix(in srgb, var(--wm-warn) 6%, var(--wm-surface)); }
+.wm-hint-bar > span { flex: 1 1 18rem; }
+.wm-hint-bar-icon { flex: none; color: var(--wm-warn); }
+/* the family cards in two columns of about the same height; one column on small screens or when a single family is shown */
+.wm-tool-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wm-space-4); align-items: start; margin-top: var(--wm-space-3); }
+.wm-tool-cols.one { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1100px) { .wm-tool-cols { grid-template-columns: minmax(0, 1fr); } }
+.wm-tool-col { display: flex; flex-direction: column; gap: var(--wm-space-4); min-width: 0; }
+.wm-panel.wm-tool-family { box-shadow: inset 3px 0 0 var(--wm-group, var(--wm-line)); }
+.wm-tool-family-head { display: flex; align-items: center; gap: var(--wm-space-3); padding: var(--wm-space-2) var(--wm-space-4); border-bottom: 1px solid var(--wm-line); }
+.wm-tool-family-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: var(--wm-r-sm); background: var(--wm-surface-2); color: var(--wm-group, var(--wm-muted)); }
+.wm-tool-family-title { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.wm-tool-family-title h2 { margin: 0; font-size: var(--wm-text-md); font-weight: 600; }
+.wm-tool-family-title .wm-muted { font-size: var(--wm-text-xs); }
+/* one tool: switch, name, what it may do, its token cost against the longest description, last used */
+.wm-tool-rows { margin: 0; padding: 0; list-style: none; }
+.wm-tool-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 4.5rem 6.5rem 5.5rem; gap: var(--wm-space-3); align-items: center; min-height: 40px; padding: 0 var(--wm-space-4); border-bottom: 1px solid var(--wm-line); }
+.wm-tool-row:last-child { border-bottom: 0; }
+.wm-tool-row:hover { background: var(--wm-hover); }
+.wm-tool-row.off .wm-tool-name, .wm-tool-row.off .wm-tool-tokens { color: var(--wm-muted); }
+.wm-tool-row .mud-input-control, .wm-tool-family-head .mud-input-control { margin: 0; flex: none; }
+.wm-tool-name { overflow: hidden; font-family: var(--wm-mono); font-size: var(--wm-text-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.wm-tool-gate { display: inline-flex; align-items: center; gap: 4px; font-size: var(--wm-text-xs); }
+.wm-tool-gate .mud-icon-root { font-size: 15px; }
+.wm-tool-gate.asks { color: var(--wm-warn); }
+.wm-tool-gate.reads { color: var(--wm-ok); }
+.wm-tool-tokens { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; font-size: var(--wm-text-sm); font-variant-numeric: tabular-nums; }
+.wm-token-bar { width: 3rem; height: 4px; appearance: none; border: 0; border-radius: 2px; background: var(--wm-surface-2); overflow: hidden; }
+.wm-token-bar::-webkit-progress-bar { background: var(--wm-surface-2); }
+.wm-token-bar::-webkit-progress-value { background: var(--wm-group, var(--wm-muted)); border-radius: 2px; }
+.wm-token-bar::-moz-progress-bar { background: var(--wm-group, var(--wm-muted)); border-radius: 2px; }
+.wm-tool-used { font-size: var(--wm-text-xs); color: var(--wm-muted); text-align: right; white-space: nowrap; }
+.wm-tool-used.never { color: var(--wm-hint); }
+@media (max-width: 700px) { .wm-tool-row { grid-template-columns: auto minmax(0, 1fr) 4.5rem; } .wm-tool-tokens, .wm-tool-used { display: none; } }

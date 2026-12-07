@@ -87,7 +87,15 @@
                     </span>
                 }
             </span>
-            @if (phase == LinePhase.Processing)
+            @if (LineView.CanStop(item) && item.Run is { } live)
+            {
+                @* Running: the time is not known yet, so its place says so and offers Stop, as the Console does; clicking it never opens the line. *@
+                <span class="wm-seq-halt" @onclick:stopPropagation="true">
+                    <span class="wm-seq-took running">running</span>
+                    <WmActionIcon Icon="@Icons.Material.Outlined.Stop" Label="@StopLabel(live)" ResultText="Stopping: the line shows it ended in a moment" Danger="true" OnRun="() => StopAsync(live.Id)" />
+                </span>
+            }
+            else if (phase == LinePhase.Processing)
             {
                 <span class="wm-seq-took running">running</span>
             }

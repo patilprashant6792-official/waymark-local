@@ -391,7 +391,7 @@ src/
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
 └── Waymark.Connectors(.Abstractions)
-tests/Waymark.Tests                 2,689 xunit tests, run on Windows and macOS in CI
+tests/Waymark.Tests                 2,851 xunit tests, run on Windows and macOS in CI
 ```
 
 ## Documentation
@@ -464,7 +464,7 @@ Every call appears on the Live page as it happens and is kept in the audit trail
 **Can Claude run a dev server or a watcher?**
 Yes, in a **terminal**: `cmd_project` run / watch / py_run / node_run, or `cmd_shell` with a `terminal` name. The call returns once the app is up (ready text, a listening port, or quiet output), the app keeps running without blocking other calls, and Claude follows it with `cmd_terminal` (read, send, restart, stop). The user sees every terminal on the Console page and can stop one, or all, at any time. Starting one asks for approval like any run.
 **Is it stable?**
-It's early software (v0.x): tools and options may change between versions. It has 2,689 automated tests that run on Windows and macOS in CI.
+It's early software (v0.x): tools and options may change between versions. It has 2,851 automated tests that run on Windows and macOS in CI.
 
 ### Helping a user install it
 

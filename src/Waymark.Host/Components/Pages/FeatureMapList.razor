@@ -5,9 +5,10 @@
 @using Waymark.Host.FeatureMaps
 @using Waymark.Host.Ui
 
-<SectionHeader Title="Flows" Lead="When an agent traces a feature of this workspace it saves the path as a flow: the methods from the trigger to the outcome, in call order, under the feature's name, so the next session reads the path in one call and opens only the methods it needs. A flow holds names only, never code, and it follows you across branches: a step that is not in the code that is checked out is marked and kept, not deleted. Agents create and change the flows; here you read them, see when an agent last used each one, check them against the code, and remove what is wrong.">
+<SectionHeader Title="Flows" Lead="The paths agents traced through this workspace, trigger to outcome, in call order. A flow holds names, never code, and follows you across branches: a step missing from the code that is checked out is marked and kept. Agents write them; here you read them, see when an agent last used each one, check them against the code and remove what is wrong.">
     <Actions>
         <BundleToolbar WorkspaceId="Workspace.Id" Content="BundleContent.FeatureMaps" ExportLabel="Export flows" Hint="Keep your flows when you move to another computer." />
+        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Refresh" OnClick="CheckAsync" Disabled="@(_busy || _checking || _maps.Count == 0)">Check against the code</WmButton>
     </Actions>
 </SectionHeader>
 
@@ -22,70 +23,120 @@
 }
 else
 {
-    <section class="wm-card" aria-labelledby="fm-find">
-        <h2 id="fm-find" class="wm-card-title">Find</h2>
-        <div class="wm-row">
-            <WmTextField Label="Search" @bind-Value="_query" Immediate="true" Width="FieldWidth.Large" HelperText="Words in a name, summary, path, method or note" MaxLength="200" OnKeyUp="OnSearchKey" />
-            <WmSelect TValue="MemoryOrder" Label="Order" Options="OrderOptions" Value="_order" ValueChanged="ChangeOrderAsync" Width="FieldWidth.Small" />
-            <WmButton OnClick="SearchAsync" Disabled="@(_busy || string.IsNullOrWhiteSpace(_query))">Search</WmButton>
-            @if (_searchedFor.Length > 0)
-            {
-                <WmButton Kind="ButtonKind.Ghost" OnClick="ShowAllAsync" Disabled="_busy">Show all</WmButton>
-            }
-            <WmButton OnClick="CheckAsync" Disabled="@(_busy || _maps.Count == 0)">Check against the code</WmButton>
+    var health = PageHealth();
+    <dl class="wm-panel wm-strip" aria-label="Flow health">
+        <div>
+            <dt>Flows</dt>
+            <dd>@DisplayFormat.Count(_total)</dd>
         </div>
-        <p class="wm-muted wm-caption" aria-live="polite">@Caption()</p>
-    </section>
+        <div>
+            <dt>Match the code</dt>
+            <dd>@health.Matching <span class="wm-muted">of @_maps.Count</span></dd>
+        </div>
+        <div>
+            <dt>Steps not on this branch</dt>
+            <dd class="@(health.OffBranch > 0 ? "warn" : null)">@health.OffBranch</dd>
+        </div>
+        <div>
+            <dt>Links that do not call</dt>
+            <dd class="@(health.Broken > 0 ? "bad" : null)">@health.Broken</dd>
+        </div>
+        <div>
+            <dt>Never used by an agent</dt>
+            <dd>@health.NeverUsed</dd>
+        </div>
+    </dl>
+    <p class="wm-muted wm-caption-tight" aria-live="polite">@Caption()</p>
 
-    @if (_maps.Count == 0)
-    {
-        <EmptyState Icon="@Icons.Material.Outlined.AccountTree" Title="@(_searchedFor.Length > 0 ? "No flow matches" : "No flows yet")" Text="@(_searchedFor.Length > 0 ? "Try other words, or show all." : "After Claude traces a feature it saves one with memory_save, and it appears here at once.")" />
-    }
-    else
-    {
-        foreach (var map in _maps)
-        {
-            var missing = MissingCount(map) ?? 0;
-            var broken = BrokenCount(map) ?? 0;
-            var shownSteps = StepsShownOf(map);
-            <div @key="map.Id" class="wm-stack-item">
-                <CollapsibleSection Id="@($"fm-{map.Id}")" Title="@map.Name" InitiallyExpanded="@(_maps.Count == 1)" RenderWhenCollapsed="false" OnToggled="expanded => OnToggledAsync(map, expanded)">
-                    <Summary>
-                        <WmTag Text="@($"{map.Steps.Count} {(map.Steps.Count == 1 ? "step" : "steps")}")" />
-                        <WmTag Text="@($"v{map.Version}")" Title="Goes up every time the flow is saved" />
-                        @if (!map.Ordered)
+    <div class="wm-split">
+        <section class="wm-panel" aria-label="Flows">
+            <div class="wm-master-head">
+                <div class="wm-row">
+                    <WmTextField Label="Search flows" @bind-Value="_query" Immediate="true" Width="FieldWidth.Full" HelperText="Name, summary, path, method or note. Enter searches." MaxLength="200" OnKeyUp="OnSearchKey" />
+                </div>
+                <div class="wm-row spread">
+                    <WmSelect TValue="MemoryOrder" Label="Order" Options="OrderOptions" Value="_order" ValueChanged="ChangeOrderAsync" Width="FieldWidth.Small" Disabled="_busy" />
+                    <span class="wm-row">
+                        @if (_searchedFor.Length > 0)
                         {
-                            <WmTag Tone="Tone.Warn" Text="unordered" Title="Saved before flows existed: a plain list of components. An agent puts the steps in call order the next time it uses the flow." />
+                            <WmIconButton Icon="@Icons.Material.Outlined.Close" Label="Clear the search and show all flows" Disabled="_busy" OnClick="ShowAllAsync" />
                         }
-                        @if (missing > 0)
-                        {
-                            <WmTag Tone="Tone.Warn" Text="@($"{missing} not on this branch")" Title="Kept in memory, but not in the code that is checked out" />
-                        }
-                        @if (broken > 0)
-                        {
-                            <WmTag Tone="Tone.Error" Text="@($"{broken} {(broken == 1 ? "link does" : "links do")} not call")" Title="Both steps are in the code, and the step above makes no such call" />
-                        }
-                        @{ var noteCount = NotesOf(map).Count; var staleCount = NotesOf(map).Count(n => NoteStalenessOf(n) is { MayBeStale: true }); var orphanCount = OrphanNotes(map).Count; }
-                        @if (noteCount > 0)
-                        {
-                            <WmTag Text="@($"{noteCount} {(noteCount == 1 ? "note" : "notes")}")" Title="Notes on this flow and its steps" />
-                        }
-                        @if (staleCount > 0)
-                        {
-                            <WmTag Tone="Tone.Warn" Text="@($"{staleCount} may be stale")" Title="The code or the flow changed since these notes were written or confirmed" />
-                        }
-                        @if (orphanCount > 0)
-                        {
-                            <WmTag Tone="Tone.Warn" Text="@($"{orphanCount} detached")" Title="Notes on steps that are no longer in this flow" />
-                        }
-                        @if (!_checking && !_status.ContainsKey(map.Id))
-                        {
-                            <WmTag Text="not checked" Title="Open the flow, or use 'Check against the code', to check its steps" />
-                        }
-                        <span class="wm-muted">Updated @DisplayFormat.Ago(map.UpdatedUtc, Time.GetUtcNow())</span>
-                        <span class="wm-muted" title="@LastUsedTitle(map)">· Last used @DisplayFormat.Ago(LastUsedOf(map), Time.GetUtcNow())</span>
-                    </Summary>
-                    <ChildContent>
+                        <WmIconButton Icon="@Icons.Material.Outlined.Search" Label="Search the flows" Disabled="@(_busy || string.IsNullOrWhiteSpace(_query))" OnClick="SearchAsync" />
+                    </span>
+                </div>
+                <WmSegmented TValue="FlowFilter" Label="Which flows of this page" Options="FilterOptions" Value="_filter" ValueChanged="ChangeFilterAsync" CssClass="wm-seg-wrap" />
+            </div>
+            <div class="wm-master-list">
+                @if (_maps.Count == 0)
+                {
+                    <EmptyState Icon="@Icons.Material.Outlined.AccountTree" Title="@(_searchedFor.Length > 0 ? "No flow matches" : "No flows yet")" Text="@(_searchedFor.Length > 0 ? "Try other words, or clear the search." : "After Claude traces a feature it saves one with memory_save, and it appears here at once.")" />
+                }
+                else if (Visible.Count == 0)
+                {
+                    <p class="wm-muted wm-pad">No flow on this page fits this filter. Try another page, or show all.</p>
+                }
+                else
+                {
+                    var chosenId = Selected?.Id;
+                    foreach (var flow in Visible)
+                    {
+                        var row = flow;
+                        <WmListRow @key="flow.Id" Selected="@(flow.Id == chosenId)" Label="@RowLabel(flow)" Title="@LastUsedTitle(flow)" OnClick="() => SelectAsync(row)">
+                            <span class="wm-flow-dot @DotClass(flow)"></span>
+                            <span class="wm-flow-row-main">
+                                <span class="wm-flow-row-name">@flow.Name</span>
+                                <span class="wm-flow-row-meta">@RowMeta(flow)</span>
+                            </span>
+                            <span class="wm-flow-row-used">@UsedText(flow)</span>
+                        </WmListRow>
+                    }
+                }
+            </div>
+            <WmPager Label="Pages of flows" Page="_page" PageSize="FeatureMapAdminService.PageSize" Total="_total" Noun="flows" Disabled="_busy" OnPage="GoToPageAsync" />
+        </section>
+
+        <section class="wm-panel" aria-label="The chosen flow">
+            @if (Selected is { } map)
+            {
+                var missing = MissingCount(map) ?? 0;
+                var broken = BrokenCount(map) ?? 0;
+                var shownSteps = StepsShownOf(map);
+                var staleCount = NotesOf(map).Count(n => NoteStalenessOf(n) is { MayBeStale: true });
+                var orphans = OrphanNotes(map);
+                <div class="wm-detail-head">
+                    <div class="wm-detail-title">
+                        <div class="wm-row">
+                            <h3>@map.Name</h3>
+                            @if (!_status.ContainsKey(map.Id))
+                            {
+                                <WmTag Text="@(_checking ? "checking..." : "not checked")" Title="Use the check button to check its steps against the code" />
+                            }
+                            else if (broken > 0)
+                            {
+                                <WmTag Tone="Tone.Error" Text="@($"{broken} {(broken == 1 ? "link does" : "links do")} not call")" Title="Both steps are in the code, and the step above makes no such call" />
+                            }
+                            else if (missing > 0)
+                            {
+                                <WmTag Tone="Tone.Warn" Text="@($"{missing} not on this branch")" Title="Kept in memory, but not in the code that is checked out" />
+                            }
+                            else
+                            {
+                                <WmTag Tone="Tone.Ok" Text="@($"all {map.Steps.Count} steps match")" />
+                            }
+                            <WmTag Text="@($"v{map.Version}")" Title="Goes up every time the flow is saved" />
+                            @if (!map.Ordered)
+                            {
+                                <WmTag Tone="Tone.Warn" Text="unordered" Title="Saved before flows existed: a plain list of components. An agent puts the steps in call order the next time it uses the flow." />
+                            }
+                            @if (staleCount > 0)
+                            {
+                                <WmTag Tone="Tone.Warn" Text="@($"{staleCount} {(staleCount == 1 ? "note" : "notes")} may be stale")" Title="The code or the flow changed since these notes were written or confirmed" />
+                            }
+                            @if (orphans.Count > 0)
+                            {
+                                <WmTag Tone="Tone.Warn" Text="@($"{orphans.Count} detached")" Title="Notes on steps that are no longer in this flow" />
+                            }
+                        </div>
                         @if (map.Summary.Length > 0)
                         {
                             <p>@map.Summary</p>
@@ -94,10 +145,28 @@ else
                         {
                             <p class="wm-muted">Kept next to another flow with the same trigger: @map.DistinctReason</p>
                         }
-                        @if (_historyOf is { } historyId && NotesOf(map).Any(n => n.Id == historyId))
-                        {
-                            <NoteHistory NoteId="historyId" Revisions="_history" OnClose="() => _historyOf = null" />
-                        }
+                        <div class="wm-detail-meta">
+                            <span>@StepCountText(map)</span>
+                            <span>Updated @DisplayFormat.Ago(map.UpdatedUtc, Time.GetUtcNow())</span>
+                            <span title="@LastUsedTitle(map)">Last used @DisplayFormat.Ago(LastUsedOf(map), Time.GetUtcNow())</span>
+                        </div>
+                    </div>
+                    <div class="wm-detail-tools">
+                        <CopyButton Compact="true" Text="@StepsText(map)" Label="Copy the steps" />
+                        <WmIconButton Icon="@Icons.Material.Outlined.Refresh" Label="Check this flow against the code" Disabled="@(_busy || _checking)" OnClick="() => CheckOneAsync(map)" />
+                        <WmIconButton Icon="@Icons.Material.Outlined.NoteAdd" Label="Add a note on this flow" Disabled="_busy" OnClick="() => StartAddNote(map, null)" />
+                        <WmIconButton Icon="@Icons.Material.Outlined.Delete" Label="Delete this flow" Disabled="_busy" OnClick="() => DeleteMapAsync(map)" />
+                    </div>
+                </div>
+
+                <div class="wm-detail-body">
+                    @if (_historyOf is { } historyId && NotesOf(map).Any(n => n.Id == historyId))
+                    {
+                        <NoteHistory NoteId="historyId" Revisions="_history" OnClose="() => _historyOf = null" />
+                    }
+                    @if (FlowNotes(map).Count > 0 || IsEditorFor(map, null))
+                    {
+                        <h4>Notes on this flow</h4>
                         <div class="wm-stack" aria-label="@($"Notes on the flow {map.Name}")">
                             @foreach (var note in FlowNotes(map))
                             {
@@ -108,122 +177,108 @@ else
                             {
                                 <NoteEditor Title="@EditorTitle(map, null)" Editing="_editingNote" Busy="_busy" Error="@_noteError" OnSave="v => SaveNoteAsync(map, null, v)" OnCancel="CloseNoteEditor" />
                             }
-                            else
+                        </div>
+                    }
+
+                    <h4>Path</h4>
+                    <ol class="wm-tree" aria-label="@($"Steps of the flow {map.Name}")">
+                        @for (var i = 0; i < shownSteps; i++)
+                        {
+                            var index = i;
+                            var step = map.Steps[i];
+                            var status = StatusOf(map, i);
+                            var link = LinkChip(status);
+                            var whyNot = WhyNotRemovable(map, i);
+                            var (stepPath, stepMember) = SplitSpec(step.Spec);
+                            var stepNotes = StepNotes(map, step.Spec);
+                            var spec = step.Spec;
+                            <li class="wm-tree-step @DepthClass(step) @(i == 0 ? "wm-tree-first" : null)">
+                                <span class="wm-tree-num" aria-hidden="true">@(i + 1)</span>
+                                <div class="wm-tree-body">
+                                    <span class="wm-tree-node @NodeClass(map, i, status)" aria-hidden="true"></span>
+                                    <div class="wm-row">
+                                        <span class="visually-hidden">Step @(i + 1):</span>
+                                        <span class="wm-tree-member">@(stepMember ?? stepPath)</span>
+                                        @if (step.Note.Length > 0)
+                                        {
+                                            <span class="wm-tree-label">@step.Note</span>
+                                        }
+                                    </div>
+                                    @if (stepMember is not null)
+                                    {
+                                        <span class="wm-tree-path">@stepPath</span>
+                                    }
+                                    @if (status is { Available: false, MovedTo: { } movedTo })
+                                    {
+                                        <span class="wm-tree-path" title="A method of this name is in another file">moved? @movedTo</span>
+                                    }
+                                    @if (stepNotes.Count > 0 || IsEditorFor(map, spec))
+                                    {
+                                        <div class="wm-tree-notes">
+                                            @foreach (var note in stepNotes)
+                                            {
+                                                <NoteRow @key="note.Id" Note="note" Staleness="NoteStalenessOf(note)" Busy="_busy" ShowLastUsed="false"
+                                                         OnEdit="StartEditNote" OnRetire="RetireNoteAsync" OnConfirm="ConfirmNoteAsync" OnPin="TogglePinAsync" OnHistory="ShowHistoryAsync" />
+                                            }
+                                            @if (IsEditorFor(map, spec))
+                                            {
+                                                <NoteEditor Title="@EditorTitle(map, spec)" Editing="_editingNote" Busy="_busy" Error="@_noteError" OnSave="v => SaveNoteAsync(map, spec, v)" OnCancel="CloseNoteEditor" />
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                                <div class="wm-tree-side">
+                                    @if (status is null)
+                                    {
+                                        <span class="wm-muted">@(i == 0 && map.Ordered ? "Trigger" : "Not checked")</span>
+                                    }
+                                    else if (!status.Available)
+                                    {
+                                        <WmStatus State="StatusState.Attention" Text="Not on this branch" Title="@status.Problem" />
+                                    }
+                                    else if (link is { } chip)
+                                    {
+                                        <WmStatus State="chip.State" Text="@chip.Text" Title="@chip.Title" />
+                                    }
+                                    else if (i == 0 && map.Ordered)
+                                    {
+                                        <WmStatus State="StatusState.Healthy" Text="Trigger" Title="The first step: where the flow starts" />
+                                    }
+                                    else
+                                    {
+                                        <WmStatus State="StatusState.Healthy" Text="Here" />
+                                    }
+                                    <span class="wm-tree-acts">
+                                        <WmIconButton Icon="@Icons.Material.Outlined.NoteAdd" Label="@($"Add a note to step {index + 1}")" Disabled="_busy" OnClick="() => StartAddNote(map, spec)" />
+                                        <WmIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Label="@(whyNot ?? $"Remove step {index + 1}")" Disabled="@(_busy || whyNot is not null)" OnClick="() => RemoveStepAsync(map, index)" />
+                                    </span>
+                                </div>
+                            </li>
+                        }
+                    </ol>
+                    @if (shownSteps < map.Steps.Count)
+                    {
+                        <div class="wm-row">
+                            <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="() => ShowMoreSteps(map)">Show the next @Math.Min(StepChunk, map.Steps.Count - shownSteps) steps (@shownSteps of @map.Steps.Count shown)</WmButton>
+                        </div>
+                    }
+                    @if (orphans.Count > 0)
+                    {
+                        <h4>Notes on steps no longer in this flow</h4>
+                        <div class="wm-stack">
+                            @foreach (var note in orphans)
                             {
-                                <div><WmButton Small="true" Kind="ButtonKind.Ghost" Icon="@Icons.Material.Outlined.Add" Disabled="_busy" OnClick="() => StartAddNote(map, null)">Note on this flow</WmButton></div>
+                                <NoteRow @key="note.Id" Note="note" Staleness="NoteStalenessOf(note)" Busy="_busy" ShowAnchor="true" ShowLastUsed="false"
+                                         OnEdit="StartEditNote" OnRetire="RetireNoteAsync" OnConfirm="ConfirmNoteAsync" OnPin="TogglePinAsync" OnHistory="ShowHistoryAsync" />
                             }
                         </div>
-                        <div class="wm-table-wrap">
-                            <table class="wm-table">
-                                <caption class="visually-hidden">Steps of the flow @map.Name</caption>
-                                <thead>
-                                    <tr><th scope="col">Step</th><th scope="col">Label</th><th scope="col">In the code now</th><th scope="col">Link from the step above</th><th scope="col">Actions</th></tr>
-                                </thead>
-                                <tbody>
-                                    @for (var i = 0; i < shownSteps; i++)
-                                    {
-                                        var index = i;
-                                        var step = map.Steps[i];
-                                        var status = StatusOf(map, i);
-                                        var link = LinkChip(status);
-                                        var whyNot = WhyNotRemovable(map, i);
-                                        var (stepPath, stepMember) = SplitSpec(step.Spec);
-                                        <tr>
-                                            <th scope="row" class="wm-flow-step @IndentClass(step)">
-                                                @if (stepMember is not null)
-                                                {
-                                                    <span class="wm-flow-member wm-mono">@stepMember</span>
-                                                }
-                                                <span class="wm-mono @(stepMember is null ? "wm-flow-member" : "wm-flow-path")">@stepPath</span>
-                                            </th>
-                                            <td class="wm-flow-note">@step.Note</td>
-                                            <td class="wm-flow-state">
-                                                @if (status is null)
-                                                {
-                                                    <span class="wm-muted">Not checked</span>
-                                                }
-                                                else if (status.Available)
-                                                {
-                                                    <WmStatus State="StatusState.Healthy" Text="Here" />
-                                                }
-                                                else
-                                                {
-                                                    <WmStatus State="StatusState.Attention" Text="Not on this branch" Title="@status.Problem" />
-                                                    @if (status.MovedTo is not null)
-                                                    {
-                                                        <span class="wm-muted wm-mono" title="A method of this name is in another file">moved? @status.MovedTo</span>
-                                                    }
-                                                }
-                                            </td>
-                                            <td class="wm-flow-state">
-                                                @if (link is { } chip)
-                                                {
-                                                    <WmStatus State="chip.State" Text="@chip.Text" Title="@chip.Title" />
-                                                }
-                                                else if (i == 0 && map.Ordered)
-                                                {
-                                                    <span class="wm-muted">Trigger</span>
-                                                }
-                                            </td>
-                                            <td class="wm-flow-state">
-                                                <WmButton Kind="ButtonKind.Ghost" Small="true" Disabled="_busy" OnClick="() => StartAddNote(map, step.Spec)" aria-label="@($"Add a note to step {i + 1}")">+ Note</WmButton>
-                                                <WmButton Kind="ButtonKind.Danger" Small="true" Disabled="@(_busy || whyNot is not null)" title="@whyNot" OnClick="() => RemoveStepAsync(map, index)">Remove</WmButton>
-                                            </td>
-                                        </tr>
-                                        var stepNotes = StepNotes(map, step.Spec);
-                                        if (stepNotes.Count > 0 || IsEditorFor(map, step.Spec))
-                                        {
-                                            <tr class="wm-flow-notes">
-                                                <td colspan="5" class="@IndentClass(step)">
-                                                    @foreach (var note in stepNotes)
-                                                    {
-                                                        <NoteRow @key="note.Id" Note="note" Staleness="NoteStalenessOf(note)" Busy="_busy" ShowLastUsed="false"
-                                                                 OnEdit="StartEditNote" OnRetire="RetireNoteAsync" OnConfirm="ConfirmNoteAsync" OnPin="TogglePinAsync" OnHistory="ShowHistoryAsync" />
-                                                    }
-                                                    @if (IsEditorFor(map, step.Spec))
-                                                    {
-                                                        var spec = step.Spec;
-                                                        <NoteEditor Title="@EditorTitle(map, spec)" Editing="_editingNote" Busy="_busy" Error="@_noteError" OnSave="v => SaveNoteAsync(map, spec, v)" OnCancel="CloseNoteEditor" />
-                                                    }
-                                                </td>
-                                            </tr>
-                                        }
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
-                        @if (shownSteps < map.Steps.Count)
-                        {
-                            <div class="wm-row">
-                                <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="() => ShowMoreSteps(map)">Show the next @Math.Min(StepChunk, map.Steps.Count - shownSteps) steps (@shownSteps of @map.Steps.Count shown)</WmButton>
-                            </div>
-                        }
-                        @if (OrphanNotes(map).Count > 0)
-                        {
-                            <h3 class="wm-card-title">Notes on steps no longer in this flow</h3>
-                            <div class="wm-stack">
-                                @foreach (var note in OrphanNotes(map))
-                                {
-                                    <NoteRow @key="note.Id" Note="note" Staleness="NoteStalenessOf(note)" Busy="_busy" ShowAnchor="true" ShowLastUsed="false"
-                                             OnEdit="StartEditNote" OnRetire="RetireNoteAsync" OnConfirm="ConfirmNoteAsync" OnPin="TogglePinAsync" OnHistory="ShowHistoryAsync" />
-                                }
-                            </div>
-                        }
-                        <div class="wm-row wm-card-actions">
-                            <CopyButton Text="@StepsText(map)" Label="Copy steps" />
-                            <WmButton Kind="ButtonKind.Danger" Disabled="_busy" OnClick="() => DeleteMapAsync(map)">Delete flow</WmButton>
-                        </div>
-                    </ChildContent>
-                </CollapsibleSection>
-            </div>
-        }
-        if (_total > FeatureMapAdminService.PageSize)
-        {
-            <nav class="wm-row" aria-label="Pages of flows">
-                <WmButton Kind="ButtonKind.Ghost" Disabled="@(_busy || _page == 0)" OnClick="() => GoToPageAsync(_page - 1)">Previous</WmButton>
-                <span class="wm-muted wm-caption">Page @(_page + 1) of @Pages</span>
-                <WmButton Kind="ButtonKind.Ghost" Disabled="@(_busy || _page + 1 >= Pages)" OnClick="() => GoToPageAsync(_page + 1)">Next</WmButton>
-            </nav>
-        }
-    }
+                    }
+                </div>
+            }
+            else
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.AccountTree" Title="No flow chosen" Text="Pick a flow in the list to see its path, its notes and its checks." />
+            }
+        </section>
+    </div>
 }

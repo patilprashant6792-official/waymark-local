@@ -1,28 +1,52 @@
-﻿using Microsoft.AspNetCore.Components;
+﻿using System.Globalization;
+using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using Waymark.Core.Audit;
 using Waymark.Core.Events;
 using Waymark.Core.Auth;
 using Waymark.Core.Tools;
 using Waymark.Host.Components.Shared;
+using Waymark.Host.Components.Ui;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Pages;
 
+/// <summary>
+/// The Tools page: every tool as a compact row in its family's card, two columns side by side; the profile (Read-only, Edit, Full) in the header; the
+/// budget strip with a bar of where the description tokens go by family; a hint to switch off the tools that are on but were not used lately; and filters
+/// by words, kind, switch and family. Every change asks first when it switches on a tool that changes files, is saved, audited and can be undone.
+/// </summary>
 public partial class Tools : LiveComponentBase
 {
-    private const string DeletePrefix = "delete";
-    private const string ReadOnlyProfile = "readonly";
-    private const string EditProfile = "edit";
-    private const string FullProfile = "full";
-    private const string CustomProfile = "custom";
+    private static readonly IReadOnlyList<WmOption<string>> ProfileOptions =
+    [
+        new(ToolsView.ReadOnlyProfile, "Read-only"),
+        new(ToolsView.EditProfile, "Edit"),
+        new(ToolsView.FullProfile, "Full"),
+    ];
+
+    private static readonly IReadOnlyList<WmOption<ToolKindFilter>> KindOptions =
+    [
+        new(ToolKindFilter.All, "All"),
+        new(ToolKindFilter.Reads, "Reads", Title: "Tools that only read"),
+        new(ToolKindFilter.AsksFirst, "Asks first", Title: "Tools that change files or run commands; each call waits for your approval"),
+    ];
+
+    private static readonly IReadOnlyList<WmOption<ToolStateFilter>> StateOptions =
+    [
+        new(ToolStateFilter.All, "All"),
+        new(ToolStateFilter.On, "On"),
+        new(ToolStateFilter.Off, "Off"),
+    ];
 
     private IReadOnlyList<ToolRow> _rows = [];
     private string? _error;
     private bool _busy;
     private string _search = string.Empty;
-    private string _kind = "all";
-    private string _state = "all";
+    private ToolKindFilter _kind = ToolKindFilter.All;
+    private ToolStateFilter _state = ToolStateFilter.All;
+    private ToolGroup? _family;
+    private (List<string> On, List<string> Off)? _lastChange;
 
     [Inject]
     private ToolCatalog Catalog { get; set; } = default!;
@@ -51,7 +75,7 @@ public partial class Tools : LiveComponentBase
 
     private int TotalTokens => _rows.Sum(r => r.Tokens);
 
-    private int ModuleCount => _rows.Select(r => r.Tool.Module).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+    private int FamilyCount => _rows.Select(r => ToolGroups.Of(r.Tool.Name)).Distinct().Count();
 
     private int TokenSharePercent => TotalTokens == 0 ? 0 : (int)Math.Round(100d * EnabledTokens / TotalTokens);
 
@@ -61,71 +85,31 @@ public partial class Tools : LiveComponentBase
 
     private ToolRow? LastUsedRow => _rows.Where(r => r.LastUsedUtc.HasValue).MaxBy(r => r.LastUsedUtc);
 
-    private static string GroupSummary(IGrouping<ToolGroup, ToolRow> group) =>
-        $"{group.Count(r => r.Enabled)} of {group.Count()} on \u00B7 {DisplayFormat.Count(group.Sum(r => r.Tokens))} tokens";
+    /// <summary>The longest description, so each row's token bar is drawn against the same scale.</summary>
+    private int MaxTokens => _rows.Count == 0 ? 1 : Math.Max(1, _rows.Max(r => r.Tokens));
 
-    private string CurrentProfile
-    {
-        get
-        {
-            if (Matches(ReadOnlyProfile))
-            {
-                return ReadOnlyProfile;
-            }
+    private string CurrentProfile => ToolsView.ProfileOf(_rows);
 
-            if (Matches(EditProfile))
-            {
-                return EditProfile;
-            }
+    private ToolFilter Filter => new(_search, _kind, _state, _family);
 
-            return Matches(FullProfile) ? FullProfile : CustomProfile;
-        }
-    }
+    private IReadOnlyList<ToolFamily> Families => ToolsView.Families(_rows, Filter);
 
-    // Only what the filter lets through is listed; the profile and the token figures above still count every tool.
-    private IEnumerable<ToolRow> VisibleRows => _rows.Where(RowMatchesFilter);
+    private int VisibleCount => _rows.Count(Filter.Keeps);
 
-    private int VisibleCount => VisibleRows.Count();
+    private IReadOnlyList<ToolRow> Unused => ToolsView.Unused(_rows);
 
-    // One section per tool family, in the order the Home line's switch lists them, so both pages read alike.
-    private IEnumerable<IGrouping<ToolGroup, ToolRow>> Groups => VisibleRows
-        .GroupBy(r => ToolGroups.Of(r.Tool.Name))
-        .OrderBy(g => ToolGroups.Ordered.ToList().IndexOf(g.Key));
-
-    private bool RowMatchesFilter(ToolRow row)
-    {
-        var text = _search.Trim();
-        if (text.Length > 0
-            && !row.Tool.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
-            && !row.Tool.Module.Contains(text, StringComparison.OrdinalIgnoreCase)
-            && !ToolGroups.Title(ToolGroups.Of(row.Tool.Name)).Contains(text, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if ((_kind == "read" && row.Tool.Gate != ToolGate.Read) || (_kind == "confirm" && row.Tool.Gate != ToolGate.Confirm))
-        {
-            return false;
-        }
-
-        return _state switch
-        {
-            "on" => row.Enabled,
-            "off" => !row.Enabled,
-            _ => true
-        };
-    }
+    private IReadOnlyList<WmShareSegment<ToolGroup>> Shares =>
+    [
+        .. ToolsView.Shares(_rows).Select(share => new WmShareSegment<ToolGroup>(
+            share.Group,
+            ToolGroups.Title(share.Group),
+            DisplayFormat.Count(share.Tokens),
+            share.Start,
+            share.Width,
+            ToolGroups.Css(share.Group))),
+    ];
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
-
-    private static bool WantedBy(string profile, ToolRow row) => profile switch
-    {
-        ReadOnlyProfile => row.Tool.Gate == ToolGate.Read,
-        EditProfile => !row.Tool.Name.Contains(DeletePrefix, StringComparison.OrdinalIgnoreCase),
-        _ => true
-    };
-
-    private bool Matches(string profile) => _rows.Count > 0 && _rows.All(r => r.Enabled == WantedBy(profile, r));
 
     private async Task LoadAsync()
     {
@@ -145,6 +129,15 @@ public partial class Tools : LiveComponentBase
         }
     }
 
+    private void SetKind(ToolKindFilter kind) => _kind = kind;
+
+    private void SetState(ToolStateFilter state) => _state = state;
+
+    // A legend key shows only its family; pressed again, every family.
+    private void PickFamily(ToolGroup family) => _family = _family == family ? null : family;
+
+    private void ShowEveryFamily() => _family = null;
+
     private async Task ApplyProfileAsync(string profile)
     {
         if (profile == CurrentProfile || _busy)
@@ -152,14 +145,14 @@ public partial class Tools : LiveComponentBase
             return;
         }
 
-        var turnOn = _rows.Where(r => WantedBy(profile, r) && !r.Enabled).Select(r => r.Tool.Name).ToList();
-        var turnOff = _rows.Where(r => !WantedBy(profile, r) && r.Enabled).Select(r => r.Tool.Name).ToList();
-        if (turnOn.Any(IsConfirmTool))
+        var (turnOn, turnOff) = ToolsView.ProfileChange(_rows, profile);
+        var confirmOn = turnOn.Count(IsConfirmTool);
+        if (confirmOn > 0)
         {
             var confirmed = await ConfirmDialogs.AskAsync(
                 Dialogs,
                 "Let Claude change files?",
-                $"This switches on {turnOn.Count(IsConfirmTool)} tools that create, edit, move or delete files in your workspaces. Each change is still recorded in the audit trail.",
+                $"This switches on {confirmOn} tools that create, edit, move or delete files in your workspaces. Each change is still recorded in the audit trail.",
                 "Switch on",
                 destructive: false);
             if (!confirmed)
@@ -183,6 +176,7 @@ public partial class Tools : LiveComponentBase
                 destructive: false);
             if (!confirmed)
             {
+                // The switch moved on screen; read the saved state again so it moves back.
                 await LoadAsync();
                 return;
             }
@@ -193,15 +187,15 @@ public partial class Tools : LiveComponentBase
         await ChangeAsync(on, off, enabled ? "config.tool.on" : "config.tool.off");
     }
 
-    // Acts on the tools the section shows, so an active filter narrows what "all" means.
-    private async Task SetGroupAsync(IGrouping<ToolGroup, ToolRow> group, bool enabled)
+    // Acts on the tools the card shows, so an active filter narrows what "all" means.
+    private async Task SetFamilyAsync(ToolFamily family, bool enabled)
     {
         if (_busy)
         {
             return;
         }
 
-        var targets = group.Where(r => r.Enabled != enabled).ToList();
+        var targets = family.Shown.Where(r => r.Enabled != enabled).ToList();
         if (targets.Count == 0)
         {
             return;
@@ -212,12 +206,13 @@ public partial class Tools : LiveComponentBase
         {
             var confirmed = await ConfirmDialogs.AskAsync(
                 Dialogs,
-                $"Switch on {targets.Count} {ToolGroups.Title(group.Key).ToLowerInvariant()} tools?",
+                $"Switch on {targets.Count} {ToolGroups.Title(family.Group).ToLowerInvariant()} tools?",
                 $"This includes {confirmCount} tools that change files in your workspaces. Each change is still recorded in the audit trail.",
                 "Switch on",
                 destructive: false);
             if (!confirmed)
             {
+                await LoadAsync();
                 return;
             }
         }
@@ -227,6 +222,31 @@ public partial class Tools : LiveComponentBase
         List<string> off = enabled ? [] : names;
         await ChangeAsync(on, off, enabled ? "config.group.on" : "config.group.off");
     }
+
+    // Switches off the tools that are on but not among the recent calls; one Undo puts them all back.
+    private async Task TrimUnusedAsync()
+    {
+        var unused = Unused;
+        if (_busy || unused.Count == 0)
+        {
+            return;
+        }
+
+        var tokens = unused.Sum(r => r.Tokens);
+        var confirmed = await ConfirmDialogs.AskAsync(
+            Dialogs,
+            $"Switch off {unused.Count} unused tools?",
+            $"{string.Join(", ", unused.Select(r => r.Tool.Name))}. None is among the last {ToolCatalog.RecentCalls} calls. This saves about {DisplayFormat.Count(tokens)} tokens in every conversation; you can switch any of them on again, or undo right away.",
+            "Switch off",
+            destructive: false);
+        if (!confirmed)
+        {
+            return;
+        }
+
+        await ChangeAsync([], [.. unused.Select(r => r.Tool.Name)], "config.tool.trim");
+    }
+
     private bool IsConfirmTool(string name) =>
         _rows.Any(r => r.Tool.Name == name && r.Tool.Gate == ToolGate.Confirm);
 
@@ -268,8 +288,6 @@ public partial class Tools : LiveComponentBase
         }
     }
 
-    private (List<string> On, List<string> Off)? _lastChange;
-
     private async Task UndoAsync()
     {
         if (_lastChange is not { } change)
@@ -279,18 +297,29 @@ public partial class Tools : LiveComponentBase
 
         _lastChange = null;
         _busy = true;
+        StateHasChanged();
         try
         {
             await WriteAsync(change.Off, change.On, "config.undo");
             await LoadAsync();
+            Snackbar.Add("Undone. Claude sees the change the next time it connects.", Severity.Info);
         }
         catch (OperationCanceledException)
         {
             // The page was closed.
         }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The tool switches could not be put back");
+            _error = "The change could not be undone.";
+            await LoadAsync();
+        }
         finally
         {
             _busy = false;
+
+            // Undo runs from the snackbar's button, not from an event of this page, so Blazor does not draw the page again by itself.
+            StateHasChanged();
         }
     }
 
@@ -314,6 +343,15 @@ public partial class Tools : LiveComponentBase
         await Events.PublishAsync(new ToolAccessChanged("tool switches changed"));
     }
 
-    private string ToolTip(ToolRow row) =>
-        row.Tool.Gate == ToolGate.Confirm ? "Changes files or runs commands. On by default; switch it off to keep Claude to reading." : "Only reads.";
+    private static string GateTitle(ToolRow row) =>
+        row.Tool.Gate == ToolGate.Confirm ? "Changes files or runs commands: each call waits for your approval." : "Only reads.";
+
+    private string UnusedText()
+    {
+        var unused = Unused;
+        var tokens = DisplayFormat.Count(unused.Sum(r => r.Tokens));
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{unused.Count} {(unused.Count == 1 ? "tool that is on is" : "tools that are on are")} not among the last {ToolCatalog.RecentCalls} calls. Switching {(unused.Count == 1 ? "it" : "them")} off saves about {tokens} tokens in every conversation.");
+    }
 }

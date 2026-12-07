@@ -110,6 +110,9 @@ public partial class LineRow : LiveComponentBase
     [Inject]
     private TimeProvider Time { get; set; } = default!;
 
+    [Inject]
+    private ICommandRuns Runs { get; set; } = default!;
+
     /// <summary>How long a line counts as new: it draws its connectors once in that time, then stays still.</summary>
     private static readonly TimeSpan FreshFor = TimeSpan.FromSeconds(6);
 
@@ -313,4 +316,31 @@ public partial class LineRow : LiveComponentBase
             _busy = false;
         }
     }
+
+    // What the stop icon says: what it ends, and how a program in a terminal is ended.
+    private static string StopLabel(CommandRun run) =>
+        run.TerminalId is null
+            ? $"Stop this command ({LineView.CommandGist(run.CommandLine)})"
+            : $"Stop this program in its terminal ({LineView.CommandGist(run.CommandLine)}): Ctrl+C first, then it is ended";
+
+    // Ends the run as the owner, the same as Stop in the Console (audited, recorded as stopped by the owner). The icon spins, then ticks; the line
+    // itself turns to stopped when the run's end reaches the Home line. A run that ended on its own meanwhile needs nothing: the icon just rests.
+    private async Task<bool?> StopAsync(long runId)
+    {
+        try
+        {
+            return await Runs.StopAsync(runId, Cancel) ? true : null;
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+            return null;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Run {RunId} could not be stopped from the Home line", runId);
+            return false;
+        }
+    }
 }
+

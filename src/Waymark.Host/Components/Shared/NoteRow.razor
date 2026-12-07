@@ -5,7 +5,7 @@
 @* One note: who wrote it and when, when an agent last used it, its kind, whether it may be stale, its title and text, and the actions the owner may take on it. *@
 <div class="wm-note @(Note.IsActive ? string.Empty : "wm-muted")" role="group" aria-label="@($"Note {Note.Id}")">
     <div class="wm-row">
-        <WmTag Text="@NoteKinds.ToText(Note.Kind)" />
+        <NoteKindTag Kind="Note.Kind" />
         <WmTag Tone="@(Note.Author.IsHuman ? Tone.Neutral : Tone.Info)" Text="@AuthorText" Title="@AuthorTitle" />
         <span class="wm-muted wm-caption">#@Note.Id · @Note.UpdatedUtc.ToString("yyyy-MM-dd")</span>
         @if (ShowLastUsed)
@@ -55,15 +55,15 @@
         <div class="wm-row">
             @if (CanEdit)
             {
-                <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="Busy" OnClick="() => OnEdit.InvokeAsync(Note)" aria-label="@($"Edit note {Note.Id}")">Edit</WmButton>
+                <WmButton Small="true" Kind="ButtonKind.Ghost" Icon="@MudBlazor.Icons.Material.Outlined.EditNote" Disabled="Busy" OnClick="() => OnEdit.InvokeAsync(Note)" aria-label="@($"Edit note {Note.Id}")">Edit</WmButton>
             }
             @if (Staleness is { MayBeStale: true })
             {
-                <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="Busy" OnClick="() => OnConfirm.InvokeAsync(Note)" title="It still holds: take the code as it is now as the new baseline" aria-label="@($"Confirm note {Note.Id}")">Confirm</WmButton>
+                <WmButton Small="true" Kind="ButtonKind.Ghost" Icon="@MudBlazor.Icons.Material.Outlined.Check" Disabled="Busy" OnClick="() => OnConfirm.InvokeAsync(Note)" title="It still holds: take the code as it is now as the new baseline" aria-label="@($"Confirm note {Note.Id}")">Confirm</WmButton>
             }
-            <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="Busy" OnClick="() => OnPin.InvokeAsync(Note)" aria-label="@($"{(Note.Pinned ? "Unpin" : "Pin")} note {Note.Id}")">@(Note.Pinned ? "Unpin" : "Pin")</WmButton>
-            <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="Busy" OnClick="() => OnHistory.InvokeAsync(Note)" aria-label="@($"History of note {Note.Id}")">History</WmButton>
-            <WmButton Small="true" Kind="ButtonKind.Danger" Disabled="Busy" OnClick="() => OnRetire.InvokeAsync(Note)" aria-label="@($"Retire note {Note.Id}")">Retire</WmButton>
+            <WmButton Small="true" Kind="ButtonKind.Ghost" Icon="@MudBlazor.Icons.Material.Outlined.PushPin" Disabled="Busy" OnClick="() => OnPin.InvokeAsync(Note)" aria-label="@($"{(Note.Pinned ? "Unpin" : "Pin")} note {Note.Id}")">@(Note.Pinned ? "Unpin" : "Pin")</WmButton>
+            <WmButton Small="true" Kind="ButtonKind.Ghost" Icon="@MudBlazor.Icons.Material.Outlined.History" Disabled="Busy" OnClick="() => OnHistory.InvokeAsync(Note)" aria-label="@($"History of note {Note.Id}")">History</WmButton>
+            <WmButton Small="true" Kind="ButtonKind.Danger" Icon="@MudBlazor.Icons.Material.Outlined.DeleteOutline" Disabled="Busy" OnClick="() => OnRetire.InvokeAsync(Note)" aria-label="@($"Retire note {Note.Id}")">Retire</WmButton>
         </div>
     }
 </div>
@@ -117,10 +117,5 @@
         ? $"An agent last opened this note on {DisplayFormat.DateAndClock(used)}"
         : "No agent has opened this note yet (memory_recall get, or memory_recall notes for its flow or file)";
 
-    private string Anchor =>
-        Note.StepSpec is not null ? $"{Note.FlowName ?? Note.DetachedFrom} › {NoteEmbedText.Label(Note.StepSpec)}"
-        : Note.FlowName is not null ? $"flow {Note.FlowName}"
-        : Note.About is not null ? Note.About
-        : Note.DetachedFrom is not null ? $"flow {Note.DetachedFrom}"
-        : "workspace";
+    private string Anchor => NoteAnchorText.Of(Note);
 }

@@ -192,6 +192,15 @@ public static class LineView
     }
 
     /// <summary>
+    /// Whether the line offers Stop: its command waits for its turn or runs (a program in a terminal included, which keeps running after its call came
+    /// back). A command that waits for the owner is decided with Approve or Deny instead, and an ended one has nothing to stop.
+    /// </summary>
+    public static bool CanStop(LineItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.Notice is null && item.Run is { Status: CommandRunStatus.Queued or CommandRunStatus.Running };
+    }
+    /// <summary>
     /// How long the call took, shown right-aligned on the machine side: the command's own run time when it started one, otherwise the call's.
     /// Null while it is still on the machine, while it is held, and when nothing ran.
     /// </summary>

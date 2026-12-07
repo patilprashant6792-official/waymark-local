@@ -8,6 +8,7 @@ using Waymark.Host.Components.Shared;
 using Waymark.Host.Components.Ui;
 using Waymark.Host.Memory;
 using Waymark.Host.Notes;
+using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Pages;
 
@@ -21,26 +22,68 @@ public enum NotesView
     Detached,
     Retired,
 }
+/// <summary>
+/// The words of the Notes page: a view's id in the address and on its tab (?view=pinned), the store filter behind it, what found a search hit, and the title a
+/// note shows (one written before notes had titles gets one derived from its text).
+/// </summary>
+public static class NotesViews
+{
+    /// <summary>The view an address asks for, in any letter case; anything unknown, empty included, is All.</summary>
+    public static NotesView Parse(string? view) => (view ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "pinned" => NotesView.Pinned,
+        "agents" => NotesView.FromAgents,
+        "stale" => NotesView.MayBeStale,
+        "detached" => NotesView.Detached,
+        "retired" => NotesView.Retired,
+        _ => NotesView.All,
+    };
+
+    /// <summary>The id of a view, the inverse of <see cref="Parse"/>.</summary>
+    public static string Id(NotesView view) => view switch
+    {
+        NotesView.Pinned => "pinned",
+        NotesView.FromAgents => "agents",
+        NotesView.MayBeStale => "stale",
+        NotesView.Detached => "detached",
+        NotesView.Retired => "retired",
+        _ => "all",
+    };
+
+    /// <summary>The store filter of a view. 'May be stale' reads every active note (All) and keeps the stale ones itself.</summary>
+    public static NoteFilter FilterOf(NotesView view) => view switch
+    {
+        NotesView.Pinned => NoteFilter.Pinned,
+        NotesView.FromAgents => NoteFilter.FromModels,
+        NotesView.Detached => NoteFilter.Detached,
+        NotesView.Retired => NoteFilter.Retired,
+        _ => NoteFilter.All,
+    };
+
+    public static string MatchText(MemoryMatch match) => match switch
+    {
+        MemoryMatch.Both => "words + meaning",
+        MemoryMatch.Meaning => "meaning",
+        _ => "words",
+    };
+
+    public static string TitleOf(Note note)
+    {
+        ArgumentNullException.ThrowIfNull(note);
+        return note.Title.Length > 0 ? note.Title : NoteRules.DeriveTitle(note.Body);
+    }
+}
 
 /// <summary>
-/// The Notes section of a workspace: lists the notes a page at a time by filter and order, searches them, adds notes and edits any (an agent's note edited
-/// here becomes yours), retires, confirms and pins any, imports drafts from a pasted CLAUDE.md, and excludes the workspace from search by meaning.
-/// It reloads when a note changes and refreshes the last-used times when agents used notes.
+/// The Notes section of a workspace: a compact list of notes a page at a time (page size chosen by the owner) by view and order, with the chosen note in a
+/// pane beside it; searches them (results are paged too); adds notes and edits any (an agent's note edited here becomes yours), retires, confirms and pins
+/// any, imports drafts from a pasted CLAUDE.md, and excludes the workspace from search by meaning. The 'May be stale' view checks every note against the
+/// code and pages the result in memory. It reloads when a note changes and refreshes the last-used times when agents used notes.
 /// </summary>
 public partial class NoteList : LiveComponentBase
 {
     /// <summary>The most notes the 'May be stale' view checks against the code in one load.</summary>
     internal const int MaxStaleScan = 1000;
-
-    private static readonly IReadOnlyList<WmOption<NotesView>> ViewOptions =
-    [
-        new(NotesView.All, "All"),
-        new(NotesView.Pinned, "Pinned"),
-        new(NotesView.FromAgents, "From agents"),
-        new(NotesView.MayBeStale, "May be stale"),
-        new(NotesView.Detached, "Detached"),
-        new(NotesView.Retired, "Retired"),
-    ];
 
     private static readonly IReadOnlyList<WmOption<MemoryOrder>> OrderOptions =
     [
@@ -53,8 +96,11 @@ public partial class NoteList : LiveComponentBase
     private NotesView _view = NotesView.All;
     private MemoryOrder _order = MemoryOrder.Changed;
     private int _page;
+    private int _pageSize = NoteAdminService.PageSize;
     private IReadOnlyList<Note> _notes = [];
+    private IReadOnlyList<Note> _staleAll = [];
     private IReadOnlyList<Note> _pinned = [];
+    private IReadOnlyDictionary<NoteFilter, int> _counts = new Dictionary<NoteFilter, int>();
     private IReadOnlyDictionary<long, NoteStaleness> _staleness = new Dictionary<long, NoteStaleness>();
     private IReadOnlyDictionary<long, DateTimeOffset> _lastUsed = new Dictionary<long, DateTimeOffset>();
     private int _total;
@@ -62,6 +108,7 @@ public partial class NoteList : LiveComponentBase
     private string _query = string.Empty;
     private MemorySearchResult? _search;
     private List<(Note Note, MemoryMatch Match)> _searchNotes = [];
+    private long? _selectedId;
     private Note? _editing;
     private bool _editorOpen;
     private string? _editorError;
@@ -101,11 +148,50 @@ public partial class NoteList : LiveComponentBase
     [Inject]
     private ILogger<NoteList> Logger { get; set; } = default!;
 
-    private IReadOnlyList<Note> Shown => _notes;
+    // Search results and the stale notes are whole lists in memory, paged here; every other view is paged by the store.
+    private bool PagedInMemory => _search is not null || _view == NotesView.MayBeStale;
 
-    private int Pages => Math.Max(1, (_total + NoteAdminService.PageSize - 1) / NoteAdminService.PageSize);
+    /// <summary>The search hits of the page shown, with what found each one.</summary>
+    private IReadOnlyList<(Note Note, MemoryMatch Match)> ShownHits => Pagination.Slice(_searchNotes, _page, _pageSize);
 
-    private bool Paged => _search is null && _view != NotesView.MayBeStale && _total > NoteAdminService.PageSize;
+    /// <summary>The notes of the page shown, whichever list it comes from.</summary>
+    private IReadOnlyList<Note> Shown =>
+        _search is not null ? [.. ShownHits.Select(hit => hit.Note)]
+        : _view == NotesView.MayBeStale ? Pagination.Slice(_staleAll, _page, _pageSize)
+        : _notes;
+
+    /// <summary>How many notes the current list has in all its pages.</summary>
+    private int ListTotal =>
+        _search is not null ? _searchNotes.Count
+        : _view == NotesView.MayBeStale ? _staleAll.Count
+        : _total;
+
+    /// <summary>The note in the pane: the one the owner picked if it is on this page, else the first one shown.</summary>
+    private Note? SelectedNote
+    {
+        get
+        {
+            var shown = Shown;
+            return shown.FirstOrDefault(note => note.Id == _selectedId) ?? shown.FirstOrDefault();
+        }
+    }
+
+    private int PinnedChars => _pinned.Sum(note => note.Body.Length);
+
+    /// <summary>How many notes may be stale, when known: from this page's own full check, else from the figures the Overview keeps; null when not checked.</summary>
+    private int? StaleCount =>
+        _view == NotesView.MayBeStale && _loaded && !_staleScanCut ? _staleAll.Count : Health.Get(Workspace.Id).StaleNotes;
+
+    // Counts are part of the tab name in plain text: the tab badge is amber, which says 'needs you', so only 'May be stale' uses it.
+    private IReadOnlyList<WmTab> ViewTabs =>
+    [
+        new("all", $"All {CountOf(NoteFilter.All)}"),
+        new("pinned", $"Pinned {CountOf(NoteFilter.Pinned)}"),
+        new("agents", $"From agents {CountOf(NoteFilter.FromModels)}"),
+        new("stale", "May be stale", StaleCount ?? 0, $"{StaleCount ?? 0} may be stale"),
+        new("detached", $"Detached {CountOf(NoteFilter.Detached)}"),
+        new("retired", $"Retired {CountOf(NoteFilter.Retired)}"),
+    ];
 
     protected override void OnInitialized()
     {
@@ -122,6 +208,9 @@ public partial class NoteList : LiveComponentBase
 
         _shownId = Workspace.Id;
         _search = null;
+        _searchNotes = [];
+        _selectedId = null;
+        _historyOf = null;
         _loaded = false;
         _page = 0;
         _view = ViewOf(InitialView);
@@ -138,18 +227,20 @@ public partial class NoteList : LiveComponentBase
             }
             else
             {
-                var page = await Service.ListAsync(Workspace.Id, FilterOf(_view), _page, Cancel, _order);
-                if (page.Items.Count == 0 && _page > 0)
+                var page = await Service.ListAsync(Workspace.Id, FilterOf(_view), _page, _pageSize, Cancel, _order);
+                if (page.Items.Count == 0 && _page > 0 && page.Total > 0)
                 {
-                    _page = Math.Max(0, (page.Total - 1) / NoteAdminService.PageSize);
-                    page = await Service.ListAsync(Workspace.Id, FilterOf(_view), _page, Cancel, _order);
+                    // A delete or a retire emptied the last page: show the page that is now last.
+                    _page = Pagination.Clamp(_page, page.Total, _pageSize);
+                    page = await Service.ListAsync(Workspace.Id, FilterOf(_view), _page, _pageSize, Cancel, _order);
                 }
 
                 _notes = page.Items;
                 _total = page.Total;
-                _staleness = await Service.CheckAsync(Workspace, [.. _notes.Concat(_searchNotes.Select(item => item.Note))], Cancel);
+                _staleness = await Service.CheckAsync(Workspace, _notes, Cancel);
             }
 
+            _counts = await Service.CountsAsync(Workspace.Id, Cancel);
             _pinned = await Service.PinnedAsync(Workspace.Id, Cancel);
             _excluded = await Memory.IsExcludedAsync(Workspace.Id, Cancel);
             if (_search is not null)
@@ -157,6 +248,7 @@ public partial class NoteList : LiveComponentBase
                 await RunSearchAsync();
             }
 
+            _page = Pagination.Clamp(_page, ListTotal, _pageSize);
             await LoadLastUsedAsync();
             _error = null;
         }
@@ -173,8 +265,8 @@ public partial class NoteList : LiveComponentBase
         _loaded = true;
     }
 
-    // 'May be stale' needs every anchored note checked against the code: page through the active notes (at most MaxStaleScan) and keep the stale ones.
-    // When every active note was checked, the count goes to the Overview through the health cache.
+    // 'May be stale' needs every anchored note checked against the code: read the active notes in the largest pages (at most MaxStaleScan) and keep the
+    // stale ones; the page shows them a page at a time. When every active note was checked, the count goes to the Overview through the health cache.
     private async Task LoadStaleAsync()
     {
         var stale = new List<Note>();
@@ -183,7 +275,7 @@ public partial class NoteList : LiveComponentBase
         var total = 0;
         for (var page = 0; checkedCount < MaxStaleScan; page++)
         {
-            var batch = await Service.ListAsync(Workspace.Id, NoteFilter.All, page, Cancel);
+            var batch = await Service.ListAsync(Workspace.Id, NoteFilter.All, page, NoteAdminService.MaxPageSize, Cancel);
             total = batch.Total;
             if (batch.Items.Count == 0)
             {
@@ -207,7 +299,8 @@ public partial class NoteList : LiveComponentBase
             }
         }
 
-        _notes = stale;
+        _staleAll = stale;
+        _notes = [];
         _total = stale.Count;
         _staleness = staleness;
         _staleScanCut = checkedCount < total;
@@ -217,11 +310,12 @@ public partial class NoteList : LiveComponentBase
         }
     }
 
+    // Only the notes on screen (and the one in the pane) need their last-used time: a page is at most MaxPageSize ids.
     private async Task LoadLastUsedAsync()
     {
         try
         {
-            var ids = _notes.Select(note => note.Id).Concat(_searchNotes.Select(item => item.Note.Id)).Distinct().ToList();
+            var ids = Shown.Select(note => note.Id).ToList();
             _lastUsed = ids.Count == 0 ? new Dictionary<long, DateTimeOffset>() : await Service.LastUsedAsync(Workspace.Id, ids, Cancel);
         }
         catch (OperationCanceledException)
@@ -243,27 +337,52 @@ public partial class NoteList : LiveComponentBase
 
     private Task GoToPageAsync(int page)
     {
-        _page = Math.Clamp(page, 0, Pages - 1);
-        return RunBusyAsync(LoadAsync, "The notes could not be loaded.");
+        _page = Pagination.Clamp(page, ListTotal, _pageSize);
+        _historyOf = null;
+        return PagedInMemory
+            ? RunBusyAsync(LoadLastUsedAsync, "The notes could not be loaded.")
+            : RunBusyAsync(LoadAsync, "The notes could not be loaded.");
+    }
+
+    private Task ChangePageSizeAsync(int size)
+    {
+        _pageSize = NoteAdminService.ClampPageSize(size);
+        _page = 0;
+        _historyOf = null;
+        return PagedInMemory
+            ? RunBusyAsync(LoadLastUsedAsync, "The notes could not be loaded.")
+            : RunBusyAsync(LoadAsync, "The notes could not be loaded.");
     }
 
     private DateTimeOffset? LastUsedOf(Note note) => _lastUsed.TryGetValue(note.Id, out var used) ? used : null;
 
-    private static NotesView ViewOf(string? view) => (view ?? string.Empty).Trim().ToLowerInvariant() switch
-    {
-        "pinned" => NotesView.Pinned,
-        "agents" => NotesView.FromAgents,
-        "stale" => NotesView.MayBeStale,
-        "detached" => NotesView.Detached,
-        "retired" => NotesView.Retired,
-        _ => NotesView.All,
-    };
+    private static NotesView ViewOf(string? view) => NotesViews.Parse(view);
+
+    private static string ViewId(NotesView view) => NotesViews.Id(view);
+
+    private Task ChangeViewByIdAsync(string id) => ChangeViewAsync(ViewOf(id));
 
     private Task ChangeViewAsync(NotesView view)
     {
         _view = view;
         _page = 0;
+        _historyOf = null;
+
+        // A view tab means 'show me these notes': it leaves the search, and empties the field so it does not look like a filter still applied.
+        _search = null;
+        _searchNotes = [];
+        _query = string.Empty;
         return RunBusyAsync(LoadAsync, "The notes could not be loaded.");
+    }
+
+    private void Select(Note note)
+    {
+        if (_selectedId != note.Id)
+        {
+            _historyOf = null;
+        }
+
+        _selectedId = note.Id;
     }
 
     private async Task OnSearchKey(KeyboardEventArgs args)
@@ -274,7 +393,23 @@ public partial class NoteList : LiveComponentBase
         }
     }
 
-    private Task SearchAsync() => RunBusyAsync(RunSearchAsync, "The notes could not be searched.");
+    private Task SearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_query))
+        {
+            return Task.CompletedTask;
+        }
+
+        _page = 0;
+        _historyOf = null;
+        return RunBusyAsync(
+            async () =>
+            {
+                await RunSearchAsync();
+                await LoadLastUsedAsync();
+            },
+            "The notes could not be searched.");
+    }
 
     private async Task RunSearchAsync()
     {
@@ -283,19 +418,24 @@ public partial class NoteList : LiveComponentBase
             .SelectMany<MemoryHit, (long Id, MemoryMatch Match)>(hit => hit.Kind == MemoryHitKind.Note ? [(hit.Id, hit.MatchedBy)] : hit.Notes.Select(id => (id, hit.MatchedBy)))
             .DistinctBy(item => item.Id)
             .ToList();
-        var found = await Service.GetAsync(Workspace.Id, [.. ids.Select(item => item.Id)], Cancel);
+        IReadOnlyList<Note> found = ids.Count == 0 ? [] : await Service.GetAsync(Workspace.Id, [.. ids.Select(item => item.Id)], Cancel);
         var byId = found.Where(note => note.IsActive).ToDictionary(note => note.Id);
         _searchNotes = [.. ids.Where(item => byId.ContainsKey(item.Id)).Select(item => (byId[item.Id], item.Match))];
         _staleness = await Service.CheckAsync(Workspace, [.. _searchNotes.Select(item => item.Note)], Cancel);
         _search = result;
-        await LoadLastUsedAsync();
+        _page = Pagination.Clamp(_page, _searchNotes.Count, _pageSize);
     }
 
-    private void ClearSearch()
+    private Task ClearSearchAsync()
     {
         _search = null;
         _searchNotes = [];
         _query = string.Empty;
+        _page = 0;
+        _historyOf = null;
+
+        // The search replaced the staleness of the listed notes with that of the hits: read the view again.
+        return RunBusyAsync(LoadAsync, "The notes could not be loaded.");
     }
 
     private void StartAdd()
@@ -319,6 +459,8 @@ public partial class NoteList : LiveComponentBase
         _editorError = null;
     }
 
+    private void ToggleImport() => _importing = !_importing;
+
     private async Task SaveAsync(NoteEditorValue value)
     {
         _busy = true;
@@ -327,11 +469,14 @@ public partial class NoteList : LiveComponentBase
             if (_editing is null)
             {
                 var saved = await Service.AddAsync(Workspace, null, null, value.About, value.Kind, value.Title, value.Body, Cancel);
+                _selectedId = saved.Note.Id;
                 Snackbar.Add(saved.Similar.Count > 0 ? $"Saved. {saved.Similar.Count} similar note(s) exist on the same anchor." : "Saved.", Severity.Success);
             }
             else
             {
-                await Service.EditAsync(Workspace, _editing.Id, value.Title, value.Body, value.Kind, Cancel);
+                // An edit stores a new revision with a new id: keep it in the pane.
+                var saved = await Service.EditAsync(Workspace, _editing.Id, value.Title, value.Body, value.Kind, Cancel);
+                _selectedId = saved.Id;
                 Snackbar.Add("Saved as a new revision.", Severity.Success);
             }
 
@@ -466,42 +611,40 @@ public partial class NoteList : LiveComponentBase
 
     private NoteStaleness? StalenessOf(Note note) => _staleness.TryGetValue(note.Id, out var found) ? found : null;
 
-    private static NoteFilter FilterOf(NotesView view) => view switch
-    {
-        NotesView.Pinned => NoteFilter.Pinned,
-        NotesView.FromAgents => NoteFilter.FromModels,
-        NotesView.Detached => NoteFilter.Detached,
-        NotesView.Retired => NoteFilter.Retired,
-        _ => NoteFilter.All,
-    };
+    private int CountOf(NoteFilter filter) => _counts.TryGetValue(filter, out var count) ? count : 0;
 
-    private static string MatchText(MemoryMatch match) => match switch
+    private static NoteFilter FilterOf(NotesView view) => NotesViews.FilterOf(view);
+
+    private static string MatchText(MemoryMatch match) => NotesViews.MatchText(match);
+
+    private static string TitleOf(Note note) => NotesViews.TitleOf(note);
+
+    private static string AuthorOf(Note note) => note.Author.IsHuman ? "you" : "agent";
+
+    private string UsedText(Note note) => LastUsedOf(note) is { } used ? DisplayFormat.Ago(used, DateTimeOffset.UtcNow) : "never";
+
+    private string RowLabel(Note note, MemoryMatch? match)
     {
-        MemoryMatch.Both => "words + meaning",
-        MemoryMatch.Meaning => "meaning",
-        _ => "words",
-    };
+        var flags = (note.Pinned ? ", pinned" : string.Empty) + (StalenessOf(note) is { MayBeStale: true } ? ", may be stale" : string.Empty);
+        var found = match is { } how ? $", found by {MatchText(how)}" : string.Empty;
+        return $"{NoteKinds.ToText(note.Kind)} note #{note.Id}: {TitleOf(note)}{flags}{found}. Anchored on {NoteAnchorText.Of(note)}; used {UsedText(note)}.";
+    }
 
     private string Caption()
     {
         if (_search is not null)
         {
-            return $"{_searchNotes.Count} note(s) found for '{_query.Trim()}'.";
+            var how = _search.UsedMeaning ? "words and meaning" : "words only";
+            return $"{_searchNotes.Count} note(s) found for '{_query.Trim()}' ({how}).";
         }
 
         if (_view == NotesView.MayBeStale)
         {
             var cut = _staleScanCut ? $" Only the newest {MaxStaleScan} notes were checked." : string.Empty;
-            return $"{_total} note(s) may be stale.{cut}";
+            return $"{_staleAll.Count} note(s) may be stale: the code or the flow they are about changed since they were written or confirmed.{cut}";
         }
 
-        if (_total <= _notes.Count)
-        {
-            return $"{_total} note(s) in this view.";
-        }
-
-        var first = (_page * NoteAdminService.PageSize) + 1;
-        return $"Notes {first}-{first + _notes.Count - 1} of {_total}, page {_page + 1} of {Pages}.";
+        return string.Empty;
     }
 
     /// <summary>One draft of an import, editable before it is saved.</summary>
