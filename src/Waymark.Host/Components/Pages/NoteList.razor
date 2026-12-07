@@ -1,11 +1,15 @@
 @inherits LiveComponentBase
+@using MudBlazor
 @using Waymark.Core.Memory
 @using Waymark.Core.Transfer
+@using Waymark.Host.Notes
 @using Waymark.Host.Ui
 
-<SectionHeader Title="Notes" Lead="Short notes kept by Waymark instead of a CLAUDE.md in the repository: why something is so, gotchas, conventions, decisions. You and agents both write them; every AI client is one author, Agent, and agents can never change or retire yours, while you can edit or retire theirs. Pinned notes go into the workspace guide every agent reads; the rest are found by search and shown next to the flow steps they are about. A note on code shows 'may be stale' when that code changes, and 'used' says when an agent last opened it.">
+<SectionHeader Title="Notes" Lead="Why, gotchas, conventions and decisions, kept by Waymark instead of a CLAUDE.md. You and agents both write them: you can edit or retire any note, agents never change yours. Pinned notes go into the guide every agent reads; the rest are found by search and shown beside the flow steps they are about.">
     <Actions>
         <BundleToolbar WorkspaceId="Workspace.Id" Content="BundleContent.Notes" ExportLabel="Export notes" Hint="Keep your notes when you move to another computer." />
+        <WmButton Icon="@Icons.Material.Outlined.UploadFile" Disabled="_busy" OnClick="ToggleImport" aria-expanded="@(_importing ? "true" : "false")">Import from CLAUDE.md</WmButton>
+        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Add" Disabled="_busy" OnClick="StartAdd">New note</WmButton>
     </Actions>
 </SectionHeader>
 
@@ -14,35 +18,47 @@
     <InlineAlert Severity="Severity.Warning">@_error</InlineAlert>
 }
 
-<section class="wm-card" aria-labelledby="notes-find">
-    <h2 id="notes-find" class="wm-card-title">Find</h2>
-    <div class="wm-row">
-        <WmSelect TValue="NotesView" Label="Show" Options="ViewOptions" Value="_view" ValueChanged="ChangeViewAsync" Width="FieldWidth.Small" />
-        <WmSelect TValue="MemoryOrder" Label="Order" Options="OrderOptions" Value="_order" ValueChanged="ChangeOrderAsync" Width="FieldWidth.Small" />
-        <WmTextField Label="Search" @bind-Value="_query" Immediate="true" Width="FieldWidth.Large" MaxLength="200" HelperText="Words, or what you mean when search by meaning is on" OnKeyUp="OnSearchKey" />
-        <WmButton OnClick="SearchAsync" Disabled="@(_busy || string.IsNullOrWhiteSpace(_query))">Search</WmButton>
-        @if (_search is not null)
+<dl class="wm-panel wm-strip" aria-label="Notes at a glance">
+    <div>
+        <dt>Active notes</dt>
+        <dd>@DisplayFormat.Count(CountOf(NoteFilter.All))</dd>
+    </div>
+    <div>
+        <dt>Pinned</dt>
+        <dd>
+            @_pinned.Count <span class="wm-muted">of @NoteRules.MaxPinned</span>
+            <progress class="wm-progress" max="@NoteRules.MaxPinned" value="@_pinned.Count" aria-label="Pinned notes" aria-valuetext="@($"{_pinned.Count} of {NoteRules.MaxPinned}")"></progress>
+        </dd>
+    </div>
+    <div>
+        <dt>Pinned characters</dt>
+        <dd>
+            @PinnedChars.ToString("N0") <span class="wm-muted">of @NoteRules.MaxPinnedChars.ToString("N0")</span>
+            <progress class="wm-progress" max="@NoteRules.MaxPinnedChars" value="@PinnedChars" aria-label="Pinned characters" aria-valuetext="@($"{PinnedChars:N0} of {NoteRules.MaxPinnedChars:N0}")"></progress>
+        </dd>
+    </div>
+    <div>
+        <dt>May be stale</dt>
+        @if (StaleCount is { } stale)
         {
-            <WmButton Kind="ButtonKind.Ghost" OnClick="ClearSearch" Disabled="_busy">Clear search</WmButton>
+            <dd class="@(stale > 0 ? "warn" : null)">@stale</dd>
         }
-        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Add" Disabled="_busy" OnClick="StartAdd">Add a note</WmButton>
-        <WmButton Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="() => _importing = !_importing">Import from CLAUDE.md</WmButton>
+        else
+        {
+            <dd class="wm-muted" title="Open the 'May be stale' view to check every note against the code">not checked</dd>
+        }
     </div>
-    <p class="wm-muted wm-caption" aria-live="polite">@Caption()</p>
-</section>
+    <div>
+        <dt>Search by meaning</dt>
+        <dd class="wm-strip-switch">
+            <WmSwitch Label="Exclude this workspace from search by meaning" Value="_excluded" ValueChanged="SetExcludedAsync" Disabled="_busy"
+                      Tooltip="On: nothing of this workspace is sent to the provider and its stored vectors are deleted. Search here uses words only." />
+            <span>@(_excluded ? "Excluded" : "Included")</span>
+        </dd>
+    </div>
+</dl>
 
-<section class="wm-card" aria-labelledby="notes-budget">
-    <h2 id="notes-budget" class="wm-card-title">Pinned and search by meaning</h2>
-    <div class="wm-row">
-        <BudgetMeter Label="Pinned notes" Used="_pinned.Count" Max="NoteRules.MaxPinned" />
-        <BudgetMeter Label="Pinned characters" Used="@_pinned.Sum(n => n.Body.Length)" Max="NoteRules.MaxPinnedChars" />
-    </div>
-    <div class="wm-row">
-        <WmSwitch Label="Exclude this workspace from search by meaning" Value="_excluded" ValueChanged="SetExcludedAsync" Disabled="_busy"
-                  Tooltip="On: nothing of this workspace is sent to the provider and its stored vectors are deleted. Search here uses words only." />
-        <span>Exclude this workspace from search by meaning</span>
-    </div>
-</section>
+<WmTabs Label="Which notes" Tabs="ViewTabs" Selected="@(_search is null ? ViewId(_view) : null)" SelectedChanged="ChangeViewByIdAsync" />
 
 @if (_editorOpen)
 {
@@ -58,6 +74,7 @@
         <WmTextField Label="Instruction text" @bind-Value="_importText" Lines="10" Width="FieldWidth.Full" MaxLength="200000" />
         <div class="wm-row">
             <WmButton Disabled="@(_busy || string.IsNullOrWhiteSpace(_importText))" OnClick="SplitImport">Make drafts</WmButton>
+            <WmButton Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="CloseImport">Cancel</WmButton>
         </div>
         @if (_drafts.Count > 0)
         {
@@ -79,62 +96,127 @@
             </ol>
             <div class="wm-row wm-card-actions">
                 <WmButton Kind="ButtonKind.Primary" Busy="_busy" Disabled="@(!_drafts.Any(d => d.Keep))" OnClick="SaveImportAsync">Save @_drafts.Count(d => d.Keep) as notes</WmButton>
-                <WmButton Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="CloseImport">Cancel</WmButton>
             </div>
         }
     </section>
 }
 
-@if (_historyOf is not null)
-{
-    <NoteHistory NoteId="_historyOf.Value" Revisions="_history" OnClose="() => _historyOf = null" />
-}
-
-@if (!_loaded)
-{
-    <p class="wm-lead" aria-live="polite">Loading...</p>
-}
-else if (_search is not null)
-{
-    <section class="wm-card" aria-labelledby="notes-results">
-        <h2 id="notes-results" class="wm-card-title">Results (@(_search.UsedMeaning ? "words and meaning" : "words only"))</h2>
-        @if (_search.Notice is not null)
-        {
-            <InlineAlert Severity="Severity.Info">Words only: @_search.Notice.</InlineAlert>
-        }
-        @if (_searchNotes.Count == 0)
-        {
-            <EmptyState Icon="@Icons.Material.Outlined.SearchOff" Title="No note matches" Text="Try other words." />
-        }
-        @foreach (var (note, match) in _searchNotes)
-        {
-            <div @key="note.Id" class="wm-stack-item">
-                <WmTag Text="@MatchText(match)" Title="Which part of the search found it" />
-                <NoteRow Note="note" Staleness="StalenessOf(note)" LastUsed="LastUsedOf(note)" Busy="_busy" ShowAnchor="true"
-                         OnEdit="StartEdit" OnRetire="RetireAsync" OnConfirm="ConfirmAsync" OnPin="TogglePinAsync" OnHistory="ShowHistoryAsync" />
+<div class="wm-split wm-split-wide">
+    <section class="wm-panel" aria-label="Notes">
+        <div class="wm-master-head">
+            <div class="wm-row">
+                <WmTextField Label="Search notes" @bind-Value="_query" Immediate="true" Width="FieldWidth.Large" MaxLength="200" HelperText="Words, or what you mean when search by meaning is on. Enter searches." OnKeyUp="OnSearchKey" />
+                <WmIconButton Icon="@Icons.Material.Outlined.Search" Label="Search the notes" Disabled="@(_busy || string.IsNullOrWhiteSpace(_query))" OnClick="SearchAsync" />
+                @if (_search is not null)
+                {
+                    <WmIconButton Icon="@Icons.Material.Outlined.Close" Label="Clear the search" Disabled="_busy" OnClick="ClearSearchAsync" />
+                }
+                <WmSelect TValue="MemoryOrder" Label="Order" Options="OrderOptions" Value="_order" ValueChanged="ChangeOrderAsync" Width="FieldWidth.Small" Disabled="@(_busy || PagedInMemory)" />
             </div>
-        }
-    </section>
-}
-else if (Shown.Count == 0)
-{
-    <EmptyState Icon="@Icons.Material.Outlined.StickyNote2" Title="No notes here" Text="Add one, import a CLAUDE.md, or let Claude add them with memory_save as it learns the workspace." />
-}
-else
-{
-    @foreach (var note in Shown)
-    {
-        <div @key="note.Id" class="wm-stack-item">
-            <NoteRow Note="note" Staleness="StalenessOf(note)" LastUsed="LastUsedOf(note)" Busy="_busy" ShowAnchor="true"
-                     OnEdit="StartEdit" OnRetire="RetireAsync" OnConfirm="ConfirmAsync" OnPin="TogglePinAsync" OnHistory="ShowHistoryAsync" />
+            @if (Caption() is { Length: > 0 } caption)
+            {
+                <p class="wm-muted wm-caption-tight" aria-live="polite">@caption</p>
+            }
+            @if (_search?.Notice is { } notice)
+            {
+                <InlineAlert Severity="Severity.Info">Words only: @notice.</InlineAlert>
+            }
         </div>
-    }
-    @if (Paged)
-    {
-        <nav class="wm-row" aria-label="Pages of notes">
-            <WmButton Kind="ButtonKind.Ghost" Disabled="@(_busy || _page == 0)" OnClick="() => GoToPageAsync(_page - 1)">Previous</WmButton>
-            <span class="wm-muted wm-caption">Page @(_page + 1) of @Pages</span>
-            <WmButton Kind="ButtonKind.Ghost" Disabled="@(_busy || _page + 1 >= Pages)" OnClick="() => GoToPageAsync(_page + 1)">Next</WmButton>
-        </nav>
-    }
-}
+
+        @if (!_loaded)
+        {
+            <p class="wm-lead wm-pad" aria-live="polite">Loading...</p>
+        }
+        else if (Shown.Count == 0)
+        {
+            @if (_search is not null)
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.SearchOff" Title="No note matches" Text="Try other words, or clear the search." />
+            }
+            else if (_view == NotesView.MayBeStale)
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.CheckCircle" Title="Nothing looks stale" Text="Every note agrees with the code and the flows as they are now." />
+            }
+            else
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.StickyNote2" Title="No notes here" Text="Add one, import a CLAUDE.md, or let Claude add them with memory_save as it learns the workspace." />
+            }
+        }
+        else
+        {
+            <div class="wm-note-row wm-list-head" aria-hidden="true"><span>Kind</span><span>Note</span><span>Anchor</span><span>Used</span></div>
+            <div class="wm-master-list">
+                @if (_search is not null)
+                {
+                    @foreach (var (note, match) in ShownHits)
+                    {
+                        <WmListRow @key="note.Id" CssClass="wm-note-row" Selected="@(note.Id == SelectedNote?.Id)" Label="@RowLabel(note, match)" OnClick="() => Select(note)">
+                            <NoteKindTag Kind="note.Kind" />
+                            <span class="wm-note-row-main">
+                                <span class="wm-note-row-title">
+                                    @if (note.Pinned)
+                                    {
+                                        <MudIcon Icon="@Icons.Material.Outlined.PushPin" Size="Size.Small" Class="wm-note-flag" />
+                                    }
+                                    @if (StalenessOf(note) is { MayBeStale: true })
+                                    {
+                                        <MudIcon Icon="@Icons.Material.Outlined.WarningAmber" Size="Size.Small" Class="wm-note-flag warn" />
+                                    }
+                                    <span class="wm-note-row-text">@TitleOf(note)</span>
+                                </span>
+                                <span class="wm-note-row-meta">#@note.Id · @AuthorOf(note) · @note.UpdatedUtc.ToString("yyyy-MM-dd") · found by @MatchText(match)</span>
+                            </span>
+                            <span class="wm-note-row-anchor">@NoteAnchorText.Of(note)</span>
+                            <span class="wm-note-row-used">@UsedText(note)</span>
+                        </WmListRow>
+                    }
+                }
+                else
+                {
+                    @foreach (var note in Shown)
+                    {
+                        <WmListRow @key="note.Id" CssClass="wm-note-row" Selected="@(note.Id == SelectedNote?.Id)" Label="@RowLabel(note, null)" OnClick="() => Select(note)">
+                            <NoteKindTag Kind="note.Kind" />
+                            <span class="wm-note-row-main">
+                                <span class="wm-note-row-title">
+                                    @if (note.Pinned)
+                                    {
+                                        <MudIcon Icon="@Icons.Material.Outlined.PushPin" Size="Size.Small" Class="wm-note-flag" />
+                                    }
+                                    @if (StalenessOf(note) is { MayBeStale: true })
+                                    {
+                                        <MudIcon Icon="@Icons.Material.Outlined.WarningAmber" Size="Size.Small" Class="wm-note-flag warn" />
+                                    }
+                                    <span class="wm-note-row-text">@TitleOf(note)</span>
+                                </span>
+                                <span class="wm-note-row-meta">#@note.Id · @AuthorOf(note) · @note.UpdatedUtc.ToString("yyyy-MM-dd")</span>
+                            </span>
+                            <span class="wm-note-row-anchor">@NoteAnchorText.Of(note)</span>
+                            <span class="wm-note-row-used">@UsedText(note)</span>
+                        </WmListRow>
+                    }
+                }
+            </div>
+        }
+        <WmPager Label="Pages of notes" Page="_page" PageSize="_pageSize" Total="ListTotal" PageSizes="NoteAdminService.PageSizes" Noun="notes" Disabled="_busy"
+                 OnPage="GoToPageAsync" OnPageSize="ChangePageSizeAsync" />
+    </section>
+
+    <aside class="wm-panel wm-detail-sticky" aria-label="The chosen note">
+        @if (SelectedNote is { } chosen)
+        {
+            <div class="wm-detail-body">
+                <NoteRow @key="chosen.Id" Note="chosen" Staleness="StalenessOf(chosen)" LastUsed="LastUsedOf(chosen)" Busy="_busy" ShowAnchor="true"
+                         OnEdit="StartEdit" OnRetire="RetireAsync" OnConfirm="ConfirmAsync" OnPin="TogglePinAsync" OnHistory="ShowHistoryAsync" />
+                @if (_historyOf == chosen.Id)
+                {
+                    <NoteHistory NoteId="chosen.Id" Revisions="_history" OnClose="() => _historyOf = null" />
+                }
+            </div>
+        }
+        else
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.StickyNote2" Title="No note chosen" Text="Pick a note in the list to read it in full and act on it." />
+        }
+    </aside>
+</div>

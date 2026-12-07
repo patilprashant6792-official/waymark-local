@@ -1,0 +1,32 @@
+@* A whole list row that picks an item for the pane beside the list. The chosen row is aria-current, so the choice is announced, not only shown by colour. Put only inline content (spans) inside: it is a button. *@
+<button type="button"
+        class="wm-list-row @CssClass @(Selected ? "selected" : null)"
+        aria-current="@(Selected ? "true" : null)"
+        aria-label="@Label"
+        title="@Title"
+        disabled="@Disabled"
+        @onclick="OnClick">@ChildContent</button>
+
+@code {
+    [Parameter]
+    public bool Selected { get; set; }
+
+    /// <summary>A name for screen readers when the visible text is a set of columns; leave it out when the text reads well on its own.</summary>
+    [Parameter]
+    public string? Label { get; set; }
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public string? CssClass { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public EventCallback<Microsoft.AspNetCore.Components.Web.MouseEventArgs> OnClick { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

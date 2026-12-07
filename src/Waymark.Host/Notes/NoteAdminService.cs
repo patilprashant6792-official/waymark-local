@@ -20,13 +20,42 @@ public sealed record NoteImportResult(int Saved, IReadOnlyList<string> Problems)
 /// </summary>
 public sealed class NoteAdminService(INoteService notes, INoteStore store, IMemorySearch search, IMemoryUsageStore usage, IAuditStore audit, TimeProvider time)
 {
-    public const int PageSize = 100;
+    /// <summary>How many notes a page lists unless the owner picks another size.</summary>
+    public const int PageSize = 20;
+
+    /// <summary>The largest page the Notes page asks for; also the batch the 'May be stale' scan reads at a time.</summary>
+    public const int MaxPageSize = 100;
+
+    /// <summary>The page sizes the owner may pick on the Notes page.</summary>
+    public static IReadOnlyList<int> PageSizes { get; } = [PageSize, 50, MaxPageSize];
 
     /// <summary>The owner as the author of a note.</summary>
     public static NoteAuthor Owner { get; } = new(NoteAuthorKind.Human, AuthDefaults.AdminActor);
 
-    public Task<NotePage> ListAsync(long workspaceId, NoteFilter filter, int page, CancellationToken ct, MemoryOrder order = MemoryOrder.Changed) =>
-        store.ListWorkspaceAsync(workspaceId, filter, Math.Max(0, page) * PageSize, PageSize, ct, order);
+    /// <summary>A page size within 1 and <see cref="MaxPageSize"/>, so a stale address or a bad value cannot ask for everything at once.</summary>
+    public static int ClampPageSize(int pageSize) => Math.Clamp(pageSize, 1, MaxPageSize);
+
+    /// <summary>One page (0-based) of the notes the filter keeps, <paramref name="pageSize"/> at a time, with the total.</summary>
+    public Task<NotePage> ListAsync(long workspaceId, NoteFilter filter, int page, int pageSize, CancellationToken ct, MemoryOrder order = MemoryOrder.Changed)
+    {
+        var size = ClampPageSize(pageSize);
+        return store.ListWorkspaceAsync(workspaceId, filter, Math.Max(0, page) * size, size, ct, order);
+    }
+
+    /// <summary>
+    /// How many notes each filter keeps, for the counts on the view tabs. Each count reads one row and the total, so it stays cheap however many notes there are.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<NoteFilter, int>> CountsAsync(long workspaceId, CancellationToken ct)
+    {
+        var counts = new Dictionary<NoteFilter, int>();
+        foreach (var filter in Enum.GetValues<NoteFilter>())
+        {
+            var page = await store.ListWorkspaceAsync(workspaceId, filter, 0, 1, ct).ConfigureAwait(false);
+            counts[filter] = page.Total;
+        }
+
+        return counts;
+    }
 
     /// <summary>When agents last used these notes; notes never used are missing from the result.</summary>
     public Task<IReadOnlyDictionary<long, DateTimeOffset>> LastUsedAsync(long workspaceId, IReadOnlyCollection<long> ids, CancellationToken ct) =>

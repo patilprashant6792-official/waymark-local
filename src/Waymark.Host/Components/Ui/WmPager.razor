@@ -1,0 +1,106 @@
+@using MudBlazor
+@using Waymark.Host.Ui
+
+@* The one pager for every paged list: the range shown, numbered pages with gaps, and optionally the page size. Hidden when the list is empty. *@
+@if (Total > 0)
+{
+    <nav class="wm-pager" aria-label="@Label">
+        <span class="wm-pager-range" aria-live="polite">@RangeText</span>
+        @if (PageSizes is { Count: > 1 })
+        {
+            <span class="wm-pager-size">
+                <WmSelect TValue="int" Label="Rows" Options="SizeOptions" Value="PageSize" ValueChanged="ChangeSizeAsync" Width="FieldWidth.Small" Disabled="Disabled" />
+            </span>
+        }
+        @if (PageCount > 1)
+        {
+            <span class="wm-pager-pages">
+                <WmIconButton Icon="@Icons.Material.Outlined.ChevronLeft" Label="Previous page" Disabled="@(Disabled || Current == 0)" OnClick="() => GoAsync(Current - 1)" />
+                @foreach (var number in Pagination.Numbers(Current, PageCount))
+                {
+                    if (number == Pagination.Gap)
+                    {
+                        <span class="wm-pager-gap" aria-hidden="true">…</span>
+                    }
+                    else
+                    {
+                        var target = number;
+                        var isCurrent = target == Current;
+                        <button type="button"
+                                class="wm-pager-num @(isCurrent ? "active" : null)"
+                                aria-current="@(isCurrent ? "page" : null)"
+                                aria-label="@($"Page {target + 1} of {PageCount}")"
+                                disabled="@Disabled"
+                                @onclick="() => GoAsync(target)">@(target + 1)</button>
+                    }
+                }
+                <WmIconButton Icon="@Icons.Material.Outlined.ChevronRight" Label="Next page" Disabled="@(Disabled || Current + 1 >= PageCount)" OnClick="() => GoAsync(Current + 1)" />
+            </span>
+        }
+    </nav>
+}
+
+@code {
+    /// <summary>What the pager pages, for screen readers ("Pages of notes").</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>The page shown, 0-based.</summary>
+    [Parameter]
+    public int Page { get; set; }
+
+    [Parameter]
+    public int PageSize { get; set; } = 50;
+
+    /// <summary>How many items there are in all pages.</summary>
+    [Parameter]
+    public int Total { get; set; }
+
+    /// <summary>The sizes the owner may pick; null or a single size hides the size control.</summary>
+    [Parameter]
+    public IReadOnlyList<int>? PageSizes { get; set; }
+
+    /// <summary>What is counted, after the range ("notes"): '1–20 of 81 notes'.</summary>
+    [Parameter]
+    public string? Noun { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>A page was chosen, 0-based and within range.</summary>
+    [Parameter]
+    public EventCallback<int> OnPage { get; set; }
+
+    /// <summary>A page size was chosen; the page to show is the caller's choice (usually the first).</summary>
+    [Parameter]
+    public EventCallback<int> OnPageSize { get; set; }
+
+    private int PageCount => Pagination.PageCount(Total, PageSize);
+
+    private int Current => Pagination.Clamp(Page, Total, PageSize);
+
+    private string RangeText => string.IsNullOrEmpty(Noun) ? Pagination.Range(Current, PageSize, Total) : $"{Pagination.Range(Current, PageSize, Total)} {Noun}";
+
+    private IReadOnlyList<WmOption<int>> SizeOptions => [.. (PageSizes ?? []).Select(size => new WmOption<int>(size, size.ToString(System.Globalization.CultureInfo.InvariantCulture)))];
+
+    private async Task GoAsync(int page)
+    {
+        var target = Math.Clamp(page, 0, PageCount - 1);
+        if (target == Current || Disabled)
+        {
+            return;
+        }
+
+        await OnPage.InvokeAsync(target);
+    }
+
+    private async Task ChangeSizeAsync(int size)
+    {
+        if (size <= 0 || size == PageSize)
+        {
+            return;
+        }
+
+        await OnPageSize.InvokeAsync(size);
+    }
+}

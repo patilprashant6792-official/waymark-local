@@ -1,0 +1,23 @@
+@using Waymark.Core.Memory
+
+@* A note's kind as a tag. Each kind has its own hue, borrowed from the tool-family identity colours: identity only, never a state, and the word is always shown. *@
+<span class="wm-kind @KindClass" title="@Title">@NoteKinds.ToText(Kind)</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public NoteKind Kind { get; set; }
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    // A switch of literal names, so every class the page can use is defined in pages.css (scripts/ui-check.ps1, rule 6).
+    private string KindClass => Kind switch
+    {
+        NoteKind.Why => "wm-kind-why",
+        NoteKind.Gotcha => "wm-kind-gotcha",
+        NoteKind.Convention => "wm-kind-convention",
+        NoteKind.Decision => "wm-kind-decision",
+        NoteKind.Howto => "wm-kind-howto",
+        _ => "wm-kind-note",
+    };
+}

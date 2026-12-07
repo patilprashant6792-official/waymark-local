@@ -5,125 +5,137 @@
 @using Waymark.Host.Components.Shared
 @using Waymark.Host.Ui
 
-<PageFrame Title="Tools" Lead="Choose what Claude can do here. Every tool you leave on adds its description to every conversation, so fewer tools means more room for your work.">
-    @if (_rows.Count > 0)
-    {
-        <section class="wm-kpis" aria-label="Tool statistics">
-            <div class="wm-kpi"><div class="wm-kpi-label">Tools on</div><div class="wm-kpi-value">@EnabledCount of @_rows.Count</div><div class="wm-kpi-sub">across @ModuleCount modules</div></div>
-            <div class="wm-kpi"><div class="wm-kpi-label">Context cost</div><div class="wm-kpi-value">@DisplayFormat.Count(EnabledTokens)</div><div class="wm-kpi-sub">tokens &middot; @TokenSharePercent% of all descriptions</div></div>
-            <div class="wm-kpi"><div class="wm-kpi-label">Can change files</div><div class="wm-kpi-value">@ConfirmEnabledCount</div><div class="wm-kpi-sub">of @ConfirmTotal that need confirmation</div></div>
-            <div class="wm-kpi"><div class="wm-kpi-label">Last used</div><div class="wm-kpi-value">@DisplayFormat.Ago(LastUsedRow?.LastUsedUtc, Time.GetUtcNow())</div><div class="wm-kpi-sub wm-mono">@(LastUsedRow?.Tool.Name ?? "no tool used yet")</div></div>
-        </section>
-    }
-
-    @if (_error is not null)
-    {
-        <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
-    }
-
-    <CollapsibleSection Id="tools-profile" Title="Profile">
-        <Summary>
-            @if (CurrentProfile == "custom")
-            {
-                <WmStatus State="StatusState.Attention" Text="Custom" />
-            }
-            <WmTag Text="Applies on reconnect" />
-        </Summary>
-        <ChildContent>
-            <WmSegmented TValue="string" Label="Tool profile" Options="ProfileOptions" Value="CurrentProfile" ValueChanged="ApplyProfileAsync" Disabled="_busy" />
-            <p class="wm-muted wm-note">Read-only can look but not change. Edit adds creating, editing and moving files. Full also allows deleting.</p>
-
-            <div aria-live="polite">
-                <strong>@EnabledCount of @_rows.Count tools on</strong>
-                <span class="wm-muted"> &middot; about @DisplayFormat.Count(EnabledTokens) of @DisplayFormat.Count(TotalTokens) tokens (a rough guess: text length divided by four)</span>
+<PageFrame Title="Tools" Lead="Every tool left on adds its description to every conversation. Fewer tools, more room for your work.">
+    <Actions>
+        @if (_rows.Count > 0)
+        {
+            <div class="wm-tools-profile">
+                <WmSegmented TValue="string" Label="Tool profile" Options="ProfileOptions" Value="CurrentProfile" ValueChanged="ApplyProfileAsync" Disabled="_busy" />
+                <span class="wm-muted wm-caption-tight" title="Read-only can look but not change. Edit adds creating, editing and moving files. Full also allows deleting.">
+                    @if (CurrentProfile == ToolsView.CustomProfile)
+                    {
+                        <WmStatus State="StatusState.Attention" Text="Custom mix" />
+                    }
+                    Applies when Claude reconnects
+                </span>
             </div>
-            <progress class="wm-progress" max="100" value="@(TotalTokens == 0 ? 0 : (int)(100d * EnabledTokens / TotalTokens))" aria-label="Share of tool descriptions switched on"></progress>
-        </ChildContent>
-    </CollapsibleSection>
+        }
+    </Actions>
+    <ChildContent>
+        @if (_error is not null)
+        {
+            <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+        }
 
-    @if (_rows.Count > 0)
-    {
-        <div class="wm-filter-bar" role="search" aria-label="Filter tools">
-            <input id="tools-search" class="wm-input wm-filter-search" type="search" placeholder="Filter tools by name or module  ( / )" aria-label="Filter tools" @bind="_search" @bind:event="oninput" />
-            <label class="wm-filter-field">Kind
-                <select class="wm-select" @bind="_kind">
-                    <option value="all">All kinds</option>
-                    <option value="read">Read only</option>
-                    <option value="confirm">Needs confirmation</option>
-                </select>
-            </label>
-            <label class="wm-filter-field">State
-                <select class="wm-select" @bind="_state">
-                    <option value="all">On and off</option>
-                    <option value="on">On</option>
-                    <option value="off">Off</option>
-                </select>
-            </label>
-            <span class="wm-muted" aria-live="polite">Showing @VisibleCount of @_rows.Count</span>
-        </div>
-    }
-
-    @if (_rows.Count == 0)
-    {
-        <EmptyState Icon="@Icons.Material.Outlined.Build" Title="No tools registered" Text="The modules did not register any tools. Check the log." />
-    }
-
-    @foreach (var group in Groups)
-    {
-        var title = ToolGroups.Title(group.Key);
-        @* Each family in the colour and icon the Home line gives its calls. *@
-        <CollapsibleSection @key="group.Key" Id="@($"tools-group-{title.ToLowerInvariant()}")" Title="@title" TitleIcon="@ToolGroupView.Icon(group.Key)"
-                            TitleHint="@ToolGroupView.Description(group.Key)" CssClass="@ToolGroups.Css(group.Key)">
-            <Summary>
-                <span aria-live="polite">@GroupSummary(group)</span>
-                <WmButton Small="true" Disabled="@(_busy || group.All(r => r.Enabled))" OnClick="() => SetGroupAsync(group, true)" aria-label="@($"Switch on all shown {title} tools")">All on</WmButton>
-                <WmButton Small="true" Disabled="@(_busy || group.All(r => !r.Enabled))" OnClick="() => SetGroupAsync(group, false)" aria-label="@($"Switch off all shown {title} tools")">All off</WmButton>
-            </Summary>
-            <ChildContent>
-                <div class="wm-table-wrap">
-                    <table class="wm-table">
-                        <caption class="visually-hidden">@title tools</caption>
-                        <thead>
-                            <tr><th scope="col">On</th><th scope="col">Tool</th><th scope="col">Kind</th><th scope="col" class="num">Tokens</th><th scope="col">Last used</th></tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var row in group)
-                            {
-                                <tr>
-                                    <td><WmSwitch Value="row.Enabled" ValueChanged="v => ToggleAsync(row, v)" Disabled="_busy" Label="@($"Switch {row.Tool.Name}")" /></td>
-                                    <th scope="row" class="wm-mono">@row.Tool.Name</th>
-                                    <td>
-                                        @if (row.Tool.Gate == ToolGate.Confirm)
-                                        {
-                                            <WmStatus State="StatusState.Attention" Text="Needs confirmation" />
-                                        }
-                                        else
-                                        {
-                                            <WmStatus State="StatusState.Healthy" Text="Read only" />
-                                        }
-                                    </td>
-                                    <td class="num">@DisplayFormat.Count(row.Tokens)</td>
-                                    <td>@DisplayFormat.Ago(row.LastUsedUtc, Time.GetUtcNow())</td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
+        @if (_rows.Count == 0)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.Build" Title="No tools registered" Text="The modules did not register any tools. Check the log." />
+        }
+        else
+        {
+            <section class="wm-panel wm-tools-budget" aria-label="Tool budget">
+                <dl class="wm-strip">
+                    <div>
+                        <dt>Tools on</dt>
+                        <dd>@EnabledCount <span class="wm-muted">of @_rows.Count · @FamilyCount families</span></dd>
+                    </div>
+                    <div>
+                        <dt>Context cost</dt>
+                        <dd>@DisplayFormat.Count(EnabledTokens) <span class="wm-muted">tokens · @TokenSharePercent%</span></dd>
+                    </div>
+                    <div>
+                        <dt>Can change files or run commands</dt>
+                        <dd class="@(ConfirmEnabledCount > 0 ? "warn" : null)">@ConfirmEnabledCount <span class="wm-muted">of @ConfirmTotal</span></dd>
+                    </div>
+                    <div>
+                        <dt>Last used</dt>
+                        <dd>@DisplayFormat.Ago(LastUsedRow?.LastUsedUtc, Time.GetUtcNow()) <span class="wm-muted wm-mono">@(LastUsedRow?.Tool.Name ?? "no tool used yet")</span></dd>
+                    </div>
+                </dl>
+                <div class="wm-tools-share">
+                    <div class="wm-row spread wm-muted wm-caption-tight">
+                        <span>Where the tokens go, by family. Pick one to show only it.</span>
+                        <span>about @DisplayFormat.Count(EnabledTokens) of @DisplayFormat.Count(TotalTokens) tokens (text length ÷ 4)</span>
+                    </div>
+                    <WmShareBar TKey="ToolGroup" Label="Show only one family" Segments="Shares" Selected="@(_family ?? ToolGroup.Other)" HasSelection="@(_family is not null)" Disabled="_busy" OnPick="PickFamily" />
                 </div>
-            </ChildContent>
-        </CollapsibleSection>
-    }
+            </section>
 
-    @if (_rows.Count > 0 && VisibleCount == 0)
-    {
-        <EmptyState Icon="@Icons.Material.Outlined.Search" Title="No tool matches" Text="Clear the filter to see every tool again." />
-    }
+            @if (Unused.Count > 0)
+            {
+                <div class="wm-hint-bar" role="note">
+                    <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Small" Class="wm-hint-bar-icon" />
+                    <span>@UnusedText()</span>
+                    <WmButton Small="true" Icon="@Icons.Material.Outlined.Block" Disabled="_busy" OnClick="TrimUnusedAsync">Switch them off</WmButton>
+                </div>
+            }
+
+            <div class="wm-filter-bar" role="search" aria-label="Filter tools">
+                <input id="tools-search" class="wm-input wm-filter-search" type="search" placeholder="Filter by name, module or family  ( / )" aria-label="Filter tools" @bind="_search" @bind:event="oninput" />
+                <WmSegmented TValue="ToolKindFilter" Label="Kind" Options="KindOptions" Value="_kind" ValueChanged="SetKind" CssClass="wm-seg-wrap" />
+                <WmSegmented TValue="ToolStateFilter" Label="Switch" Options="StateOptions" Value="_state" ValueChanged="SetState" CssClass="wm-seg-wrap" />
+                @if (_family is { } family)
+                {
+                    <WmTag Text="@($"only {ToolGroups.Title(family)}")" />
+                    <WmIconButton Icon="@Icons.Material.Outlined.Close" Label="Show every family" OnClick="ShowEveryFamily" />
+                }
+                <span class="wm-muted" aria-live="polite">Showing @VisibleCount of @_rows.Count</span>
+            </div>
+
+            var families = Families;
+            if (families.Count == 0)
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.Search" Title="No tool matches" Text="Clear the filter to see every tool again." />
+            }
+            else
+            {
+                var (left, right) = ToolsView.Columns(families);
+                <div class="wm-tool-cols @(right.Count == 0 ? "one" : null)">
+                    @foreach (var column in new[] { left, right })
+                    {
+                        if (column.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        <div class="wm-tool-col">
+                            @foreach (var card in column)
+                            {
+                                var title = ToolGroups.Title(card.Group);
+                                <section @key="card.Group" class="wm-panel wm-tool-family @ToolGroups.Css(card.Group)" aria-label="@($"{title} tools")">
+                                    <div class="wm-tool-family-head">
+                                        <span class="wm-tool-family-icon" aria-hidden="true"><MudIcon Icon="@ToolGroupView.Icon(card.Group)" Size="Size.Small" /></span>
+                                        <div class="wm-tool-family-title" title="@ToolGroupView.Description(card.Group)">
+                                            <h2>@title</h2>
+                                            <span class="wm-muted" aria-live="polite">@card.Summary</span>
+                                        </div>
+                                        <WmSwitch Label="@($"Switch all shown {title} tools")" Value="card.ShownAllOn" ValueChanged="v => SetFamilyAsync(card, v)" Disabled="_busy" />
+                                    </div>
+                                    <ul class="wm-tool-rows">
+                                        @foreach (var row in card.Shown)
+                                        {
+                                            var asks = row.Tool.Gate == ToolGate.Confirm;
+                                            <li @key="row.Tool.Name" class="wm-tool-row @(row.Enabled ? null : "off")">
+                                                <WmSwitch Value="row.Enabled" ValueChanged="v => ToggleAsync(row, v)" Disabled="_busy" Label="@($"Switch {row.Tool.Name}")" />
+                                                <span class="wm-tool-name" title="@row.Tool.Module">@row.Tool.Name</span>
+                                                <span class="wm-tool-gate @(asks ? "asks" : "reads")" title="@GateTitle(row)">
+                                                    <MudIcon Icon="@(asks ? Icons.Material.Outlined.Lock : Icons.Material.Outlined.Visibility)" Size="Size.Small" />
+                                                    @(asks ? "asks" : "reads")
+                                                </span>
+                                                <span class="wm-tool-tokens" title="@($"About {DisplayFormat.Count(row.Tokens)} tokens in every conversation while it is on")">
+                                                    <progress class="wm-token-bar" max="@MaxTokens" value="@row.Tokens" aria-hidden="true"></progress>
+                                                    <span>@DisplayFormat.Count(row.Tokens)</span>
+                                                </span>
+                                                <span class="wm-tool-used @(row.LastUsedUtc is null ? "never" : null)">@DisplayFormat.Ago(row.LastUsedUtc, Time.GetUtcNow())</span>
+                                            </li>
+                                        }
+                                    </ul>
+                                </section>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </ChildContent>
 </PageFrame>
-
-@code {
-    private static readonly IReadOnlyList<WmOption<string>> ProfileOptions =
-    [
-        new("readonly", "Read-only"),
-        new("edit", "Edit"),
-        new("full", "Full")
-    ];
-}

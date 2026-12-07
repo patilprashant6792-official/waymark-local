@@ -13,7 +13,8 @@ public sealed record ToolRow(ToolDescriptor Tool, bool Enabled, bool HasSavedSwi
 /// <summary>Joins the tool registry, the saved switches and the audit trail into the rows the Home and Tools pages show. Internal tools are always on and are not listed.</summary>
 public sealed class ToolCatalog(IToolRegistry registry, IToolSettingsStore settings, IAuditStore audit)
 {
-    private const int RecentCalls = 500;
+    /// <summary>How many recent tool calls the last-used times come from; a tool not among them shows 'never'. The Tools page says so.</summary>
+    public const int RecentCalls = 500;
     private const int CharsPerToken = 4;
 
     /// <summary>A rough guess: text length divided by four. The page says so.</summary>

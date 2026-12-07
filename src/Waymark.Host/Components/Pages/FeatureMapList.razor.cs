@@ -14,9 +14,10 @@ using Waymark.Host.Ui;
 namespace Waymark.Host.Components.Pages;
 
 /// <summary>
-/// The Flows section of a workspace: the flows agents saved as steps, a page at a time, newest or last used first; whether each step is in the code that is
-/// checked out, whether each link still holds, when an agent last opened each flow, and removing what is wrong. A flow's steps are built only while it is open,
-/// and a long flow shows its steps in chunks. It reloads when a flow changes and refreshes the last-used times when agents used flows.
+/// The Flows section of a workspace: the flows agents saved, a page at a time, newest or last used first, as a list beside the details of the chosen flow.
+/// The list shows whether each flow still matches the code that is checked out and when an agent last opened it, and filters the page; the details show the
+/// path as a tree, whether each step is in the code and each link still holds, the notes on the flow and its steps, and the actions that remove what is wrong.
+/// A long flow shows its steps in chunks. It reloads when a flow changes and refreshes the last-used times when agents used flows.
 /// </summary>
 public partial class FeatureMapList : LiveComponentBase
 {
@@ -56,6 +57,8 @@ public partial class FeatureMapList : LiveComponentBase
     private string? _noteError;
     private long? _historyOf;
     private IReadOnlyList<Note> _history = [];
+    private long? _selectedId;
+    private FlowFilter _filter = FlowFilter.All;
 
     [Parameter, EditorRequired]
     public Workspace Workspace { get; set; } = default!;
@@ -81,8 +84,6 @@ public partial class FeatureMapList : LiveComponentBase
     [Inject]
     private ILogger<FeatureMapList> Logger { get; set; } = default!;
 
-    private int Pages => Math.Max(1, (_total + FeatureMapAdminService.PageSize - 1) / FeatureMapAdminService.PageSize);
-
     protected override void OnInitialized()
     {
         RefreshOn<FeatureMapsChanged>(OnChangedAsync);
@@ -106,6 +107,8 @@ public partial class FeatureMapList : LiveComponentBase
         _checkedUtc = null;
         _loaded = false;
         _page = 0;
+        _selectedId = null;
+        _filter = FlowFilter.All;
         await LoadAsync();
     }
 
@@ -208,10 +211,10 @@ public partial class FeatureMapList : LiveComponentBase
         Health.SetLinks(Workspace.Id, broken, missing);
     }
 
-    // A flow opened before the check reached it is checked on its own.
-    private async Task OnToggledAsync(FeatureMap map, bool expanded)
+    // A flow chosen before the check reached it is checked on its own.
+    private async Task EnsureCheckedAsync(FeatureMap map)
     {
-        if (!expanded || _checking || _status.ContainsKey(map.Id))
+        if (_checking || _status.ContainsKey(map.Id))
         {
             return;
         }
@@ -238,6 +241,24 @@ public partial class FeatureMapList : LiveComponentBase
         }
     }
 
+    // 'Check' on one flow: always runs again, so the owner can see a fix they just made in the code.
+    private Task CheckOneAsync(FeatureMap map) => RunBusyAsync(
+        async () =>
+        {
+            var one = await Service.CheckAsync(Workspace, [map], Cancel);
+            var merged = new Dictionary<long, IReadOnlyList<FeatureComponentStatus>>(_status);
+            foreach (var (id, statuses) in one)
+            {
+                merged[id] = statuses;
+            }
+
+            _status = merged;
+            _noteStaleness = await Notes.CheckAsync(Workspace, _notes, Cancel);
+            _error = null;
+            RecordHealth();
+        },
+        "The flow could not be checked against the code.");
+
     private int StepsShownOf(FeatureMap map) => Math.Min(map.Steps.Count, _stepsShown.TryGetValue(map.Id, out var shown) ? shown : StepChunk);
 
     private void ShowMoreSteps(FeatureMap map) => _stepsShown[map.Id] = StepsShownOf(map) + StepChunk;
@@ -257,7 +278,9 @@ public partial class FeatureMapList : LiveComponentBase
 
     private Task GoToPageAsync(int page)
     {
-        _page = Math.Clamp(page, 0, Pages - 1);
+        _page = Pagination.Clamp(page, _total, FeatureMapAdminService.PageSize);
+        _selectedId = null;
+        CloseNoteEditor();
         return RunBusyAsync(LoadAsync, "The flows could not be loaded.");
     }
 
@@ -388,24 +411,7 @@ public partial class FeatureMapList : LiveComponentBase
     // The same text memory_save takes (indented under the step that calls it), so a flow can be pasted into a note or saved again.
     private static string StepsText(FeatureMap map) => FlowStepText.Format(FlowStepText.FromStored(map.Steps));
 
-    // The steps are paths: they wrap anywhere (see .wm-flow-step), so a long path never pushes the actions out of sight. Depth maps to a fixed set of indent classes.
-    private static string IndentClass(FeatureMapStep step) => $"wm-indent-{Math.Clamp(step.Depth, 0, 8)}";
-
-    // A step spec is 'path:Type.Member', 'path#L10-40' or 'path'. The member is split off so it is the headline and the long path the small print.
-    private static (string Path, string? Member) SplitSpec(string spec)
-    {
-        var colon = spec.LastIndexOf(':');
-        if (colon > 0 && colon < spec.Length - 1)
-        {
-            var tail = spec[(colon + 1)..];
-            if (tail.IndexOfAny(['/', '\\']) < 0)
-            {
-                return (spec[..colon], tail);
-            }
-        }
-
-        return (spec, null);
-    }
+    private static (string Path, string? Member) SplitSpec(string spec) => FlowView.SplitSpec(spec);
 
     // What the code says about the link from the step above, in the words of the other states on this page. Never colour alone: each has a word.
     private static (StatusState State, string Text, string? Title)? LinkChip(FeatureComponentStatus? status)
@@ -563,8 +569,7 @@ public partial class FeatureMapList : LiveComponentBase
     {
         var count = $"{DisplayFormat.Count(_total)} {(_total == 1 ? "flow" : "flows")}";
         var matching = _searchedFor.Length > 0 ? $" match '{_searchedFor}'" : string.Empty;
-        var first = (_page * FeatureMapAdminService.PageSize) + 1;
-        var shown = _total > _maps.Count ? $", {first}-{first + _maps.Count - 1} shown (page {_page + 1} of {Pages})" : string.Empty;
+        var paged = _total > _maps.Count ? " The figures and filters cover the flows on this page." : string.Empty;
         var notChecked = _maps.Count(map => !_status.ContainsKey(map.Id));
         var later = notChecked > 0 ? $"; {notChecked} more are checked when you open them" : string.Empty;
         var checkedText = _checking
@@ -572,6 +577,108 @@ public partial class FeatureMapList : LiveComponentBase
             : _checkedUtc is { } at
                 ? $" Checked against the code {DisplayFormat.Ago(at, Time.GetUtcNow())}{later}."
                 : string.Empty;
-        return $"{count}{matching}{shown}.{checkedText}";
+        return $"{count}{matching}.{checkedText}{paged}";
     }
+
+    // ----- the list beside the details -----
+
+    /// <summary>The flows of this page the filter keeps.</summary>
+    private IReadOnlyList<FeatureMap> Visible => [.. _maps.Where(map => Keeps(_filter, map))];
+
+    /// <summary>The flow in the details pane: the one the owner picked while the filter keeps it on this page, else the first the filter keeps.</summary>
+    private FeatureMap? Selected
+    {
+        get
+        {
+            var visible = Visible;
+            return visible.FirstOrDefault(map => map.Id == _selectedId) ?? visible.FirstOrDefault();
+        }
+    }
+
+    private IReadOnlyList<WmOption<FlowFilter>> FilterOptions =>
+    [
+        new(FlowFilter.All, "All"),
+        new(FlowFilter.NeedsAttention, $"Needs attention {CountKept(FlowFilter.NeedsAttention)}", Title: "Steps not on this branch, links that do not call, unordered, or notes that may be stale or are detached"),
+        new(FlowFilter.HasNotes, $"With notes {CountKept(FlowFilter.HasNotes)}"),
+        new(FlowFilter.NeverUsed, $"Never used {CountKept(FlowFilter.NeverUsed)}", Title: "No agent has opened these flows yet"),
+    ];
+
+    private int CountKept(FlowFilter filter) => _maps.Count(map => Keeps(filter, map));
+
+    private bool Keeps(FlowFilter filter, FeatureMap map) => filter switch
+    {
+        FlowFilter.NeedsAttention => NeedsAttention(map),
+        FlowFilter.HasNotes => NotesOf(map).Count > 0,
+        FlowFilter.NeverUsed => LastUsedOf(map) is null,
+        _ => true,
+    };
+
+    private bool NeedsAttention(FeatureMap map) =>
+        FlowView.NeedsAttention(HealthOf(map), map.Ordered, OrphanNotes(map).Count, NotesOf(map).Count(note => NoteStalenessOf(note) is { MayBeStale: true }));
+
+    // A filter that hides the chosen flow moves the pane to the first flow it keeps, checked like any flow chosen by hand.
+    private Task ChangeFilterAsync(FlowFilter filter)
+    {
+        var before = Selected?.Id;
+        _filter = filter;
+        if (Selected is not { } now || now.Id == before)
+        {
+            return Task.CompletedTask;
+        }
+
+        CloseNoteEditor();
+        _historyOf = null;
+        return EnsureCheckedAsync(now);
+    }
+
+    private Task SelectAsync(FeatureMap map)
+    {
+        if (_selectedId != map.Id)
+        {
+            CloseNoteEditor();
+            _historyOf = null;
+        }
+
+        _selectedId = map.Id;
+        return EnsureCheckedAsync(map);
+    }
+
+    /// <summary>The figures of the strip, over the flows on this page that were checked; never-used counts every flow on the page.</summary>
+    private (int Matching, int OffBranch, int Broken, int NeverUsed) PageHealth()
+    {
+        var health = _maps.Select(HealthOf).ToList();
+        return (health.Count(h => h.Matches), health.Sum(h => h.Missing), health.Sum(h => h.Broken), _maps.Count(map => LastUsedOf(map) is null));
+    }
+
+    private FlowHealth HealthOf(FeatureMap map) => FlowHealth.Of(_status.TryGetValue(map.Id, out var statuses) ? statuses : null);
+
+    private string DotClass(FeatureMap map) => FlowView.DotClass(HealthOf(map));
+
+    private string RowMeta(FeatureMap map)
+    {
+        var steps = $"{map.Steps.Count} {(map.Steps.Count == 1 ? "step" : "steps")}";
+        var notes = NotesOf(map).Count is var count and > 0 ? $" · {count} {(count == 1 ? "note" : "notes")}" : string.Empty;
+        return $"{steps} · v{map.Version}{notes} · updated {DisplayFormat.Ago(map.UpdatedUtc, Time.GetUtcNow())}";
+    }
+
+    private string UsedText(FeatureMap map) => LastUsedOf(map) is { } used ? $"used {DisplayFormat.Ago(used, Time.GetUtcNow())}" : "never used";
+
+    private string RowLabel(FeatureMap map) => $"{map.Name}: {FlowView.DotText(HealthOf(map))}. {RowMeta(map)}; {UsedText(map)}.";
+
+    // ----- the path of the chosen flow -----
+
+    private static string DepthClass(FeatureMapStep step) => FlowView.DepthClass(step.Depth);
+
+    private static string NodeClass(FeatureMap map, int index, FeatureComponentStatus? status) => FlowView.NodeClass(index == 0 && map.Ordered, status);
+
+    private static string StepCountText(FeatureMap map) => FlowView.PathSummary(map.Steps);
+}
+
+/// <summary>Which flows of the page the list keeps.</summary>
+public enum FlowFilter
+{
+    All,
+    NeedsAttention,
+    HasNotes,
+    NeverUsed,
 }

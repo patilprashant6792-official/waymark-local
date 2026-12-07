@@ -1,0 +1,61 @@
+@typeparam TKey
+
+@* A bar split into coloured slices, with a legend whose keys pick one slice (pressed again, they show every slice). The bar is a picture for sighted
+   readers; the legend carries the same figures as text and is what keyboards and screen readers use. *@
+<div class="wm-share">
+    <svg class="wm-share-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <rect class="wm-share-track" x="0" y="0" width="100" height="4"></rect>
+        @foreach (var segment in Segments)
+        {
+            <rect class="wm-share-seg @segment.CssClass @(IsDimmed(segment) ? "dim" : null)" x="@Number(segment.Start)" y="0" width="@Number(segment.Width)" height="4"></rect>
+        }
+    </svg>
+    <div class="wm-share-legend" role="group" aria-label="@Label">
+        @foreach (var segment in Segments)
+        {
+            var key = segment.Key;
+            var pressed = IsSelected(segment);
+            <button type="button"
+                    class="wm-share-key @segment.CssClass @(pressed ? "active" : null)"
+                    aria-pressed="@(pressed ? "true" : "false")"
+                    disabled="@Disabled"
+                    @onclick="() => PickAsync(key)">
+                <span class="wm-share-dot" aria-hidden="true"></span>
+                <span>@segment.Label</span>
+                <span class="wm-muted">@segment.ValueText</span>
+            </button>
+        }
+    </div>
+</div>
+
+@code {
+    /// <summary>What the legend's keys pick, for screen readers ("Show only one family").</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<WmShareSegment<TKey>> Segments { get; set; } = [];
+
+    /// <summary>The slice picked now; when set, the other slices are dimmed. Default (null for a nullable key) means none.</summary>
+    [Parameter]
+    public TKey? Selected { get; set; }
+
+    [Parameter]
+    public bool HasSelection { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>A key was pressed; the caller decides whether that picks the slice or clears the pick.</summary>
+    [Parameter]
+    public EventCallback<TKey> OnPick { get; set; }
+
+    private bool IsSelected(WmShareSegment<TKey> segment) => HasSelection && EqualityComparer<TKey>.Default.Equals(segment.Key, Selected);
+
+    private bool IsDimmed(WmShareSegment<TKey> segment) => HasSelection && !IsSelected(segment);
+
+    // SVG lengths must use a dot, whatever the browser's or the server's culture.
+    private static string Number(double value) => Waymark.Host.Ui.SvgText.Percent(value);
+
+    private Task PickAsync(TKey key) => Disabled ? Task.CompletedTask : OnPick.InvokeAsync(key);
+}
