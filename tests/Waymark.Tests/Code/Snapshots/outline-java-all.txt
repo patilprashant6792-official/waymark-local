@@ -1,0 +1,62 @@
+# Java File Analysis: `OrderService.java`
+
+**Workspace:** Snapshots  
+**Path:** `src/main/java/com/acme/orders/OrderService.java`  
+**Lines:** 19 | **Classification:** source  
+**Package:** `com.acme.orders`
+**Members shown:** all
+
+<details>
+<summary>Imports</summary>
+
+```java
+import lombok.Getter
+```
+</details>
+
+## Types (2)
+
+### `OrderService` (Lines 6-16)
+
+_Places orders._
+
+```java
+@Getter
+public class OrderService  // extends / implements: BaseService, Placing
+```
+
+#### Constructors (1)
+
+```java
+public OrderService(OrderRepository repo) // Line 10
+```
+
+#### Fields (1)
+
+```java
+private final OrderRepository repo // Line 8
+```
+
+#### Methods (3)
+
+```java
+@Getter
+public OrderRepository getRepo() // Line 8 // generated
+public boolean place(String id) // Line 13
+void audit() // Line 15
+```
+
+### `Audited` (Line 19)
+
+_Marks audited calls._
+
+```java
+@interface Audited
+```
+
+#### Methods (1)
+
+```java
+public String value() default "" // Line 19
+```
+

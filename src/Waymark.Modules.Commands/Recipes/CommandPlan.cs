@@ -54,6 +54,18 @@ public sealed record CommandPlan(
 
     /// <summary>The terminal's name when Claude gives none: the project folder's name.</summary>
     public string? DefaultTerminalName { get; init; }
+
+    /// <summary>Plain-sentence risk flags the recipe found (an unknown wrapper jar, Maven core extensions ...), shown on the approval card.</summary>
+    public IReadOnlyList<string> Risks { get; init; } = [];
+
+    /// <summary>Variables set for this run only (the chosen JDK's JAVA_HOME). Applied after the allowed and forced ones.</summary>
+    public IReadOnlyDictionary<string, string>? Environment { get; init; }
+
+    /// <summary>
+    /// Called once a one-shot run ended with an exit code, with the exit code and the plain output (colours removed). A failure is logged and never
+    /// changes the run's result.
+    /// </summary>
+    public Func<int, string, CancellationToken, Task>? Completed { get; init; }
 }
 
 public static class CommandLineText

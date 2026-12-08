@@ -14,7 +14,7 @@ public static class ChildEnvironment
         "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)",
         "CommonProgramW6432", "USERNAME", "USERDOMAIN", "COMPUTERNAME", "OS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL",
         "PROCESSOR_REVISION", "NUMBER_OF_PROCESSORS", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
-        "SSL_CERT_FILE", "SSL_CERT_DIR", "SSH_AUTH_SOCK", "JAVA_HOME", "ANDROID_HOME",
+        "SSL_CERT_FILE", "SSL_CERT_DIR", "SSH_AUTH_SOCK", "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "GRADLE_USER_HOME",
 
         // macOS: without LC_CTYPE or __CF_USER_TEXT_ENCODING, Python, git and the system tools can fall back to ASCII; the rest are where
         // Homebrew, nvm, pyenv and Xcode keep their tools.
@@ -24,10 +24,13 @@ public static class ChildEnvironment
 
     private static readonly string[] AllowedPrefixes = ["NUGET_", "DOTNET_", "UV_", "PIP_"];
 
-    // These describe how Waymark itself was started and would change the behaviour of the program being run.
+    // These describe how Waymark itself was started and would change the behaviour of the program being run. The JVM ones can load an agent or
+    // change the class path of every Java process a build starts; they stay out even if a later change widens the allowed list, because Denied is
+    // tested first.
     private static readonly HashSet<string> Denied = new(StringComparer.OrdinalIgnoreCase)
     {
         "DOTNET_ENVIRONMENT", "DOTNET_URLS", "DOTNET_HOSTBUILDER__RELOADCONFIGONCHANGE", "DOTNET_WATCH", "DOTNET_USE_POLLING_FILE_WATCHER",
+        "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "JAVA_OPTS", "MAVEN_OPTS", "MAVEN_ARGS", "GRADLE_OPTS", "CLASSPATH",
     };
 
     private static readonly Dictionary<string, string> Forced = new(StringComparer.OrdinalIgnoreCase)

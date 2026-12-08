@@ -8,8 +8,16 @@ namespace Waymark.Core.Tools;
 /// </summary>
 public sealed class OutputBudget(int maxChars)
 {
+    /// <summary>
+    /// Room kept free in a tool-sized budget (4,000 characters or more) for the closing note and the lines the tool pipeline adds after it (drift and
+    /// note hints), so the reply is never cut again mid-word by the pipeline's own hard limit (lab finding N12: "_Output cut at 600").
+    /// </summary>
+    public const int ToolReserve = 600;
+
     private readonly StringBuilder _text = new();
     private readonly int _maxChars = maxChars > 0 ? maxChars : throw new ArgumentOutOfRangeException(nameof(maxChars));
+
+    private int ContentLimit => _maxChars >= 4000 ? _maxChars - ToolReserve : _maxChars;
 
     public bool IsTruncated { get; private set; }
 
@@ -19,7 +27,7 @@ public sealed class OutputBudget(int maxChars)
     public bool TryAppendLine(string line = "")
     {
         ArgumentNullException.ThrowIfNull(line);
-        if (IsTruncated || _text.Length + line.Length + 1 > _maxChars)
+        if (IsTruncated || _text.Length + line.Length + 1 > ContentLimit)
         {
             IsTruncated = true;
             return false;

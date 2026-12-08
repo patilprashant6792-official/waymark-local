@@ -10,7 +10,7 @@ namespace Waymark.Modules.Code.Content;
 /// </summary>
 internal static class ContentFileWalker
 {
-    private const string FolderProbeName = "waymark-folder-probe";
+    private const string FolderProbeName = FileAccessPolicy.FolderProbeName;
 
     private static readonly EnumerationOptions EntryOptions = new()
     {
@@ -127,5 +127,5 @@ internal static class ContentFileWalker
     private static bool IsTraversableFolder(string relativePath, FileAccessPolicy policy, WorkspaceAccessRules rules) =>
         !relativePath.Contains(':')
         && !CodeFileWalker.HasShortNameMarker(relativePath)
-        && policy.Evaluate($"{relativePath}/{FolderProbeName}", rules) is null;
+        && policy.EvaluateWalkFolder(relativePath, rules) is null;
 }

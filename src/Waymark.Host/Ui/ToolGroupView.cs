@@ -26,7 +26,7 @@ public static class ToolGroupView
         ToolGroup.Code => "Code: finding and reading source code",
         ToolGroup.Memory => "Memory: flows and notes about the code",
         ToolGroup.Files => "Files: creating, editing, moving and deleting files",
-        ToolGroup.Packages => "Packages: what a NuGet, PyPI or npm package exposes",
+        ToolGroup.Packages => "Packages: what a NuGet, PyPI, npm or Maven package exposes",
         ToolGroup.Commands => "Commands: builds, tests, git, scripts and terminals",
         _ => "Other",
     };

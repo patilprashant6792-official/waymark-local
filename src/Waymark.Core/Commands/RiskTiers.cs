@@ -24,15 +24,22 @@ public static class RiskTiers
         "git.push", "git.pull", "dotnet.tool_restore", "dotnet.package_add",
         "python.install", "python.package_add", "python.venv",
         "node.install", "node.package_add",
+        "java.resolve", "java.deps",
     };
 
     // These start the project's own code: tests, the app, EF design-time code. That code can be code Claude has just written, and no file
-    // fingerprint covers it, so these operations ask by default.
+    // fingerprint covers it, so these operations ask by default. Every Java action but java.info runs project plugins and build scripts.
     private static readonly HashSet<string> ProjectCodeOperations = new(StringComparer.Ordinal)
     {
         "dotnet.test", "dotnet.run", "dotnet.watch", "dotnet.ef_read", "dotnet.ef_migrations_add", "dotnet.ef_migrations_remove", "dotnet.ef_database_update",
         "python.test", "python.run", "python.typecheck", "python.list",
         "node.test", "node.run", "node.typecheck", "node.list", "node.build", "node.lint", "node.script",
+        "java.deps", "java.resolve", "java.build", "java.clean", "java.test", "java.lint", "java.format", "java.format_check", "java.task", "java.run",
+    };
+
+    private static readonly HashSet<string> CodeFamilies = new(StringComparer.Ordinal)
+    {
+        CommandCatalog.DotnetFamily, CommandCatalog.PythonFamily, CommandCatalog.NodeFamily, CommandCatalog.JavaFamily,
     };
 
     public static RiskTier Of(OperationInfo operation)
@@ -40,7 +47,7 @@ public static class RiskTiers
         ArgumentNullException.ThrowIfNull(operation);
         if (operation.Key == CommandCatalog.ShellRun
             || operation.Family == CommandCatalog.TerminalFamily
-            || ((operation.Family == CommandCatalog.DotnetFamily || operation.Family == CommandCatalog.PythonFamily || operation.Family == CommandCatalog.NodeFamily) && operation.DriftSensitive))
+            || (CodeFamilies.Contains(operation.Family) && operation.DriftSensitive))
         {
             return RiskTier.RunsCode;
         }

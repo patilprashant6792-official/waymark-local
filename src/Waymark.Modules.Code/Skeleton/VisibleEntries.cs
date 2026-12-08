@@ -13,7 +13,7 @@ internal sealed record VisibleFile(string RelativePath, FileInfo Info);
 /// </summary>
 internal static class VisibleEntries
 {
-    private const string FolderProbeName = "waymark-folder-probe";
+    private const string FolderProbeName = FileAccessPolicy.FolderProbeName;
 
     private static readonly EnumerationOptions EntryOptions = new()
     {
@@ -118,7 +118,7 @@ internal static class VisibleEntries
     public static bool IsVisibleFolder(string relativePath, FileAccessPolicy policy, WorkspaceAccessRules rules) =>
         !relativePath.Contains(':')
         && !CodeFileWalker.HasShortNameMarker(relativePath)
-        && policy.Evaluate($"{relativePath}/{FolderProbeName}", rules) is null;
+        && policy.EvaluateWalkFolder(relativePath, rules) is null;
 
     private static List<VisibleFile> Sorted(List<VisibleFile> files) =>
         files.OrderBy(file => file.RelativePath, StringComparer.OrdinalIgnoreCase)

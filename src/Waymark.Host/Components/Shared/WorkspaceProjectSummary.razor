@@ -43,7 +43,23 @@
             }
         </dd>
     }
-    @if (meta.SolutionFiles.Count == 0 && meta.ProjectFiles.Count == 0 && meta.PythonProjectFiles.Count == 0 && meta.PythonSourceFiles == 0 && meta.NodeProjectFiles.Count == 0 && meta.NodeSourceFiles == 0)
+    @if (meta.JavaProjectFiles.Count > 0 || meta.JavaSourceFiles > 0)
+    {
+        <dt>Java</dt>
+        <dd>
+            @DisplayFormat.Count(meta.JavaProjectFiles.Count) project(s)@(meta.JavaBuildTool is null ? string.Empty : ", " + meta.JavaBuildTool),
+            @DisplayFormat.Count(meta.JavaSourceFiles) Java file(s)
+            @if (meta.JavaProjectFiles.Count > 0)
+            {
+                <div class="wm-mono wm-muted">@string.Join(", ", meta.JavaProjectFiles.Take(5))</div>
+            }
+            @if (meta.BuildOutputFolders is { Count: > 0 } outputs)
+            {
+                <div class="wm-muted">Build output blocked: <span class="wm-mono">@string.Join(", ", outputs.Take(5))</span></div>
+            }
+        </dd>
+    }
+    @if (meta.SolutionFiles.Count == 0 && meta.ProjectFiles.Count == 0 && meta.PythonProjectFiles.Count == 0 && meta.PythonSourceFiles == 0 && meta.NodeProjectFiles.Count == 0 && meta.NodeSourceFiles == 0 && meta.JavaProjectFiles.Count == 0 && meta.JavaSourceFiles == 0)
     {
         <dt>Contents</dt>
         <dd>No project yet. That is fine: Claude can create the project and its files here.</dd>

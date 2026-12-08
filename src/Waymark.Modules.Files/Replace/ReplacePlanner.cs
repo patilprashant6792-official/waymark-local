@@ -15,11 +15,12 @@ internal sealed record ScanResult(IReadOnlyList<ScannedFile> Files, ScanSummary 
 /// The read-only half of file_replace: lists the files through <see cref="ITextFileCatalog"/>, reads each one, finds the places and
 /// hashes the bytes. Nothing is written here.
 /// </summary>
-internal sealed class ReplacePlanner(ITextFileCatalog catalog, ReplaceOptions options, ICSharpRewriter? rewriter = null)
+internal sealed class ReplacePlanner(ITextFileCatalog catalog, ReplaceOptions options, ICSharpRewriter? rewriter = null, IJavaRewriter? javaRewriter = null)
 {
     private const int Parallelism = 4;
     private const int MaxExcerptChars = 200;
     private const string CSharpExtension = ".cs";
+    private const string JavaExtension = ".java";
 
     private enum Outcome
     {
@@ -33,11 +34,19 @@ internal sealed class ReplacePlanner(ITextFileCatalog catalog, ReplaceOptions op
 
     private sealed record FileScan(Outcome Outcome, ScannedFile? File = null);
 
-    /// <summary>In C# mode, find and with must be identifiers and not keywords.</summary>
-    /// <exception cref="ArgumentException">A name is not a valid C# identifier, or the code module is not loaded.</exception>
+    /// <summary>In C# and Java mode, find and with must be identifiers of that language and not keywords.</summary>
+    /// <exception cref="ArgumentException">A name is not a valid identifier, or the code module is not loaded.</exception>
     public void ValidateNames(ValidatedRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.Mode == ReplaceMode.Java)
+        {
+            var java = javaRewriter ?? throw new ArgumentException("mode 'java' needs the code module, which is not loaded.");
+            java.FindIdentifier(string.Empty, request.Find);
+            java.FindIdentifier(string.Empty, request.With);
+            return;
+        }
+
         if (request.Mode != ReplaceMode.CSharp)
         {
             return;
@@ -75,6 +84,11 @@ internal sealed class ReplacePlanner(ITextFileCatalog catalog, ReplaceOptions op
         {
             candidates = [.. listing.Files.Where(file => file.RelativePath.EndsWith(CSharpExtension, StringComparison.OrdinalIgnoreCase))];
             summary.NotCSharp = listing.Files.Count - candidates.Count;
+        }
+        else if (request.Mode == ReplaceMode.Java)
+        {
+            candidates = [.. listing.Files.Where(file => file.RelativePath.EndsWith(JavaExtension, StringComparison.OrdinalIgnoreCase))];
+            summary.NotJava = listing.Files.Count - candidates.Count;
         }
 
         var results = new FileScan?[candidates.Count];
@@ -195,6 +209,12 @@ internal sealed class ReplacePlanner(ITextFileCatalog catalog, ReplaceOptions op
         if (request.Mode == ReplaceMode.Literal)
         {
             return (LiteralMatcher.Find(text, request.Find, request.CaseSensitive, request.WholeWord), 0);
+        }
+
+        if (request.Mode == ReplaceMode.Java)
+        {
+            var java = (javaRewriter ?? throw new InvalidOperationException("mode 'java' needs the code module.")).FindIdentifier(text, request.Find);
+            return ([.. java.Spans.Select(span => new TextRange(span.Start, span.Length)).OrderBy(range => range.Start)], java.SyntaxErrors);
         }
 
         var search = (rewriter ?? throw new InvalidOperationException("mode 'csharp' needs the code module.")).FindIdentifier(text, request.Find);

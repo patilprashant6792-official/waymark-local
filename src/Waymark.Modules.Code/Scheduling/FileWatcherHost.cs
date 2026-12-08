@@ -22,6 +22,7 @@ internal sealed class FileWatcherHost(
     IIndexScheduler scheduler,
     FileAccessPolicy policy,
     IAccessRuleCache accessRules,
+    IBuildOutputFolders outputs,
     LanguageIndexers languages,
     IEventBus events,
     CodeIndexOptions options,
@@ -269,8 +270,20 @@ internal sealed class FileWatcherHost(
         try
         {
             var relative = CodeFileWalker.ToRelative(change.Root, change.FullPath);
-            if (relative.StartsWith("..", StringComparison.Ordinal) || Waymark.Core.Platform.ScratchPaths.IsScratch(relative)
-                || !CodeFileWalker.IsIndexable(relative, policy, accessRules.Get(change.WorkspaceId).UnblocksOnly))
+            if (relative.StartsWith("..", StringComparison.Ordinal) || Waymark.Core.Platform.ScratchPaths.IsScratch(relative))
+            {
+                return;
+            }
+
+            if ((change.DirectoryMayBeNew || change.Removed) && MarksBuildOutput(relative))
+            {
+                // A build file that appears or goes changes which target, build or out folder is build output (decision J8).
+                outputs.Invalidate(change.WorkspaceId);
+                accessRules.Invalidate(change.WorkspaceId);
+                scheduler.RequestReconcile(change.WorkspaceId);
+            }
+
+            if (!CodeFileWalker.IsIndexable(relative, policy, accessRules.Get(change.WorkspaceId).UnblocksOnly))
             {
                 return;
             }
@@ -292,6 +305,12 @@ internal sealed class FileWatcherHost(
         {
             logger.LogWatch(LogLevel.Warning, "event failed", NameOf(change.WorkspaceId), ex.Message, ex);
         }
+    }
+
+    private static bool MarksBuildOutput(string relativePath)
+    {
+        var name = Path.GetFileName(relativePath);
+        return Waymark.Core.Text.JavaBuildFiles.MarkerRank(name) < int.MaxValue || name.EndsWith(".iml", StringComparison.OrdinalIgnoreCase);
     }
 
     private string NameOf(long workspaceId)

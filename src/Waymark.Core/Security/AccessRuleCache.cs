@@ -19,14 +19,17 @@ public sealed class AccessRuleCache : IAccessRuleCache, IDisposable
 {
     private readonly ConcurrentDictionary<long, WorkspaceAccessRules> _entries = new();
     private readonly IAccessRuleStore _store;
+    private readonly IBuildOutputFolders? _outputs;
     private readonly IDisposable _subscription;
     private long _generation;
 
-    public AccessRuleCache(IAccessRuleStore store, IEventBus events)
+    /// <param name="outputs">The workspaces' build-output folders, carried into the rules; null leaves them out.</param>
+    public AccessRuleCache(IAccessRuleStore store, IEventBus events, IBuildOutputFolders? outputs = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(events);
         _store = store;
+        _outputs = outputs;
         // Ids can be reused after a workspace is removed, so any workspace change drops that workspace's entry.
         _subscription = events.Subscribe<WorkspaceChanged>(change =>
         {
@@ -43,7 +46,9 @@ public sealed class AccessRuleCache : IAccessRuleCache, IDisposable
         }
 
         var generation = Interlocked.Read(ref _generation);
-        var loaded = new WorkspaceAccessRules(await _store.ListAsync(workspaceId, ct).ConfigureAwait(false));
+        var rows = await _store.ListAsync(workspaceId, ct).ConfigureAwait(false);
+        var outputs = _outputs is null ? [] : await Task.Run(() => _outputs.Get(workspaceId), ct).ConfigureAwait(false);
+        var loaded = new WorkspaceAccessRules(rows, outputs);
 
         // A change that arrived while the rules were being read makes them stale; hand them out once but do not keep them.
         if (generation == Interlocked.Read(ref _generation))

@@ -229,4 +229,28 @@ public sealed class CodeSearchStoreTests
 
         Assert.Equal("Issues and rotates tokens", result.Rows[0].Doc);
     }
+
+    [Fact]
+    public async Task AJavaFileRoundTripsItsLanguageAndIsFoundByABodyWord()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var (index, search, workspaceId) = await SetUpAsync(db, _ct);
+        var java = new CodeFileIndex(
+            new CodeFileStamp("src/main/java/com/acme/OrderService.java", "hashj", 200, DateTimeOffset.UnixEpoch),
+            30,
+            "source",
+            ["import java.util.List"],
+            [new CodeTypeEntry(CodeTypeKind.Class, "OrderService", "com.acme.OrderService", "com.acme", null, "public", "Service", null, 1, 30)],
+            [new CodeMemberEntry(0, CodeMemberKind.Method, "place", "void place(Order order)", "void", "public", null, null, 5, 12, "reserve inventory warehouse")],
+            [],
+            CodeLanguage.Java);
+
+        await index.ReplaceFileAsync(workspaceId, java, DateTimeOffset.UnixEpoch, _ct);
+        var stored = await index.GetFileAsync(workspaceId, "src/main/java/com/acme/OrderService.java", _ct);
+        var result = await search.FindByContentAsync(Content(workspaceId, FtsQuery.Build(["warehouse"], FtsQuery.CodeColumns, all: true)!), _ct);
+
+        Assert.NotNull(stored);
+        Assert.Equal(CodeLanguage.Java, stored.Language);
+        Assert.Equal("place", Assert.Single(result.Hits).Row.Name);
+    }
 }

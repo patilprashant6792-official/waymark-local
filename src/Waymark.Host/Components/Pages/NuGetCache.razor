@@ -7,7 +7,7 @@
 @using Waymark.Host.NuGetAdmin
 @using Waymark.Host.Ui
 
-<PageFrame Wide="true" Title="Packages" Lead="Every NuGet, PyPI and npm package Claude has looked up, with the searchable index Waymark keeps of each one, so the next lookup is instant.">
+<PageFrame Wide="true" Title="Packages" Lead="Every NuGet, PyPI, npm and Maven package Claude has looked up, with the searchable index Waymark keeps of each one, so the next lookup is instant.">
     @if (_error is not null)
     {
         <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
@@ -51,7 +51,7 @@
 
             @if (_overview.Entries.Count == 0)
             {
-                <EmptyState Icon="@Icons.Material.Outlined.Inventory" Title="Nothing indexed yet" Text="A package appears here the first time Claude looks it up with the pkg tools (NuGet, PyPI or npm)." />
+                <EmptyState Icon="@Icons.Material.Outlined.Inventory" Title="Nothing indexed yet" Text="A package appears here the first time Claude looks it up with the pkg tools (NuGet, PyPI, npm or Maven)." />
             }
             else if (Visible.Count == 0)
             {
@@ -151,6 +151,6 @@
             </section>
         }
 
-        <p class="wm-muted wm-pkg-note">How packages are read: NuGet packages come from the shared NuGet folder of this computer, the one dotnet uses, and Waymark never deletes from it. PyPI and npm packages are downloaded to a temporary folder, checked against the registry's hash, read by syntax only, and deleted again; nothing is installed or run. If a package misbehaves, reload it (reads it again) or clear it (it is fetched afresh the next time it is asked for).</p>
+        <p class="wm-muted wm-pkg-note">How packages are read: NuGet packages come from the shared NuGet folder of this computer, the one dotnet uses, and Waymark never deletes from it. PyPI and npm packages are downloaded to a temporary folder, checked against the registry's hash, read by syntax only, and deleted again; nothing is installed or run. Maven artifacts are taken from ~/.m2 or the Gradle cache when they are already there, else downloaded from Maven Central and checked against its checksum; their sources jar is read by syntax, or their class files are read as data, and nothing is compiled or run. If a package misbehaves, reload it (reads it again) or clear it (it is fetched afresh the next time it is asked for).</p>
     }
 </PageFrame>

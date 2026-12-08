@@ -32,7 +32,7 @@ public partial class NuGetCache : LiveComponentBase
     [Inject]
     private ILogger<NuGetCache> Logger { get; set; } = default!;
 
-    // Narrow the list by ecosystem (nuget, pypi, npm; empty is all) and by a part of the package name.
+    // Narrow the list by ecosystem (nuget, pypi, npm, maven; empty is all) and by a part of the package name.
     private string _ecosystem = string.Empty;
 
     private IReadOnlyList<NuGetCacheEntry> Visible =>
@@ -53,12 +53,14 @@ public partial class NuGetCache : LiveComponentBase
         new(PackageEcosystems.NuGet, $"NuGet {CountOf(PackageEcosystems.NuGet)}", Title: ".NET"),
         new(PackageEcosystems.PyPI, $"PyPI {CountOf(PackageEcosystems.PyPI)}", Title: "Python"),
         new(PackageEcosystems.Npm, $"npm {CountOf(PackageEcosystems.Npm)}", Title: "JavaScript and TypeScript"),
+        new(PackageEcosystems.Maven, $"Maven {CountOf(PackageEcosystems.Maven)}", Title: "Java and other JVM libraries"),
     ];
 
     private static string EcosystemName(NuGetPackageKey key) => PackageEcosystems.Of(key) switch
     {
         PackageEcosystems.PyPI => "PyPI",
         PackageEcosystems.Npm => "npm",
+        PackageEcosystems.Maven => "Maven",
         _ => "NuGet",
     };
 
@@ -195,7 +197,7 @@ public partial class NuGetCache : LiveComponentBase
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
             "Clear everything?",
-                    "All package indexes and stored results (NuGet, PyPI and npm) are deleted. Each package is downloaded and read again the next time Claude asks for it, which is slow for large packages. NuGet package files in the shared NuGet folder stay.",
+                    "All package indexes and stored results (NuGet, PyPI, npm and Maven) are deleted. Each package is downloaded and read again the next time Claude asks for it, which is slow for large packages. NuGet package files in the shared NuGet folder stay.",
             "Clear everything",
             destructive: true);
         if (confirmed)

@@ -48,7 +48,7 @@
 
     @if (Run.Risks.Count > 0)
     {
-        <ul class="wm-risks" aria-label="Things this script seems to do">
+        <ul class="wm-risks" aria-label="Things to check before you approve">
             @foreach (var risk in Run.Risks)
             {
                 <li><WmTag Tone="Tone.Warn" Text="@risk" /></li>

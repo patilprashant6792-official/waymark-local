@@ -17,6 +17,9 @@ public static class KnownValueLocations
         ".env", ".env.*", "appsettings*.json", "local.settings.json", "secrets.json", "web.config", "app.config", "connectionstrings.config",
         ".npmrc", ".yarnrc", ".yarnrc.yml", ".pypirc", ".netrc", "pip.conf", "pip.ini", "gcp-key.json", "credentials.json", "service-account*.json",
         "*.tfvars", "docker-compose*.yml", "docker-compose*.yaml", "compose*.yml", "compose*.yaml", "nuget.config", "gradle.properties",
+        // Java: Spring and framework settings, Maven repository credentials and master password, Android SDK paths and signing data.
+        "application*.properties", "application*.yml", "application*.yaml", "bootstrap*.properties", "bootstrap*.yml", "bootstrap*.yaml",
+        "settings.xml", "settings-security.xml", "local.properties", "keystore.properties", "signing.properties",
     ];
 
     /// <summary>The credential files of this user that exist or may exist, for every platform at once (missing ones are skipped by the reader).</summary>
@@ -48,6 +51,7 @@ public static class KnownValueLocations
             new(Path.Combine(home, ".my.cnf"), "mysql-config"),
             new(Path.Combine(home, ".gradle", "gradle.properties"), "gradle-properties"),
             new(Path.Combine(home, ".m2", "settings.xml"), "maven-settings"),
+            new(Path.Combine(home, ".m2", "settings-security.xml"), "maven-settings"),
         };
 
         if (!string.IsNullOrWhiteSpace(roamingAppData))

@@ -13,7 +13,7 @@ using Waymark.Modules.Commands.Tools;
 namespace Waymark.Modules.Commands;
 
 /// <summary>
-/// Provides the commands module: typed project (dotnet, Python, Node), git and process commands and a system shell, all run and approved through
+/// Provides the commands module: typed project (dotnet, Python, Node, Java), git and process commands and a system shell, all run and approved through
 /// the coordinator, and the terminals that keep programs running until they are stopped.
 /// </summary>
 public sealed class CommandsModule : IMcpModule
@@ -31,9 +31,18 @@ public sealed class CommandsModule : IMcpModule
         services.TryAddSingleton<ProcessRunner>();
         services.TryAddSingleton<ProcessTree>();
         services.TryAddSingleton<ListeningPorts>();
+        services.TryAddSingleton<ProcessCommandLines>();
         services.TryAddSingleton<ProcRecipes>();
         services.TryAddSingleton<PythonRecipes>();
         services.TryAddSingleton<NodeRecipes>();
+        services.TryAddSingleton<WrapperChecksums>(provider => new WrapperChecksums(
+            provider.GetRequiredService<CommandsOptions>(), provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WrapperChecksums>>()));
+        services.TryAddSingleton<JavaDepsCache>(provider => new JavaDepsCache(
+            provider.GetRequiredService<CommandsOptions>(), provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<JavaDepsCache>>()));
+
+        // The pins of the code and packages modules read the versions an approved java_deps run kept; Core registers a cache that keeps nothing.
+        services.Replace(ServiceDescriptor.Singleton<Waymark.Core.Text.IJavaDepsCache>(provider => provider.GetRequiredService<JavaDepsCache>()));
+        services.TryAddSingleton<JavaRecipes>();
         services.TryAddSingleton<CommandPolicy>();
         services.TryAddSingleton<RunAdmission>();
         services.TryAddSingleton<CommandCoordinator>();

@@ -12,6 +12,15 @@ public sealed class FileAccessPolicy
 {
     public const string AdditionalExtensionsKey = "Waymark:Files:AdditionalAllowedExtensions";
 
+    /// <summary>Source extensions to which the sensitive-word path rule does not apply (comma separated). Unset means <c>.java</c>; an empty value means none.</summary>
+    public const string KeywordExemptExtensionsKey = "Waymark:Files:KeywordExemptExtensions";
+
+    /// <summary>
+    /// The name of the file a folder walk asks about to learn whether a folder may be entered at all. Every walker uses this one name, so a rule that
+    /// opens a folder only for that probe (the build-output folders) is seen the same way everywhere.
+    /// </summary>
+    public const string FolderProbeName = "waymark-folder-probe";
+
     private const int MaxExtensionLength = 16;
 
     private static readonly HashSet<string> BlockedDirectories = new(StringComparer.OrdinalIgnoreCase)
@@ -19,6 +28,7 @@ public sealed class FileAccessPolicy
         ".git", ".ssh", "node_modules", "bin", "obj", "packages", ".vs", ".idea", "backups", "logs",
         ".venv", "venv", "__pycache__", "site-packages", ".tox", ".nox", ".eggs", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".ipynb_checkpoints",
         ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".angular", ".nx", "coverage",
+        ".gradle", ".m2", ".kotlin",
     };
 
     // Version control (hooks run code, config can hold credentials) and SSH keys: no workspace rule can open these.
@@ -28,12 +38,15 @@ public sealed class FileAccessPolicy
     {
         ".env", "connectionstrings.config", "web.config", "app.config", "id_rsa", "id_rsa.pub", "gcp-key.json",
         ".npmrc", ".yarnrc", ".yarnrc.yml", ".pypirc", ".netrc", "pip.conf", "pip.ini",
+        "settings.xml", "settings-security.xml", "local.properties", "keystore.properties", "signing.properties",
     };
 
     private static readonly string[] BlockedNameGlobs =
     [
         "appsettings*.json", ".env.*", "*.pem", "*.pfx", "*.p12", "*.key", "*.cert",
         "*.db", "*.sqlite", "*.mdf", "*.ldf",
+        "*.jks", "*.keystore", "*.truststore", "*.bks", "*.p8", "*.gpg", "*.asc", "secring.*",
+        "application*.properties", "application*.yml", "application*.yaml", "bootstrap*.properties", "bootstrap*.yml", "bootstrap*.yaml",
     ];
 
     private static readonly string[] SensitiveKeywords = ["secret", "password", "credential", "apikey", "token", "private"];
@@ -49,29 +62,50 @@ public sealed class FileAccessPolicy
         ".xml", ".yml", ".yaml", ".toml", ".json", ".sql", ".resx", ".xaml",
         ".cfg", ".ini", ".in", ".lock",
         ".dockerignore", ".editorconfig", ".gitignore", ".gitattributes",
+        ".java", ".jsp", ".jspx", ".jspf", ".tag", ".tagx",
+        ".gradle", ".kts", ".properties",
+        ".kt", ".groovy", ".scala",
+        ".ftl", ".ftlh", ".vm", ".mustache", ".xhtml",
+        ".proto", ".avsc", ".graphqls", ".graphql", ".xsd", ".wsdl", ".tld",
+        ".mf", ".factories", ".imports", ".pro", ".lockfile",
     ];
 
+    private static readonly string[] DefaultKeywordExemptExtensions = [".java"];
+
     private readonly HashSet<string> _allowedExtensions;
+    private readonly HashSet<string> _keywordExemptExtensions;
 
     /// <param name="additionalExtensions">Extra extensions to allow, each like ".abc". Blocked folders, names and keywords still win.</param>
-    public FileAccessPolicy(IEnumerable<string>? additionalExtensions = null)
+    /// <param name="keywordExemptExtensions">
+    /// Source extensions the sensitive-word path rule skips, because their paths are package and class names (<c>auth/token/JwtTokenProvider.java</c>).
+    /// Null means the default (<c>.java</c>); an empty list means none. Blocked folders, blocked names and the owner's rules still apply to them.
+    /// </param>
+    public FileAccessPolicy(IEnumerable<string>? additionalExtensions = null, IEnumerable<string>? keywordExemptExtensions = null)
     {
         _allowedExtensions = new HashSet<string>(DefaultAllowedExtensions, StringComparer.OrdinalIgnoreCase);
         foreach (var extension in additionalExtensions ?? [])
         {
             _allowedExtensions.Add(NormalizeExtension(extension));
         }
+
+        _keywordExemptExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var extension in keywordExemptExtensions ?? DefaultKeywordExemptExtensions)
+        {
+            _keywordExemptExtensions.Add(NormalizeExtension(extension));
+        }
     }
 
     public static FileAccessPolicy FromConfiguration(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        var raw = configuration[AdditionalExtensionsKey];
-        var extensions = string.IsNullOrWhiteSpace(raw)
-            ? []
-            : raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return new FileAccessPolicy(extensions);
+        var exempt = configuration[KeywordExemptExtensionsKey];
+        return new FileAccessPolicy(
+            SplitList(configuration[AdditionalExtensionsKey]),
+            exempt is null ? null : SplitList(exempt));
     }
+
+    private static string[] SplitList(string? raw) =>
+        string.IsNullOrWhiteSpace(raw) ? [] : raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>The built-in blocked folder names. Shown in the admin UI; all but <see cref="LockedFolders"/> can be unblocked per workspace.</summary>
     public static IReadOnlyCollection<string> BaselineFolders => BlockedDirectories;
@@ -96,6 +130,9 @@ public sealed class FileAccessPolicy
     /// <summary>The file types allowed everywhere (built in plus the configured extras).</summary>
     public IReadOnlyCollection<string> AllowedExtensions => _allowedExtensions;
 
+    /// <summary>The source extensions the sensitive-word path rule skips (shown on the Access rules page).</summary>
+    public IReadOnlyCollection<string> KeywordExemptExtensions => _keywordExemptExtensions;
+
     /// <summary>Null when the path is allowed, otherwise the reason it is refused. An empty path is the workspace root and is allowed.</summary>
     public string? Evaluate(string? relativePath) => Evaluate(relativePath, WorkspaceAccessRules.Empty);
 
@@ -103,7 +140,37 @@ public sealed class FileAccessPolicy
     /// Like <see cref="Evaluate(string?)"/> with one workspace's rules. The built-in blocks are checked first; only a built-in folder block
     /// can be lifted (by an UnblockFolder rule, never for .git or .ssh). The rules then block more, or allow one more file type.
     /// </summary>
-    public string? Evaluate(string? relativePath, WorkspaceAccessRules rules)
+    public string? Evaluate(string? relativePath, WorkspaceAccessRules rules) => Evaluate(relativePath, rules, keysView: false);
+
+    /// <summary>
+    /// Null when <paramref name="relativePath"/> may be shown as keys only (<see cref="SettingsKeyView"/>): its name is a blocked settings name the
+    /// view applies to, and every other check (folders, build output, sensitive words, the owner's rules) passes. Otherwise the reason it is refused.
+    /// Only <c>code_read</c> uses this; every other tool stays refused.
+    /// </summary>
+    public string? EvaluateKeysView(string? relativePath, WorkspaceAccessRules rules)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        var fileName = Path.GetFileName((relativePath ?? string.Empty).Replace('\\', '/').TrimEnd('/'));
+        return SettingsKeyView.Applies(fileName)
+            ? Evaluate(relativePath, rules, keysView: true)
+            : Evaluate(relativePath, rules, keysView: false) ?? "Only a settings file (appsettings*.json, .env, application*.properties or .yml) can be shown as keys.";
+    }
+
+    /// <summary>
+    /// Null when a folder walker (the index, code_grep, the skeleton) may enter <paramref name="relativeFolder"/>. Like the probe every walker uses,
+    /// except that a sensitive word in the folder path does not stop the walk while some source extension is exempt from that rule
+    /// (<c>com/acme/auth/token/</c> holds Java packages): each file inside is still judged on its own, so <c>token/notes.txt</c> stays hidden.
+    /// Folder operations that change files (delete, move) keep using <see cref="Evaluate(string?, WorkspaceAccessRules)"/>.
+    /// </summary>
+    public string? EvaluateWalkFolder(string? relativeFolder, WorkspaceAccessRules rules)
+    {
+        var folder = (relativeFolder ?? string.Empty).Replace('\\', '/').TrimEnd('/');
+        return folder.Length == 0 ? null : Evaluate($"{folder}/{FolderProbeName}", rules, keysView: false, walkFolder: true);
+    }
+
+    // keysView: the blocked-name check and the extension list are skipped for a settings file whose keys alone will be shown.
+    // walkFolder: the path is a walker's folder probe; the sensitive-word rule is left to the files inside when an extension is exempt from it.
+    private string? Evaluate(string? relativePath, WorkspaceAccessRules rules, bool keysView, bool walkFolder = false)
     {
         ArgumentNullException.ThrowIfNull(rules);
         var segments = (relativePath ?? string.Empty)
@@ -134,18 +201,30 @@ public sealed class FileAccessPolicy
             }
         }
 
+        // Build output is blocked by where it is (target beside a pom.xml ...), which only the workspace's scan knows; the rules carry it.
+        var outputReason = rules.EvaluateOutput(segments);
+        if (outputReason is not null)
+        {
+            return outputReason;
+        }
+
         var fileName = segments[^1];
-        if (BlockedFileNames.Contains(fileName) || BlockedNameGlobs.Any(glob => FileSystemName.MatchesSimpleExpression(glob, fileName, ignoreCase: true)))
+        if (!keysView && (BlockedFileNames.Contains(fileName) || BlockedNameGlobs.Any(glob => FileSystemName.MatchesSimpleExpression(glob, fileName, ignoreCase: true))))
         {
             return "This file type holds configuration secrets, keys or databases.";
         }
 
-        var joined = string.Join('/', segments);
-        foreach (var keyword in SensitiveKeywords)
+        var extension = Path.GetExtension(fileName);
+        var keywordExempt = _keywordExemptExtensions.Contains(extension) || (walkFolder && _keywordExemptExtensions.Count > 0);
+        if (!keywordExempt)
         {
-            if (joined.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+            var joined = string.Join('/', segments);
+            foreach (var keyword in SensitiveKeywords)
             {
-                return $"The path contains '{keyword}', which marks sensitive content.";
+                if (joined.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                {
+                    return $"The path contains '{keyword}', which marks sensitive content.";
+                }
             }
         }
 
@@ -155,8 +234,7 @@ public sealed class FileAccessPolicy
             return ruleReason;
         }
 
-        var extension = Path.GetExtension(fileName);
-        if (extension.Length > 0 && !_allowedExtensions.Contains(extension) && !rules.AllowedExtensions.Contains(extension))
+        if (!keysView && extension.Length > 0 && !IsServiceFile(segments) && !_allowedExtensions.Contains(extension) && !rules.AllowedExtensions.Contains(extension))
         {
             return $"The extension '{extension}' is not on the allowed list.";
         }
@@ -176,6 +254,12 @@ public sealed class FileAccessPolicy
             throw new FileAccessDeniedException(relativePath ?? string.Empty, reason);
         }
     }
+
+    /// <summary>A Java service-loader file (<c>META-INF/services/com.acme.spi.Provider</c>): named after an interface, so its "extension" is a class name. It is text.</summary>
+    private static bool IsServiceFile(string[] segments) =>
+        segments.Length >= 3
+        && segments[^3].Equals("META-INF", StringComparison.OrdinalIgnoreCase)
+        && segments[^2].Equals("services", StringComparison.OrdinalIgnoreCase);
 
     private static string NormalizeExtension(string? extension)
     {

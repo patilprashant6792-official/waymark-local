@@ -39,6 +39,8 @@ public sealed record CommandsOptions(string RunsDirectory, TimeSpan ApprovalTime
     /// </summary>
     public bool KeepRawOutput { get; init; }
 
+    /// <summary>Waymark's own Java files beside the runs folder: wrapper checksums fetched once, and the resolved versions of java_deps runs.</summary>
+    public string JavaDirectory => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(RunsDirectory)) ?? Path.GetFullPath(RunsDirectory), "java");
     public static CommandsOptions FromConfiguration(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);

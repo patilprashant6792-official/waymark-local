@@ -6,15 +6,22 @@ using Waymark.Modules.Commands.Execution;
 namespace Waymark.Modules.Commands.Recipes;
 
 /// <summary>
-/// Process and clean-up operations. Listing ports, ending a program and deleting bin and obj are done by Waymark itself rather than through a shell,
-/// so what they may touch is decided here: a program is ended only when it runs from the workspace or is a dotnet or Python host, never Waymark itself.
+/// Process and clean-up operations. Listing ports, ending a program and deleting build output are done by Waymark itself rather than through a shell,
+/// so what they may touch is decided here: a program is ended only when it runs from the workspace, is a dotnet, Python or Node host, or is a java
+/// whose command line names the workspace; never Waymark itself.
 /// </summary>
-public sealed class ProcRecipes(ListeningPorts ports)
+public sealed class ProcRecipes(ListeningPorts ports, ProcessCommandLines commandLines)
 {
     public static readonly IReadOnlyList<string> Actions = ["ports", "stop_port", "build_server", "clean_outputs"];
 
+    /// <summary>What the command line of a Gradle daemon, a Kotlin compile daemon and an mvnd daemon holds.</summary>
+    public static readonly IReadOnlyList<string> JavaDaemonMarkers =
+    [
+        "org.gradle.launcher.daemon.bootstrap.GradleDaemon", "org.jetbrains.kotlin.daemon.KotlinCompileDaemon", "org.mvndaemon",
+    ];
+
     private static readonly string[] ProjectPatterns = ["*.csproj", "*.fsproj", "*.vbproj"];
-    private static readonly HashSet<string> SkippedFolders = new(StringComparer.OrdinalIgnoreCase) { "node_modules", ".git", ".vs", ".idea" };
+    private static readonly HashSet<string> SkippedFolders = new(StringComparer.OrdinalIgnoreCase) { "node_modules", ".git", ".vs", ".idea", ".gradle" };
     private static readonly TimeSpan KillWait = TimeSpan.FromSeconds(5);
 
     public async Task<CommandPlan> PlanAsync(string action, RecipeContext context, CancellationToken ct)
@@ -77,10 +84,30 @@ public sealed class ProcRecipes(ListeningPorts ports)
         }, display);
     }
 
-    private static CommandPlan BuildServer(RecipeContext c)
+    private CommandPlan BuildServer(RecipeContext c)
     {
+        var kind = c.Options.OneOf("kind", "dotnet", "java") ?? "dotnet";
         var minutes = c.Options.Number("timeoutMinutes", 1, 10) ?? 2;
-        return new CommandPlan("proc.build_server", "dotnet", ["build-server", "shutdown"], TimeSpan.FromMinutes(minutes));
+        if (kind == "dotnet")
+        {
+            return new CommandPlan("proc.build_server", "dotnet", ["build-server", "shutdown"], TimeSpan.FromMinutes(minutes));
+        }
+
+        return new CommandPlan("proc.build_server", "waymark", [], TimeSpan.FromMinutes(minutes), async (write, stop) =>
+        {
+            var daemons = (await commandLines.ListAsync(stop).ConfigureAwait(false))
+                .Where(p => p.Pid != Environment.ProcessId && JavaDaemonMarkers.Any(m => p.CommandLine.Contains(m, StringComparison.Ordinal)))
+                .ToList();
+            foreach (var (pid, commandLine) in daemons)
+            {
+                ProcessTree.KillTree(pid);
+                var marker = JavaDaemonMarkers.First(m => commandLine.Contains(m, StringComparison.Ordinal));
+                write(string.Create(CultureInfo.InvariantCulture, $"Ended pid {pid} ({marker[(marker.LastIndexOf('.') + 1)..]}).\n"));
+            }
+
+            write(daemons.Count == 0 ? "No Gradle, Kotlin or Maven daemon is running.\n" : $"{daemons.Count} daemon(s) ended.\n");
+            return 0;
+        }, "stop the Gradle, Kotlin and mvnd daemons of this user");
     }
 
     private static CommandPlan CleanOutputs(RecipeContext c)
@@ -89,7 +116,7 @@ public sealed class ProcRecipes(ListeningPorts ports)
         var dryRun = c.Options.Flag("dryRun");
         var relative = Path.GetRelativePath(c.Root, start).Replace('\\', '/');
         var where = relative.Length == 0 || relative == "." ? "." : relative;
-        var display = (dryRun ? "list" : "delete") + " the bin and obj folders under " + where;
+        var display = (dryRun ? "list" : "delete") + " the build output folders (bin and obj, Maven target, Gradle build) under " + where;
         return new CommandPlan("proc.clean_outputs", "waymark", [], TimeSpan.FromMinutes(5), (write, stop) => Task.Run(() => DeleteOutputs(start, dryRun, write, stop), stop), display);
     }
 
@@ -105,7 +132,7 @@ public sealed class ProcRecipes(ListeningPorts ports)
         return text.ToString();
     }
 
-    private static async Task<bool> TryStopAsync(PortOwner owner, string workspaceRoot, Action<string> write, CancellationToken stop)
+    private async Task<bool> TryStopAsync(PortOwner owner, string workspaceRoot, Action<string> write, CancellationToken stop)
     {
         var label = string.Create(CultureInfo.InvariantCulture, $"{(owner.ProcessName.Length == 0 ? "unknown" : owner.ProcessName)} (pid {owner.Pid})");
         if (owner.Pid <= 4 || owner.Pid == Environment.ProcessId)
@@ -118,14 +145,34 @@ public sealed class ProcRecipes(ListeningPorts ports)
         {
             using var process = Process.GetProcessById(owner.Pid);
             var path = TryGetPath(process);
-            // A virtual environment's python.exe on Windows is a launcher: the process that listens is the base Python, which does not run from the workspace.
-            var isHost = string.Equals(process.ProcessName, "dotnet", StringComparison.OrdinalIgnoreCase)
-                || process.ProcessName.StartsWith("python", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(process.ProcessName, "node", StringComparison.OrdinalIgnoreCase);
-            if (!isHost && (path is null || !IsInside(workspaceRoot, path)))
+
+            // A JDK's java runs from outside the workspace; it is ended only when its command line names something inside the workspace.
+            if (string.Equals(process.ProcessName, "java", StringComparison.OrdinalIgnoreCase))
             {
-                write($"Refused: {label} does not run from this workspace and is not a dotnet or Python program ({path ?? "path unknown"}). Ask for a shell command if it must be ended.\n");
-                return false;
+                var commandLine = await commandLines.TryGetAsync(owner.Pid, stop).ConfigureAwait(false);
+                if (commandLine is null)
+                {
+                    write($"Refused: the command line of {label} could not be read, so Waymark cannot tell whether it belongs to this workspace. Stop its terminal (cmd_terminal) or use cmd_shell.\n");
+                    return false;
+                }
+
+                if (!NamesPathInside(commandLine, workspaceRoot))
+                {
+                    write($"Refused: {label} does not run anything from this workspace. Use cmd_shell if it must be ended.\n");
+                    return false;
+                }
+            }
+            else
+            {
+                // A virtual environment's python.exe on Windows is a launcher: the process that listens is the base Python, which does not run from the workspace.
+                var isHost = string.Equals(process.ProcessName, "dotnet", StringComparison.OrdinalIgnoreCase)
+                    || process.ProcessName.StartsWith("python", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(process.ProcessName, "node", StringComparison.OrdinalIgnoreCase);
+                if (!isHost && (path is null || !IsInside(workspaceRoot, path)))
+                {
+                    write($"Refused: {label} does not run from this workspace and is not a dotnet or Python program ({path ?? "path unknown"}). Ask for a shell command if it must be ended.\n");
+                    return false;
+                }
             }
 
             process.Kill(entireProcessTree: true);
@@ -166,8 +213,32 @@ public sealed class ProcRecipes(ListeningPorts ports)
         return Path.GetFullPath(path).StartsWith(prefix, comparison);
     }
 
-    // Only bin and obj folders that sit next to a project file; a bin folder of anything else is left alone.
-    private static int DeleteOutputs(string start, bool dryRun, Action<string> write, CancellationToken stop)
+    /// <summary>Whether a command line names the workspace folder or a path below it (a classpath entry, a jar, a project directory).</summary>
+    internal static bool NamesPathInside(string commandLine, string workspaceRoot)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspaceRoot));
+        var comparison = Waymark.Core.Platform.PathComparisons.Comparison;
+        var index = commandLine.IndexOf(root, comparison);
+        while (index >= 0)
+        {
+            var end = index + root.Length;
+            var before = index == 0 ? ' ' : commandLine[index - 1];
+            var after = end >= commandLine.Length ? ' ' : commandLine[end];
+            var startsPath = before is ' ' or '"' or '\'' or '=' or ':' or ';' or ',';
+            var endsPath = after is ' ' or '"' or '\'' or ':' or ';' or ',' || after == Path.DirectorySeparatorChar || after == '/';
+            if (startsPath && endsPath)
+            {
+                return true;
+            }
+
+            index = commandLine.IndexOf(root, index + 1, comparison);
+        }
+
+        return false;
+    }
+
+    // Only output folders that sit next to their build file; a bin, target or build folder of anything else is left alone.
+    internal static int DeleteOutputs(string start, bool dryRun, Action<string> write, CancellationToken stop)
     {
         var pending = new Stack<string>();
         pending.Push(start);
@@ -185,8 +256,7 @@ public sealed class ProcRecipes(ListeningPorts ports)
                     continue;
                 }
 
-                var isOutput = name.Equals("bin", StringComparison.OrdinalIgnoreCase) || name.Equals("obj", StringComparison.OrdinalIgnoreCase);
-                if (!isOutput || !HasProjectFile(folder))
+                if (!IsOutputFolder(folder, name))
                 {
                     pending.Push(child);
                     continue;
@@ -213,9 +283,15 @@ public sealed class ProcRecipes(ListeningPorts ports)
             }
         }
 
-        write(found == 0 ? "No bin or obj folders found.\n" : $"{found} folder(s) {(dryRun ? "found" : "handled")}, {failed} failed.\n");
+        write(found == 0 ? "No build output folders (bin, obj, target, build) found.\n" : $"{found} folder(s) {(dryRun ? "found" : "handled")}, {failed} failed.\n");
         return failed == 0 ? 0 : 1;
     }
+
+    /// <summary>bin and obj beside a .NET project file, target beside a pom.xml, build beside a Gradle build file; any other folder of that name is left alone.</summary>
+    internal static bool IsOutputFolder(string parent, string name) =>
+        ((name.Equals("bin", StringComparison.OrdinalIgnoreCase) || name.Equals("obj", StringComparison.OrdinalIgnoreCase)) && HasProjectFile(parent))
+        || (name.Equals("target", StringComparison.Ordinal) && File.Exists(Path.Combine(parent, "pom.xml")))
+        || (name.Equals("build", StringComparison.Ordinal) && (File.Exists(Path.Combine(parent, "build.gradle")) || File.Exists(Path.Combine(parent, "build.gradle.kts"))));
 
     private static bool HasProjectFile(string folder) =>
         ProjectPatterns.Any(pattern => Directory.EnumerateFiles(folder, pattern, SearchOption.TopDirectoryOnly).Any());

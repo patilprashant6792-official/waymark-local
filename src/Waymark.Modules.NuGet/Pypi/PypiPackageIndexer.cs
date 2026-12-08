@@ -226,16 +226,27 @@ internal sealed class PypiPackageIndexer : IPackageIndexer, IDisposable
     private sealed record LatestVersion(string Version, DateTimeOffset ExpiresUtc);
 }
 
-/// <summary>Sends a package lookup to the NuGet, PyPI or npm indexer, by the ecosystem the request names.</summary>
-internal sealed class EcosystemPackageIndexer(PackageIndexer nuget, PypiPackageIndexer pypi, NpmPackageIndexer npm) : IPackageIndexer
+/// <summary>Sends a package lookup to the NuGet, PyPI, npm or Maven indexer, by the ecosystem the request names; Maven's <c>jdk</c> goes to the JDK indexer.</summary>
+internal sealed class EcosystemPackageIndexer(
+    PackageIndexer nuget,
+    PypiPackageIndexer pypi,
+    NpmPackageIndexer npm,
+    Maven.MavenPackageIndexer maven,
+    Maven.JdkPackageIndexer jdk) : IPackageIndexer
 {
     public Task<NuGetPackageIndex> EnsureIndexedAsync(PackageIndexRequest request, bool refresh, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (Maven.JdkPackageIndexer.Handles(request))
+        {
+            return jdk.EnsureIndexedAsync(request, refresh, cancellationToken);
+        }
+
         return request.Ecosystem.ToLowerInvariant() switch
         {
             PackageEcosystems.PyPI => pypi.EnsureIndexedAsync(request, refresh, cancellationToken),
             PackageEcosystems.Npm => npm.EnsureIndexedAsync(request, refresh, cancellationToken),
+            PackageEcosystems.Maven => maven.EnsureIndexedAsync(request, refresh, cancellationToken),
             _ => nuget.EnsureIndexedAsync(request, refresh, cancellationToken),
         };
     }

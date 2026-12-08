@@ -19,7 +19,7 @@ public static class BuildFingerprint
     {
         "bin", "obj", "node_modules", ".git", ".vs", ".idea", "packages", ".vscode", "TestResults",
         ".venv", "venv", "__pycache__", "site-packages", ".tox", ".nox", ".mypy_cache", ".pytest_cache", ".ruff_cache",
-        ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".angular", ".nx", "dist", "coverage",
+        ".next", ".nuxt", ".svelte-kit", ".turbo", ".parcel-cache", ".angular", ".nx", "dist", "coverage", ".gradle",
     };
 
     private static readonly HashSet<string> BuildExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -64,7 +64,7 @@ public static class BuildFingerprint
 
                 if (attributes.Value.HasFlag(FileAttributes.Directory))
                 {
-                    if (!SkippedFolders.Contains(Path.GetFileName(entry)))
+                    if (!SkippedFolders.Contains(Path.GetFileName(entry)) && !IsJavaOutput(entry))
                     {
                         pending.Push(entry);
                     }
@@ -72,7 +72,7 @@ public static class BuildFingerprint
                     continue;
                 }
 
-                if (IsBuildFile(entry))
+                if (IsBuildFile(root, entry))
                 {
                     await AddAsync(hashes, root, entry, ct).ConfigureAwait(false);
                 }
@@ -124,16 +124,36 @@ public static class BuildFingerprint
         return changed.ToList();
     }
 
-    private static bool IsBuildFile(string path)
+    private static bool IsBuildFile(string root, string path)
     {
         var name = Path.GetFileName(path);
         return BuildFileNames.Contains(name)
+            || Waymark.Core.Text.JavaBuildFiles.IsBuildFile(Path.GetRelativePath(root, path))
             || BuildExtensions.Contains(Path.GetExtension(name))
             || (name.StartsWith("requirements", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
             || (name.StartsWith("tsconfig", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
             || (name.Contains(".config.", StringComparison.OrdinalIgnoreCase) && NodeScriptExtensions.Contains(Path.GetExtension(name)))
             || name.StartsWith(".eslintrc", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith(".babelrc", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>A Java build's output folder: <c>target</c> beside a pom.xml, <c>build</c> beside a Gradle build file, <c>out</c> of an IntelliJ project.</summary>
+    internal static bool IsJavaOutput(string folder)
+    {
+        var name = Path.GetFileName(folder);
+        var parent = Path.GetDirectoryName(folder);
+        if (parent is null)
+        {
+            return false;
+        }
+
+        return name switch
+        {
+            "target" => File.Exists(Path.Combine(parent, "pom.xml")),
+            "build" => File.Exists(Path.Combine(parent, "build.gradle")) || File.Exists(Path.Combine(parent, "build.gradle.kts")),
+            "out" => Directory.Exists(Path.Combine(parent, ".idea")) || SafeEntries(parent).Any(e => e.EndsWith(".iml", StringComparison.OrdinalIgnoreCase)),
+            _ => false,
+        };
     }
 
     private static async Task AddGitAsync(SortedDictionary<string, string> hashes, string root, CancellationToken ct)

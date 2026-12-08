@@ -14,11 +14,11 @@
         <h2 id="risk-title">Risk and responsible use</h2>
         <p>Anything Claude reads can end up in your Claude chat, and anything it runs acts as you.</p>
         <ul>
-            <li><strong>Code that runs is not sandboxed.</strong> A test, the app or a script can read your keys (<span class="wm-mono">.ssh</span>, <span class="wm-mono">.aws</span>, NuGet, npm and PyPI logins in <span class="wm-mono">.npmrc</span>, <span class="wm-mono">.pypirc</span> or <span class="wm-mono">pip.conf</span>, user secrets) and reach the internet. That includes code Claude has just written.</li>
+            <li><strong>Code that runs is not sandboxed.</strong> A test, the app or a script can read your keys (<span class="wm-mono">.ssh</span>, <span class="wm-mono">.aws</span>, NuGet, npm, PyPI and Maven logins in <span class="wm-mono">.npmrc</span>, <span class="wm-mono">.pypirc</span>, <span class="wm-mono">pip.conf</span>, <span class="wm-mono">~/.m2/settings.xml</span> or <span class="wm-mono">~/.gradle/gradle.properties</span>, user secrets) and reach the internet. That includes code Claude has just written.</li>
             <li><strong>Deleting the chat does not take anything back.</strong> What already left this computer stays out there. If a secret reached the chat, rotate it.</li>
             <li><strong>Text from repositories, packages and commit messages is untrusted.</strong> It can try to steer the agent. Read what you approve, and ask why Claude wants it.</li>
             <li><strong>Keep "Runs code" on Ask</strong> unless the workspace is yours alone.</li>
-            <li><strong>Programs inside the workspace are code too.</strong> A project's own <span class="wm-mono">.venv</span> Python, <span class="wm-mono">node_modules</span> tools and <span class="wm-mono">package.json</span> scripts start when you approve a test, a build or a type check, and they can be code Claude has just written.</li>
+            <li><strong>Programs inside the workspace are code too.</strong> A project's own <span class="wm-mono">.venv</span> Python, <span class="wm-mono">node_modules</span> tools, <span class="wm-mono">package.json</span> scripts and a Java build's plugins, build scripts and annotation processors start when you approve a test, a build or a type check, and they can be code Claude has just written.</li>
             <li><strong>A push sends your commits away.</strong> A secret that was ever committed goes with them.</li>
         </ul>
     </section>
@@ -43,7 +43,7 @@
         <li>
             <div class="wm-row-main">
                 <strong>Hide the secret values already on this computer</strong>
-                <div class="wm-muted">Waymark reads the secret values it can find into memory: secret-named environment variables, credential files (AWS, Azure, gcloud, kubeconfig, Docker, npm, PyPI, NuGet, git, GitHub CLI and more), .NET user-secrets and settings files in your workspaces (<span class="wm-mono">.env</span>, <span class="wm-mono">appsettings*.json</span> and similar). Each value is hidden wherever it appears, whatever it looks like, also JSON-escaped, URL-encoded or base64. They are never written to disk or to the log, and are refreshed every minute.</div>
+                <div class="wm-muted">Waymark reads the secret values it can find into memory: secret-named environment variables, credential files (AWS, Azure, gcloud, kubeconfig, Docker, npm, PyPI, NuGet, Maven, Gradle, git, GitHub CLI and more), .NET user-secrets and settings files in your workspaces (<span class="wm-mono">.env</span>, <span class="wm-mono">appsettings*.json</span>, <span class="wm-mono">application*.properties</span>, <span class="wm-mono">application*.yml</span> and similar). Each value is hidden wherever it appears, whatever it looks like, also JSON-escaped, URL-encoded or base64. They are never written to disk or to the log, and are refreshed every minute. Claude may see the keys of such a settings file through <span class="wm-mono">code_read</span>, every value replaced by a placeholder; never the values, and no other tool opens it.</div>
                 <div class="wm-muted">Turn off with <span class="wm-mono">Waymark:Safety:HarvestKnownValues</span>.</div>
             </div>
             <WmStatus State="@(Options.RedactSecrets && Options.HarvestKnownValues ? StatusState.Healthy : StatusState.Off)" Text="@(Options.RedactSecrets && Options.HarvestKnownValues ? "On" : "Off")" />
@@ -66,14 +66,14 @@
         <li>
             <div class="wm-row-main">
                 <strong>Operations that run code ask first</strong>
-                <div class="wm-muted">@AskingProjectCodeCount of @ProjectCodeCount operations that start code from your project (tests, builds, scripts, dev servers and type checkers in .NET, Python and Node) wait for your approval.</div>
+                <div class="wm-muted">@AskingProjectCodeCount of @ProjectCodeCount operations that start code from your project (tests, builds, scripts, dev servers and type checkers in .NET, Python, Node and Java) wait for your approval.</div>
             </div>
             <WmStatus State="@(AutoProjectCode.Count == 0 ? StatusState.Healthy : StatusState.Failed)" Text="@(AutoProjectCode.Count == 0 ? "All ask" : $"{AutoProjectCode.Count} automatic")" />
         </li>
         <li>
             <div class="wm-row-main">
                 <strong>Installs run no package code</strong>
-                <div class="wm-muted">Python installs use wheels only (<span class="wm-mono">uv --no-build</span>, <span class="wm-mono">pip --only-binary :all:</span>) and never build the project; a requirements file with editable, path or URL lines is refused. Node installs are <span class="wm-mono">npm ci --ignore-scripts</span> from the lock file, and npm runs as <span class="wm-mono">node npm-cli.js</span>, never through a <span class="wm-mono">.cmd</span> shim. A package that needs its install script has to be set up by you through the shell.</div>
+                <div class="wm-muted">Python installs use wheels only (<span class="wm-mono">uv --no-build</span>, <span class="wm-mono">pip --only-binary :all:</span>) and never build the project; a requirements file with editable, path or URL lines is refused. Node installs are <span class="wm-mono">npm ci --ignore-scripts</span> from the lock file, and npm runs as <span class="wm-mono">node npm-cli.js</span>, never through a <span class="wm-mono">.cmd</span> shim. A package that needs its install script has to be set up by you through the shell. Maven and Gradle cannot promise that: every Java build runs plugins, build scripts and annotation processors from the project, so every Java action but java_info asks. They start as <span class="wm-mono">java</span> plus their launcher class, never through <span class="wm-mono">mvnw</span> or <span class="wm-mono">gradlew</span>, and the approval card shows the wrapper check, the JDK and anything in the project that changes what runs.</div>
             </div>
             <WmStatus State="StatusState.Healthy" Text="Always on" />
         </li>
@@ -87,7 +87,7 @@
         <li>
             <div class="wm-row-main">
                 <strong>Package lookups read, never install</strong>
-                <div class="wm-muted">To show a package's API, Waymark itself contacts nuget.org, pypi.org (and files.pythonhosted.org) or registry.npmjs.org, checks the integrity hash the registry publishes, reads declarations or source by syntax, and deletes the download. Credential files (<span class="wm-mono">.npmrc</span>, <span class="wm-mono">.pypirc</span>, <span class="wm-mono">pip.conf</span>, <span class="wm-mono">.netrc</span>) are never read by any tool.</div>
+                <div class="wm-muted">To show a package's API, Waymark itself contacts nuget.org, pypi.org (and files.pythonhosted.org), registry.npmjs.org or Maven Central (repo.maven.apache.org, and search.maven.org for searches) or Google Maven (dl.google.com, for Android artifacts), checks the integrity hash the registry publishes, reads declarations or source by syntax (a Java library without sources by its class files, as data), and deletes the download. The Java platform API is read from the <span class="wm-mono">src.zip</span> of a JDK installed here, with no download. Credential files (<span class="wm-mono">.npmrc</span>, <span class="wm-mono">.pypirc</span>, <span class="wm-mono">pip.conf</span>, <span class="wm-mono">.netrc</span>, <span class="wm-mono">settings.xml</span>) are never read by any tool, so private Maven repositories are not used.</div>
             </div>
             <WmStatus State="StatusState.Healthy" Text="Always on" />
         </li>

@@ -81,6 +81,37 @@ public static partial class RecipeRules
     [GeneratedRegex(@"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.\-]{1,50})?(\+[0-9A-Za-z.\-]{1,50})?$", RegexOptions.None, 100)]
     public static partial Regex NpmExactVersion();
 
+    /// <summary>A Maven module folder or Gradle project path: parts of letters, digits, '.', '_' and '-' separated by ':' or '/', with an optional leading ':'.</summary>
+    [GeneratedRegex(@"^:?[A-Za-z0-9_][A-Za-z0-9._\-]{0,59}([:/][A-Za-z0-9_][A-Za-z0-9._\-]{0,59}){0,9}$", RegexOptions.None, 100)]
+    public static partial Regex JavaModule();
+
+    /// <summary>The id of a Maven profile.</summary>
+    [GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9._\-]{0,59}$", RegexOptions.None, 100)]
+    public static partial Regex MavenProfile();
+
+    /// <summary>A Gradle task path (<c>:app:check</c>) or a Maven phase or <c>prefix:goal</c>. It cannot start with '-'.</summary>
+    [GeneratedRegex(@"^:?[A-Za-z0-9_][A-Za-z0-9._\-]{0,59}(:[A-Za-z0-9_][A-Za-z0-9._\-]{0,59}){0,9}$", RegexOptions.None, 100)]
+    public static partial Regex JavaTask();
+
+    /// <summary>A Surefire <c>-Dtest</c> or Gradle <c>--tests</c> filter: names, '.', '_', '$', '*', '#', ',' and '!'. It cannot start with '-'.</summary>
+    [GeneratedRegex(@"^[A-Za-z0-9_.$*#!][A-Za-z0-9_.$*#,!]{0,199}$", RegexOptions.None, 100)]
+    public static partial Regex JavaTestFilter();
+
+    /// <summary>A fully qualified Java class name.</summary>
+    [GeneratedRegex(@"^[A-Za-z_$][A-Za-z0-9_$]{0,99}(\.[A-Za-z_$][A-Za-z0-9_$]{0,99}){0,19}$", RegexOptions.None, 100)]
+    public static partial Regex JavaMainClass();
+
+    /// <summary>A Spring profile name.</summary>
+    [GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9._\-]{0,49}$", RegexOptions.None, 100)]
+    public static partial Regex SpringProfile();
+
+    /// <summary>A Gradle configuration or Maven scope name.</summary>
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]{0,59}$", RegexOptions.None, 100)]
+    public static partial Regex GradleConfiguration();
+
+    /// <summary>A JDK major version from 8 to 99.</summary>
+    [GeneratedRegex(@"^([89]|[1-9][0-9])$", RegexOptions.None, 100)]
+    public static partial Regex JdkMajor();
     /// <summary>The names git itself refuses, which also cover the ones that would be read as options or paths.</summary>
     public static bool IsSafeBranchName(string name) =>
         GitBranch().IsMatch(name)

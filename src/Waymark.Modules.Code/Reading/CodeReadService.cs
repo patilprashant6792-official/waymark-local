@@ -127,9 +127,42 @@ internal sealed class CodeReadService(
             throw new ArgumentException("'startLine' and 'endLine' must both be provided together.");
         }
 
-        var target = await guard.ResolveAsync(workspace, relativeFilePath, ct).ConfigureAwait(false);
-        var source = await LoadAsync(target, ct).ConfigureAwait(false);
+        var space = await guard.GetWorkspaceAsync(workspace, ct).ConfigureAwait(false);
+        GuardedPath target;
+        try
+        {
+            target = guard.Resolve(space, relativeFilePath);
+        }
+        catch (FileAccessDeniedException) when (SettingsKeyView.Applies(relativeFilePath))
+        {
+            // A settings file refused only by its name: its keys are shown, never a value. Any other refusal still stands.
+            return await ReadKeysAsync(guard.ResolveKeysView(space, relativeFilePath), ct).ConfigureAwait(false);
+        }
+
         var output = new OutputBudget(pipeline.MaxOutputChars);
+        if ((hasQuery || startLine is not null) && IsOverReadLimit(target.AbsolutePath))
+        {
+            // Over the whole-file limit: a range or a query is streamed instead of refused (N13).
+            try
+            {
+                if (hasQuery)
+                {
+                    await LargeFileReader.AppendMatchesAsync(output, target.AbsolutePath, target.RelativePath, query!, options.MaxMatchLines, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await LargeFileReader.AppendRangeAsync(output, target.AbsolutePath, target.RelativePath, startLine!.Value, endLine!.Value, ct).ConfigureAwait(false);
+                }
+            }
+            catch (InvalidDataException ex)
+            {
+                throw new ArgumentException($"'{target.RelativePath}': {ex.Message}");
+            }
+
+            return output.Build().TrimEnd();
+        }
+
+        var source = await LoadAsync(target, ct).ConfigureAwait(false);
         if (hasQuery)
         {
             LineReader.AppendMatches(output, source, target.RelativePath, query!, options.MaxMatchLines);
@@ -141,6 +174,32 @@ internal sealed class CodeReadService(
         else
         {
             LineReader.AppendAll(output, source, target.RelativePath);
+        }
+
+        return output.Build().TrimEnd();
+    }
+
+    private async Task<string> ReadKeysAsync(GuardedPath target, CancellationToken ct)
+    {
+        var source = await LoadAsync(target, ct).ConfigureAwait(false);
+        string keys;
+        try
+        {
+            keys = SettingsKeyView.Render(target.RelativePath, source.Text.ToString());
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ArgumentException($"'{target.RelativePath}': {ex.Message}");
+        }
+
+        var output = new OutputBudget(pipeline.MaxOutputChars);
+        output.TryAppendLine($"// {target.RelativePath} - values are hidden: this is a settings file, so only its keys are shown (no line numbers).");
+        foreach (var line in keys.Split('\n'))
+        {
+            if (!output.TryAppendLine(line.TrimEnd('\r')))
+            {
+                break;
+            }
         }
 
         return output.Build().TrimEnd();
@@ -255,6 +314,24 @@ internal sealed class CodeReadService(
         catch (InvalidDataException ex)
         {
             throw new ArgumentException($"'{target.RelativePath}': {ex.Message}");
+        }
+    }
+
+    private bool IsOverReadLimit(string absolutePath)
+    {
+        if (Waymark.Core.Code.EmbeddedFormats.IsNotebook(absolutePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var file = new FileInfo(absolutePath);
+            return file.Exists && file.Length > options.MaxReadBytes;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 }

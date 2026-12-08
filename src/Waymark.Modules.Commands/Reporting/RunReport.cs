@@ -101,7 +101,9 @@ public static class RunReport
                 ? DiagnosticsParser.ParseBuild(plainOutput, workspaceRoot)
                 : run.Operation.StartsWith("python.", StringComparison.Ordinal)
                     ? DiagnosticsParser.ParsePython(plainOutput, workspaceRoot)
-                    : Array.Empty<BuildDiagnostic>();
+                    : run.Operation.StartsWith("java.", StringComparison.Ordinal)
+                        ? DiagnosticsParser.ParseJava(plainOutput, workspaceRoot, run.WorkingDirectory)
+                        : Array.Empty<BuildDiagnostic>();
         var errors = diagnostics.Where(d => d.IsError).ToList();
         var warnings = diagnostics.Where(d => !d.IsError).ToList();
         if (errors.Count > 0)
@@ -139,6 +141,7 @@ public static class RunReport
             "dotnet.test" => DiagnosticsParser.ParseTests(plainOutput),
             "python.test" => DiagnosticsParser.ParsePytest(plainOutput),
             "node.test" => DiagnosticsParser.ParseNodeTests(plainOutput),
+            "java.test" => JavaTestReports.Read(run.WorkingDirectory, run.StartedUtc) ?? DiagnosticsParser.ParseJavaTests(plainOutput),
             _ => null,
         };
         if (tests is not null)

@@ -96,4 +96,18 @@ public static class ReadySignals
     public static readonly IReadOnlyList<string> PythonDown = ["Error loading ASGI app", "Exception in worker process"];
 
     public static readonly IReadOnlyList<string> PythonUp = ["Application startup complete", "Started server process"];
+
+    /// <summary>Spring Boot, Quarkus, Micronaut and plain servlet containers when they accept requests.</summary>
+    public static readonly IReadOnlyList<string> JavaReady =
+    [
+        "Started ", "Tomcat started on port", "Netty started on port", "Jetty started on port", "Undertow started on port", "Listening on: http",
+        "Startup completed in", "Server started on port",
+    ];
+
+    public static readonly IReadOnlyList<string> JavaDown =
+    [
+        "APPLICATION FAILED TO START", "Application run failed", "BUILD FAILURE", "BUILD FAILED", "Failed to start application", "was already in use",
+    ];
+
+    public static readonly IReadOnlyList<string> JavaUp = ["Live reload enabled", "Restarted ", "Hot replace total time", "Started "];
 }

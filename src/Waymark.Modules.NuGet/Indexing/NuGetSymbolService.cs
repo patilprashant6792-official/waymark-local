@@ -1,5 +1,6 @@
 ﻿using Waymark.Core.NuGetIndex;
 using Waymark.Modules.NuGet.Loading;
+using Waymark.Modules.NuGet.Maven;
 using Waymark.Modules.NuGet.Npm;
 using Waymark.Modules.NuGet.Pypi;
 
@@ -11,6 +12,7 @@ internal sealed class NuGetSymbolService(
     PackageFeed feed,
     PypiPackageSearch pypiSearch,
     NpmPackageSearch npmSearch,
+    MavenSearch mavenSearch,
     NuGetIndexOptions options,
     TimeProvider time) : INuGetSymbolService
 {
@@ -31,6 +33,7 @@ internal sealed class NuGetSymbolService(
             {
                 PackageEcosystems.PyPI => await pypiSearch.SearchAsync(query.Trim(), count, cancellationToken).ConfigureAwait(false),
                 PackageEcosystems.Npm => await npmSearch.SearchAsync(query.Trim(), count, cancellationToken).ConfigureAwait(false),
+                PackageEcosystems.Maven => await mavenSearch.SearchAsync(query.Trim(), count, cancellationToken).ConfigureAwait(false),
                 _ => await feed.SearchPackagesAsync(query.Trim(), count, includePrerelease, cancellationToken).ConfigureAwait(false),
             };
         }
@@ -77,10 +80,73 @@ internal sealed class NuGetSymbolService(
             [],
             cancellationToken).ConfigureAwait(false);
 
-        var ranked = tokens.Count == 0
-            ? result.Hits.Take(wanted).ToList()
-            : result.Hits.OrderByDescending(h => Math.Max(h.Relevance, MinimumRelevance) * (1 + (h.Prominence / 100))).Take(wanted).ToList();
+        var hits = result.Hits;
+        if (parsedKind is null && IsTypeNameQuery(query))
+        {
+            // A type's own methods carry its name too and can fill every candidate slot, so the type itself is looked up by kind as well (retest of N26).
+            var byKind = new List<IReadOnlyList<NuGetSymbolHit>>();
+            foreach (var typeKind in TypeKinds)
+            {
+                var found = await store.SearchAsync(
+                    new NuGetSymbolQuery(index.Id, tokens, typeKind, namespaceName, declaringType, TypeCandidates),
+                    [],
+                    cancellationToken).ConfigureAwait(false);
+                byKind.Add(found.Hits);
+            }
+
+            hits = MergeTypeHits(hits, byKind);
+        }
+
+        var ranked = tokens.Count == 0 ? hits.Take(wanted).ToList() : Rank(hits, query).Take(wanted).ToList();
         return SymbolMarkdown.Find(index.Key, ranked, result.TotalMatches, options.MaxFindOutputChars);
+    }
+
+    /// <summary>The candidates plus the types found by kind, each symbol once.</summary>
+    internal static IReadOnlyList<NuGetSymbolHit> MergeTypeHits(IReadOnlyList<NuGetSymbolHit> hits, IEnumerable<IReadOnlyList<NuGetSymbolHit>> byKind)
+    {
+        var merged = new List<NuGetSymbolHit>(hits);
+        var seen = new HashSet<string>(hits.Select(h => h.Sid), StringComparer.Ordinal);
+        foreach (var hit in byKind.SelectMany(h => h))
+        {
+            if (seen.Add(hit.Sid))
+            {
+                merged.Add(hit);
+            }
+        }
+
+        return merged;
+    }
+
+    private const int TypeCandidates = 10;
+
+    private static readonly NuGetSymbolKind[] TypeKinds = [NuGetSymbolKind.Class, NuGetSymbolKind.Interface, NuGetSymbolKind.Enum, NuGetSymbolKind.Struct];
+
+    /// <summary>One identifier (ImmutableList, HttpClient): the query that names a type.</summary>
+    internal static bool IsTypeNameQuery(string? query)
+    {
+        var text = query?.Trim() ?? string.Empty;
+        return text.Length > 0 && char.IsLetter(text[0]) && text.All(c => char.IsLetterOrDigit(c) || c == '_');
+    }
+
+    /// <summary>
+    /// Relevance times prominence, except that a type whose own name is the query comes first (N26: 'ImmutableList' listed the type's methods above
+    /// the type).
+    /// </summary>
+    internal static IEnumerable<NuGetSymbolHit> Rank(IEnumerable<NuGetSymbolHit> hits, string? query)
+    {
+        var wantedName = query?.Trim() ?? string.Empty;
+        return hits
+            .OrderByDescending(h => h.Kind != NuGetSymbolKind.MethodGroup && string.Equals(SimpleName(h.FullName), wantedName, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(h => Math.Max(h.Relevance, MinimumRelevance) * (1 + (h.Prominence / 100)));
+    }
+
+    // com.google.common.collect.ImmutableList<E> or System.Collections.Generic.List`1 → ImmutableList, List.
+    private static string SimpleName(string fullName)
+    {
+        var end = fullName.IndexOfAny(['<', '`', '(']);
+        var name = end < 0 ? fullName : fullName[..end];
+        var dot = Math.Max(name.LastIndexOf('.'), name.LastIndexOf('$'));
+        return dot < 0 ? name : name[(dot + 1)..];
     }
 
     public async Task<string> ExpandAsync(

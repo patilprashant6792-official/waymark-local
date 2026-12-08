@@ -27,6 +27,66 @@ public sealed class RecipeContext(Workspace workspace, IPathGuard guard, RecipeO
 
     public string RequiredPath(string key) => OptionalPath(key) ?? throw new ArgumentException($"Option '{key}' is required.");
 
+    /// <summary>
+    /// Like <see cref="RequiredPath"/>, but a file the access policy refuses is still accepted when <paramref name="allowRefused"/> says so (a jar in
+    /// the project's own build output, which the policy hides from reading). It must still lie inside the workspace with no link on the way.
+    /// </summary>
+    public string RequiredPathAllowing(string key, Func<string, bool> allowRefused)
+    {
+        ArgumentNullException.ThrowIfNull(allowRefused);
+        var relative = Options.Text(key, 400) ?? throw new ArgumentException($"Option '{key}' is required.");
+        try
+        {
+            return Guard.Resolve(Workspace, relative).AbsolutePath;
+        }
+        catch (FileAccessDeniedException)
+        {
+            var candidate = InsideWithoutLinks(relative);
+            if (candidate is not null && allowRefused(candidate))
+            {
+                return candidate;
+            }
+
+            throw;
+        }
+    }
+
+    private string? InsideWithoutLinks(string relative)
+    {
+        string full;
+        try
+        {
+            full = Path.GetFullPath(Path.Combine(Root, relative));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+
+        var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var root = Root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(root, comparison))
+        {
+            return null;
+        }
+
+        try
+        {
+            for (var path = full; path.Length > root.Length; path = Path.GetDirectoryName(path) ?? root)
+            {
+                if (new FileInfo(path).LinkTarget is not null)
+                {
+                    return null;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return full;
+    }
     /// <summary>The absolute path of a path value that came from a list, checked by the guard.</summary>
     public string RequiredAbsolute(string relative) => Guard.Resolve(Workspace, relative).AbsolutePath;
     /// <summary>The workspace-relative path with '/' (the guard's own form) of a value, for commands that take paths after '--'.</summary>
@@ -83,6 +143,33 @@ public sealed class RecipeContext(Workspace workspace, IPathGuard guard, RecipeO
             : throw new ArgumentException($"Option '{key}' must be an existing project folder, or the pyproject.toml, setup.py, Pipfile or requirements file of one.");
     }
 
+    /// <summary>
+    /// The folder of the Java project a command works on: the option (a project folder, or the pom.xml, build.gradle(.kts) or settings.gradle(.kts)
+    /// in it), else the workspace folder.
+    /// </summary>
+    public string JavaProjectFolder(string key = "project")
+    {
+        var path = OptionalPath(key);
+        if (path is null)
+        {
+            return Root;
+        }
+
+        if (Directory.Exists(path))
+        {
+            return path;
+        }
+
+        var name = Path.GetFileName(path);
+        var isBuildFile = name.Equals("pom.xml", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("build.gradle", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("build.gradle.kts", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("settings.gradle", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("settings.gradle.kts", StringComparison.OrdinalIgnoreCase);
+        return isBuildFile && File.Exists(path)
+            ? Path.GetDirectoryName(path) ?? Root
+            : throw new ArgumentException($"Option '{key}' must be an existing project folder, or the pom.xml, build.gradle(.kts) or settings.gradle(.kts) of one.");
+    }
     private static string ExistingFile(string? path, string key, string[] extensions, string what)
     {
         if (path is null)

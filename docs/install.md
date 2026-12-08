@@ -7,7 +7,7 @@ Waymark is a local program for Windows and macOS. It is built on your own comput
 - Windows 10 or 11 with `winget` (included in Windows 11 and in current Windows 10 through the App Installer). Without winget the script tells you where to download the .NET 10 SDK by hand, and ngrok must be installed by hand too.
 - git, to get the repository and to update.
 - Internet access for the first build (NuGet packages) and, if you use claude.ai, for the tunnel.
-- Optional, only for the matching project actions: Python 3 (with [uv](https://docs.astral.sh/uv/) for lock-file installs) for `py_*`, and Node.js with npm for `node_*`. Waymark finds them on PATH and in their usual install folders; `py_info` and `node_info` show what it found.
+- Optional, only for the matching project actions: Python 3 (with [uv](https://docs.astral.sh/uv/) for lock-file installs) for `py_*`, Node.js with npm for `node_*`, and a JDK for `java_*` (Maven or Gradle only when the project has no wrapper). Waymark finds them on PATH and in their usual install folders (for a JDK also `JAVA_HOME`, `~/.gradle/jdks`, SDKMAN, asdf and `~/.jdks`); `py_info`, `node_info` and `java_info` show what it found. Reading Java code and Maven packages needs no JDK; `packageId: "jdk"` needs one whose `lib/src.zip` is installed.
 
 The .NET 10 SDK is installed by the script when it is missing. No administrator rights are needed for Waymark itself; `winget` may ask for them when it installs the SDK.
 
@@ -79,7 +79,7 @@ For development you do not need any of this: `dotnet run --project src/Waymark.H
 - git. If it is missing, macOS offers to install the Command Line Tools the first time you run `git`; accept, or run `xcode-select --install`.
 - Internet access for the first build and, if you use claude.ai, for the tunnel.
 - Optional: [Homebrew](https://brew.sh), which Waymark uses to install ngrok for you. Without it, install ngrok from <https://ngrok.com/downloads/mac-os>.
-- Optional, only for the matching project actions: Python 3 and Node.js, as on Windows. Waymark looks on your PATH and in the usual Homebrew, pyenv, python.org, nvm and Volta folders.
+- Optional, only for the matching project actions: Python 3, Node.js and a JDK, as on Windows. Waymark looks on your PATH and in the usual Homebrew, pyenv, python.org, nvm and Volta folders, and for a JDK in `/Library/Java/JavaVirtualMachines`, `~/Library/Java/JavaVirtualMachines` and Homebrew's `openjdk`. `/usr/bin/java` is skipped when no JDK is installed, because it only opens a dialog.
 
 ### What `install.sh` does
 

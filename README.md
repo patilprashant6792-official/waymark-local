@@ -37,7 +37,7 @@
 
 ## In one paragraph
 
-Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on your computer and lets Claude work across all your repositories in one conversation. It reads C#, Python, TypeScript and JavaScript through a syntax index, also inside Razor, Vue and Svelte components and Jupyter notebooks, so Claude reads an outline and one method instead of whole files. It checks NuGet, PyPI and npm APIs against the exact versions your lock files pin, so Claude stops inventing methods. It **remembers how each feature flows** through your code and keeps **notes** on what the code doesn't say, so the next chat starts where the last one stopped. And it builds, tests and runs your projects through typed commands that you approve, on your machine, with every call audited.
+Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on your computer and lets Claude work across all your repositories in one conversation. It reads C#, Python, TypeScript, JavaScript and Java through a syntax index, also inside Razor, Vue, Svelte and JSP files and Jupyter notebooks, so Claude reads an outline and one method instead of whole files. It checks NuGet, PyPI, npm and Maven APIs against the exact versions your lock files and builds pin, so Claude stops inventing methods. It **remembers how each feature flows** through your code and keeps **notes** on what the code doesn't say, so the next chat starts where the last one stopped. And it builds, tests and runs your projects through typed commands that you approve, on your machine, with every call audited.
 
 ## What changes when Claude has Waymark
 
@@ -163,13 +163,14 @@ A **flow** is one trigger (an endpoint, a tool, a queue message, a button) to on
 | NuGet | the compiled assemblies | `.csproj`, `Directory.Packages.props` | XML doc comments |
 | PyPI | the wheel and its stub package | `uv.lock`, `poetry.lock`, `pdm.lock` | docstrings |
 | npm | declaration files or `@types` | `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` | JSDoc |
+| Maven | the sources jar, or the class files when there is none; the JDK's own `src.zip` for `packageId: "jdk"` | `pom.xml` (parents, BOMs, properties), Gradle builds and version catalogs, `gradle.lockfile`, a kept `java_deps` result | Javadoc |
 
 Downloads use HTTPS, integrity hashes are checked where the registry publishes them, the package is indexed locally, and the download is deleted. Nothing is installed, imported or run.
 
 ### 🔎 Your code, by name or by meaning
 
-- **Roslyn** for C#, **tree-sitter** for Python, TypeScript and JavaScript. Parse-only: nothing is compiled or executed.
-- **Components and notebooks:** Razor (`.razor`, `.cshtml`), Vue and Svelte components and Jupyter notebooks are read by the same parsers, with the line numbers of the file. A component's markup is one member whose calls are its handlers and expressions; a notebook is shown and edited as its cells, never as JSON.
+- **Roslyn** for C#, **tree-sitter** for Python, TypeScript, JavaScript and Java. Parse-only: nothing is compiled or executed. Lombok and record members are added as generated members, and a build's output folders are left out by where they are.
+- **Components and notebooks:** Razor (`.razor`, `.cshtml`), Vue and Svelte components, JSP pages (`.jsp`, `.jspx`, `.jspf`, `.tag`, `.tagx`) and Jupyter notebooks are read by the same parsers, with the line numbers of the file. A component's markup is one member whose calls are its handlers and expressions; a notebook is shown and edited as its cells, never as JSON.
 - **Search by description:** split names, doc comments, paths and up to 64 words from each member's body, with stemming, ranking, `"phrases"`, `+required` and `-excluded`. The index stores words, never lines of code.
 - **Across workspaces:** `code_search('*', ...)` finds a C# backend and a Python service together. Claude searches every casing of a name that crosses a boundary (`TotalAmount`, `totalAmount`, `total_amount`).
 - **React-aware:** handlers, `useCallback`s and inner helpers inside a component are indexed as local members, so Claude reads `handleSave` without the other 1,900 lines.
@@ -178,7 +179,7 @@ Downloads use HTTPS, integrity hashes are checked where the registry publishes t
 ### ✏️ Edits you can trust
 
 - `file_edit_lines` and `file_write` change files (on by default; switch them off on the **Tools** page if you only want Claude to read). They can **copy instead of retype**: lines, files or whole folder trees, also between workspaces, with renames, previewed with `dryRun`.
-- `file_replace` previews a plan (files, matches, count), then applies it with the plan id and count. Plans are single-use, expire after 10 minutes, and are refused if any file changed. A C# mode touches only identifiers. Encoding, BOM and line endings are kept. A replacement that would write a new secret is refused.
+- `file_replace` previews a plan (files, matches, count), then applies it with the plan id and count. Plans are single-use, expire after 10 minutes, and are refused if any file changed. A C# mode and a Java mode touch only identifiers, never strings, text blocks or comments. Encoding, BOM and line endings are kept. A replacement that would write a new secret is refused.
 - Atomic writes keep file metadata: ACLs and creation time on Windows, permission bits on macOS.
 
 ### ▶️ Build, test, run: typed, not typed-into-a-terminal
@@ -188,8 +189,9 @@ Downloads use HTTPS, integrity hashes are checked where the registry publishes t
 | .NET | build, rebuild, test, format, restore, list (outdated / vulnerable packages), new, sln, reference, package add/remove, EF Core migrations and database update, run |
 | Python (uv or pip) | info, venv, install, test (pytest), lint and format (ruff), type check (pyright or mypy), run, package add/remove |
 | Node (npm) | info, install, type check (tsc), build, test, lint, any `package.json` script, run, package add/remove |
+| Java (Maven or Gradle) | info, deps, resolve, build (compile, test-compile, package, Maven install), clean, test (JUnit reports read), lint, format, a named task or goal, run (Spring Boot, Quarkus, Micronaut, application, exec, jar). Started as `java` plus the launcher class, never through `mvnw` or `gradlew`; the wrapper jar is checked against its published checksum, and the JDK is chosen for the project, the Maven or Gradle that really runs and the framework's minimum. |
 | git | status, diff, log, show, branches, add, commit, branch, stash, restore, pull (fast-forward), push. Never force-push. |
-| Processes | ports, stop a port, build servers, clean bin/obj |
+| Processes | ports, stop a port, build servers (.NET and the Gradle and Kotlin daemons), clean bin/obj and Java build output |
 | Shell | PowerShell, cmd, zsh or bash for anything else. **Always** asks; you can edit the script before approving. |
 
 Claude fills in an action, its options and a one-line purpose. Waymark builds the real command line, and the purpose is shown on your approval card.
@@ -223,7 +225,7 @@ Use both. Waymark is an MCP server, and Claude Code connects to it locally in on
 | Read and edit local files, run commands | ✅ | ✅ through typed tools with gates |
 | Works from claude.ai on the web, desktop and phone | — | ✅ via your own tunnel |
 | One conversation across many repos | in one working folder at a time | ✅ every workspace, searched together |
-| Package APIs checked at your pinned version | — | ✅ NuGet, PyPI, npm |
+| Package APIs checked at your pinned version | — | ✅ NuGet, PyPI, npm, Maven |
 | Memory of how features flow, checked against the code | `CLAUDE.md` notes you maintain | ✅ flows Claude keeps and Waymark verifies |
 | Token-efficient reading (outline → one method) | reads files | ✅ syntax index |
 | Per-operation Off / Ask / Auto, approvals on the machine, secret hiding, audit trail | permission prompts in the terminal | ✅ |
@@ -237,8 +239,9 @@ Waymark has **no sandbox**. Its job is to limit, show and record what Claude doe
 - **Approvals happen only on this computer.** Claude cannot approve, deny or change a gate. Pairing a new Claude client also needs your approval.
 - **Gates per operation:** Off (refused), Ask (waits for you) or Auto. Tests, runs, scripts, installs and package changes ask by default. Every shell script always asks. `git reset --hard`, `clean` and branch delete are off.
 - **Terminals ask like any run.** Starting one waits for your approval; an approval is reused for the same command in the same place for up to 7 days (shown on **Commands**). Typing into a shell terminal never runs without your approval. You can stop any terminal from Console or the header at any time.
-- **Installs run no package code.** Python installs are wheels only and never build the project. Node installs are `npm ci --ignore-scripts`. Requirements files are checked first: editable installs, paths, URLs and options such as `-r`, `-c`, `-f` and `--no-binary` are refused.
-- **Build files that can run code** (`Directory.Build.*`, `global.json`, `nuget.config`, git hooks) make the first Auto run after a change ask you once.
+- **Installs run no package code.** Python installs are wheels only and never build the project. Node installs are `npm ci --ignore-scripts`. Requirements files are checked first: editable installs, paths, URLs and options such as `-r`, `-c`, `-f` and `--no-binary` are refused. A Java build cannot promise that: Maven and Gradle run the project's plugins, build scripts and annotation processors, so every Java action except `java_info` asks, and the approval card names what in the project changes what runs.
+- **Build files that can run code** (`Directory.Build.*`, `global.json`, `nuget.config`, git hooks, Gradle and Maven wrappers and init scripts) make the first Auto run after a change ask you once. Repository credentials (`settings.xml`, `gradle.properties` in your home folder) are never opened.
+- **Settings files show keys, not values.** `code_read` of `appsettings*.json`, `.env`, `application*.properties` or `application*.yml` returns its keys with every value replaced by a placeholder; every other tool refuses the file.
 - **Secrets are hidden** in tool results, in the index and in stored call details, in layers: the exact values found in your environment variables, machine credential files (AWS, Azure, gcloud, kube, Docker, npm, PyPI, NuGet, git, GitHub CLI and more), .NET user-secrets and workspace settings files, also when JSON-escaped, URL-encoded or base64; your Vault values; 480 detection rules (Waymark's own plus 453 provider formats adapted from [Betterleaks](THIRD-PARTY-NOTICES.md)); and your own rules in `custom-redaction-rules.json`. A check that cannot finish withholds the output instead of sending it unchecked. See [docs/safety.md](docs/safety.md).
 - **The tunnel carries sign-in and tool traffic only.** The admin pages are never reachable through it.
 - **Everything is audited**, with optional call input and output kept for 1–30 days. **Pause all** stops every tool at once.
@@ -249,13 +252,13 @@ Waymark has **no sandbox**. Its job is to limit, show and record what Claude doe
 
 ## Languages and platforms
 
-| | C# | Python | TypeScript / JavaScript |
-|---|---|---|---|
-| Parser | Roslyn | tree-sitter | tree-sitter |
-| Files | `.cs` `.razor` `.cshtml` | `.py` `.pyi` `.ipynb` | `.ts .tsx .mts .cts .js .jsx .mjs .cjs .vue .svelte` |
-| Packages | NuGet | PyPI | npm |
-| Commands | dotnet, EF Core | uv, pip, pytest, ruff, pyright, mypy | npm, tsc, `package.json` scripts |
-| Details | built in | [docs/language-support/python.md](docs/language-support/python.md) | [docs/language-support/typescript-node.md](docs/language-support/typescript-node.md) |
+| | C# | Python | TypeScript / JavaScript | Java |
+|---|---|---|---|---|
+| Parser | Roslyn | tree-sitter | tree-sitter | tree-sitter |
+| Files | `.cs` `.razor` `.cshtml` | `.py` `.pyi` `.ipynb` | `.ts .tsx .mts .cts .js .jsx .mjs .cjs .vue .svelte` | `.java` `.jsp .jspx .jspf .tag .tagx` |
+| Packages | NuGet | PyPI | npm | Maven (and the JDK) |
+| Commands | dotnet, EF Core | uv, pip, pytest, ruff, pyright, mypy | npm, tsc, `package.json` scripts | Maven, Gradle, a JDK chosen per project |
+| Details | built in | [docs/language-support/python.md](docs/language-support/python.md) | [docs/language-support/typescript-node.md](docs/language-support/typescript-node.md) | [docs/language-support/java.md](docs/language-support/java.md) |
 
 Razor (`.razor`, `.cshtml`), Vue (`.vue`), Svelte (`.svelte`) and Jupyter notebooks (`.ipynb`) are read as the C#, TypeScript, JavaScript or Python inside them, on the file's own line numbers: see [docs/language-support/embedded-formats.md](docs/language-support/embedded-formats.md).
 
@@ -270,7 +273,7 @@ Platforms: Windows 10 and 11; macOS 14 (Sonoma) or later. Not yet: Linux, Poetry
 - Windows 10 or 11, or macOS 14 or later.
 - git, and an internet connection for the first build.
 - Nothing else for Waymark itself: the installer adds the .NET 10 SDK if it's missing (with `winget` on Windows; Microsoft's `dotnet-install.sh` into `~/.dotnet` on macOS, no admin rights).
-- Python (with uv) and Node.js only if you want the Python and Node actions.
+- Python (with uv), Node.js and a JDK only if you want the Python, Node and Java actions. Reading Java code needs no JDK; `packageId: "jdk"` reads the one you have.
 - Ports **47100** (admin) and **47101** (MCP) free; [docs/install.md](docs/install.md) shows how to change them.
 - For claude.ai: a free ngrok account.
 
@@ -353,9 +356,9 @@ That client is the only one connected, so there's no pairing and no tunnel. The 
 | Guide | `waymark_guide` | the live overview Claude reads first; always on, not listed on the Tools page |
 | Code | `code_skeleton`, `code_search`, `code_outline`, `code_method`, `code_read`, `code_grep`, `code_callers`, `code_types`, `code_folder_files`, `code_changes_since` | overview with package pins → search → structure → one body; text search in any file; impact; recent changes |
 | Memory | `memory_recall`, `memory_save` | flows and notes: search, read, save |
-| Packages | `pkg_search`, `pkg_find`, `pkg_outline`, `pkg_expand` | NuGet, PyPI and npm APIs at your pinned version |
+| Packages | `pkg_search`, `pkg_find`, `pkg_outline`, `pkg_expand` | NuGet, PyPI, npm and Maven APIs at your pinned version |
 | Files | `file_write`, `file_edit_lines`, `file_replace`, `file_move`, `file_delete`, `folder_create`, `folder_move`, `folder_delete` | edits, copies between workspaces, previewed replace |
-| Commands | `cmd_project`, `cmd_git`, `cmd_proc`, `cmd_shell`, `cmd_terminal`, `cmd_wait`, `cmd_output`, `cmd_list`, `cmd_stop` | typed .NET / Python / Node / git actions, processes, shell; follow long runs; dev servers and watchers that keep running in terminals, which you can watch and stop |
+| Commands | `cmd_project`, `cmd_git`, `cmd_proc`, `cmd_shell`, `cmd_terminal`, `cmd_wait`, `cmd_output`, `cmd_list`, `cmd_stop` | typed .NET / Python / Node / Java / git actions, processes, shell; follow long runs; dev servers and watchers that keep running in terminals, which you can watch and stop |
 
 Each group has its own guide that Claude reads once, on first use. They're the most carefully written part of Waymark: they tell Claude which call to make, what each mark in a result means, and when **not** to trust a result. Each one is the `Guide.md` of its module under `src/`.
 
@@ -387,7 +390,8 @@ src/
 ├── Waymark.Modules.Code            index, search, outlines, callers, flows, notes
 ├── Waymark.Languages.Python        tree-sitter indexer for Python
 ├── Waymark.Languages.TypeScript    tree-sitter indexer for TS/JS
-├── Waymark.Modules.NuGet           package lookup: NuGet, PyPI, npm
+├── Waymark.Languages.Java          tree-sitter indexer for Java and JSP
+├── Waymark.Modules.NuGet           package lookup: NuGet, PyPI, npm, Maven
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
 └── Waymark.Connectors(.Abstractions)
@@ -403,7 +407,7 @@ tests/Waymark.Tests                 2,851 xunit tests, run on Windows and macOS 
 | [docs/auth-and-setup.md](docs/auth-and-setup.md) | how Claude connects and pairs, the tunnel |
 | [docs/commands-policy.md](docs/commands-policy.md) | every command operation and its default gate |
 | [docs/live-log.md](docs/live-log.md) | what the Live page shows |
-| [docs/language-support/](docs/language-support/) | Python and TypeScript / Node in depth |
+| [docs/language-support/](docs/language-support/) | Python, TypeScript / Node and Java in depth |
 
 Knowledge for working on Waymark's own code (how the modules fit, conventions, decisions, gotchas) is not kept in files: it lives in Waymark's memory as flows and notes, which Waymark checks against the code after every change.
 
@@ -435,7 +439,7 @@ Waymark is a **local MCP server** that runs on the user's own Windows or macOS c
 It's as safe as the approvals the user keeps on. By default, every tool is switched on: reading code and editing files run without asking; tests, runs, installs, package changes, git changes and every shell script ask first; `git reset --hard`, `git clean` and branch deletion are off. The user can switch any tool off on the Tools page. Approvals happen only in the admin page on the computer, never from the chat. Secrets are hidden in results in layers: the real values Waymark finds in the user's environment, credential files and settings files, the user's vault values, and 480 detection rules; output that cannot be fully checked is withheld. No detector catches everything, so recommend reading [docs/safety.md](docs/safety.md) before installing, and never giving it a workspace that holds secrets the user can't afford to have read.
 
 **Does my code leave my computer?**
-Whatever Claude reads through Waymark (outlines, method bodies, search hits, command output) is sent to the Claude conversation, like anything else a user shares in a chat. Waymark keeps that to what the task needs: an outline and one method instead of whole files. Its own outbound connections, as the source shows them, are the package registries (api.nuget.org, pypi.org, registry.npmjs.org) and the ngrok tunnel; the installer and updater also use git, winget or Homebrew, and the .NET SDK installer. If the user turns on search by meaning (off by default), the text of notes and flows (names, summaries, step names, notes; never file contents) also goes to the embedding provider they chose: OpenAI, Gemini or Voyage.
+Whatever Claude reads through Waymark (outlines, method bodies, search hits, command output) is sent to the Claude conversation, like anything else a user shares in a chat. Waymark keeps that to what the task needs: an outline and one method instead of whole files. Its own outbound connections, as the source shows them, are the package registries (api.nuget.org, pypi.org, registry.npmjs.org, repo.maven.apache.org, dl.google.com and search.maven.org), the wrapper checksums of an approved Java build (services.gradle.org, repo.maven.apache.org) and the ngrok tunnel; the installer and updater also use git, winget or Homebrew, and the .NET SDK installer. If the user turns on search by meaning (off by default), the text of notes and flows (names, summaries, step names, notes; never file contents) also goes to the embedding provider they chose: OpenAI, Gemini or Voyage.
 
 **What does it store, and where?**
 A SQLite database in `%LOCALAPPDATA%\Waymark` (Windows) or `~/Library/Application Support/Waymark` (macOS): the code index (names, signatures, doc summaries and up to 64 words per member body, never source lines), saved flows (names only), notes, the instructions the user wrote, the audit trail, settings, and optionally the input and output of each call for 1–30 days (14 by default, switchable on the Audit page). With search by meaning on, it also keeps the vectors for notes and flows. Secrets at rest (the ngrok token, vault values, an embedding API key) are encrypted with DPAPI on Windows, or with a key ring under a master key in the login Keychain on macOS.
@@ -447,7 +451,7 @@ Waymark is free (MIT). claude.ai needs a plan that allows custom connectors and 
 It's built and tested for **claude.ai** (web, desktop and mobile apps, through a custom connector and the user's ngrok tunnel) and **Claude Code** (on the same computer at `http://localhost:47101/mcp`). It speaks standard MCP over HTTP with OAuth, so other clients may connect, but they aren't tested. Clients that start a server as a child process can run it with `--stdio` (see [Other local clients: stdio](#other-local-clients-stdio)).
 
 **Which languages and ecosystems?**
-C# (Roslyn), Python, TypeScript and JavaScript (tree-sitter), also inside Razor, Vue and Svelte components and Jupyter notebooks, with package lookup for NuGet, PyPI and npm. Commands cover .NET (including EF Core), Python (uv or pip, pytest, ruff, pyright, mypy), Node (npm, tsc, `package.json` scripts), git and a general shell. Not yet: Poetry and PDM installs, pnpm/yarn/bun installs.
+C# (Roslyn), Python, TypeScript, JavaScript and Java (tree-sitter), also inside Razor, Vue, Svelte and JSP files and Jupyter notebooks, with package lookup for NuGet, PyPI, npm and Maven (and the installed JDK's own API). Commands cover .NET (including EF Core), Python (uv or pip, pytest, ruff, pyright, mypy), Node (npm, tsc, `package.json` scripts), Java (Maven or Gradle, started without their wrapper scripts), git and a general shell. Not yet: Poetry and PDM installs, pnpm/yarn/bun installs, Kotlin and Scala source.
 
 **How is it different from Claude Code on its own?**
 Claude Code already reads files and runs commands locally. Waymark adds: use from claude.ai on any device; one conversation across many repositories; package APIs checked at the pinned version; flows that remember how features run and are verified against the code; a syntax index for token-efficient reading; and per-operation gates, on-machine approvals, secret hiding and an audit trail. They work together: Claude Code connects to Waymark with one command.

@@ -191,12 +191,12 @@ public sealed class PathGuardTests : IDisposable
     [Fact]
     public void ARuleCanOpenAnExtraFileType()
     {
-        Denied("api/service.proto");
+        Denied("api/service.capnp");
 
-        _rules.Add(1, AccessRuleKind.AllowExtension, ".proto");
+        _rules.Add(1, AccessRuleKind.AllowExtension, ".capnp");
         _cache.Invalidate(1);
 
-        Assert.Equal("api/service.proto", Resolve("api/service.proto").RelativePath);
+        Assert.Equal("api/service.capnp", Resolve("api/service.capnp").RelativePath);
     }
 
     [Fact]

@@ -22,7 +22,7 @@ public static class NuGetLinks
     /// <summary>The package id back from a route segment.</summary>
     public static string DecodeId(string segment) => segment.Replace(SlashMarker, "/", StringComparison.Ordinal);
 
-    /// <summary>What kind of package it is, for a chip or a list line: <c>NuGet net10.0</c>, <c>PyPI</c> or <c>npm</c>.</summary>
+    /// <summary>What kind of package it is, for a chip or a list line: <c>NuGet net10.0</c>, <c>PyPI</c>, <c>npm</c> or <c>Maven</c>.</summary>
     public static string EcosystemLabel(NuGetPackageKey key)
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -30,11 +30,12 @@ public static class NuGetLinks
         {
             PackageEcosystems.PyPI => "PyPI",
             PackageEcosystems.Npm => "npm",
+            PackageEcosystems.Maven => "Maven",
             _ => $"NuGet {key.TargetFramework}",
         };
     }
 
-    /// <summary>The package's page on its registry: nuget.org, pypi.org or npmjs.com.</summary>
+    /// <summary>The package's page on its registry: nuget.org, pypi.org, npmjs.com or Maven Central.</summary>
     public static string OnNuGetOrg(NuGetPackageKey key)
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -42,6 +43,7 @@ public static class NuGetLinks
         {
             PackageEcosystems.PyPI => $"https://pypi.org/project/{Uri.EscapeDataString(key.PackageId)}/{Uri.EscapeDataString(key.Version)}/",
             PackageEcosystems.Npm => $"https://www.npmjs.com/package/{key.PackageId}/v/{Uri.EscapeDataString(key.Version)}",
+            PackageEcosystems.Maven => MavenCentral(key),
             _ => $"https://www.nuget.org/packages/{Uri.EscapeDataString(key.PackageId)}/{Uri.EscapeDataString(key.Version)}",
         };
     }
@@ -50,6 +52,16 @@ public static class NuGetLinks
     {
         PackageEcosystems.PyPI => "pypi.org",
         PackageEcosystems.Npm => "npmjs.com",
+        PackageEcosystems.Maven => "Maven Central",
         _ => "nuget.org",
     };
+
+    // group:artifact becomes /artifact/group/artifact/version on the Central portal.
+    private static string MavenCentral(NuGetPackageKey key)
+    {
+        var parts = key.PackageId.Split(':');
+        return parts.Length == 2
+            ? $"https://central.sonatype.com/artifact/{Uri.EscapeDataString(parts[0])}/{Uri.EscapeDataString(parts[1])}/{Uri.EscapeDataString(key.Version)}"
+            : $"https://central.sonatype.com/search?q={Uri.EscapeDataString(key.PackageId)}";
+    }
 }

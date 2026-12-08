@@ -163,7 +163,7 @@
 
         <section class="wm-card" aria-labelledby="cmd-trust">
             <h2 id="cmd-trust" class="wm-card-title">Trusted project files</h2>
-            <p class="wm-muted">Files that can make a command run code: project and build files (.csproj, .props, nuget.config, pyproject.toml, conftest.py, package.json, tsconfig.json, *.config.js and *.config.ts), lock files, and git hooks. When one changes after you last approved something, the next command asks again.</p>
+            <p class="wm-muted">Files that can make a command run code: project and build files (.csproj, .props, nuget.config, pyproject.toml, conftest.py, package.json, tsconfig.json, *.config.js and *.config.ts, pom.xml, Gradle scripts and the version catalog, everything under buildSrc), the Maven and Gradle wrappers and their jars, lock files, and git hooks. When one changes after you last approved something, the next command asks again.</p>
             @if (TrustScope.Count == 0)
             {
                 <p class="wm-muted">No workspaces yet.</p>

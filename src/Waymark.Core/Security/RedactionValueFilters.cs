@@ -61,7 +61,8 @@ internal static partial class RedactionValueFilters
     /// <summary>
     /// True for a value that only names where the secret comes from or shows its shape: ${DB_PASSWORD}, $DB_PASSWORD (upper case only, so
     /// '$ecret123' still counts), {{ secrets.X }}, %DB_PWD%, &lt;your-password&gt;, {password}, @TOKEN@, a printf directive, a system path,
-    /// one character repeated, the alphabet, and words such as true, null or string. Surrounding quotes are ignored.
+    /// one character repeated, the alphabet, and words such as true, null or string. Surrounding quotes are ignored. A shell command substitution
+    /// $(...) counts too, also when a rule's match stops before its closing parenthesis ('password=$(...)`)' in Markdown, RN5).
     /// </summary>
     public static bool IsPlaceholder(string value)
     {
@@ -82,9 +83,23 @@ internal static partial class RedactionValueFilters
             return true;
         }
 
+        // A printf directive followed by an escape or the next field of the same format ('%s\nkeyPassword=%s\n' in a shell printf): a format, not a
+        // value (N20).
+        if (PrintfFormat().IsMatch(trimmed))
+        {
+            return true;
+        }
+
         try
         {
-            return Placeholder().IsMatch(trimmed);
+            if (Placeholder().IsMatch(trimmed))
+            {
+                return true;
+            }
+
+            // Markdown inline code ends at its backtick: `password=$(rand 8)`) is the placeholder $(rand 8) followed by the prose around it (RN5).
+            var codeEnd = trimmed.IndexOf('`', StringComparison.Ordinal);
+            return codeEnd > 0 && Placeholder().IsMatch(trimmed[..codeEnd].TrimEnd());
         }
         catch (RegexMatchTimeoutException)
         {
@@ -92,8 +107,11 @@ internal static partial class RedactionValueFilters
         }
     }
 
+    [GeneratedRegex(@"^%[-+ #0]*\d*(?:\.\d+)?[sdqvxf](?:\\[nrt]|[;&\s]|$)", RegexOptions.CultureInvariant, 100)]
+    private static partial Regex PrintfFormat();
+
     [GeneratedRegex(
-        @"^(?:\$\{[^}\r\n]*\}|\$\{\{.*\}\}|\{\{.*\}\}|\$\([^)\r\n]*\)|\$[A-Z_][A-Z0-9_]*|\$\d+|%[A-Za-z_][A-Za-z0-9_]*%|<[^<>\r\n]*>|\{[^{}\r\n]*\}|@[A-Za-z_]+@|%[+\-# 0]?[a-zA-Z])$"
+        @"^(?:\$\{[^}\r\n]*\}|\$\{\{.*\}\}|\{\{.*\}\}|\$\([^)\r\n]*\)?|\$[A-Z_][A-Z0-9_]*|\$\d+|%[A-Za-z_][A-Za-z0-9_]*%|<[^<>\r\n]*>|\{[^{}\r\n]*\}|@[A-Za-z_]+@|%[+\-# 0]?[a-zA-Z])$"
         + @"|^/(?:Users|home|etc|usr|var|opt|tmp|bin)/",
         RegexOptions.CultureInvariant,
         100)]

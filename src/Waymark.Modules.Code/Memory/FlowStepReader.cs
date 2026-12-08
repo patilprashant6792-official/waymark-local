@@ -135,6 +135,19 @@ internal sealed class FlowStepReader(IPathGuard guard, LanguageIndexers language
 
         if (members.Count == 0)
         {
+            // A member the named type only inherits (PetRepository.save from JpaRepository) is not in this file (N34). The same text shows for a
+            // step whose method was renamed (RN4), so it names that case first, and it ends without a period: the caller adds one.
+            if (component.Type is not null && TypesNamed(index, component.Type) is [var declaring, ..] && !string.IsNullOrWhiteSpace(index.Types[declaring].BaseList))
+            {
+                var bases = index.Types[declaring].BaseList!.TrimStart(':', ' ');
+                return Missing(
+                    component,
+                    $"'{name}' is not declared in {component.Type} (it has: {DeclaredNames(index, declaring)}). If it was renamed or removed, name the method " +
+                    $"as it is now. If it is inherited (from {bases}), it cannot be a step: name the method that calls it, or the type itself " +
+                    $"({component.Type}), and write '{name}' in that step's label",
+                    file);
+            }
+
             var names = index.Types.Select(t => t.Name).Concat(index.Members.Select(m => m.Name)).Distinct(StringComparer.Ordinal).Take(MaxAvailableNames).ToList();
             var have = names.Count == 0 ? "nothing it can name" : string.Join(", ", names);
             return Missing(component, $"no such type or member in the file (it has: {have})", file);
@@ -158,12 +171,26 @@ internal sealed class FlowStepReader(IPathGuard guard, LanguageIndexers language
     private static List<int> TypesNamed(CodeFileIndex index, string wanted) =>
         Enumerable.Range(0, index.Types.Count).Where(i => TypeMatches(index.Types[i], wanted)).ToList();
 
-    private static List<CodeMemberEntry> MembersNamed(CodeFileIndex index, string? type, string name) =>
-        index.Members
+    private static string DeclaredNames(CodeFileIndex index, int typeIndex)
+    {
+        var names = index.Members.Where(m => m.TypeIndex == typeIndex).Select(m => m.Name).Distinct(StringComparer.Ordinal).Take(MaxAvailableNames).ToList();
+        return names.Count == 0 ? "no members" : string.Join(", ", names);
+    }
+    // A field and a method can share a name (a Lombok or record accessor, Java's 'size' field and size()): a step is something that runs, so the
+    // methods win when there are any (known lab finding 11).
+    private static List<CodeMemberEntry> MembersNamed(CodeFileIndex index, string? type, string name)
+    {
+        var named = index.Members
             .Where(member =>
                 (string.Equals(member.Name, name, StringComparison.OrdinalIgnoreCase) || IsConstructorAlias(member, name))
                 && (type is null || (member.TypeIndex is { } owner && TypeMatches(index.Types[owner], type))))
             .ToList();
+        var callable = named.Where(IsCallable).ToList();
+        return callable.Count > 0 ? callable : named;
+    }
+
+    private static bool IsCallable(CodeMemberEntry member) =>
+        member.Kind is CodeMemberKind.Method or CodeMemberKind.Constructor or CodeMemberKind.Function or CodeMemberKind.Operator;
 
     private static bool TypeMatches(CodeTypeEntry type, string wanted) =>
         string.Equals(type.Name, wanted, StringComparison.OrdinalIgnoreCase)

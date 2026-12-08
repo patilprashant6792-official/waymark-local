@@ -100,7 +100,7 @@ internal sealed class WorkspaceIndexer(
                     continue;
                 }
 
-                work.Add(new WorkItem(file.RelativePath, file.AbsolutePath, file.ModifiedUtc, stamp?.Hash, stamp is not null));
+                work.Add(new WorkItem(file.RelativePath, file.AbsolutePath, file.ModifiedUtc, CodeIndexVersion.Untag(stamp?.Hash), stamp is not null));
             }
 
             var run = await RunPipelineAsync(workspace, work, total, processed, publishProgress: true, ct).ConfigureAwait(false);
@@ -198,7 +198,7 @@ internal sealed class WorkspaceIndexer(
         foreach (var (relative, absolute) in resolved)
         {
             stamps.TryGetValue(relative, out var stamp);
-            work.Add(new WorkItem(relative, absolute, null, stamp?.Hash, stamp is not null));
+            work.Add(new WorkItem(relative, absolute, null, CodeIndexVersion.Untag(stamp?.Hash), stamp is not null));
         }
 
         var run = await RunPipelineAsync(workspace, work, work.Count, 0, publishProgress: false, ct).ConfigureAwait(false);
@@ -233,7 +233,8 @@ internal sealed class WorkspaceIndexer(
     }
 
     private static bool IsCurrent(CodeFileStamp stamp, DiskFile file) =>
-        stamp.Size == file.Size && stamp.ModifiedUtc.ToUnixTimeMilliseconds() == file.ModifiedUtc.ToUnixTimeMilliseconds();
+        CodeIndexVersion.IsCurrent(stamp.Hash)
+        && stamp.Size == file.Size && stamp.ModifiedUtc.ToUnixTimeMilliseconds() == file.ModifiedUtc.ToUnixTimeMilliseconds();
 
     // A folder that tries to leave the workspace, or names no folder at all, is not worth a partial walk: the whole workspace is compared instead.
     private static string? NormalizeFolder(string? folder)
@@ -358,7 +359,8 @@ internal sealed class WorkspaceIndexer(
             switch (result.Outcome)
             {
                 case SyntaxIndexOutcome.Indexed:
-                    return new ParsedFile(item.RelativePath, ParsedKind.Indexed, result.File, result.Truncated);
+                    // The stored hash carries the extraction version, so an upgrade that reads files differently re-reads every file once (RN1).
+                    return new ParsedFile(item.RelativePath, ParsedKind.Indexed, result.File! with { Stamp = result.File.Stamp with { Hash = CodeIndexVersion.Tag(result.File.Stamp.Hash) } }, result.Truncated);
                 case SyntaxIndexOutcome.TooLarge:
                 case SyntaxIndexOutcome.NotText:
                     logger.LogDebug("{Workspace}:{Path} is not indexed ({Outcome})", workspace.Name, item.RelativePath, result.Outcome);

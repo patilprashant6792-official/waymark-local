@@ -31,3 +31,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## tree-sitter grammars (Java included)
+
+Python, TypeScript, JavaScript and Java source is parsed with the grammars that the `TreeSitter.DotNet` NuGet package ships as native libraries, the
+[tree-sitter-java](https://github.com/tree-sitter/tree-sitter-java) grammar among them. They are used as published, under their MIT licenses, which
+travel with that package; Waymark adds no grammar code of its own.
+
+## Gradle and Maven wrapper checksums
+
+No checksum data is bundled. To check a project's wrapper jar before a Java build, Waymark fetches the checksum that Gradle publishes at
+`services.gradle.org/distributions/gradle-<version>-wrapper.jar.sha256`, or the `.sha1` of `org.apache.maven.wrapper:maven-wrapper` on Maven Central,
+and keeps the answer in its data folder. Gradle and the Maven Wrapper are Apache License 2.0 projects; Waymark does not include or run their code.

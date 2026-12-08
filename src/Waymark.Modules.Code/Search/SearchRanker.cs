@@ -93,7 +93,7 @@ internal static class SearchRanker
             var score = Fuse(candidate, rrfK)
                 * CoverageFactor(query, own, around)
                 * KindWeight(candidate.Label)
-                * (TestPaths.IsTest(candidate.Path) ? TestPathWeight : 1)
+                * (TestPaths.IsTest(candidate.Path) || GeneratedPaths.IsGenerated(candidate.Path) ? TestPathWeight : 1)
                 * CallerBoost(candidate, callers);
             var tier = exact ? 2 : (query.IsIdentifier && candidate.NameScore >= StrongNameScore ? 1 : 0);
             scored.Add((new RankedHit(candidate, score, matched), tier, tier > 0 ? candidate.NameScore : 0));

@@ -19,14 +19,17 @@ internal static partial class SymbolMarkdown
     {
         var pypi = string.Equals(ecosystem, PackageEcosystems.PyPI, StringComparison.Ordinal);
         var npm = string.Equals(ecosystem, PackageEcosystems.Npm, StringComparison.Ordinal);
+        var maven = string.Equals(ecosystem, PackageEcosystems.Maven, StringComparison.Ordinal);
         var output = new OutputBudget(maxChars);
-        output.TryAppendLine(pypi ? $"# PyPI projects named like '{query}'" : npm ? $"# npm packages for '{query}'" : $"# NuGet packages for '{query}'");
+        output.TryAppendLine(pypi ? $"# PyPI projects named like '{query}'" : npm ? $"# npm packages for '{query}'" : maven ? $"# Maven artifacts for '{query}'" : $"# NuGet packages for '{query}'");
         if (hits.Count == 0)
         {
             output.TryAppendLine();
             output.TryAppendLine(pypi
                 ? "No project has that name. PyPI has no search: pass the exact project name (as in `pip install name`) or try other spellings."
-                : "No packages found. Try fewer or different words.");
+                : maven
+                    ? "No artifacts found. Try other words, or g:group / a:artifact terms; when you know the coordinates, pass them as packageId 'group:artifact' to pkg_find."
+                    : "No packages found. Try fewer or different words.");
             return output.Build();
         }
 
@@ -42,7 +45,9 @@ internal static partial class SymbolMarkdown
             ? "Next: `pkg_find(packageId, query, ecosystem=\"pypi\")` to locate a class or function inside the package, or `pkg_outline` for the module map."
             : npm
                 ? "Next: `pkg_find(packageId, query, ecosystem=\"npm\")` to locate a function, class or type inside the package, or `pkg_outline` for the module map."
-                : "Next: `pkg_find(packageId, query)` to locate a type or method, or `pkg_outline(packageId)` for the namespace map.");
+                : maven
+                    ? "Next: `pkg_find(packageId=\"group:artifact\", query, ecosystem=\"maven\")` to locate a class or method, or `pkg_outline` for the package map."
+                    : "Next: `pkg_find(packageId, query)` to locate a type or method, or `pkg_outline(packageId)` for the namespace map.");
         return output.Build();
     }
 

@@ -13,9 +13,11 @@ internal static partial class WaymarkRules
     private const int TimeoutMilliseconds = 200;
 
     // A value that only names where the secret comes from, standing alone as the whole value: ${DB_PASSWORD}, $DB_PASSWORD, {password}, %DB_PWD%,
-    // <your-password>. Such a line shows a setting's shape, not a secret, so it is left readable. A $NAME placeholder must be upper case (an
-    // environment variable); a value that starts with a dollar sign followed by lower case is still treated as a secret.
-    private const string Placeholder = @"[""']?(?:\$\{[^}\r\n]*\}|(?-i:\$[A-Z_][A-Z0-9_]*)|\{[^}\r\n]*\}|%[A-Za-z_][A-Za-z0-9_]*%|<[^>\r\n]*>)[""']?(?:[;""'\s]|$)";
+    // <your-password>, or a shell command substitution $(rand 12) that makes it when a script runs (retest of N20). Such a line shows a setting's
+    // shape, not a secret, so it is left readable. A $NAME placeholder must be upper case (an environment variable); a value that starts with a
+    // dollar sign followed by lower case is still treated as a secret.
+    // A backtick may close it too, as in Markdown code (`password=$(rand 12)`, RN5).
+    private const string Placeholder = @"[""'`]?(?:\$\{[^}\r\n]*\}|\$\([^)\r\n]*\)|(?-i:\$[A-Z_][A-Z0-9_]*)|\{[^}\r\n]*\}|%[A-Za-z_][A-Za-z0-9_]*%|<[^>\r\n]*>)[""'`]?(?:[;""'`\s,)\]|]|$)";
 
     // The words a secret-named key ends with, for the generic rules (the key must end with one, so tokenType and max_tokens stay readable).
     private const string SecretWord =
@@ -77,10 +79,11 @@ internal static partial class WaymarkRules
     public static IReadOnlyList<RedactionRule> Trailing { get; } =
     [
         // A secret-named key with a quoted value, anywhere: code, JSON, YAML, TOML, named arguments ('apiKey: "..."', 'password="..."').
+        // A backtick value must not start or end with a space: in Markdown, `password=` followed by prose and another code span is not a value (RN5).
         Linear(
             "config-secret",
             @"(?i)(?:^|[^a-z0-9_])[a-z0-9_.\-]{0,40}" + SecretWord + @"[""'`]?[ \t]*(?::=|=>|=|:)[ \t]*"
-            + @"(?:""([^""\r\n]{4,})""|'([^'\r\n]{4,})'|`([^`\r\n]{4,})`)",
+            + @"(?:""([^""\r\n]{4,})""|'([^'\r\n]{4,})'|`([^`\s][^`\r\n]{2,}[^`\s])`)",
             SecretWordKeywords,
             filterValues: true),
 
@@ -141,7 +144,9 @@ internal static partial class WaymarkRules
 
     // The value after a password-like name and an equals sign: connection strings (Password=, Pwd=, AccountKey=, SharedAccessKey=) and
     // --password= options. Ordinary code such as 'user.Password = hash;' has spaces around the sign and is left alone.
-    [GeneratedRegex(@"(?<keep>\b[A-Za-z_]{0,40}(?:password|pwd|accountkey|sharedaccesskey)=)(?!\[redacted:)(?!" + Placeholder + @")[^;""'\r\n]{3,}", RegexOptions.IgnoreCase, TimeoutMilliseconds)]
+    // A printf placeholder (storePassword=%s) is a format, not a value (N20).
+    // The value stops at a backtick or at ' |' (Markdown code and table cells, RN5), so a hidden value never takes the rest of a table row with it.
+    [GeneratedRegex(@"(?<keep>\b[A-Za-z_]{0,40}(?:password|pwd|accountkey|sharedaccesskey)=)(?!\[redacted:)(?!" + Placeholder + @")(?!%[-+ #0]*\d*(?:\.\d+)?[sdqvx](?:[;""'\s\\&]|$))(?:(?!\s\|)[^;""'`\r\n]){3,}", RegexOptions.IgnoreCase, TimeoutMilliseconds)]
     private static partial Regex ConnectionSecret();
 
     // A JSON value under a key that ends with a secret word, so "tokenType" and "max_tokens" are not touched.
@@ -203,6 +208,13 @@ internal static partial class WaymarkRules
             return true;
         }
 
+        // The last part of a qualified class name (com.android.build.gradle.internal.errors.SomeLongReporterName): an identifier after a dot, letters
+        // and digits only, starting with a capital and made of words (N33).
+        if (match.Index > 0 && input[match.Index - 1] == '.' && IsTypeName(core))
+        {
+            return true;
+        }
+
         // An integrity hash written as one run (sha512-...): the dash joins the label to the hash.
         if (core.StartsWith("sha1-", StringComparison.OrdinalIgnoreCase) || core.StartsWith("sha256-", StringComparison.OrdinalIgnoreCase)
             || core.StartsWith("sha384-", StringComparison.OrdinalIgnoreCase) || core.StartsWith("sha512-", StringComparison.OrdinalIgnoreCase))
@@ -229,6 +241,38 @@ internal static partial class WaymarkRules
     }
 
     private static bool IsLowerWord(string segment) => segment.Length >= 3 && segment.All(char.IsAsciiLetterLower);
+
+    private static bool IsTypeName(string token)
+    {
+        if (token.Length == 0 || !char.IsAsciiLetterUpper(token[0]))
+        {
+            return false;
+        }
+
+        // A Gradle build-service name: the class name, '_' and a per-class-loader id, a UUID in AGP
+        // (com.android.build.gradle.internal.errors.AndroidProblemReporterProvider_3f2a9c1e-...). The id names a class loader, not a secret (N33).
+        var underscore = token.LastIndexOf('_');
+        if (underscore > 0 && IsLoaderId(token[(underscore + 1)..]) && IsIdentifier(token[..underscore]) && IsWordsName(token[..underscore]))
+        {
+            return true;
+        }
+
+        return IsIdentifier(token) && IsWordsName(token);
+    }
+
+    private static bool IsIdentifier(string text) => text.Length > 0 && text.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
+
+    // A UUID (8-4-4-4-12) or a run of at least 8 hex digits.
+    private static bool IsLoaderId(string text) =>
+        Guid.TryParseExact(text, "D", out _) || (text.Length >= 8 && text.All(char.IsAsciiHexDigit));
+
+    // Words: most letters are lower case, as in a CamelCase name; a random token mixes cases about evenly.
+    private static bool IsWordsName(string name)
+    {
+        var lower = name.Count(char.IsAsciiLetterLower);
+        var upper = name.Count(char.IsAsciiLetterUpper);
+        return name.Length > 0 && char.IsAsciiLetterUpper(name[0]) && lower >= upper * 3 && name.Count(char.IsAsciiDigit) <= 2;
+    }
 
     private static RedactionRule Whole(string kind, Func<Regex> pattern) => new(kind, pattern, RedactionTarget.Whole);
 
