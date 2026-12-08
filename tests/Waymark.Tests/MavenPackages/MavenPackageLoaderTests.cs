@@ -71,7 +71,9 @@ public sealed class MavenPackageLoaderTests : IDisposable
         using var loaded = await Load(repository, Lib, "1.0");
 
         Assert.Equal(LoadedMavenPackage.FromNothing, loaded.ReadFrom);
-        Assert.Equal(["org.x:core:1.0"], loaded.Managed);
+        Assert.Equal(["org.x:core:1.0"], loaded.Managed.Select(MavenPomPackageException.Coordinates));
+        Assert.Empty(loaded.MissingPoms);
+        Assert.Null(loaded.Parent);
     }
 
     [Fact]

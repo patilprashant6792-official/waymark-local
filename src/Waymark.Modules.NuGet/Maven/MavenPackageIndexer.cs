@@ -143,11 +143,7 @@ internal sealed class MavenPackageIndexer : IPackageIndexer, IDisposable
             {
                 LoadedMavenPackage.FromSources => await FromSourcesAsync(key, loaded, ct).ConfigureAwait(false),
                 LoadedMavenPackage.FromClasses => FromClasses(key, loaded, ct),
-                _ => throw new NuGetLoadException(
-                    $"'{key.PackageId}' {key.Version} is a POM (a BOM or a parent), not a library, so it has no API. It manages: "
-                    + (loaded.Managed.Count == 0 ? "nothing" : string.Join(", ", loaded.Managed.Take(40)) + (loaded.Managed.Count > 40 ? " ..." : string.Empty)),
-                    key.PackageId,
-                    key.Version),
+                _ => throw new MavenPomPackageException(key.PackageId, key.Version, loaded.Managed, loaded.Parent, loaded.MissingPoms),
             };
 
             var build = _factory.Build(key, types, loaded.ReadFrom);

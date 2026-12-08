@@ -188,4 +188,135 @@ public sealed class JavaPinsTests : IDisposable
     [Fact]
     public void AFolderWithoutABuildFileHasNoPins() =>
         Assert.Null(JavaPins.Read(_temp.Root, _temp.Root, _poms, new NullJavaDepsCache(), CancellationToken.None));
+
+    private void SpringBootLike()
+    {
+        _poms.Poms["org.springframework.boot:spring-boot-dependencies:4.2.0"] = Pom("org.springframework.boot", "spring-boot-dependencies", "4.2.0",
+            "<packaging>pom</packaging>" + Props(("spring-framework.version", "7.1.0"), ("spring-data.version", "4.2.0"))
+            + Managed(
+                Dep("org.springframework", "spring-web", "${spring-framework.version}"),
+                Dep("org.springframework", "spring-webmvc", "${spring-framework.version}"),
+                Dep("org.springframework.data", "spring-data-jpa", "${spring-data.version}"),
+                Dep("org.springframework", "spring-test", "${spring-framework.version}"),
+                Dep("org.springframework", "spring-web", "${spring-framework.version}", type: "test-jar"),
+                Dep("org.loose", "floating", "${missing.version}")));
+        _poms.Poms["org.springframework.boot:spring-boot-starter-parent:4.2.0"] = Pom("org.springframework.boot", "spring-boot-starter-parent", "4.2.0",
+            "<packaging>pom</packaging>", Parent("org.springframework.boot", "spring-boot-dependencies", "4.2.0"));
+        _temp.Write("pom.xml", Pom("com.example", "lendr", "1.0",
+            Deps(Dep("org.springframework.boot", "spring-boot-starter-web")),
+            Parent("org.springframework.boot", "spring-boot-starter-parent", "4.2.0", string.Empty)));
+    }
+
+    [Theory]
+    [InlineData("org.springframework:spring-web", "7.1.0")]
+    [InlineData("org.springframework:spring-webmvc", "7.1.0")]
+    [InlineData("org.springframework.data:spring-data-jpa", "4.2.0")]
+    [InlineData("org.springframework:spring-test", "7.1.0")]
+    public void AnArtifactTheParentBomManagesResolvesWithoutJavaDeps(string id, string version)
+    {
+        SpringBootLike();
+
+        Assert.Equal((id, version), JavaPins.Find(Read("."), id));
+    }
+
+    [Fact]
+    public void ABareArtifactFallsBackToTheManagedVersions()
+    {
+        SpringBootLike();
+
+        Assert.Equal(("org.springframework:spring-web", "7.1.0"), JavaPins.Find(Read("."), "spring-web"));
+    }
+
+    [Fact]
+    public void ManagedEntriesWithATypeAreNotPlainArtifacts()
+    {
+        SpringBootLike();
+
+        var pins = Read(".");
+
+        var web = pins.Managed["org.springframework:spring-web"];
+        Assert.Equal(("7.1.0", "managed", "parent"), (web.Version, web.Scope, web.Source));
+        Assert.DoesNotContain(pins.Managed.Keys, k => k.EndsWith(":test-jar", StringComparison.Ordinal));
+        Assert.False(pins.All.ContainsKey("org.springframework:spring-web"));
+    }
+
+    [Fact]
+    public void AnImportedBomManagesToo()
+    {
+        _poms.Poms["org.x:bom:1"] = Pom("org.x", "bom", "1", "<packaging>pom</packaging>" + Managed(Dep("org.x", "util", "2.5")));
+        _temp.Write("pom.xml", Pom("acme", "app", "1", Managed(Dep("org.x", "bom", "1", "import", "pom"))));
+
+        Assert.Equal(("org.x:util", "2.5"), JavaPins.Find(Read("."), "org.x:util"));
+    }
+
+    [Fact]
+    public void ADeclaredVersionBeatsTheManagedOne()
+    {
+        _temp.Write("pom.xml", Pom("acme", "app", "1", Managed(Dep("org.x", "util", "1.0")) + Deps(Dep("org.x", "util", "3.0"))));
+
+        Assert.Equal(("org.x:util", "3.0"), JavaPins.Find(Read("."), "org.x:util"));
+    }
+
+    [Fact]
+    public void ACachedJavaDepsResultBeatsTheManagedVersion()
+    {
+        SpringBootLike();
+
+        var pins = Read(".", new FixedCache(new Dictionary<string, string> { ["org.springframework:spring-web"] = "7.1.1" }));
+
+        Assert.Equal(("org.springframework:spring-web", "7.1.1"), JavaPins.Find(pins, "org.springframework:spring-web"));
+    }
+
+    [Fact]
+    public void AManagedVersionThatCannotBeResolvedSuggestsJavaDeps()
+    {
+        SpringBootLike();
+
+        var error = Assert.Throws<ArgumentException>(() => JavaPins.Find(Read("."), "org.loose:floating"));
+
+        Assert.Contains("unresolved", error.Message, StringComparison.Ordinal);
+        Assert.Contains("java_deps", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnArtifactNeitherDeclaredNorManagedSuggestsJavaDeps()
+    {
+        SpringBootLike();
+
+        var error = Assert.Throws<ArgumentException>(() => JavaPins.Find(Read("."), "org.none:none"));
+
+        Assert.Contains("not a dependency", error.Message, StringComparison.Ordinal);
+        Assert.Contains("java_deps", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AManagedModuleOfThisBuildIsNotAPackage()
+    {
+        _temp.Write("pom.xml", Pom("acme", "root", "1", "<packaging>pom</packaging><modules><module>core</module><module>app</module></modules>" + Managed(Dep("acme", "core", "1"))));
+        _temp.Write("core/pom.xml", Pom(null, "core", null, parent: Parent("acme", "root", "1")));
+        _temp.Write("app/pom.xml", Pom(null, "app", null, parent: Parent("acme", "root", "1")));
+
+        var pins = Read("app");
+
+        Assert.False(pins.Managed.ContainsKey("acme:core"));
+        Assert.Throws<ArgumentException>(() => JavaPins.Find(pins, "acme:core"));
+    }
+
+    [Fact]
+    public void ABareArtifactManagedInSeveralGroupsIsAmbiguous()
+    {
+        _temp.Write("pom.xml", Pom("acme", "app", "1", Managed(Dep("org.a", "common", "1"), Dep("org.b", "common", "2"))));
+
+        var error = Assert.Throws<ArgumentException>(() => JavaPins.Find(Read("."), "common"));
+
+        Assert.Contains("org.a:common, org.b:common", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AGradleProjectHasNoManagedFallback()
+    {
+        GradleBuild();
+
+        Assert.Empty(Read("app").Managed);
+    }
 }

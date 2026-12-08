@@ -44,7 +44,15 @@ public sealed record JavaProjectPins(
     IReadOnlyList<string> Processors,
     string? LockState,
     IReadOnlyList<string> MissingPoms,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes)
+{
+    /// <summary>
+    /// Versions the build manages but does not declare (Maven dependencyManagement of the POM, its parents and imported BOMs), keyed by
+    /// <c>group:artifact</c>. A lookup falls back to them when <see cref="All"/> has no answer, so a BOM-managed transitive dependency resolves
+    /// before any java_deps run.
+    /// </summary>
+    public IReadOnlyDictionary<string, JavaDependency> Managed { get; init; } = new Dictionary<string, JavaDependency>(StringComparer.Ordinal);
+}
 
 /// <summary>
 /// The versions a Java project uses, from files only. Per dependency the first exact answer wins: a cached <c>java_deps</c> result, the Gradle lock
@@ -179,25 +187,17 @@ public static class JavaPins
         JavaDependency? found;
         if (packageId.Contains(':', StringComparison.Ordinal))
         {
-            found = pins.All.GetValueOrDefault(packageId);
+            found = pins.All.GetValueOrDefault(packageId) ?? pins.Managed.GetValueOrDefault(packageId);
         }
         else
         {
-            var candidates = pins.All.Values.Where(d => d.Artifact == packageId).ToList();
-            if (candidates.Count > 1)
-            {
-                throw new ArgumentException(
-                    $"Several dependencies of {pins.BuildFile} are named '{packageId}': {string.Join(", ", candidates.Select(c => c.Id))}. Pass packageId as group:artifact.",
-                    nameof(packageId));
-            }
-
-            found = candidates.SingleOrDefault();
+            found = UniqueByArtifact(pins, pins.All.Values, packageId) ?? UniqueByArtifact(pins, pins.Managed.Values, packageId);
         }
 
         if (found is null)
         {
             throw new ArgumentException(
-                $"'{packageId}' is not a dependency of {pins.BuildFile}. Pass version to read another artifact, or check the coordinates with code_skeleton.",
+                $"'{packageId}' is not a dependency of {pins.BuildFile}, and no parent or imported BOM manages it. If it comes in transitively, run java_deps once so the build tool resolves it; otherwise pass version to read another artifact, or check the coordinates with code_skeleton.",
                 nameof(packageId));
         }
 
@@ -214,6 +214,19 @@ public static class JavaPins
         }
 
         return (found.Id, found.Version);
+    }
+
+    private static JavaDependency? UniqueByArtifact(JavaProjectPins pins, IEnumerable<JavaDependency> dependencies, string artifact)
+    {
+        var candidates = dependencies.Where(d => d.Artifact == artifact).ToList();
+        if (candidates.Count > 1)
+        {
+            throw new ArgumentException(
+                $"Several dependencies of {pins.BuildFile} are named '{artifact}': {string.Join(", ", candidates.Select(c => c.Id).Order(StringComparer.Ordinal))}. Pass packageId as group:artifact.",
+                "packageId");
+        }
+
+        return candidates.SingleOrDefault();
     }
 
     private static JavaProjectPins ReadMaven(string top, string folder, string buildRoot, IPomSource poms, IReadOnlyDictionary<string, string>? cached, CancellationToken ct)
@@ -260,7 +273,31 @@ public static class JavaPins
             pom.AnnotationProcessors.Select(p => $"{p.GroupId}:{p.ArtifactId}" + (p.Version is null ? string.Empty : ":" + MavenResolver.Interpolate(p.Version, project.Properties))).ToList(),
             null,
             project.MissingPoms,
-            notes);
+            notes)
+        {
+            Managed = ManagedOf(project.Managed, reactor),
+        };
+    }
+
+    /// <summary>
+    /// The plain jar entries of the merged dependencyManagement (the POM's own, its parents' and every imported BOM's), keyed by <c>group:artifact</c>.
+    /// Entries with a type or classifier and this build's own modules are left out.
+    /// </summary>
+    private static Dictionary<string, JavaDependency> ManagedOf(IReadOnlyDictionary<string, ResolvedDependency> managed, IReadOnlyDictionary<string, string> reactor)
+    {
+        var result = new Dictionary<string, JavaDependency>(StringComparer.Ordinal);
+        foreach (var (key, entry) in managed)
+        {
+            var id = $"{entry.GroupId}:{entry.ArtifactId}";
+            if (!string.Equals(key, id, StringComparison.Ordinal) || reactor.ContainsKey(id))
+            {
+                continue;
+            }
+
+            result[id] = new JavaDependency(entry.GroupId, entry.ArtifactId, entry.Version, "managed", entry.Source, entry.Detail, null);
+        }
+
+        return result;
     }
 
     private static JavaProjectPins ReadGradle(string top, string folder, string buildRoot, IPomSource poms, IReadOnlyDictionary<string, string>? cached, CancellationToken ct)
