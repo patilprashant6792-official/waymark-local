@@ -78,15 +78,84 @@ public sealed class MavenPackageIndexerTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task ABomIsAnErrorThatListsWhatItManages()
+    public async Task ABomIsReportedWithWhatItManages()
     {
         var repository = new FakeRepository().Add(Repo + "org/x/lib/1.0/lib-1.0.pom", MavenTestSupport.Pom("org.x", "lib", "1.0", "pom",
             "<dependencyManagement><dependencies><dependency><groupId>org.x</groupId><artifactId>core</artifactId><version>1.0</version></dependency></dependencies></dependencyManagement>"));
         var indexer = await IndexerAsync(repository);
 
-        var ex = await Assert.ThrowsAsync<NuGetLoadException>(() => indexer.EnsureIndexedAsync(Request("1.0"), false, TestContext.Current.CancellationToken));
+        var ex = await Assert.ThrowsAsync<MavenPomPackageException>(() => indexer.EnsureIndexedAsync(Request("1.0"), false, TestContext.Current.CancellationToken));
 
+        Assert.IsAssignableFrom<NuGetLoadException>(ex);
         Assert.Contains("org.x:core:1.0", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(("org.x:lib", "1.0"), (ex.ArtifactId, ex.ArtifactVersion));
+        Assert.Equal("core", Assert.Single(ex.Managed).ArtifactId);
+    }
+
+    [Fact]
+    public async Task ABomsPropertiesAreResolved()
+    {
+        var repository = new FakeRepository().Add(Repo + "org/x/lib/1.0/lib-1.0.pom", MavenTestSupport.Pom("org.x", "lib", "1.0", "pom",
+            "<properties><flyway.version>12.11.0</flyway.version></properties>" + Managed(
+                ("org.flywaydb", "flyway-core", "${flyway.version}"),
+                ("org.flywaydb", "flyway-database-postgresql", "${flyway.version}"),
+                ("org.loose", "floating", "${nowhere.version}"))));
+        var indexer = await IndexerAsync(repository);
+
+        var ex = await Assert.ThrowsAsync<MavenPomPackageException>(() => indexer.EnsureIndexedAsync(Request("1.0"), false, TestContext.Current.CancellationToken));
+
+        Assert.Equal(
+            [("org.flywaydb:flyway-core", "12.11.0"), ("org.flywaydb:flyway-database-postgresql", "12.11.0"), ("org.loose:floating", (string?)null)],
+            ex.Managed.Select(m => ($"{m.GroupId}:{m.ArtifactId}", m.Version)));
+        Assert.DoesNotContain("${", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AParentPomManagesWhatItsOwnParentManages()
+    {
+        var repository = new FakeRepository()
+            .Add(Repo + "org/x/lib/1.0/lib-1.0.pom", MavenTestSupport.Pom("org.x", "lib", "1.0", "pom",
+                "<parent><groupId>org.x</groupId><artifactId>deps</artifactId><version>2.0</version></parent>"))
+            .Add(Repo + "org/x/deps/2.0/deps-2.0.pom", MavenTestSupport.Pom("org.x", "deps", "2.0", "pom",
+                "<properties><web.version>7.1.0</web.version></properties>" + Managed(("org.web", "web", "${web.version}"))));
+        var indexer = await IndexerAsync(repository);
+
+        var ex = await Assert.ThrowsAsync<MavenPomPackageException>(() => indexer.EnsureIndexedAsync(Request("1.0"), false, TestContext.Current.CancellationToken));
+
+        Assert.Equal("org.x:deps:2.0", ex.Parent);
+        var web = Assert.Single(ex.Managed);
+        Assert.Equal(("org.web", "web", "7.1.0"), (web.GroupId, web.ArtifactId, web.Version));
+        Assert.Empty(ex.MissingPoms);
+    }
+
+    [Fact]
+    public async Task ABomImportedByTheBomIsFollowed()
+    {
+        var repository = new FakeRepository()
+            .Add(Repo + "org/x/lib/1.0/lib-1.0.pom", MavenTestSupport.Pom("org.x", "lib", "1.0", "pom",
+                "<properties><inner.version>3.0</inner.version></properties><dependencyManagement><dependencies>"
+                + "<dependency><groupId>org.inner</groupId><artifactId>inner-bom</artifactId><version>${inner.version}</version><type>pom</type><scope>import</scope></dependency>"
+                + "</dependencies></dependencyManagement>"))
+            .Add(Repo + "org/inner/inner-bom/3.0/inner-bom-3.0.pom", MavenTestSupport.Pom("org.inner", "inner-bom", "3.0", "pom", Managed(("org.inner", "util", "3.0.1"))));
+        var indexer = await IndexerAsync(repository);
+
+        var ex = await Assert.ThrowsAsync<MavenPomPackageException>(() => indexer.EnsureIndexedAsync(Request("1.0"), false, TestContext.Current.CancellationToken));
+
+        Assert.Equal(("util", "3.0.1"), (Assert.Single(ex.Managed).ArtifactId, Assert.Single(ex.Managed).Version));
+    }
+
+    [Fact]
+    public async Task AParentThatCannotBeFetchedIsListedAsMissing()
+    {
+        var repository = new FakeRepository().Add(Repo + "org/x/lib/1.0/lib-1.0.pom", MavenTestSupport.Pom("org.x", "lib", "1.0", "pom",
+            "<parent><groupId>org.gone</groupId><artifactId>parent</artifactId><version>9</version></parent>"));
+        var indexer = await IndexerAsync(repository);
+
+        var ex = await Assert.ThrowsAsync<MavenPomPackageException>(() => indexer.EnsureIndexedAsync(Request("1.0"), false, TestContext.Current.CancellationToken));
+
+        Assert.Empty(ex.Managed);
+        Assert.Contains("org.gone:parent:9", ex.MissingPoms);
+        Assert.Contains("look up its parent org.gone:parent:9", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -116,6 +185,11 @@ public sealed class MavenPackageIndexerTests : IAsyncDisposable
 
     private static PackageIndexRequest Request(string? version, bool includePrerelease = false) =>
         new("org.x:lib", version, PackageEcosystems.MavenTarget, includePrerelease, null, PackageEcosystems.Maven);
+
+    private static string Managed(params (string Group, string Artifact, string Version)[] entries) =>
+        "<dependencyManagement><dependencies>"
+        + string.Concat(entries.Select(e => $"<dependency><groupId>{e.Group}</groupId><artifactId>{e.Artifact}</artifactId><version>{e.Version}</version></dependency>"))
+        + "</dependencies></dependencyManagement>";
 
     private static FakeRepository Library(string version)
     {

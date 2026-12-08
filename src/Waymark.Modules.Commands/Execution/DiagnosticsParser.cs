@@ -5,7 +5,11 @@ namespace Waymark.Modules.Commands.Execution;
 
 public sealed record BuildDiagnostic(bool IsError, string Code, string? File, int Line, string Message);
 
-public sealed record TestSummary(int Passed, int Failed, int Skipped, int Total, IReadOnlyList<string> FailedTests);
+public sealed record TestSummary(int Passed, int Failed, int Skipped, int Total, IReadOnlyList<string> FailedTests)
+{
+    /// <summary>Lines that qualify the totals, such as tests that were asked for but never ran; empty when the totals speak for themselves.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = [];
+}
 
 /// <summary>Reads compiler and test output for the report that Claude receives. All patterns have a time limit so odd output cannot hang a run.</summary>
 public static partial class DiagnosticsParser

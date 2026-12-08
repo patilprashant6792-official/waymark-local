@@ -19,7 +19,13 @@ public static class JavaTestReports
 
     private static readonly HashSet<string> SkippedFolders = new(StringComparer.OrdinalIgnoreCase) { ".git", ".gradle", "node_modules", ".idea", "src" };
 
-    public static TestSummary? Read(string buildRoot, DateTimeOffset? since)
+    public static TestSummary? Read(string buildRoot, DateTimeOffset? since) => Read(buildRoot, since, integrationRequested: false);
+
+    /// <param name="integrationRequested">
+    /// The run asked for integration tests (<see cref="AsksForIntegration"/>). When no integration report was written in this run, the summary says
+    /// so, because Maven stops before Failsafe when a unit test fails and the totals would otherwise read as the whole suite.
+    /// </param>
+    public static TestSummary? Read(string buildRoot, DateTimeOffset? since, bool integrationRequested)
     {
         if (string.IsNullOrWhiteSpace(buildRoot) || !Directory.Exists(buildRoot))
         {
@@ -31,6 +37,7 @@ public static class JavaTestReports
         int tests = 0, failed = 0, skipped = 0;
         var names = new List<string>();
         var any = false;
+        var integrationReports = false;
         foreach (var file in files)
         {
             if (since is { } start && File.GetLastWriteTimeUtc(file) < start.UtcDateTime.AddSeconds(-2))
@@ -48,6 +55,7 @@ public static class JavaTestReports
             foreach (var suite in suites)
             {
                 any = true;
+                integrationReports |= IsIntegrationReport(file);
                 tests += Count(suite, "tests");
                 failed += Count(suite, "failures") + Count(suite, "errors");
                 skipped += Count(suite, "skipped");
@@ -61,8 +69,22 @@ public static class JavaTestReports
             }
         }
 
-        return any ? new TestSummary(Math.Max(0, tests - failed - skipped), failed, skipped, tests, names) : null;
+        if (!any)
+        {
+            return null;
+        }
+
+        var notes = integrationRequested && !integrationReports
+            ? new[] { failed > 0 ? IntegrationNotRunAfterFailures : IntegrationNotRun }
+            : [];
+        return new TestSummary(Math.Max(0, tests - failed - skipped), failed, skipped, tests, names) { Notes = notes };
     }
+
+    internal const string IntegrationNotRunAfterFailures =
+        "integration tests not run: the unit tests failed first, so the build stopped before Failsafe; these totals are the unit tests only";
+
+    internal const string IntegrationNotRun =
+        "integration tests not run: no Failsafe or integrationTest reports were written in this run; these totals are the unit tests only";
 
     private static void Find(string folder, List<string> files, int depth, bool inReports)
     {
@@ -104,6 +126,25 @@ public static class JavaTestReports
         {
             // A folder that cannot be read has no reports for us.
         }
+    }
+
+    /// <summary>
+    /// Whether a java.test command line asks for integration tests: Maven's <c>verify</c> phase (Surefire, then Failsafe) or a Gradle
+    /// <c>integrationTest</c> task (also <c>:module:integrationTest</c>).
+    /// </summary>
+    public static bool AsksForIntegration(string? commandLine) =>
+        (commandLine ?? string.Empty)
+            .Split((char[])[' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(token => token.Trim('"', '\''))
+            .Any(token => token == "verify" || token == "integrationTest" || token.EndsWith(":integrationTest", StringComparison.Ordinal));
+
+    /// <summary>A report Failsafe wrote (<c>target/failsafe-reports</c>) or Gradle's integrationTest task wrote (<c>build/test-results/integrationTest</c>).</summary>
+    internal static bool IsIntegrationReport(string file)
+    {
+        var folder = Path.GetDirectoryName(file);
+        var name = Path.GetFileName(folder);
+        return string.Equals(name, "failsafe-reports", StringComparison.Ordinal)
+            || (string.Equals(name, "integrationTest", StringComparison.Ordinal) && string.Equals(Path.GetFileName(Path.GetDirectoryName(folder)), "test-results", StringComparison.Ordinal));
     }
 
     private static XDocument? Load(string path)

@@ -58,6 +58,80 @@ public sealed class JavaTestReportsTests : IDisposable
     [Fact]
     public void AMissingFolderGivesNull() => Assert.Null(JavaTestReports.Read(_workspace.PathOf("nope"), null));
 
+    [Fact]
+    public void IntegrationAskedButOnlyFailingUnitReportsSaysTheyNeverRan()
+    {
+        _workspace.Text("target/surefire-reports/TEST-org.x.ATest.xml", Suite("org.x.ATest", tests: 67, failures: 1, errors: 0, skipped: 0, failed: "shouldA"));
+
+        var summary = JavaTestReports.Read(_workspace.Root, null, integrationRequested: true)!;
+
+        Assert.Equal((67, 1), (summary.Total, summary.Failed));
+        Assert.Equal([JavaTestReports.IntegrationNotRunAfterFailures], summary.Notes);
+        Assert.Contains("integration tests not run", summary.Notes[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void IntegrationAskedWithPassingUnitsButNoFailsafeReportsSaysSo()
+    {
+        _workspace.Text("target/surefire-reports/TEST-org.x.ATest.xml", Suite("org.x.ATest", tests: 3, failures: 0, errors: 0, skipped: 0, failed: null));
+
+        var summary = JavaTestReports.Read(_workspace.Root, null, integrationRequested: true)!;
+
+        Assert.Equal([JavaTestReports.IntegrationNotRun], summary.Notes);
+    }
+
+    [Fact]
+    public void FailsafeReportsMeanTheIntegrationTestsRan()
+    {
+        _workspace.Text("target/surefire-reports/TEST-org.x.ATest.xml", Suite("org.x.ATest", tests: 3, failures: 0, errors: 0, skipped: 0, failed: null));
+        _workspace.Text("target/failsafe-reports/TEST-org.x.BIT.xml", Suite("org.x.BIT", tests: 5, failures: 0, errors: 0, skipped: 0, failed: null));
+
+        var summary = JavaTestReports.Read(_workspace.Root, null, integrationRequested: true)!;
+
+        Assert.Equal(8, summary.Total);
+        Assert.Empty(summary.Notes);
+    }
+
+    [Fact]
+    public void GradleIntegrationTestReportsCount()
+    {
+        _workspace.Text("app/build/test-results/integrationTest/TEST-org.x.CIT.xml", Suite("org.x.CIT", tests: 2, failures: 0, errors: 0, skipped: 0, failed: null));
+
+        Assert.Empty(JavaTestReports.Read(_workspace.Root, null, integrationRequested: true)!.Notes);
+    }
+
+    [Fact]
+    public void AStaleFailsafeReportDoesNotCountAsThisRun()
+    {
+        _workspace.Text("target/surefire-reports/TEST-org.x.ATest.xml", Suite("org.x.ATest", tests: 3, failures: 1, errors: 0, skipped: 0, failed: "shouldA"));
+        _workspace.Text("target/failsafe-reports/TEST-org.x.BIT.xml", Suite("org.x.BIT", tests: 5, failures: 0, errors: 0, skipped: 0, failed: null));
+        File.SetLastWriteTimeUtc(_workspace.PathOf("target/failsafe-reports/TEST-org.x.BIT.xml"), DateTime.UtcNow.AddHours(-1));
+
+        var summary = JavaTestReports.Read(_workspace.Root, DateTimeOffset.UtcNow.AddMinutes(-1), integrationRequested: true)!;
+
+        Assert.Equal(3, summary.Total);
+        Assert.Equal([JavaTestReports.IntegrationNotRunAfterFailures], summary.Notes);
+    }
+
+    [Fact]
+    public void WithoutIntegrationAskedThereIsNoNote()
+    {
+        _workspace.Text("target/surefire-reports/TEST-org.x.ATest.xml", Suite("org.x.ATest", tests: 3, failures: 1, errors: 0, skipped: 0, failed: "shouldA"));
+
+        Assert.Empty(JavaTestReports.Read(_workspace.Root, null)!.Notes);
+    }
+
+    [Theory]
+    [InlineData("java -cp m.jar org.codehaus.plexus.classworlds.launcher.Launcher -B verify", true)]
+    [InlineData("java -cp g.jar org.gradle.wrapper.GradleWrapperMain integrationTest", true)]
+    [InlineData("java -cp g.jar org.gradle.wrapper.GradleWrapperMain :app:integrationTest --tests \"*IT\"", true)]
+    [InlineData("java -cp m.jar org.codehaus.plexus.classworlds.launcher.Launcher -B test", false)]
+    [InlineData("java -cp g.jar org.gradle.wrapper.GradleWrapperMain :app:test", false)]
+    [InlineData("java -cp m.jar Launcher -Dtest=VerifyTest test", false)]
+    [InlineData(null, false)]
+    public void TheCommandLineSaysWhetherIntegrationWasAsked(string? commandLine, bool expected) =>
+        Assert.Equal(expected, JavaTestReports.AsksForIntegration(commandLine));
+
     private static string Suite(string name, int tests, int failures, int errors, int skipped, string? failed) =>
         $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuite name=\"{name}\" tests=\"{tests}\" failures=\"{failures}\" errors=\"{errors}\" skipped=\"{skipped}\">" +
         $"<testcase classname=\"{name}\" name=\"ok\"/>" +

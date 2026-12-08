@@ -33,7 +33,7 @@ internal sealed class NuGetSymbolService(
             {
                 PackageEcosystems.PyPI => await pypiSearch.SearchAsync(query.Trim(), count, cancellationToken).ConfigureAwait(false),
                 PackageEcosystems.Npm => await npmSearch.SearchAsync(query.Trim(), count, cancellationToken).ConfigureAwait(false),
-                PackageEcosystems.Maven => await mavenSearch.SearchAsync(query.Trim(), count, cancellationToken).ConfigureAwait(false),
+                PackageEcosystems.Maven => await mavenSearch.SearchAsync(query.Trim(), count, includePrerelease, cancellationToken).ConfigureAwait(false),
                 _ => await feed.SearchPackagesAsync(query.Trim(), count, includePrerelease, cancellationToken).ConfigureAwait(false),
             };
         }
@@ -47,7 +47,15 @@ internal sealed class NuGetSymbolService(
 
     public async Task<string> OutlineAsync(PackageIndexRequest package, string? namespacePrefix, bool refresh, CancellationToken cancellationToken)
     {
-        var index = await indexer.EnsureIndexedAsync(package, refresh, cancellationToken).ConfigureAwait(false);
+        NuGetPackageIndex index;
+        try
+        {
+            index = await indexer.EnsureIndexedAsync(package, refresh, cancellationToken).ConfigureAwait(false);
+        }
+        catch (MavenPomPackageException pom)
+        {
+            return MavenPomMarkdown.Render(pom, namespacePrefix, MavenPomMarkdown.MaxEntries, options.MaxOutlineOutputChars);
+        }
         var outline = await store.GetOutlineAsync(index.Key, cancellationToken).ConfigureAwait(false)
             ?? throw new NuGetLoadException($"The index of '{index.Key.PackageId}' {index.Key.Version} is not available. Try `pkg_outline` with refresh=true.", index.Key.PackageId, index.Key.Version);
 
@@ -71,7 +79,15 @@ internal sealed class NuGetSymbolService(
     {
         var parsedKind = QueryParsing.ParseKind(kind);
         var wanted = Math.Clamp(limit ?? options.DefaultFindResults, 1, options.MaxFindResults);
-        var index = await indexer.EnsureIndexedAsync(package, false, cancellationToken).ConfigureAwait(false);
+        NuGetPackageIndex index;
+        try
+        {
+            index = await indexer.EnsureIndexedAsync(package, false, cancellationToken).ConfigureAwait(false);
+        }
+        catch (MavenPomPackageException pom)
+        {
+            return MavenPomMarkdown.Render(pom, query, wanted, options.MaxFindOutputChars);
+        }
 
         var tokens = SymbolText.Tokenize(query).ToList();
         var candidates = Math.Min(MaxCandidates, wanted * options.CandidateMultiplier);
@@ -165,7 +181,15 @@ internal sealed class NuGetSymbolService(
         }
 
         var requested = QueryParsing.ParseSections(sections);
-        var index = await indexer.EnsureIndexedAsync(package, false, cancellationToken).ConfigureAwait(false);
+        NuGetPackageIndex index;
+        try
+        {
+            index = await indexer.EnsureIndexedAsync(package, false, cancellationToken).ConfigureAwait(false);
+        }
+        catch (MavenPomPackageException pom)
+        {
+            return MavenPomMarkdown.Render(pom, null, MavenPomMarkdown.MaxEntries, options.MaxExpandOutputChars);
+        }
 
         var sids = ids.Where(QueryParsing.IsSid).ToList();
         var bySid = sids.Count == 0

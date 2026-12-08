@@ -37,8 +37,17 @@ internal sealed class LoadedMavenPackage(string folder) : IDisposable
 
     public IReadOnlyList<string> Notes { get; init; } = [];
 
-    /// <summary>For a BOM: what its dependencyManagement manages, <c>group:artifact:version</c>.</summary>
-    public IReadOnlyList<string> Managed { get; init; } = [];
+    /// <summary>
+    /// For a BOM or parent POM: what it manages, resolved through its parents and imported BOMs with properties interpolated, ordered by
+    /// <c>group:artifact</c>. A version that cannot be known statically is null with the reason in the entry's detail.
+    /// </summary>
+    public IReadOnlyList<ResolvedDependency> Managed { get; init; } = [];
+
+    /// <summary>For a BOM or parent POM: POMs needed to resolve <see cref="Managed"/> that could not be read.</summary>
+    public IReadOnlyList<string> MissingPoms { get; init; } = [];
+
+    /// <summary>For a BOM or parent POM: its own parent, <c>group:artifact:version</c>; null when it has none.</summary>
+    public string? Parent { get; init; }
 
     public void Dispose()
     {
@@ -61,6 +70,7 @@ internal sealed class LoadedMavenPackage(string folder) : IDisposable
 internal sealed class MavenPackageLoader(MavenRepositoryClient client, LocalMavenCache local, MavenOptions options, ILogger<MavenPackageLoader> logger)
 {
     private const long MaxPomBytes = 4_000_000;
+    private const int MaxPomFetchRounds = 12;
 
     /// <exception cref="NuGetLoadException">The artifact or its POM is not found, a file is too big or does not match its checksum.</exception>
     public async Task<LoadedMavenPackage> LoadAsync(MavenCoordinates coordinates, string version, CancellationToken ct)
@@ -109,6 +119,7 @@ internal sealed class MavenPackageLoader(MavenRepositoryClient client, LocalMave
 
         if (string.Equals(pom.Packaging, "pom", StringComparison.Ordinal))
         {
+            var (managed, missing) = await ResolveManagedAsync(current, version, ct).ConfigureAwait(false);
             return new LoadedMavenPackage(work)
             {
                 Resolved = current,
@@ -116,7 +127,11 @@ internal sealed class MavenPackageLoader(MavenRepositoryClient client, LocalMave
                 RelocatedFrom = current == requested ? null : requested.Id,
                 ReadFrom = LoadedMavenPackage.FromNothing,
                 Notes = notes,
-                Managed = pom.Managed.Select(m => $"{m.GroupId}:{m.ArtifactId}:{m.Version}").Take(200).ToList(),
+                Managed = managed,
+                MissingPoms = missing,
+                Parent = pom.Parent is { GroupId: { } parentGroup, ArtifactId: { } parentArtifact } parent
+                    ? $"{parentGroup}:{parentArtifact}" + (parent.Version is null ? string.Empty : ":" + parent.Version)
+                    : null,
             };
         }
 
@@ -206,6 +221,60 @@ internal sealed class MavenPackageLoader(MavenRepositoryClient client, LocalMave
 
         KeepPom(coordinates, version, fileName, text);
         return MavenPom.Parse(text) ?? throw new NuGetLoadException($"The POM of '{coordinates.Id}' {version} could not be read.", coordinates.Id, version);
+    }
+
+    /// <summary>
+    /// What a POM-packaged artifact manages, resolved as Maven would: its own dependencyManagement, its parents' and every imported BOM's, with
+    /// properties interpolated. The POMs this needs are fetched first (each kept in the POM cache), round by round, because each one read can name
+    /// further parents or imports; a POM that cannot be fetched is listed in the missing POMs and its versions stay unresolved.
+    /// </summary>
+    internal async Task<(IReadOnlyList<ResolvedDependency> Managed, IReadOnlyList<string> MissingPoms)> ResolveManagedAsync(
+        MavenCoordinates coordinates, string version, CancellationToken ct)
+    {
+        var source = new FolderPomSource(options.PomCacheDirectory);
+        var limits = new MavenLimits();
+        var attempted = new HashSet<string>(StringComparer.Ordinal);
+        IReadOnlyDictionary<string, ResolvedDependency> managed;
+        IReadOnlyList<string> missing;
+        var round = 0;
+        while (true)
+        {
+            (managed, missing) = MavenResolver.ResolveBom(coordinates.Group, coordinates.Artifact, version, source, limits, ct);
+            var toFetch = missing.Select(ParseMissingPom).OfType<(MavenCoordinates Coordinates, string Version)>()
+                .Where(m => attempted.Add($"{m.Coordinates.Id}:{m.Version}"))
+                .ToList();
+            if (toFetch.Count == 0 || round++ >= MaxPomFetchRounds)
+            {
+                break;
+            }
+
+            foreach (var (pomCoordinates, pomVersion) in toFetch)
+            {
+                try
+                {
+                    await ReadPomAsync(pomCoordinates, pomVersion, ct).ConfigureAwait(false);
+                }
+                catch (NuGetLoadException ex)
+                {
+                    logger.LogInformation(ex, "The POM {Id} {Version}, needed to resolve what {Bom} manages, could not be read", pomCoordinates.Id, pomVersion, coordinates.Id);
+                }
+            }
+        }
+
+        var ordered = managed.Values
+            .OrderBy(m => m.GroupId, StringComparer.Ordinal)
+            .ThenBy(m => m.ArtifactId, StringComparer.Ordinal)
+            .ToList();
+        return (ordered, missing);
+    }
+
+    /// <summary><c>group:artifact:version</c> from a missing-POM entry; null for entries with a note (a limit reached, a parent without a version).</summary>
+    internal static (MavenCoordinates Coordinates, string Version)? ParseMissingPom(string entry)
+    {
+        var parts = (entry ?? string.Empty).Split(':');
+        return parts.Length == 3 && parts.All(LocalRepositoryPomSource.IsSafeCoordinate)
+            ? (new MavenCoordinates(parts[0], parts[1]), parts[2])
+            : null;
     }
 
     private void KeepPom(MavenCoordinates coordinates, string version, string fileName, string text)

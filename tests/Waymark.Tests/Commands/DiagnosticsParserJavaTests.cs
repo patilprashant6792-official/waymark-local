@@ -187,4 +187,89 @@ public sealed class DiagnosticsParserJavaTests
 
     [Fact]
     public void NoTestOutputIsNull() => Assert.Null(DiagnosticsParser.ParseJavaTests("BUILD SUCCESSFUL in 3s"));
+
+    [Fact]
+    public void ARootCompileErrorIsListedBeforeTheCannotFindSymbolErrorsItCaused()
+    {
+        const string output = """
+            [ERROR] /work/petclinic/src/main/java/org/x/api/AController.java:[10,9] cannot find symbol
+            [ERROR]   symbol:   variable log
+            [ERROR]   location: class AController
+            [ERROR] /work/petclinic/src/main/java/org/x/api/BController.java:[12,9] cannot find symbol
+            [ERROR]   symbol:   method getName()
+            [ERROR]   location: class Owner
+            [ERROR] /work/petclinic/src/main/java/org/x/model/Owner.java:[31,20] variable name is already defined in class org.x.model.Owner
+            [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project spring-petclinic: Compilation failure
+            """;
+
+        var found = DiagnosticsParser.ParseJava(output, Root);
+
+        Assert.Equal(
+            ["src/main/java/org/x/model/Owner.java", "src/main/java/org/x/api/AController.java", "src/main/java/org/x/api/BController.java", null],
+            found.Where(d => d.IsError).Select(d => d.File));
+        Assert.Equal("cannot find symbol symbol:   variable log location: class AController", found[1].Message);
+    }
+
+    [Fact]
+    public void TheHintNamesLombokWhenGeneratedMembersAreMissing()
+    {
+        const string output = """
+            /work/petclinic/src/main/java/org/x/Vet.java:12: error: cannot find symbol
+              symbol:   method getSpecialties()
+              location: variable vet of type Vet
+            """;
+
+        var hint = DiagnosticsParser.JavaCascadeHint(DiagnosticsParser.ParseJava(output, Root));
+
+        Assert.NotNull(hint);
+        Assert.Contains("Lombok did not run", hint, StringComparison.Ordinal);
+        Assert.Contains("annotation processor path", hint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheHintAsksToFixTheRootErrorsFirst()
+    {
+        const string output = """
+            /work/petclinic/src/main/java/org/x/Vet.java:12: error: cannot find symbol
+              symbol:   variable specialtiez
+            /work/petclinic/src/main/java/org/x/Pet.java:3: error: ';' expected
+            """;
+
+        var hint = DiagnosticsParser.JavaCascadeHint(DiagnosticsParser.ParseJava(output, Root));
+
+        Assert.NotNull(hint);
+        Assert.Contains("1 'cannot find symbol' error(s)", hint, StringComparison.Ordinal);
+        Assert.Contains("Fix the errors above them first", hint, StringComparison.Ordinal);
+        Assert.DoesNotContain("Lombok", hint, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALoneTypoNeedsNoHint()
+    {
+        const string output = """
+            /work/petclinic/src/main/java/org/x/Vet.java:12: error: cannot find symbol
+              symbol:   variable specialtiez
+            """;
+
+        Assert.Null(DiagnosticsParser.JavaCascadeHint(DiagnosticsParser.ParseJava(output, Root)));
+    }
+
+    [Fact]
+    public void NoCascadesNeedNoHint() =>
+        Assert.Null(DiagnosticsParser.JavaCascadeHint(DiagnosticsParser.ParseJava("/work/petclinic/src/main/java/org/x/Pet.java:3: error: ';' expected", Root)));
+
+    [Theory]
+    [InlineData("cannot find symbol symbol:   method getName()", true)]
+    [InlineData("cannot find symbol symbol: method isActive()", true)]
+    [InlineData("cannot find symbol symbol:   method builder()", true)]
+    [InlineData("cannot find symbol symbol:   class LoanBuilder", true)]
+    [InlineData("cannot find symbol symbol:   variable log", true)]
+    [InlineData("cannot find symbol symbol:   method getaway()", false)]
+    [InlineData("cannot find symbol symbol:   variable logger", false)]
+    public void LombokMembersAreRecognised(string message, bool lombok)
+    {
+        var hint = DiagnosticsParser.JavaCascadeHint([new BuildDiagnostic(true, "javac", "A.java", 1, message)]);
+
+        Assert.Equal(lombok, hint is not null);
+    }
 }

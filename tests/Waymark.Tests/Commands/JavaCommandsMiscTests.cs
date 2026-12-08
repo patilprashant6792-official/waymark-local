@@ -156,8 +156,45 @@ public sealed class RunReportJavaTests : IDisposable
         Assert.Contains("cannot find symbol", report, StringComparison.Ordinal);
     }
 
-    private CommandRun Run(string operation, DateTimeOffset started) =>
-        new(7, 1, "test", CommandTier.Recipe, operation, null, "java ...", null, _workspace.Root, "p", CommandRunStatus.Failed, 1,
+    [Fact]
+    public void AMavenVerifyStoppedByAFailingUnitTestSaysTheIntegrationTestsNeverRan()
+    {
+        _workspace.Text("target/surefire-reports/TEST-a.xml", "<testsuite tests=\"67\" failures=\"1\" errors=\"0\" skipped=\"0\"><testcase classname=\"a.T\" name=\"x\"><failure/></testcase></testsuite>");
+
+        var report = RunReport.Build(Run("java.test", DateTimeOffset.UtcNow.AddMinutes(-1), "java -cp m.jar Launcher -B verify"), "BUILD FAILURE", _workspace.Root, DateTimeOffset.UtcNow, 20_000);
+
+        Assert.Contains("tests: 66 passed, 1 failed, 0 skipped, 67 total", report, StringComparison.Ordinal);
+        Assert.Contains("integration tests not run: the unit tests failed first", report, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void APlainTestRunHasNoIntegrationNote()
+    {
+        _workspace.Text("target/surefire-reports/TEST-a.xml", "<testsuite tests=\"4\" failures=\"1\" errors=\"0\" skipped=\"0\"><testcase classname=\"a.T\" name=\"x\"><failure/></testcase></testsuite>");
+
+        var report = RunReport.Build(Run("java.test", DateTimeOffset.UtcNow.AddMinutes(-1), "java -cp m.jar Launcher -B test"), "BUILD FAILURE", _workspace.Root, DateTimeOffset.UtcNow, 20_000);
+
+        Assert.DoesNotContain("integration tests not run", report, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheRootCompileErrorComesBeforeLombokCascadesWithAHint()
+    {
+        var src = Path.Combine(_workspace.Root, "src", "main", "java", "com", "lendr");
+        var cascades = string.Concat(Enumerable.Range(0, 26).Select(i =>
+            $"[ERROR] {Path.Combine(src, "api", $"A{i:D2}Controller.java")}:[{10 + i},9] cannot find symbol\n[ERROR]   symbol:   method getAmount()\n[ERROR]   location: class Loan\n"));
+        var output = cascades + $"[ERROR] {Path.Combine(src, "domain", "Loan.java")}:[31,20] variable amount is already defined in class com.lendr.domain.Loan\n";
+
+        var report = RunReport.Build(Run("java.build", DateTimeOffset.UtcNow), output, _workspace.Root, DateTimeOffset.UtcNow, 50_000);
+
+        var errorLines = report.Split('\n').SkipWhile(l => !l.StartsWith("errors (", StringComparison.Ordinal)).Skip(1).ToList();
+        Assert.Contains("variable amount is already defined", errorLines[0], StringComparison.Ordinal);
+        Assert.Contains("hint: 26 'cannot find symbol' error(s) are listed after the other errors", report, StringComparison.Ordinal);
+        Assert.Contains("Lombok did not run", report, StringComparison.Ordinal);
+    }
+
+    private CommandRun Run(string operation, DateTimeOffset started, string commandLine = "java ...") =>
+        new(7, 1, "test", CommandTier.Recipe, operation, null, commandLine, null, _workspace.Root, "p", CommandRunStatus.Failed, 1,
             started, started, started, started.AddSeconds(5), "claude", null, null, null, [], 0, null);
 }
 

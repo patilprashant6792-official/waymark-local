@@ -119,6 +119,11 @@ public static class RunReport
             {
                 output.TryAppendLine($"  ... and {errors.Count - MaxErrors} more (cmd_output(runId, grep=\"error\"))");
             }
+
+            if (run.Operation.StartsWith("java.", StringComparison.Ordinal) && DiagnosticsParser.JavaCascadeHint(diagnostics) is { } hint)
+            {
+                output.TryAppendLine("  hint: " + hint);
+            }
         }
 
         if (warnings.Count > 0)
@@ -141,13 +146,18 @@ public static class RunReport
             "dotnet.test" => DiagnosticsParser.ParseTests(plainOutput),
             "python.test" => DiagnosticsParser.ParsePytest(plainOutput),
             "node.test" => DiagnosticsParser.ParseNodeTests(plainOutput),
-            "java.test" => JavaTestReports.Read(run.WorkingDirectory, run.StartedUtc) ?? DiagnosticsParser.ParseJavaTests(plainOutput),
+            "java.test" => JavaTestReports.Read(run.WorkingDirectory, run.StartedUtc, JavaTestReports.AsksForIntegration(run.CommandLine)) ?? DiagnosticsParser.ParseJavaTests(plainOutput),
             _ => null,
         };
         if (tests is not null)
         {
             output.TryAppendLine();
             output.TryAppendLine($"tests: {tests.Passed} passed, {tests.Failed} failed, {tests.Skipped} skipped, {tests.Total} total");
+            foreach (var note in tests.Notes)
+            {
+                output.TryAppendLine($"  {note}");
+            }
+
             foreach (var name in tests.FailedTests)
             {
                 output.TryAppendLine($"  failed: {name}");

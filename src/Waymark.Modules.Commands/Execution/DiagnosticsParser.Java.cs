@@ -116,11 +116,49 @@ public static partial class DiagnosticsParser
             }
         }
 
+        // Errors first; among them a root cause before the "cannot find symbol" errors it set off (demo F10: a duplicate field stopped javac before
+        // Lombok ran, and 26 missing getters and log fields sorted by path hid the real error), then the build's own failure lines.
         var resolver = new JavaPathResolver(lines, workspaceRoot, workingDirectory);
         return found
             .Select(d => d.File is null ? d : d with { File = resolver.Resolve(d.File) })
-            .OrderByDescending(d => d.IsError).ThenBy(d => d.File is null).ThenBy(d => d.File, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Line).Take(MaxDiagnostics).ToList();
+            .OrderByDescending(d => d.IsError).ThenBy(d => d.File is null).ThenBy(IsCascade).ThenBy(d => d.File, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Line)
+            .Take(MaxDiagnostics).ToList();
     }
+
+    /// <summary>A "cannot find symbol" compiler error: usually a consequence of another error (or of Lombok not running), rarely the cause.</summary>
+    internal static bool IsCascade(BuildDiagnostic diagnostic) =>
+        diagnostic.IsError && diagnostic.File is not null && diagnostic.Message.StartsWith("cannot find symbol", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// One line for the report when "cannot find symbol" errors were moved after the others: they usually follow from an earlier error, and missing
+    /// getters, setters, builders or a <c>log</c> field mean Lombok did not run. Null when there is nothing to explain.
+    /// </summary>
+    public static string? JavaCascadeHint(IReadOnlyList<BuildDiagnostic> diagnostics)
+    {
+        ArgumentNullException.ThrowIfNull(diagnostics);
+        var cascades = diagnostics.Where(IsCascade).ToList();
+        if (cascades.Count == 0)
+        {
+            return null;
+        }
+
+        var roots = diagnostics.Count(d => d.IsError && d.File is not null && !IsCascade(d));
+        var lombok = cascades.Any(d => LombokSymbolPattern().IsMatch(d.Message));
+        if (roots == 0 && !lombok)
+        {
+            return null;
+        }
+
+        var what = string.Create(CultureInfo.InvariantCulture, $"{cascades.Count} 'cannot find symbol' error(s) are listed after the other errors");
+        var why = lombok
+            ? ": they name getters, setters, builders or log fields that Lombok writes, so Lombok did not run, which usually means an earlier compile error."
+            : ": they usually follow from an earlier compile error.";
+        return what + why + (roots > 0 ? " Fix the errors above them first, then build again." : " Check that Lombok is on the annotation processor path, then build again.");
+    }
+
+    // symbol:   method getName()   symbol: variable log   symbol: method builder()   symbol: class OrderBuilder
+    [GeneratedRegex(@"symbol:\s+(?:method\s+(?:get|set|is|with)[A-Z]\w*\(|method\s+builder\(|variable\s+log\b|class\s+\w+Builder\b)", RegexOptions.None, 200)]
+    private static partial Regex LombokSymbolPattern();
 
     private static readonly string[] SourceExtensions = [".java", ".kt", ".kts", ".groovy", ".scala", ".gradle", ".xml", ".json", ".md", ".properties", ".yml", ".yaml"];
 
@@ -153,7 +191,10 @@ public static partial class DiagnosticsParser
         if (match.Success)
         {
             var (code, message) = SplitCode(match.Groups["msg"].Value, "javac");
-            return new BuildDiagnostic(match.Groups["sev"].Value == "ERROR", code, match.Groups["file"].Value.Trim(), Number(match, "line"), message);
+            var details = lines.Skip(index + 1).Take(6).Select(l => l.Replace("[ERROR]", string.Empty, StringComparison.Ordinal).Trim())
+                .TakeWhile(l => l.StartsWith("symbol:", StringComparison.Ordinal) || l.StartsWith("location:", StringComparison.Ordinal));
+            var full = string.Join(" ", new[] { message }.Concat(details));
+            return new BuildDiagnostic(match.Groups["sev"].Value == "ERROR", code, match.Groups["file"].Value.Trim(), Number(match, "line"), full);
         }
 
         match = JavacPattern().Match(line);
