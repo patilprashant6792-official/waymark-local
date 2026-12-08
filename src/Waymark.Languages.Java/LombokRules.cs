@@ -182,7 +182,7 @@ internal sealed class LombokRules(LombokInput input)
         var visibility = annotation is null ? "public" : Access(annotation) ?? "public";
         if (!string.IsNullOrEmpty(staticName))
         {
-            AddHeader(CodeMemberKind.Method, staticName, fields.Count, $"static {input.TypeName} {staticName}({parameters})", input.TypeName, visibility, true, producer);
+            AddHeader(CodeMemberKind.Method, staticName, fields.Count, $"{input.TypeName} {staticName}({parameters})", input.TypeName, visibility, true, producer);
             visibility = "private";
         }
 
@@ -236,7 +236,7 @@ internal sealed class LombokRules(LombokInput input)
         var toBuilder = Compact(arguments).Contains("toBuilder=true", StringComparison.Ordinal);
         if (builderMethod.Length > 0)
         {
-            AddHeader(CodeMemberKind.Method, builderMethod, 0, $"static {builderClass} {builderMethod}()", builderClass, "public", true, producer);
+            AddHeader(CodeMemberKind.Method, builderMethod, 0, $"{builderClass} {builderMethod}()", builderClass, "public", true, producer);
         }
 
         if (toBuilder)

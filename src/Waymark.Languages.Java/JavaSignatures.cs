@@ -125,13 +125,14 @@ internal static class JavaSignatures
     public static string CompactConstructor(string className, string recordParameters) =>
         JavaText.Squash(className + recordParameters, MaxSignatureChars);
 
-    /// <summary><c>Type name</c> plus the declarator's own dimensions, and <c> = value</c> for a short literal.</summary>
+    /// <summary>Type name plus the declarator's own dimensions, and = value for a short literal.</summary>
+    /// <remarks>C-style dimensions move to the type: <c>int a, b[]</c> gives <c>int[] b</c>, the field's real type (N8).</remarks>
     public static string Field(string typeText, Node declarator, bool withValue)
     {
         ArgumentNullException.ThrowIfNull(declarator);
         var name = declarator.GetChildForField("name")?.Text ?? string.Empty;
-        var dimensions = declarator.GetChildForField("dimensions")?.Text ?? string.Empty;
-        var text = $"{typeText} {name}{dimensions}";
+        var dimensions = (declarator.GetChildForField("dimensions")?.Text ?? string.Empty).Replace(" ", string.Empty, StringComparison.Ordinal);
+        var text = $"{typeText}{dimensions} {name}";
         var value = declarator.GetChildForField("value");
         if (withValue && value is not null && IsShortLiteral(value))
         {

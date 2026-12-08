@@ -58,7 +58,7 @@ public sealed class CodeSkeletonTools(ISkeletonService skeleton, ILogger<CodeSke
         "Lists every file in a workspace, in all folders, whose last-modified time on disk is after a point in time, in path order, with its modified time (UTC), size and line count. Unlike cmd_git it reads file times, not commits.\n" +
         "USE: resuming work after a break, or checking what you, the owner or a tool changed since a moment. Not for changes against the last commit (→ cmd_git status or diff) or the folder layout (→ code_skeleton).\n" +
         "PARAMS: sinceTimestamp: add the owner's offset for a local time, because a time without one is read as UTC; a later time narrows a list that was cut; guide: true on your first code call adds the code guide.\n" +
-        "BEHAVIOR: at most 500 files are listed. Files the tools may not open (build output, .git, secrets, the workspace's access rules) are left out.\n" +
+        "BEHAVIOR: at most 500 files are listed. Files the tools may not open (build output, .git, secrets, the workspace's access rules) are left out. Deleted files are not listed (they have no time on disk); cmd_git status shows them.\n" +
         "RETURNS: the files with time, size and line count, and a note when the list was cut at the limit.")]
     public Task<string> ChangesSince(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]

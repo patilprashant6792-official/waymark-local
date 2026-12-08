@@ -52,7 +52,8 @@ public static partial class DiagnosticsParser
     private static partial Regex GradleFailedTestPattern();
 
     /// <summary>Findings of javac, Kotlin, Error Prone, Checkstyle, SpotBugs, PMD and Spotless, then the build's own failure lines, errors first.</summary>
-    public static IReadOnlyList<BuildDiagnostic> ParseJava(string plainOutput, string workspaceRoot)
+    /// <param name="workingDirectory">Where the build ran (its build root): Maven plugins and Gradle print paths relative to a module or to it (N28).</param>
+    public static IReadOnlyList<BuildDiagnostic> ParseJava(string plainOutput, string workspaceRoot, string? workingDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(plainOutput);
         var found = new List<BuildDiagnostic>();
@@ -77,7 +78,7 @@ public static partial class DiagnosticsParser
 
             try
             {
-                if (TryJavaLine(lines, i, workspaceRoot) is { } diagnostic)
+                if (TryJavaLine(lines, i) is { } diagnostic)
                 {
                     Add(diagnostic);
                     continue;
@@ -99,12 +100,13 @@ public static partial class DiagnosticsParser
                     Add(new BuildDiagnostic(true, "maven", null, 0, $"Module {reactor.Groups["module"].Value.Trim()} failed."));
                 }
 
-                // Spotless names the files after this line, which can also be Maven's own failure line above.
+                // Spotless names the files after this line, which can also be Maven's own failure line above. Gradle prints a diff under each file
+                // and lists the rest after "Violations also present in:", so every line that is a source path counts until the next section (N31).
                 if (line.Contains("had format violations", StringComparison.Ordinal))
                 {
-                    foreach (var file in lines.Skip(i + 1).Select(l => l.Replace("[ERROR]", string.Empty, StringComparison.Ordinal).Trim()).TakeWhile(l => l.Length > 0 && !l.Contains(' ', StringComparison.Ordinal)).Take(50))
+                    foreach (var file in SpotlessFiles(lines, i + 1))
                     {
-                        Add(new BuildDiagnostic(true, "spotless", Relative(file, workspaceRoot), 0, "The file does not match the project's format; java_format fixes it."));
+                        Add(new BuildDiagnostic(true, "spotless", file, 0, "The file does not match the project's format; java_format fixes it."));
                     }
                 }
             }
@@ -114,17 +116,44 @@ public static partial class DiagnosticsParser
             }
         }
 
-        return found.OrderByDescending(d => d.IsError).ThenBy(d => d.File is null).ThenBy(d => d.File, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Line).Take(MaxDiagnostics).ToList();
+        var resolver = new JavaPathResolver(lines, workspaceRoot, workingDirectory);
+        return found
+            .Select(d => d.File is null ? d : d with { File = resolver.Resolve(d.File) })
+            .OrderByDescending(d => d.IsError).ThenBy(d => d.File is null).ThenBy(d => d.File, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Line).Take(MaxDiagnostics).ToList();
     }
 
-    private static BuildDiagnostic? TryJavaLine(string[] lines, int index, string workspaceRoot)
+    private static readonly string[] SourceExtensions = [".java", ".kt", ".kts", ".groovy", ".scala", ".gradle", ".xml", ".json", ".md", ".properties", ".yml", ".yaml"];
+
+    /// <summary>The paths Spotless lists after "had format violations": lines that are a path alone, skipping its diffs, until the next section.</summary>
+    internal static IEnumerable<string> SpotlessFiles(string[] lines, int from)
+    {
+        var count = 0;
+        for (var index = from; index < lines.Length && count < 50; index++)
+        {
+            var text = lines[index].Replace("[ERROR]", string.Empty, StringComparison.Ordinal).Trim();
+            if (text.StartsWith("* ", StringComparison.Ordinal) || text.StartsWith("Run '", StringComparison.Ordinal) || text.StartsWith("[INFO]", StringComparison.Ordinal)
+                || text.StartsWith("BUILD ", StringComparison.Ordinal) || text.StartsWith("FAILURE", StringComparison.Ordinal))
+            {
+                yield break;
+            }
+
+            if (text.Length > 0 && !text.Contains(' ', StringComparison.Ordinal) && !text.Contains('·', StringComparison.Ordinal)
+                && text[0] is not ('@' or '+' or '-') && SourceExtensions.Any(e => text.EndsWith(e, StringComparison.OrdinalIgnoreCase)))
+            {
+                count++;
+                yield return text;
+            }
+        }
+    }
+
+    private static BuildDiagnostic? TryJavaLine(string[] lines, int index)
     {
         var line = lines[index];
         var match = MavenCompilerPattern().Match(line);
         if (match.Success)
         {
             var (code, message) = SplitCode(match.Groups["msg"].Value, "javac");
-            return new BuildDiagnostic(match.Groups["sev"].Value == "ERROR", code, Relative(match.Groups["file"].Value, workspaceRoot), Number(match, "line"), message);
+            return new BuildDiagnostic(match.Groups["sev"].Value == "ERROR", code, match.Groups["file"].Value.Trim(), Number(match, "line"), message);
         }
 
         match = JavacPattern().Match(line);
@@ -134,20 +163,20 @@ public static partial class DiagnosticsParser
             var details = lines.Skip(index + 1).Take(6).Select(l => l.Trim())
                 .Where(l => l.StartsWith("symbol:", StringComparison.Ordinal) || l.StartsWith("location:", StringComparison.Ordinal));
             var full = string.Join(" ", new[] { message }.Concat(details));
-            return new BuildDiagnostic(match.Groups["sev"].Value == "error", code, Relative(match.Groups["file"].Value, workspaceRoot), Number(match, "line"), full);
+            return new BuildDiagnostic(match.Groups["sev"].Value == "error", code, match.Groups["file"].Value.Trim(), Number(match, "line"), full);
         }
 
         match = KotlinPattern().Match(line);
         if (match.Success)
         {
-            return new BuildDiagnostic(match.Groups["sev"].Value == "e", "kotlinc", Relative(match.Groups["file"].Value, workspaceRoot), Number(match, "line"), match.Groups["msg"].Value.Trim());
+            return new BuildDiagnostic(match.Groups["sev"].Value == "e", "kotlinc", match.Groups["file"].Value.Trim(), Number(match, "line"), match.Groups["msg"].Value.Trim());
         }
 
         match = GradleCheckstylePattern().Match(line);
         if (match.Success)
         {
             var code = match.Groups["code"].Success ? match.Groups["code"].Value : "checkstyle";
-            return new BuildDiagnostic(match.Groups["sev"].Value == "ERROR", code, Relative(match.Groups["file"].Value, workspaceRoot), Number(match, "line"), match.Groups["msg"].Value.Trim());
+            return new BuildDiagnostic(match.Groups["sev"].Value == "ERROR", code, match.Groups["file"].Value.Trim(), Number(match, "line"), match.Groups["msg"].Value.Trim());
         }
 
         match = SpotBugsPattern().Match(line);
@@ -166,7 +195,8 @@ public static partial class DiagnosticsParser
         return null;
     }
 
-    // Error Prone and Checkstyle through Maven put their check's name first: "[MissingOverride] ..." or "(javadoc) JavadocMethod: ...".
+    // Error Prone and Checkstyle through Maven put their check's name first: "[MissingOverride] ..." or "(sizes) LineLength: ..." (N28: the latter is
+    // Checkstyle, labelled as such, with the check's name kept at the start of the message).
     private static (string Code, string Message) SplitCode(string message, string fallback)
     {
         var text = message.Trim();
@@ -179,8 +209,17 @@ public static partial class DiagnosticsParser
             }
         }
 
+        if (CheckstyleCategoryPattern().Match(text) is { Success: true } checkstyle)
+        {
+            return ("checkstyle", checkstyle.Groups["rest"].Value.Trim());
+        }
+
         return (fallback, text);
     }
+
+    // (sizes) LineLength: Line is longer than 140 characters (found 201).
+    [GeneratedRegex(@"^\((?<category>[a-z]+)\)\s+(?<rest>[A-Z]\w*:\s.+)$", RegexOptions.None, 200)]
+    private static partial Regex CheckstyleCategoryPattern();
 
     private static bool IsResolutionFailure(string message) =>
         message.Contains("Could not resolve", StringComparison.OrdinalIgnoreCase)

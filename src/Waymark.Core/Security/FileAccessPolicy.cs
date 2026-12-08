@@ -156,8 +156,21 @@ public sealed class FileAccessPolicy
             : Evaluate(relativePath, rules, keysView: false) ?? "Only a settings file (appsettings*.json, .env, application*.properties or .yml) can be shown as keys.";
     }
 
+    /// <summary>
+    /// Null when a folder walker (the index, code_grep, the skeleton) may enter <paramref name="relativeFolder"/>. Like the probe every walker uses,
+    /// except that a sensitive word in the folder path does not stop the walk while some source extension is exempt from that rule
+    /// (<c>com/acme/auth/token/</c> holds Java packages): each file inside is still judged on its own, so <c>token/notes.txt</c> stays hidden.
+    /// Folder operations that change files (delete, move) keep using <see cref="Evaluate(string?, WorkspaceAccessRules)"/>.
+    /// </summary>
+    public string? EvaluateWalkFolder(string? relativeFolder, WorkspaceAccessRules rules)
+    {
+        var folder = (relativeFolder ?? string.Empty).Replace('\\', '/').TrimEnd('/');
+        return folder.Length == 0 ? null : Evaluate($"{folder}/{FolderProbeName}", rules, keysView: false, walkFolder: true);
+    }
+
     // keysView: the blocked-name check and the extension list are skipped for a settings file whose keys alone will be shown.
-    private string? Evaluate(string? relativePath, WorkspaceAccessRules rules, bool keysView)
+    // walkFolder: the path is a walker's folder probe; the sensitive-word rule is left to the files inside when an extension is exempt from it.
+    private string? Evaluate(string? relativePath, WorkspaceAccessRules rules, bool keysView, bool walkFolder = false)
     {
         ArgumentNullException.ThrowIfNull(rules);
         var segments = (relativePath ?? string.Empty)
@@ -202,7 +215,8 @@ public sealed class FileAccessPolicy
         }
 
         var extension = Path.GetExtension(fileName);
-        if (!_keywordExemptExtensions.Contains(extension))
+        var keywordExempt = _keywordExemptExtensions.Contains(extension) || (walkFolder && _keywordExemptExtensions.Count > 0);
+        if (!keywordExempt)
         {
             var joined = string.Join('/', segments);
             foreach (var keyword in SensitiveKeywords)

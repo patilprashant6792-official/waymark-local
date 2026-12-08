@@ -195,7 +195,12 @@ internal sealed partial class JavaExtractor(string relativePath, int lineCount, 
             attributes,
             JavadocReader.Summary(JavadocReader.For(declaration), JavaSignatures.MaxSummaryChars),
             start,
-            end));
+            end)
+        {
+            TypeParameters = declaration.GetChildForField("type_parameters") is { } typeParameters
+                ? JavaText.Squash(typeParameters.Text, JavaSignatures.MaxAttributeChars)
+                : null,
+        });
 
         var body = declaration.GetChildForField("body");
         var scope = new TypeScope(index, name, fullName, superName, outer, kind, isAnnotation)
@@ -335,6 +340,10 @@ internal sealed partial class JavaExtractor(string relativePath, int lineCount, 
 
                         var isArray = declarator.GetChildForField("dimensions") is not null || JavaText.IsArray(typeText);
                         scope.Fields[name] = isArray ? null : JavaText.SimpleName(typeText);
+                        if (!isArray && typeText is not null && typeText.Contains('<', StringComparison.Ordinal))
+                        {
+                            scope.FieldTypeTexts[name] = JavaText.Squash(typeText, JavaSignatures.MaxSignatureChars);
+                        }
                         scope.Explicit.AddField(name);
                     }
 

@@ -271,9 +271,10 @@ public static class MavenResolver
         var managed = MergeManaged(chain, properties);
         ImportBoms(chain, properties, managed, context, depth);
         var dependencies = ResolveDependencies(chain, properties, managed);
-        var javaRelease = properties.GetValueOrDefault("maven.compiler.release")
-            ?? properties.GetValueOrDefault("maven.compiler.target")
-            ?? properties.GetValueOrDefault("java.version");
+        // spring-boot-starter-parent sets maven.compiler.release to ${java.version}: interpolate each candidate, and take the first that resolves.
+        var javaRelease = new[] { "maven.compiler.release", "maven.compiler.target", "java.version" }
+            .Select(name => Interpolate(properties.GetValueOrDefault(name), properties))
+            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value) && !value.Contains("${", StringComparison.Ordinal));
         return new MavenProject(
             child,
             Interpolate(child.EffectiveGroupId, properties),
@@ -283,7 +284,7 @@ public static class MavenResolver
             dependencies,
             managed,
             context.Missing,
-            javaRelease is null || javaRelease.Contains("${", StringComparison.Ordinal) ? null : javaRelease,
+            javaRelease?.Trim(),
             FindFramework(chain, properties));
     }
 
@@ -356,7 +357,7 @@ public static class MavenResolver
 
                 var (version, unresolved) = VersionOf(entry.Version, properties);
                 var source = unresolved is not null ? "unresolved" : i == 0 ? "pom" : "parent";
-                var detail = unresolved ?? (i == 0 ? null : $"{owner.ArtifactId} {owner.EffectiveVersion}");
+                var detail = unresolved ?? (i == 0 ? null : $"{owner.ArtifactId} {Interpolate(owner.EffectiveVersion, properties)}" + PropertyNote(entry.Version));
                 managed[ManagedKey(groupId, artifactId, entry.Type, entry.Classifier)] =
                     new ResolvedDependency(groupId, artifactId, version, entry.Scope ?? "compile", source, detail, Declared(entry));
             }
@@ -480,6 +481,15 @@ public static class MavenResolver
 
         var fromRange = MavenVersions.ExactFromRange(value);
         return fromRange is not null ? (fromRange, null) : (null, value is "LATEST" or "RELEASE" ? value : "range");
+    }
+
+    /// <summary>", property name" when a managed version is written as one property (${commons-text.version}), so the tag says where to change it.</summary>
+    private static string PropertyNote(string? rawVersion)
+    {
+        var raw = rawVersion?.Trim();
+        return raw is { Length: > 3 } && raw.StartsWith("${", StringComparison.Ordinal) && raw.EndsWith('}') && raw.IndexOf('}') == raw.Length - 1
+            ? ", property " + raw[2..^1]
+            : string.Empty;
     }
 
     private static string? FindFramework(List<PomModel> chain, IReadOnlyDictionary<string, string> properties)

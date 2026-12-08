@@ -62,7 +62,14 @@ public sealed record CodeTypeEntry(
     string? Attributes,
     string? DocSummary,
     int StartLine,
-    int EndLine);
+    int EndLine)
+{
+    /// <summary>
+    /// The type parameters as written (<c>&lt;K extends Comparable&lt;? super K&gt;, V&gt;</c>), for the outline's type header; set by a fresh parse only and
+    /// not kept in the index, so <see cref="Name"/> stays the plain name every lookup uses.
+    /// </summary>
+    public string? TypeParameters { get; init; }
+}
 
 /// <param name="TypeIndex">Position of the owning type in <see cref="CodeFileIndex.Types"/>; null for a member outside any type.</param>
 /// <param name="Modifiers">Space-separated modifier words; <see cref="LocalMembers.Modifier"/> marks a member declared inside another member's body.</param>

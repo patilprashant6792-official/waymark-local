@@ -137,7 +137,7 @@ internal static class CodeFileWalker
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(rules);
-        return !relativePath.Contains(':') && !HasShortNameMarker(relativePath) && policy.Evaluate($"{relativePath}/{FolderProbeName}", rules) is null;
+        return !relativePath.Contains(':') && !HasShortNameMarker(relativePath) && policy.EvaluateWalkFolder(relativePath, rules) is null;
     }
 
     public static string ToRelative(string root, string absolutePath) =>

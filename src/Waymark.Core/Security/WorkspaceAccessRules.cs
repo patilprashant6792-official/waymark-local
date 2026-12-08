@@ -94,11 +94,21 @@ public sealed class WorkspaceAccessRules
             }
 
             var path = string.Join('/', output);
-            return $"'{path}' is build output (a build file beside it marks it). If it holds code you need, add an UnblockFolder rule for '{path}' under Workspaces, Access rules.";
+            return $"'{path}' is build output ({MarkerText(output[^1])} beside it marks it). If it holds code you need, add an UnblockFolder rule for '{path}' under Workspaces, Access rules.";
         }
 
         return null;
     }
+
+    /// <summary>What marks a folder of this name as build output, as the workspace scan decides it (N22: <c>out/</c> is marked by IntelliJ files).</summary>
+    public static string MarkerText(string folderName) => folderName.ToLowerInvariant() switch
+    {
+        "out" => "an IntelliJ module file (.iml) or .idea folder",
+        "target" => "a pom.xml or an sbt build",
+        "build" => "a Gradle build file",
+        "bin" or "obj" => "a .NET project file",
+        _ => "a build file",
+    };
 
     private static bool IsPrefix(string[] prefix, IReadOnlyList<string> segments)
     {

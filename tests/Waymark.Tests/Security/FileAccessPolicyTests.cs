@@ -343,6 +343,32 @@ public sealed class FileAccessPolicyTests
         Assert.Equal([".java"], unset.KeywordExemptExtensions);
     }
 
+    [Theory]
+    [InlineData("src/main/java/com/acme/auth/token")]
+    [InlineData("src/main/java/com/acme/security/password/")]
+    [InlineData("src\\main\\java\\credentials")]
+    public void AWalkerEntersAFolderNamedWithASensitiveWordSoItsJavaFilesAreIndexed(string folder)
+    {
+        Assert.Null(Policy.EvaluateWalkFolder(folder, WorkspaceAccessRules.Empty));
+        Assert.NotNull(Policy.Evaluate($"{folder.TrimEnd('/')}/{FileAccessPolicy.FolderProbeName}"));
+    }
+
+    [Theory]
+    [InlineData("src/token/.git")]
+    [InlineData("node_modules/token")]
+    [InlineData(".ssh")]
+    public void AWalkerStillStopsAtBlockedFolders(string folder) => Assert.NotNull(Policy.EvaluateWalkFolder(folder, WorkspaceAccessRules.Empty));
+
+    [Fact]
+    public void WithNoExemptExtensionAWalkerStopsAtASensitiveWordAndTheRootIsAlwaysOpen()
+    {
+        var strict = new FileAccessPolicy(null, []);
+
+        Assert.Equal("The path contains 'token', which marks sensitive content.", strict.EvaluateWalkFolder("src/auth/token", WorkspaceAccessRules.Empty));
+        Assert.Null(Policy.EvaluateWalkFolder(string.Empty, WorkspaceAccessRules.Empty));
+        Assert.Null(Policy.EvaluateWalkFolder(null, WorkspaceAccessRules.Empty));
+    }
+
     [Fact]
     public void ABlockedFolderAndABlockedNameStillWinForAJavaFile()
     {

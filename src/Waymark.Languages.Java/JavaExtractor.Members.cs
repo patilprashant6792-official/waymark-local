@@ -31,7 +31,10 @@ internal sealed partial class JavaExtractor
             end));
         if (added)
         {
-            AddCalls(declaration, scope, name, JavaReceivers.Collect(declaration, ct));
+            var locals = JavaReceivers.Collect(declaration, ct);
+
+            // A JSP page's scriptlets are one method split around its declarations: a local of an earlier part is still in scope later.
+            AddCalls(declaration, scope, name, name == JspProjector.ServiceMethod ? scope.CarryServiceLocals(locals) : locals);
         }
     }
 
@@ -233,6 +236,10 @@ internal sealed partial class JavaExtractor
 
             typeText = JavaText.Squash(typeText, JavaSignatures.MaxSignatureChars);
             scope.Fields[name] = JavaText.IsArray(typeText) ? null : JavaText.SimpleName(typeText);
+            if (!JavaText.IsArray(typeText) && typeText.Contains('<', StringComparison.Ordinal))
+            {
+                scope.FieldTypeTexts[name] = typeText;
+            }
             scope.RecordComponents.Add((typeText, name));
             var (_, attributes) = JavaSignatures.Modifiers(componentModifiers, false, null);
             scope.LombokFields.Add(new LombokField(name, typeText, false, true, false, SplitAttributes(attributes), headerStart, headerEnd));

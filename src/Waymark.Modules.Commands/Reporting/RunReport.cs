@@ -102,7 +102,7 @@ public static class RunReport
                 : run.Operation.StartsWith("python.", StringComparison.Ordinal)
                     ? DiagnosticsParser.ParsePython(plainOutput, workspaceRoot)
                     : run.Operation.StartsWith("java.", StringComparison.Ordinal)
-                        ? DiagnosticsParser.ParseJava(plainOutput, workspaceRoot)
+                        ? DiagnosticsParser.ParseJava(plainOutput, workspaceRoot, run.WorkingDirectory)
                         : Array.Empty<BuildDiagnostic>();
         var errors = diagnostics.Where(d => d.IsError).ToList();
         var warnings = diagnostics.Where(d => !d.IsError).ToList();

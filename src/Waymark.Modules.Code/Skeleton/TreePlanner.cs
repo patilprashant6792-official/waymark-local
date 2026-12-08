@@ -10,8 +10,9 @@ internal static class TreeItems
     /// <summary>The lines an open folder shows: its subfolders, then its files, or one note when it holds more than the collapse threshold.</summary>
     public static List<TreeItem> Of(FolderNode folder, int collapseThreshold)
     {
-        var items = new List<TreeItem>(folder.Folders.Count + Math.Min(folder.Files.Count, collapseThreshold + 1));
-        foreach (var child in folder.Folders)
+        var shown = folder.Folders.Where(IsShown).ToList();
+        var items = new List<TreeItem>(shown.Count + Math.Min(folder.Files.Count, collapseThreshold + 1));
+        foreach (var child in shown)
         {
             items.Add(new TreeItem(child, null, null));
         }
@@ -31,7 +32,14 @@ internal static class TreeItems
     }
 
     public static int CountOf(FolderNode folder, int collapseThreshold) =>
-        folder.Folders.Count + (folder.Files.Count > collapseThreshold ? 1 : folder.Files.Count);
+        folder.Folders.Count(IsShown) + (folder.Files.Count > collapseThreshold ? 1 : folder.Files.Count);
+
+    /// <summary>
+    /// A folder is listed unless it was fully scanned and holds no file a tool may open anywhere below it: a build-output folder, a folder of keys or
+    /// one of blocked settings files only (N1). An unreadable or unfinished folder is still listed, with its note.
+    /// </summary>
+    public static bool IsShown(FolderNode folder) =>
+        folder.Unreadable || !folder.Scanned || folder.Incomplete || folder.TotalFiles > 0;
 }
 
 /// <param name="BudgetChars">Characters the tree may use.</param>

@@ -53,7 +53,7 @@ internal sealed class LoadedText
                 // A notebook is read whole (its cells are found in its JSON), so a range does not help; its size is almost always outputs.
                 throw new InvalidDataException(notebook
                     ? $"The notebook is larger than {limit} bytes, almost always because of its outputs. Clear its outputs in Jupyter or VS Code to read it here."
-                    : $"The file is larger than {limit} bytes. Read a range of it with a smaller request or use code_outline.");
+                    : $"The file is larger than {limit} bytes. Read a range of it (startLine and endLine) or the lines that hold a word (query): both stream the file.");
             }
 
             content = new byte[(int)stream.Length];

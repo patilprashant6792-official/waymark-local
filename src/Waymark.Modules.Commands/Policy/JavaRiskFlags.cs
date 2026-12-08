@@ -12,13 +12,15 @@ public static class JavaRiskFlags
 {
     public static readonly IReadOnlyList<string> OfficialHosts = ["services.gradle.org", "repo.maven.apache.org", "archive.apache.org", "repo1.maven.org"];
 
+    /// <param name="run">The tool that really runs (<see cref="JavaToolHomes.Resolve"/>); null reads it from the wrapper alone.</param>
     public static async Task<IReadOnlyList<string>> ForAsync(
         JavaBuildInfo info,
         JavaLaunch launch,
         JdkInfo jdk,
         WrapperChecksums checksums,
         string? userHome,
-        CancellationToken ct)
+        CancellationToken ct,
+        JavaToolRun? run = null)
     {
         ArgumentNullException.ThrowIfNull(info);
         ArgumentNullException.ThrowIfNull(launch);
@@ -26,7 +28,9 @@ public static class JavaRiskFlags
         ArgumentNullException.ThrowIfNull(checksums);
         var flags = new List<string>();
         var toolName = info.Tool == JavaBuildFiles.Gradle ? "Gradle" : "Maven";
-        if (info.Wrapper is { } wrapper)
+        // A script-only Maven wrapper that never ran is not used: the installed Maven runs, so nothing is downloaded and its URL changes nothing.
+        var wrapperRuns = run?.FromWrapper ?? true;
+        if (info.Wrapper is { } wrapper && wrapperRuns)
         {
             await AddWrapperJarAsync(flags, wrapper, toolName, checksums, ct).ConfigureAwait(false);
             AddDistribution(flags, wrapper, toolName, userHome);
@@ -72,9 +76,19 @@ public static class JavaRiskFlags
             flags.Add("A build-scan plugin is applied: data about this build may be sent to a Develocity server.");
         }
 
-        var toolVersion = info.Wrapper?.Version is { } version ? $"{toolName} {version}" : $"the installed {toolName}";
-        flags.Add($"Runs with JDK {jdk.Version}{(jdk.Vendor is null ? string.Empty : " (" + jdk.Vendor + ")")} at {jdk.Home} and {toolVersion}.");
+        flags.Add($"Runs with JDK {jdk.Version}{(jdk.Vendor is null ? string.Empty : " (" + jdk.Vendor + ")")} at {jdk.Home} and {ToolPhrase(info, run, toolName)}.");
         return flags;
+    }
+
+    private static string ToolPhrase(JavaBuildInfo info, JavaToolRun? run, string toolName)
+    {
+        if (run is null)
+        {
+            return info.Wrapper?.Version is { } version ? $"{toolName} {version}" : $"the installed {toolName}";
+        }
+
+        var named = run.Version is null ? toolName : $"{toolName} {run.Version}";
+        return run.FromWrapper ? $"{named} (from the wrapper)" : run.Home is null ? $"the installed {toolName}" : $"the installed {named}";
     }
 
     private static async Task AddWrapperJarAsync(List<string> flags, WrapperInfo wrapper, string toolName, WrapperChecksums checksums, CancellationToken ct)

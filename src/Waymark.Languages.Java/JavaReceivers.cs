@@ -27,6 +27,9 @@ internal sealed class TypeScope(int index, string name, string fullName, string?
     /// <summary>Field name to the simple name of its declared type; null when the type is unknown (an array, a primitive, <c>var</c>).</summary>
     public Dictionary<string, string?> Fields { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Field name to its declared type as written (<c>Map&lt;String, Account&gt;</c>), for what its container methods return.</summary>
+    public Dictionary<string, string> FieldTypeTexts { get; } = new(StringComparer.Ordinal);
+
     public ExplicitMembers Explicit { get; } = new();
 
     public List<LombokField> LombokFields { get; } = [];
@@ -39,6 +42,30 @@ internal sealed class TypeScope(int index, string name, string fullName, string?
     public IReadOnlyList<string> Annotations { get; set; } = [];
 
     public (int Start, int End) HeaderLines { get; set; }
+
+    private MethodLocals? _serviceLocals;
+
+    /// <summary>
+    /// The locals of one part of a JSP page's service method, joined with those of the parts above it (index.jsp declares <c>cart</c> in one
+    /// scriptlet and uses it in an expression after a declaration block). A name the later part declares again keeps its own type.
+    /// </summary>
+    public MethodLocals CarryServiceLocals(MethodLocals locals)
+    {
+        ArgumentNullException.ThrowIfNull(locals);
+        if (_serviceLocals is not null)
+        {
+            foreach (var (name, typeName) in _serviceLocals.Types)
+            {
+                if (locals.Types.TryAdd(name, typeName) && _serviceLocals.TypeTexts.TryGetValue(name, out var text))
+                {
+                    locals.TypeTexts[name] = text;
+                }
+            }
+        }
+
+        _serviceLocals = locals;
+        return locals;
+    }
 }
 
 /// <summary>The declared types of the parameters and locals of one member. A name declared twice with different types is unknown (null).</summary>
@@ -46,19 +73,30 @@ internal sealed class MethodLocals
 {
     public Dictionary<string, string?> Types { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Name to the declared type as written, when it has type arguments; a name declared twice is left out.</summary>
+    public Dictionary<string, string?> TypeTexts { get; } = new(StringComparer.Ordinal);
+
     public static MethodLocals Empty() => new();
 
-    public void Declare(string? name, string? type)
+    public void Declare(string? name, string? type, string? typeText = null)
     {
         if (string.IsNullOrEmpty(name))
         {
             return;
         }
 
-        if (Types.TryGetValue(name, out var existing) && !string.Equals(existing, type, StringComparison.Ordinal))
+        if (Types.TryGetValue(name, out var existing))
         {
-            Types[name] = null;
-            return;
+            TypeTexts[name] = null;
+            if (!string.Equals(existing, type, StringComparison.Ordinal))
+            {
+                Types[name] = null;
+                return;
+            }
+        }
+        else if (typeText is not null && typeText.Contains('<', StringComparison.Ordinal))
+        {
+            TypeTexts[name] = typeText;
         }
 
         Types[name] = type;
@@ -121,7 +159,10 @@ internal static class JavaReceivers
             switch (node.Type)
             {
                 case "formal_parameter":
-                    locals.Declare(node.GetChildForField("name")?.Text, TypeOf(node.GetChildForField("type"), node.GetChildForField("dimensions")));
+                    locals.Declare(
+                        node.GetChildForField("name")?.Text,
+                        TypeOf(node.GetChildForField("type"), node.GetChildForField("dimensions")),
+                        node.GetChildForField("dimensions") is null ? node.GetChildForField("type")?.Text : null);
                     break;
                 case "spread_parameter":
                     locals.Declare(FirstOfType(node, "variable_declarator")?.GetChildForField("name")?.Text, null);
@@ -137,7 +178,8 @@ internal static class JavaReceivers
                     {
                         locals.Declare(
                             declarator.GetChildForField("name")?.Text,
-                            IsVar(localType) ? CreatedType(declarator.GetChildForField("value")) : TypeOf(localType, declarator.GetChildForField("dimensions")));
+                            IsVar(localType) ? CreatedType(declarator.GetChildForField("value")) : TypeOf(localType, declarator.GetChildForField("dimensions")),
+                            IsVar(localType) || declarator.GetChildForField("dimensions") is not null ? null : localType?.Text);
                     }
 
                     break;
@@ -254,9 +296,58 @@ internal static class JavaReceivers
                 return QualifiedGuess(receiver);
             case "scoped_identifier":
                 return QualifiedGuess(receiver);
+            case "method_invocation":
+                return (ContainerReturn(receiver, type, locals, inAnonymousBody), false);
             default:
                 return (null, false);
         }
+    }
+
+    /// <summary>
+    /// <c>accounts.get(n)</c> as a receiver: the element type when <c>accounts</c> is a local or field declared with type arguments and <c>get</c> is
+    /// a JDK container method that returns one (<see cref="JavaGenericReturns"/>); otherwise unknown.
+    /// </summary>
+    private static string? ContainerReturn(Node call, TypeScope? type, MethodLocals locals, bool inAnonymousBody)
+    {
+        var method = call.GetChildForField("name")?.Text;
+        var target = call.GetChildForField("object");
+        if (method is null || target is null)
+        {
+            return null;
+        }
+
+        string? declared = null;
+        if (target.Type == "identifier")
+        {
+            declared = DeclaredText(target.Text, type, locals);
+        }
+        else if (target.Type == "field_access" && target.GetChildForField("object")?.Type == "this" && !inAnonymousBody
+            && target.GetChildForField("field")?.Text is { } fieldName && type is not null)
+        {
+            declared = type.FieldTypeTexts.GetValueOrDefault(fieldName);
+        }
+
+        return JavaGenericReturns.ReturnOf(declared, method);
+    }
+
+    // A local hides a field of the same name, even when the local's type has no type arguments.
+    private static string? DeclaredText(string name, TypeScope? type, MethodLocals locals)
+    {
+        if (locals.Types.ContainsKey(name))
+        {
+            return locals.TypeTexts.GetValueOrDefault(name);
+        }
+
+        var depth = 0;
+        for (var scope = type; scope is not null && depth < MaxChainDepth; scope = scope.Outer, depth++)
+        {
+            if (scope.Fields.ContainsKey(name))
+            {
+                return scope.FieldTypeTexts.GetValueOrDefault(name);
+            }
+        }
+
+        return null;
     }
 
     private static (string? Type, bool Guessed) ResolveName(string name, TypeScope? type, MethodLocals locals)

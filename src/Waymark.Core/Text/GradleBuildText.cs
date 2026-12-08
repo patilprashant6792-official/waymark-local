@@ -6,7 +6,11 @@ namespace Waymark.Core.Text;
 /// <param name="CatalogAccessor">For <c>libs.x.y</c>: <c>x.y</c>.</param>
 /// <param name="ProjectPath">For <c>project(":core")</c> or <c>projects.core</c>: <c>:core</c>.</param>
 /// <param name="IsPlatform">A <c>platform(...)</c>, <c>enforcedPlatform(...)</c> or <c>mavenBom</c> import.</param>
-public sealed record GradleDependency(string Configuration, string? Group, string? Name, string? Version, string? CatalogAccessor, string? ProjectPath, bool IsPlatform);
+public sealed record GradleDependency(string Configuration, string? Group, string? Name, string? Version, string? CatalogAccessor, string? ProjectPath, bool IsPlatform)
+{
+    /// <summary>The variable (ext, def, val, gradle.properties) the version was taken from, or null when it is written out.</summary>
+    public string? VersionVariable { get; init; }
+}
 
 public sealed record GradlePlugin(string Id, string? Version, string? CatalogAccessor);
 
@@ -280,7 +284,10 @@ public static partial class GradleBuildText
             }
 
             var version = parts.Length >= 3 ? Substitute(parts[2], variables) : null;
-            return new GradleDependency(configuration, Substitute(parts[0], variables), Substitute(parts[1], variables), version, null, null, isPlatform);
+            return new GradleDependency(configuration, Substitute(parts[0], variables), Substitute(parts[1], variables), version, null, null, isPlatform)
+            {
+                VersionVariable = parts.Length >= 3 ? VariableIn(parts[2]) : null,
+            };
         }
 
         var mapGroup = MapEntryRegex("group").Match(arg);
@@ -288,17 +295,47 @@ public static partial class GradleBuildText
         if (mapGroup.Success && mapName.Success)
         {
             var mapVersion = MapEntryRegex("version").Match(arg);
+            string? version = null;
+            string? variable = null;
+            if (mapVersion.Groups["variable"].Success)
+            {
+                variable = mapVersion.Groups["variable"].Value;
+                version = variables.GetValueOrDefault(variable);
+            }
+            else if (mapVersion.Success)
+            {
+                version = Substitute(mapVersion.Groups["value"].Value, variables);
+                variable = VariableIn(mapVersion.Groups["value"].Value);
+            }
+
             return new GradleDependency(
                 configuration,
                 Substitute(mapGroup.Groups["value"].Value, variables),
                 Substitute(mapName.Groups["value"].Value, variables),
-                mapVersion.Success ? Substitute(mapVersion.Groups["value"].Value, variables) : null,
+                version,
                 null,
                 null,
-                isPlatform);
+                isPlatform)
+            {
+                VersionVariable = variable,
+            };
         }
 
         return null;
+    }
+
+    /// <summary>The first variable a version text names (<c>${commonsLangVersion}</c> or <c>$v</c>), or null for a plain version.</summary>
+    private static string? VariableIn(string raw)
+    {
+        try
+        {
+            var match = SubstitutionRegex().Match(raw);
+            return !match.Success ? null : match.Groups["braced"].Success ? match.Groups["braced"].Value : match.Groups["plain"].Value;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
     }
 
     private static string? ReadRelease(string text)
@@ -354,7 +391,8 @@ public static partial class GradleBuildText
     [GeneratedRegex(@"\bname[ \t]*[:=][ \t]*['""](?<value>[^'""]+)['""]", RegexOptions.None, Timeout)]
     private static partial Regex MapNameRegex();
 
-    [GeneratedRegex(@"\bversion[ \t]*[:=][ \t]*['""](?<value>[^'""]+)['""]", RegexOptions.None, Timeout)]
+    // version: '1.0', version = "1.0", or a bare variable (version: jacksonVersion) that a def, val or ext set.
+    [GeneratedRegex(@"\bversion[ \t]*[:=][ \t]*(?:['""](?<value>[^'""]+)['""]|(?<variable>[A-Za-z_]\w*))", RegexOptions.None, Timeout)]
     private static partial Regex MapVersionRegex();
 
     // The closing parenthesis is optional as a whole, so a Groovy 'id "x" version "1"' keeps the space that 'version' needs.

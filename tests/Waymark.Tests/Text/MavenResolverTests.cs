@@ -54,7 +54,7 @@ public sealed class MavenResolverTests : IDisposable
 
         Assert.Equal(("acme", "app", "1"), (project.GroupId, project.ArtifactId, project.Version));
         var core = Dependency(project, "core");
-        Assert.Equal(("2.0", "parent", "parent 1"), (core.Version, core.Source, core.Detail));
+        Assert.Equal(("2.0", "parent", "parent 1, property lib.version"), (core.Version, core.Source, core.Detail));
         Assert.Empty(project.MissingPoms);
         Assert.Empty(_source.Asked);
     }

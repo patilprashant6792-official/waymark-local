@@ -206,9 +206,7 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
         }
         catch (NuGetLoadException ex)
         {
-            var subject = packageId is null ? string.Empty : $"'{packageId}' version '{version ?? "latest"}'";
-            throw new McpException(
-                $"Could not resolve {subject}: {ex.Message} Check the package id (nuget.org, pypi.org, npmjs.com or Maven Central as group:artifact), or use `pkg_search` to look it up.");
+            throw new McpException(LoadFailureMessage(packageId, version, ex.Message));
         }
         catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException or InvalidOperationException)
         {
@@ -220,5 +218,23 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
             throw new McpException(
                 $"Indexing '{packageId}' failed unexpectedly: {ex.Message} Try `pkg_outline(refresh: true)`, or pin `version`.");
         }
+    }
+
+    /// <summary>
+    /// The message of a failed package load. A search names no package, so it never reads "Could not resolve :" (known lab finding 3); a package that
+    /// was found but has nothing to show (a Spring Boot starter with no public Java types) is not called unresolved (known lab finding 2).
+    /// </summary>
+    internal static string LoadFailureMessage(string? packageId, string? version, string reason)
+    {
+        var detail = (reason ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(packageId))
+        {
+            return $"The package lookup failed: {detail} Try again, or name the package with group:artifact (Maven) or its id.";
+        }
+
+        var subject = $"'{packageId.Trim()}' version '{(string.IsNullOrWhiteSpace(version) ? "latest" : version.Trim())}'";
+        return detail.Contains("no public", StringComparison.OrdinalIgnoreCase)
+            ? $"Found {subject}, but {char.ToLowerInvariant(detail[0])}{detail[1..]} Its API is in the packages it depends on; look those up instead."
+            : $"Could not resolve {subject}: {detail} Check the package id (nuget.org, pypi.org, npmjs.com or Maven Central as group:artifact), or use `pkg_search` to look it up.";
     }
 }

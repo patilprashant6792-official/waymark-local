@@ -249,7 +249,7 @@ public static class JavaPins
             project.ArtifactId,
             project.Version,
             pom.Packaging ?? "jar",
-            pom.Parent is null ? null : $"{pom.Parent.GroupId}:{pom.Parent.ArtifactId}:{pom.Parent.Version}",
+            pom.Parent is null ? null : $"{pom.Parent.GroupId}:{pom.Parent.ArtifactId}:{MavenResolver.Interpolate(pom.Parent.Version, project.Properties)}",
             pom.Modules,
             project.JavaRelease,
             ToolVersion(buildRoot, JavaBuildFiles.Maven),
@@ -278,6 +278,16 @@ public static class JavaPins
 
         var buildText = File.Exists(buildFile) && !Path.GetFileName(buildFile).StartsWith("settings", StringComparison.Ordinal) ? JavaBuildFiles.ReadText(buildFile) ?? string.Empty : string.Empty;
         var build = GradleBuildText.ReadBuild(buildText, properties);
+        if (build.JavaRelease is null && !string.Equals(folder, buildRoot, Platform.PathComparisons.Comparison))
+        {
+            // A subproject usually takes its toolchain from the root build's allprojects or subprojects block (known lab finding 7).
+            var rootFile = GradleBuildNames.Take(2).Select(n => Path.Combine(buildRoot, n)).FirstOrDefault(File.Exists);
+            var rootRelease = rootFile is null ? null : GradleBuildText.ReadBuild(JavaBuildFiles.ReadText(rootFile) ?? string.Empty, properties).JavaRelease;
+            if (rootRelease is not null)
+            {
+                build = build with { JavaRelease = rootRelease };
+            }
+        }
         var settingsPath = new[] { "settings.gradle.kts", "settings.gradle" }.Select(n => Path.Combine(buildRoot, n)).FirstOrDefault(File.Exists);
         var settings = settingsPath is null ? null : GradleBuildText.ReadSettings(JavaBuildFiles.ReadText(settingsPath) ?? string.Empty);
         var catalog = ReadCatalog(buildRoot);
@@ -305,6 +315,11 @@ public static class JavaPins
             else if (id.StartsWith("io.micronaut.", StringComparison.Ordinal))
             {
                 framework ??= "Micronaut" + (version is null ? string.Empty : " " + version);
+            }
+            else if (id.StartsWith("com.android.", StringComparison.Ordinal))
+            {
+                // An Android library or app (known lab finding 8): named so the reader does not take it for a plain Java library.
+                framework ??= "Android Gradle Plugin" + (version is null ? string.Empty : " " + version) + (id == "com.android.application" ? " (app)" : id == "com.android.library" ? " (library)" : string.Empty);
             }
         }
 
@@ -351,7 +366,7 @@ public static class JavaPins
             JavaDependency dependency;
             if (version is not null)
             {
-                dependency = new JavaDependency(group, artifact, version, declared.Configuration, source, null, null);
+                dependency = new JavaDependency(group, artifact, version, declared.Configuration, source, source == "property" ? declared.VersionVariable : null, null);
             }
             else if (managed.TryGetValue($"{group}:{artifact}", out var fromBom))
             {
@@ -359,7 +374,12 @@ public static class JavaPins
             }
             else
             {
-                dependency = new JavaDependency(group, artifact, null, declared.Configuration, "unresolved", declared.Version is null && declared.CatalogAccessor is null ? "no version and no managing BOM" : "computed in the build script", null);
+                var reason = declared.VersionVariable is not null ? $"the variable {declared.VersionVariable} is not set as plain text in the build files"
+                    : declared.Version is null && declared.CatalogAccessor is null
+                        // A platform whose BOM is not fetched yet may well manage it (known lab finding 6): say that, not that nothing manages it.
+                        ? missing.Count > 0 ? "its BOM is not on this computer yet (the first pkg_* call fetches it)" : "no version and no managing BOM"
+                        : "computed in the build script";
+                dependency = new JavaDependency(group, artifact, null, declared.Configuration, "unresolved", reason, null);
             }
 
             dependencies.Add(Prefer(cached, locks?.Versions, dependency));
@@ -417,7 +437,8 @@ public static class JavaPins
         }
 
         var version = dependency.Version is not null && MavenVersions.IsExact(dependency.Version) ? dependency.Version : null;
-        return (dependency.Group, dependency.Name, version, "literal");
+        // A version taken from ext, def or gradle.properties is tagged like a Maven property, so a reader knows where to change it.
+        return (dependency.Group, dependency.Name, version, dependency.VersionVariable is null ? "literal" : "property");
     }
 
     /// <summary>A cached <c>java_deps</c> result wins, then the lock file, then what the files say.</summary>

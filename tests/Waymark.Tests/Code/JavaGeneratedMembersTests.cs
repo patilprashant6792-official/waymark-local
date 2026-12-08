@@ -168,7 +168,7 @@ public sealed class JavaGeneratedMembersTests
             class Pair { private final String left; private final String right; }
             """);
 
-        Assert.Equal("static Pair of(String left, String right)", Member(file, "of").Signature);
+        Assert.Equal("Pair of(String left, String right)", Member(file, "of").Signature);
         Assert.Equal("public static generated", Member(file, "of").Modifiers);
         Assert.Equal("private generated", Assert.Single(file.Members, m => m.Kind == CodeMemberKind.Constructor).Modifiers);
     }
@@ -198,7 +198,7 @@ public sealed class JavaGeneratedMembersTests
             }
             """);
 
-        Assert.Equal("static OrderBuilder builder()", Member(file, "Order", "builder").Signature);
+        Assert.Equal("OrderBuilder builder()", Member(file, "Order", "builder").Signature);
         Assert.True(IsGenerated(Member(file, "Order", "toBuilder")));
         var builder = Type(file, "OrderBuilder");
         Assert.Equal("com.acme.Order.OrderBuilder", builder.FullName);
@@ -217,7 +217,7 @@ public sealed class JavaGeneratedMembersTests
             class Car { private String model; }
             """);
 
-        Assert.Equal("static Maker make()", Member(file, "make").Signature);
+        Assert.Equal("Maker make()", Member(file, "make").Signature);
         Assert.Equal("Car done()", Member(file, "Maker", "done").Signature);
     }
 
@@ -262,8 +262,8 @@ public sealed class JavaGeneratedMembersTests
     {
         var file = await IndexAsync("enum Color { RED }");
 
-        Assert.Equal("static Color[] values()", Member(file, "values").Signature);
-        Assert.Equal("static Color valueOf(String name)", Member(file, "valueOf").Signature);
+        Assert.Equal("Color[] values()", Member(file, "values").Signature);
+        Assert.Equal("Color valueOf(String name)", Member(file, "valueOf").Signature);
         Assert.Equal("public static generated", Member(file, "valueOf").Modifiers);
     }
 

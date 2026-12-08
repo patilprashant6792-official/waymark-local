@@ -230,6 +230,15 @@ internal static class FlowRecallRenderer
             $"{Count(FlowLinkState.Declared)} declared, {Count(FlowLinkState.DoesNotCall)} do not call. {awayText}";
     }
 
+    /// <summary>
+    /// A step's "not found" reason. A short phrase stays as it is; a reason of several sentences (the inherited-or-renamed advice) gets its closing
+    /// period, which the reader leaves to its callers (RN4).
+    /// </summary>
+    internal static string Reason(string? problem)
+    {
+        var text = problem?.TrimEnd() ?? "not looked at";
+        return text.Contains(". ", StringComparison.Ordinal) && text.Length > 0 && !char.IsPunctuation(text[^1]) ? text + "." : text;
+    }
     private static string Line(FlowReport report, int index)
     {
         var step = report.Steps[index];
@@ -243,7 +252,7 @@ internal static class FlowRecallRenderer
                 StepPlace.Gone => "  GONE (repair): ",
                 StepPlace.NotInspected => "  not checked in this part: ",
                 _ => "  NOT ON THIS BRANCH (kept): ",
-            }).Append(view.Problem ?? "not looked at");
+            }).Append(Reason(view.Problem));
             if (report.Moved[index] is { } moved)
             {
                 line.Append("  moved? -> ").Append(moved);
@@ -302,8 +311,40 @@ internal static class FlowRecallRenderer
             FlowLinkState.NameOnly => "[by name only]",
             FlowLinkState.Declared => $"[declared: {link.Detail}]",
             FlowLinkState.DoesNotCall => $"[DOES NOT CALL: {link.Detail}]",
-            _ => "[link not judged: not on this branch]",
+            _ => NotJudgedLabel(report, index),
         };
+    }
+
+    /// <summary>
+    /// Why a link is not judged: this step or the step above it is gone from the code (drift, N36), or one of them is on another branch (kept).
+    /// </summary>
+    internal static string NotJudgedLabel(FlowReport report, int index)
+    {
+        var parent = ParentIndex(report.Steps, index);
+        var places = new[] { (Index: index, Text: "this step"), (Index: parent, Text: "the step above") }
+            .Where(p => p.Index >= 0 && p.Index < report.Views.Count)
+            .Select(p => (p.Text, Place: report.Place(p.Index)))
+            .ToList();
+        var gone = places.FirstOrDefault(p => p.Place == StepPlace.Gone);
+        return gone.Text is not null ? $"[link not judged: {gone.Text} is gone]" : "[link not judged: not on this branch]";
+    }
+
+    private static int ParentIndex(IReadOnlyList<FlowStep> steps, int index)
+    {
+        if (index <= 0 || index >= steps.Count)
+        {
+            return -1;
+        }
+
+        for (var i = index - 1; i >= 0; i--)
+        {
+            if (steps[i].Depth == steps[index].Depth - 1)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     private static string Shorten(string text)

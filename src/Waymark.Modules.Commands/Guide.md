@@ -120,7 +120,7 @@ Java actions start with `java_` and work on one Maven or Gradle project: option 
 - **Wrappers are checked.** The approval card says when the wrapper jar does not match the checksum Gradle or Maven Central publishes for its version, when it could not be checked, when the distribution is not pinned by `distributionSha256Sum` or comes from another host, and when the first run will download the build tool.
 - **`.mvn/jvm.config` is filtered.** Only memory, GC, `--add-opens`, `--add-exports` and plain `-D` options are kept; an agent, a boot class path or an `OnError` hook is dropped and listed on the approval card. `.mvn/maven.config`, Maven core extensions and `org.gradle.jvmargs`, which the tools apply themselves, are listed there too. `JAVA_TOOL_OPTIONS`, `MAVEN_OPTS`, `GRADLE_OPTS` and similar variables never reach the build.
 - **Nothing is published.** `java_task` refuses deploy, publish, release, signing, jib and database migration names, and no action passes `-s`, `-gs`, `--init-script`, `--scan`, `-X` or a free `-D` or `-P` value. Use `cmd_shell` for those; it shows the owner the full script.
-- The JDK is the lowest installed one that fits both the project's Java release and the build tool; `jdk` asks for a major version, which must be installed. `JAVA_HOME` of the run is set to it and the approval card names it.
+- The JDK is the lowest installed one that fits the project's Java release and the Maven or Gradle that really runs (`java_info` shows it on its `tool` line); with no release set, Spring Boot 3+, Quarkus 3 and Micronaut 4 need at least 17. `jdk` asks for a major version, which must be installed. `JAVA_HOME` of the run is set to it and the approval card names both.
 
 ### Typical flows
 
@@ -130,7 +130,7 @@ Java actions start with `java_` and work on one Maven or Gradle project: option 
 4. A dependency is added by editing the build with the file tools, then building: in `pom.xml` a `<dependency>` with `groupId`, `artifactId` and `version` (leave `version` out when a parent or BOM manages it); in Groovy DSL `implementation 'group:artifact:version'`; in Kotlin DSL `implementation("group:artifact:version")`; with a version catalog, an entry under `[libraries]` in `gradle/libs.versions.toml` and `implementation(libs.name)`. Look the package up first with `pkg_find` and `ecosystem: "maven"`, and confirm with the user.
 5. `CI=1` is set for one-shot runs, as for every toolchain; a build that behaves differently on CI will show that.
 6. A running app locks files under `target/` on Windows; stop its terminal before `java_clean`.
-7. `java_run` keeps the app running in a terminal (see Terminals): Spring Boot, Quarkus dev mode, Micronaut, the Gradle application plugin, `exec:java` with `mainClass`, or `java -jar` with `jar`. In a multi-module build name the `module`.
+7. `java_run` keeps the app running in a terminal (see Terminals): Spring Boot, Quarkus dev mode, Micronaut, the Gradle application plugin, `exec:java` with `mainClass`, or `java -jar` with `jar` (a jar from the project's own `target/` or `build/` is accepted). In a multi-module build name the `module`: Maven then runs that module alone and reads its sibling modules from `~/.m2`, so run `java_build` with `goal: "install"` first after changing them. A module of a `${revision}` reactor without the flatten plugin cannot run alone; the refusal names the `package` build and the `kind: "jar"` run that work.
 8. `java_deps` shows the resolved tree; its versions are then used by `pkg_*` and the code skeleton until a build file changes.
 ## cmd_git
 

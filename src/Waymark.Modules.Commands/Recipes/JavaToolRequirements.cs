@@ -59,6 +59,37 @@ public static class JavaToolRequirements
         return (table[^1].Minimum, table[^1].Maximum);
     }
 
+    /// <summary>
+    /// The lowest JDK a framework named by the build supports ("Spring Boot 4.2.0" → 17), or null for a framework or major version not listed. Used
+    /// when the project sets no release of its own, so the lowest installed JDK is never chosen for a build that cannot compile on it.
+    /// </summary>
+    public static int? FrameworkMinimum(string? framework)
+    {
+        if (string.IsNullOrWhiteSpace(framework))
+        {
+            return null;
+        }
+
+        foreach (var (name, fromMajor, minimum) in FrameworkRows)
+        {
+            if (framework.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase) && Parse(framework[(name.Length + 1)..]) is { } version && version.Major >= fromMajor)
+            {
+                return minimum;
+            }
+        }
+
+        return null;
+    }
+
+    // (framework name, from this major version, lowest JDK), newest first per framework.
+    private static readonly (string Name, int FromMajor, int Minimum)[] FrameworkRows =
+    [
+        ("Spring Boot", 3, 17),
+        ("Spring Boot", 2, 8),
+        ("Quarkus", 3, 17),
+        ("Micronaut", 4, 17),
+    ];
+
     private static Version? Parse(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))

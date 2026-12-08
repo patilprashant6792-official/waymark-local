@@ -59,7 +59,7 @@ public sealed class JavaExtractorMembersTests
         var file = await IndexAsync("class Grid { int a, b[] = {1}, c; }");
 
         Assert.Equal(["a", "b", "c"], file.Members.Where(m => m.Kind == CodeMemberKind.Field).Select(m => m.Name));
-        Assert.Equal("int b[]", Member(file, "b").Signature);
+        Assert.Equal("int[] b", Member(file, "b").Signature);
         Assert.Equal("int[]", Member(file, "b").ReturnType);
         Assert.Equal("int a", Member(file, "a").Signature);
     }

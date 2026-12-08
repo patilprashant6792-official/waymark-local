@@ -89,9 +89,7 @@ public sealed partial class JavaRecipes(ExecutableLocator executables, ProcessRu
 
     private (JdkInfo Jdk, string? ToolHome) ChooseJdk(JavaBuildInfo info, int? requested)
     {
-        var needsInstalled = info.Wrapper is null || info.Wrapper.Kind == WrapperInfo.MavenScriptKind;
-        var toolHome = needsInstalled ? JavaToolHomes.Find(info.Tool, UserHome, Environment.GetEnvironmentVariable, executables.Find) : null;
-        var (minimum, maximum) = JavaToolRequirements.For(info.Tool, info.Wrapper?.Version);
+        var (minimum, maximum, _) = Requirements(info, out var installedHome);
         var found = FindJdks(UserHome);
         if (found.Count == 0)
         {
@@ -100,7 +98,41 @@ public sealed partial class JavaRecipes(ExecutableLocator executables, ProcessRu
         }
 
         var (jdk, error) = JdkHomes.Choose(found, info.JavaRelease, minimum, maximum, requested);
-        return jdk is null ? throw new ArgumentException(error ?? "No installed JDK fits this project.") : (jdk, toolHome);
+        return jdk is null ? throw new ArgumentException(error ?? "No installed JDK fits this project.") : (jdk, installedHome);
+    }
+
+    private (int Minimum, int? Maximum, JavaToolRun Run) Requirements(JavaBuildInfo info) => Requirements(info, out _);
+
+    /// <summary>
+    /// The JDK range for the tool that will really run (a wrapper's version, else the installed tool's own version read from its home), raised to the
+    /// framework's minimum when the project sets no release, so a Gradle 9 or Spring Boot 4 build never gets JDK 8 or 11.
+    /// </summary>
+    private (int Minimum, int? Maximum, JavaToolRun Run) Requirements(JavaBuildInfo info, out string? installedHome)
+    {
+        var needsInstalled = info.Wrapper is null || info.Wrapper.Kind == WrapperInfo.MavenScriptKind;
+        installedHome = needsInstalled ? JavaToolHomes.Find(info.Tool, UserHome, Environment.GetEnvironmentVariable, executables.Find) : null;
+        var run = JavaToolHomes.Resolve(info, UserHome, installedHome);
+        var (minimum, maximum) = JavaToolRequirements.For(info.Tool, run.Version);
+        if (info.JavaRelease is null && JavaToolRequirements.FrameworkMinimum(info.Framework) is { } frameworkMinimum)
+        {
+            minimum = Math.Max(minimum, frameworkMinimum);
+        }
+
+        return (minimum, maximum, run);
+    }
+
+    /// <summary>The tool line of java_info: which Maven or Gradle runs, and where it comes from.</summary>
+    internal static string ToolText(JavaBuildInfo info, JavaToolRun run)
+    {
+        var name = info.Tool == JavaBuildFiles.Gradle ? "Gradle" : "Maven";
+        var version = run.Version is null ? name : $"{name} {run.Version}";
+        return run switch
+        {
+            { FromWrapper: true, Home: null } => $"{version} from the wrapper",
+            { FromWrapper: true } => $"{version} the wrapper already unpacked at {run.Home}",
+            { Home: not null } => $"installed {version} at {run.Home}",
+            _ => $"installed {name} not found (set {(info.Tool == JavaBuildFiles.Gradle ? "GRADLE_HOME" : "MAVEN_HOME")} or put it on PATH)",
+        };
     }
 
     private static string? ReadModule(RecipeContext c, JavaBuildInfo info)
@@ -154,7 +186,11 @@ public sealed partial class JavaRecipes(ExecutableLocator executables, ProcessRu
     }
 
     /// <summary>The arguments every Maven or Gradle action shares, before its goals or tasks.</summary>
-    internal static List<string> SharedArguments(Common common)
+    /// <param name="alsoMake">
+    /// Maven: add <c>-am</c> so the modules the named one depends on are built in the same reactor. A run goal (spring-boot:run, exec:java) must not:
+    /// with <c>-am</c> Maven runs the goal in every upstream module too, and a library module has nothing to run, so the run fails.
+    /// </param>
+    internal static List<string> SharedArguments(Common common, bool alsoMake = true)
     {
         var arguments = new List<string>();
         if (common.IsGradle)
@@ -185,7 +221,7 @@ public sealed partial class JavaRecipes(ExecutableLocator executables, ProcessRu
 
         if (common.Module is not null)
         {
-            arguments.AddRange(["-pl", common.Module, "-am"]);
+            arguments.AddRange(alsoMake ? ["-pl", common.Module, "-am"] : ["-pl", common.Module]);
         }
 
         return arguments;
@@ -205,7 +241,8 @@ public sealed partial class JavaRecipes(ExecutableLocator executables, ProcessRu
         CancellationToken ct)
     {
         var launch = JavaLaunch.Build(common.Info, common.Jdk, toolArguments, common.UserHome, common.ToolHome);
-        var risks = await JavaRiskFlags.ForAsync(common.Info, launch, common.Jdk, checksums, common.UserHome, ct).ConfigureAwait(false);
+        var run = JavaToolHomes.Resolve(common.Info, common.UserHome, common.ToolHome);
+        var risks = await JavaRiskFlags.ForAsync(common.Info, launch, common.Jdk, checksums, common.UserHome, ct, run).ConfigureAwait(false);
         var minutes = c.Options.Number("timeoutMinutes", 1, maxMinutes) ?? defaultMinutes;
         return new CommandPlan(operation, "java", launch.Arguments, TimeSpan.FromMinutes(minutes), null, launch.Display, common.Jdk.JavaPath, common.Info.BuildRoot)
         {
@@ -246,8 +283,9 @@ public sealed partial class JavaRecipes(ExecutableLocator executables, ProcessRu
                 }
 
                 write($"JAVA_HOME {Environment.GetEnvironmentVariable("JAVA_HOME") ?? "not set"}\n");
-                write(found.Count == 0 ? $"jdks     none found. {NoJdkHint}\n" : $"jdks     {string.Join(", ", found.Select(j => $"{j.Version} ({j.Home})"))}\n");
-                var (minimum, maximum) = JavaToolRequirements.For(info.Tool, info.Wrapper?.Version);
+                write(JdksText(found, NoJdkHint));
+                var (minimum, maximum, run) = Requirements(info);
+                write($"tool     {ToolText(info, run)}\n");
                 var requested = requestedJdk;
                 var (jdk, error) = JdkHomes.Choose(found, info.JavaRelease, minimum, maximum, requested);
                 if (jdk is null)
@@ -274,4 +312,21 @@ public sealed partial class JavaRecipes(ExecutableLocator executables, ProcessRu
         { Kind: WrapperInfo.MavenJarKind } => $"Maven wrapper {wrapper.WrapperVersion ?? "?"}{(wrapper.Version is null ? string.Empty : ", Maven " + wrapper.Version)}",
         _ => $"Gradle wrapper{(wrapper.Version is null ? string.Empty : ", Gradle " + wrapper.Version)}{(wrapper.JarPath is null ? " (jar missing)" : string.Empty)}",
     };
+
+    /// <summary>The jdks lines of java_info: one JDK per line, so a long list is never cut in the middle of a path (known lab finding 10).</summary>
+    internal static string JdksText(IReadOnlyList<JdkInfo> found, string noJdkHint)
+    {
+        if (found.Count == 0)
+        {
+            return $"jdks     none found. {noJdkHint}\n";
+        }
+
+        var text = new System.Text.StringBuilder($"jdks     {found.Count} found\n");
+        foreach (var jdk in found.OrderBy(j => j.Major).ThenBy(j => j.Version, StringComparer.Ordinal))
+        {
+            text.Append("  ").Append(jdk.Version).Append("  ").Append(jdk.Home).Append('\n');
+        }
+
+        return text.ToString();
+    }
 }

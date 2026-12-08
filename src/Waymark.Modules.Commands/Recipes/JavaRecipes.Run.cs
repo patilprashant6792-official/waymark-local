@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Waymark.Core.Security;
 using Waymark.Core.Text;
 using Waymark.Modules.Commands.Policy;
 
@@ -60,7 +61,12 @@ public sealed partial class JavaRecipes
     private async Task<CommandPlan> BuildAsync(RecipeContext c, CancellationToken ct)
     {
         var common = ReadCommon(c);
-        var goal = c.Options.OneOf("goal", "compile", "testCompile", "package") ?? "compile";
+        var goal = c.Options.OneOf("goal", "compile", "testCompile", "package", "install") ?? "compile";
+        if (goal == "install" && common.IsGradle)
+        {
+            throw new ArgumentException("Option 'goal' install is a Maven goal (it puts the modules into ~/.m2); a Gradle build has no such step. Use goal package.");
+        }
+
         var args = SharedArguments(common);
         if (common.IsGradle)
         {
@@ -68,7 +74,8 @@ public sealed partial class JavaRecipes
         }
         else
         {
-            args.AddRange(goal switch { "testCompile" => ["test-compile"], "package" => ["package", "-DskipTests"], _ => ["compile"] });
+            // install (RN2): what java_run on a Maven module needs first, so its sibling modules are in ~/.m2.
+            args.AddRange(goal switch { "testCompile" => ["test-compile"], "package" => ["package", "-DskipTests"], "install" => ["install", "-DskipTests"], _ => ["compile"] });
         }
 
         return await MakeAsync(c, common, "java.build", args, 15, 60, ct).ConfigureAwait(false);
@@ -225,6 +232,11 @@ public sealed partial class JavaRecipes
             throw new ArgumentException($"This build has several modules; name the one to run with option 'module'. Modules: {string.Join(", ", common.Info.Modules.Take(30))}.");
         }
 
+        if (kind != "jar" && !common.IsGradle && common.Module is not null && CiFriendlyModuleRun(common, c.Root, ct) is { } refusal)
+        {
+            throw new ArgumentException(refusal);
+        }
+
         var settings = TerminalSettings.Read(c.Options);
         CommandPlan plan;
         if (kind == "jar")
@@ -234,10 +246,16 @@ public sealed partial class JavaRecipes
         else
         {
             var mainClass = kind == "exec" && !common.IsGradle ? c.Options.RequiredToken("mainClass", RecipeRules.JavaMainClass(), "a fully qualified class name") : null;
-            var args = SharedArguments(common);
+            var args = SharedArguments(common, alsoMake: common.IsGradle);
             args.AddRange(common.IsGradle ? GradleRun(common, kind, appArgs, springProfiles) : MavenRun(kind, mainClass, appArgs, springProfiles));
             var launch = JavaLaunch.Build(common.Info, common.Jdk, args, common.UserHome, common.ToolHome);
-            var risks = await JavaRiskFlags.ForAsync(common.Info, launch, common.Jdk, checksums, common.UserHome, ct).ConfigureAwait(false);
+            var run = JavaToolHomes.Resolve(common.Info, common.UserHome, common.ToolHome);
+            var risks = (await JavaRiskFlags.ForAsync(common.Info, launch, common.Jdk, checksums, common.UserHome, ct, run).ConfigureAwait(false)).ToList();
+            if (!common.IsGradle && common.Module is not null)
+            {
+                risks.Add(UpstreamFromRepositoryNote);
+            }
+
             plan = new CommandPlan("java.run", "java", launch.Arguments, Timeout.InfiniteTimeSpan, null, launch.Display, common.Jdk.JavaPath, common.Info.BuildRoot)
             {
                 Risks = risks,
@@ -257,13 +275,13 @@ public sealed partial class JavaRecipes
         };
     }
 
+    /// <summary>Shown when a Maven module runs: the run is started without -am, so the modules it depends on come from ~/.m2.</summary>
+    internal const string UpstreamFromRepositoryNote =
+        "Only the named module runs (no -am, which would run the goal in every module it depends on): the modules it uses are read from ~/.m2, so run java_build with goal install first after changing them.";
+
     private CommandPlan RunJar(RecipeContext c, Common common, List<string> appArgs, IReadOnlyList<string> springProfiles)
     {
-        var jar = c.RequiredPath("jar");
-        if (!jar.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) || !File.Exists(jar))
-        {
-            throw new ArgumentException("Option 'jar' must be an existing .jar file in the workspace (build it first with java_build and goal package).");
-        }
+        var jar = RunnableJar(c, common.Info);
 
         var args = new List<string> { "-jar", jar };
         if (springProfiles.Count > 0)
@@ -278,6 +296,46 @@ public sealed partial class JavaRecipes
             Risks = [$"Runs the jar {Path.GetFileName(jar)} from the workspace with JDK {common.Jdk.Version} at {common.Jdk.Home}."],
             Environment = EnvironmentOf(common.Jdk),
         };
+    }
+
+    /// <summary>
+    /// The jar option of java_run kind jar: an existing .jar the access policy lets through, or one inside the project's own build output (target/ or
+    /// build/ of the build root or of one of its modules), which the policy otherwise hides. Never a path outside the workspace or through a link.
+    /// </summary>
+    internal static string RunnableJar(RecipeContext c, JavaBuildInfo info)
+    {
+        string jar;
+        try
+        {
+            jar = c.RequiredPathAllowing("jar", path => path.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) && IsBuildOutput(path, info));
+        }
+        catch (FileAccessDeniedException ex)
+        {
+            throw new ArgumentException($"Option 'jar': {ex.Message} A jar from the project's own target/ or build/ folder is accepted.", ex);
+        }
+
+        return jar.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) && File.Exists(jar)
+            ? jar
+            : throw new ArgumentException("Option 'jar' must be an existing .jar file in the workspace (build it first with java_build and goal package).");
+    }
+
+    internal static bool IsBuildOutput(string jar, JavaBuildInfo info)
+    {
+        var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var moduleFolders = info.Modules.Select(m => Path.Combine(info.BuildRoot, Path.Combine(m.Trim(':').Split(':', '/'))));
+        foreach (var folder in moduleFolders.Prepend(info.ProjectFolder).Prepend(info.BuildRoot).Distinct(StringComparer.Ordinal))
+        {
+            foreach (var output in new[] { "target", "build" })
+            {
+                var prefix = Path.GetFullPath(Path.Combine(folder, output)) + Path.DirectorySeparatorChar;
+                if (jar.StartsWith(prefix, comparison))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static IEnumerable<string> MavenRun(string kind, string? mainClass, List<string> appArgs, IReadOnlyList<string> springProfiles)

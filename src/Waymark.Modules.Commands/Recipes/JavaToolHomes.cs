@@ -87,6 +87,64 @@ public static class JavaToolHomes
         return null;
     }
 
+
+    /// <summary>
+    /// Which build tool a Java action starts, decided the way <see cref="JavaLaunch"/> decides it: a Gradle wrapper or a Maven wrapper with its jar runs
+    /// the wrapper's version; a script-only Maven wrapper runs the distribution it already unpacked, else the installed Maven; no wrapper runs the
+    /// installed tool. The approval card, java_info and the JDK choice all read this, so none of them names a tool that does not run.
+    /// </summary>
+    /// <param name="installedHome">The installed tool home (<see cref="Find"/>), or null when none was found.</param>
+    public static JavaToolRun Resolve(JavaBuildInfo info, string? userHome, string? installedHome)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        switch (info.Wrapper)
+        {
+            case { Kind: WrapperInfo.GradleKind } or { Kind: WrapperInfo.MavenJarKind, JarPath: not null }:
+                return new JavaToolRun(null, info.Wrapper.Version, true);
+            case { Kind: WrapperInfo.MavenScriptKind } scriptOnly when FindWrapperDistribution(userHome, scriptOnly.DistributionUrl) is { } unpacked:
+                return new JavaToolRun(unpacked, scriptOnly.Version ?? VersionOf(info.Tool, unpacked), true);
+            default:
+                return new JavaToolRun(installedHome, VersionOf(info.Tool, installedHome), false);
+        }
+    }
+
+    /// <summary>
+    /// The version of an installed Maven or Gradle home, read from the names of its own jars (<c>lib/maven-core-3.9.11.jar</c>,
+    /// <c>lib/gradle-launcher-9.9.3.jar</c>, <c>lib/gradle-gradle-cli-main-9.9.3.jar</c>); null when the home is unknown or not recognised.
+    /// </summary>
+    public static string? VersionOf(string tool, string? home)
+    {
+        if (string.IsNullOrEmpty(home))
+        {
+            return null;
+        }
+
+        var prefixes = tool == JavaBuildFiles.Gradle ? new[] { "gradle-gradle-cli-main-", "gradle-launcher-", "gradle-core-" } : new[] { "maven-core-" };
+        try
+        {
+            var lib = Path.Combine(home, "lib");
+            if (!Directory.Exists(lib))
+            {
+                return null;
+            }
+
+            foreach (var prefix in prefixes)
+            {
+                var jar = Directory.EnumerateFiles(lib, prefix + "*.jar").Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).FirstOrDefault();
+                var version = jar?[prefix.Length..^4];
+                if (version is { Length: > 0 } && char.IsAsciiDigit(version[0]))
+                {
+                    return version;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return null;
+    }
     public static bool IsHome(string home, bool isGradle) =>
         isGradle
             ? Directory.Exists(Path.Combine(home, "lib")) && File.Exists(Path.Combine(home, "bin", "gradle"))
@@ -130,3 +188,6 @@ public static class JavaToolHomes
         }
     }
 }
+
+/// <summary>The build tool a Java action starts: its home when it is an installed tool or an unpacked distribution, its version, and whether a wrapper chose it.</summary>
+public sealed record JavaToolRun(string? Home, string? Version, bool FromWrapper);

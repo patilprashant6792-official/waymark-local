@@ -189,7 +189,7 @@ Downloads use HTTPS, integrity hashes are checked where the registry publishes t
 | .NET | build, rebuild, test, format, restore, list (outdated / vulnerable packages), new, sln, reference, package add/remove, EF Core migrations and database update, run |
 | Python (uv or pip) | info, venv, install, test (pytest), lint and format (ruff), type check (pyright or mypy), run, package add/remove |
 | Node (npm) | info, install, type check (tsc), build, test, lint, any `package.json` script, run, package add/remove |
-| Java (Maven or Gradle) | info, deps, resolve, build, clean, test (JUnit reports read), lint, format, a named task or goal, run (Spring Boot, Quarkus, Micronaut, application, exec, jar). Started as `java` plus the launcher class, never through `mvnw` or `gradlew`; the wrapper jar is checked against its published checksum and the JDK is chosen for the project. |
+| Java (Maven or Gradle) | info, deps, resolve, build (compile, test-compile, package, Maven install), clean, test (JUnit reports read), lint, format, a named task or goal, run (Spring Boot, Quarkus, Micronaut, application, exec, jar). Started as `java` plus the launcher class, never through `mvnw` or `gradlew`; the wrapper jar is checked against its published checksum, and the JDK is chosen for the project, the Maven or Gradle that really runs and the framework's minimum. |
 | git | status, diff, log, show, branches, add, commit, branch, stash, restore, pull (fast-forward), push. Never force-push. |
 | Processes | ports, stop a port, build servers (.NET and the Gradle and Kotlin daemons), clean bin/obj and Java build output |
 | Shell | PowerShell, cmd, zsh or bash for anything else. **Always** asks; you can edit the script before approving. |

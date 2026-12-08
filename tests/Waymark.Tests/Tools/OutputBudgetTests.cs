@@ -71,4 +71,30 @@ public sealed class OutputBudgetTests
         Assert.Contains("10", text);
         Assert.True(text.Length > 9);
     }
+
+    [Theory]
+    [InlineData(4_000)]
+    [InlineData(60_000)]
+    public void AToolSizedBudgetEndsWithItsWholeNoteInsideTheLimit(int maxChars)
+    {
+        var budget = new OutputBudget(maxChars);
+        var line = new string('x', 99);
+        while (budget.TryAppendLine(line))
+        {
+        }
+
+        var text = budget.Build();
+
+        Assert.True(budget.Length <= maxChars - OutputBudget.ToolReserve);
+        Assert.True(text.Length <= maxChars, $"{text.Length} > {maxChars}");
+        Assert.EndsWith("to see the rest._\n", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASmallBudgetKeepsNoReserve()
+    {
+        var budget = new OutputBudget(3_999);
+
+        Assert.True(budget.TryAppendLine(new string('x', 3_998)));
+    }
 }

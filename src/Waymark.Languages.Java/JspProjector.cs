@@ -218,7 +218,14 @@ internal static partial class JspProjector
             _ => (BlockKind.Scriptlet, start + 2),
         };
         var closeAt = text.IndexOf("%>", bodyStart, StringComparison.Ordinal);
-        return closeAt < 0 ? null : new Block(kind, start, bodyStart, closeAt, closeAt + 2, false);
+        if (closeAt >= 0)
+        {
+            return new Block(kind, start, bodyStart, closeAt, closeAt + 2, false);
+        }
+
+        // No %> anywhere after it: a scriptlet, expression or declaration runs to the end of the page, as the JSP compiler reads it before it
+        // reports the error, so its code and calls are kept (N15). An unclosed directive is dropped.
+        return kind == BlockKind.Directive ? null : new Block(kind, start, bodyStart, text.Length, text.Length, false);
     }
 
     private static Block? ReadXml(string text, int start)

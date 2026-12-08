@@ -88,7 +88,7 @@ internal sealed class JavaProjectSummarizer(FileAccessPolicy policy, SkeletonOpt
 
     private static void AppendProject(JavaFacts project, OutputBudget output)
     {
-        output.TryAppendLine($"## Java Dependencies: {project.RelativePath}");
+        output.TryAppendLine($"## Java Dependencies: {Heading(project)}");
         output.TryAppendLine();
         if (project.Pins is not { } pins)
         {
@@ -154,13 +154,26 @@ internal sealed class JavaProjectSummarizer(FileAccessPolicy policy, SkeletonOpt
             output.TryAppendLine($"**Annotation processors:** {string.Join(", ", pins.Processors)}");
         }
 
-        if (pins.MissingPoms.Count > 0)
+        // Missing POMs matter only when a version could not be read without them; nested BOMs no dependency uses are left out (N27).
+        if (pins.MissingPoms.Count > 0 && pins.Dependencies.Any(d => d.Source == "unresolved"))
         {
-            output.TryAppendLine($"_POMs not on this computer yet (the first pkg_* call fetches them): {string.Join(", ", pins.MissingPoms.Take(10))}_");
+            output.TryAppendLine($"_POMs not on this computer yet (the first pkg_* call fetches them): {string.Join(", ", pins.MissingPoms.Take(10))}{(pins.MissingPoms.Count > 10 ? ", ..." : string.Empty)}_");
         }
 
         output.TryAppendLine();
     }
+
+    /// <summary>
+    /// The file a project's section is headed by: the marker found (pom.xml, settings.gradle), except that a Gradle build with no subprojects is headed
+    /// by the build file that declares its dependencies, not by its settings file (N4).
+    /// </summary>
+    internal static string Heading(string markerPath, JavaProjectPins? pins) =>
+        pins is not null && pins.Tool == JavaBuildFiles.Gradle && pins.Modules.Count == 0
+        && Path.GetFileName(pins.BuildFile).StartsWith("build.gradle", StringComparison.Ordinal)
+            ? pins.BuildFile
+            : markerPath;
+
+    private static string Heading(JavaFacts project) => Heading(project.RelativePath, project.Pins);
 
     private static void AppendSummary(List<JavaFacts> projects, string scopeRelative, string workspaceName, OutputBudget output)
     {
@@ -203,6 +216,7 @@ internal sealed class JavaProjectSummarizer(FileAccessPolicy policy, SkeletonOpt
         {
             "bom" => $"(BOM {dependency.Detail})",
             "parent" => dependency.Detail is null ? "(parent)" : $"(parent {dependency.Detail})",
+            "property" => dependency.Detail is null ? "(property)" : $"(property {dependency.Detail})",
             "unresolved" => $"(unresolved: {dependency.Detail ?? "unknown"})",
             _ => $"({dependency.Source})",
         };

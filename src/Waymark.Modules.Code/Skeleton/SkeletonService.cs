@@ -168,8 +168,14 @@ internal sealed class SkeletonService(
         output.TryAppendLine($"**Cutoff:** {FileFacts.FormatUtc(cutoff)} UTC");
         output.TryAppendLine();
         await _changes.AppendAsync(root, cutoff, accessRules.Get(found.Id), output, ct).ConfigureAwait(false);
+        output.TryAppendLine();
+        output.TryAppendLine(DeletionsNote);
         return output.Build().TrimEnd();
     }
+
+    /// <summary>A deleted file leaves no modified time to read, so the list cannot show it (N24); the note says where deletions are seen.</summary>
+    internal const string DeletionsNote =
+        "_Deleted files are not listed: a file that is gone has no modified time on disk. In a git checkout, cmd_git status shows deletions._";
 
     public async Task<string> ListFolderFilesAsync(
         string? workspace,

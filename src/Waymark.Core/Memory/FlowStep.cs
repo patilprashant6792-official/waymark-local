@@ -104,6 +104,7 @@ public static class FlowStepText
         var result = new List<FlowStep>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var previousDepth = -1;
+        var firstLineRead = false;
         var lines = (text ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
         for (var index = 0; index < lines.Length; index++)
         {
@@ -135,20 +136,23 @@ public static class FlowStepText
             if (!TryReadLine(raw[indent..], number, out var component, out var link, out var linkGiven, out var note, out var error))
             {
                 problems.Add(error!);
+                firstLineRead = true;
                 continue;
             }
 
             var depth = indent / IndentWidth;
             var spec = FeatureComponentSpec.Format(component!);
+            var isFirst = !firstLineRead;
+            firstLineRead = true;
             if (depth > FeatureMapRules.MaxDepth)
             {
                 problems.Add($"Line {number}: a flow is at most {FeatureMapRules.MaxDepth} levels deep. Split the flow, or leave out the detail below this step.");
             }
-            else if (result.Count == 0 && depth != 0)
+            else if (isFirst && depth != 0)
             {
                 problems.Add($"Line {number}: the first line is the trigger and has no indent.");
             }
-            else if (result.Count > 0 && depth == 0)
+            else if (!isFirst && depth == 0)
             {
                 problems.Add($"Line {number}: a flow has one trigger. Indent '{Shorten(spec)}' under the step that calls it, or save it as its own flow.");
             }
@@ -158,7 +162,8 @@ public static class FlowStepText
             }
             else if (depth == 0 && linkGiven)
             {
-                problems.Add($"Line {number}: the trigger has no incoming link, so it takes no ~{FlowLinkKinds.ToText(link)}.");
+                // A refused trigger still counts as the trigger, so the steps below it get no second, false error (N35).
+                problems.Add($"Line {number}: the trigger has no incoming link, so it takes no ~{FlowLinkKinds.ToText(link)}. To say how it starts (a scheduled job, a request), write it in the trigger's label: '| nightly job'.");
             }
             else if (!seen.Add(spec))
             {

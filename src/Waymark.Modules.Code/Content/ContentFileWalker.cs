@@ -127,5 +127,5 @@ internal static class ContentFileWalker
     private static bool IsTraversableFolder(string relativePath, FileAccessPolicy policy, WorkspaceAccessRules rules) =>
         !relativePath.Contains(':')
         && !CodeFileWalker.HasShortNameMarker(relativePath)
-        && policy.Evaluate($"{relativePath}/{FolderProbeName}", rules) is null;
+        && policy.EvaluateWalkFolder(relativePath, rules) is null;
 }

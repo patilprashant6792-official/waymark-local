@@ -113,13 +113,23 @@ public sealed class SettingsKeyViewTests
         Assert.Contains("    - [2 items]", view, StringComparison.Ordinal);
         Assert.Contains("  - name: <text>", view, StringComparison.Ordinal);
         Assert.Contains("    port: <number>", view, StringComparison.Ordinal);
-        Assert.Contains("flow: [list]", view, StringComparison.Ordinal);
+        Assert.Contains("flow: [2 items]", view, StringComparison.Ordinal);
         Assert.Contains("map: {map}", view, StringComparison.Ordinal);
         Assert.Contains("cert: <text>", view, StringComparison.Ordinal);
         Assert.DoesNotContain("key:", view, StringComparison.Ordinal);
         Assert.Contains("folded: <text>", view, StringComparison.Ordinal);
         Assert.Contains("---\nother: <number>", view, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("[a, b]", 2)]
+    [InlineData("[]", 0)]
+    [InlineData("[ ]", 0)]
+    [InlineData("[one]", 1)]
+    [InlineData("[\"a,b\", 'c]d', [e, f], {g: h}]", 4)]
+    [InlineData("[a, b] # comment", 2)]
+    [InlineData("[a,", null)]
+    public void AFlowListGivesItsLength(string value, int? expected) => Assert.Equal(expected, SettingsKeyView.FlowListCount(value));
 
     [Theory]
     [InlineData("appsettings.json", "{ \"a\": \"Sup3rS3cretValue\", ")]

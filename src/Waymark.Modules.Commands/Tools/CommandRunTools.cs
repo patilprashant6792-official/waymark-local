@@ -65,13 +65,13 @@ public sealed class CommandRunTools(CommandService service)
         "  java_info: -   - the JDKs found and the one chosen, JAVA_HOME, the build tool, wrapper, modules and profiles; runs only java -version\n" +
         "  java_deps: configuration (Gradle configuration, default runtimeClasspath; Maven scope)   - the resolved dependency tree; a successful run's versions are kept for pkg_* until a build file changes\n" +
         "  java_resolve: -   - Maven dependency:go-offline (Gradle downloads when it builds)\n" +
-        "  java_build: goal (compile|testCompile|package, default compile)   - Maven compile, test-compile or package -DskipTests; Gradle classes, testClasses or assemble\n" +
+        "  java_build: goal (compile|testCompile|package|install, default compile)   - Maven compile, test-compile, package or install (-DskipTests); Gradle classes, testClasses or assemble\n" +
         "  java_clean: -\n" +
         "  java_test: filter (Surefire -Dtest or Gradle --tests: Class, Class#method, *Pattern*), integration (Maven verify, Gradle integrationTest)   - totals come from the JUnit XML reports\n" +
         "  java_lint: linter (checkstyle|spotbugs|pmd; default the first the build applies)\n" +
         "  java_format: check (true: spotless check only, changes nothing)   - Spotless apply\n" +
         "  java_task: name* (one Gradle task or one Maven phase or prefix:goal of a declared plugin)   - publish, deploy, release, signing, jib and database migration names are refused\n" +
-        "  java_run: kind (spring-boot|quarkus|micronaut|application|exec|jar; default from the framework), mainClass (exec), jar (jar: a .jar in the workspace), springProfiles (array), appArgs (array) + TERMINAL OPTIONS   - the app in a terminal until it is stopped\n" +
+        "  java_run: kind (spring-boot|quarkus|micronaut|application|exec|jar; default from the framework), mainClass (exec), jar (jar: a .jar in the workspace, also from the project's target/ or build/), springProfiles (array), appArgs (array) + TERMINAL OPTIONS   - the app in a terminal until it is stopped; a Maven module runs alone, its siblings from ~/.m2 (java_build install first)\n" +
         "TERMINAL OPTIONS (run, watch, py_run, node_run, java_run): terminal (a name such as web or api; default the project folder's name), readyPattern (text it prints when it is up), " +
         "readyPort (a port it listens on when it is up), readyTimeoutSeconds (5-600, default 120), replace (true: stop what runs in that terminal first), timeoutMinutes (most it may run; default no limit). " +
         "These keep running in a named terminal and the call returns as soon as the program is up (or crashed, or waits for the owner), never when it ends. Follow them with cmd_terminal.\n" +

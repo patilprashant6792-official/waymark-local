@@ -38,10 +38,10 @@ public sealed class JavaSignaturesTests
         Assert.Equal("Point(int x, int y)", JavaSignatures.CompactConstructor("Point", "(int x, int y)"));
 
     [Fact]
-    public void AFieldHasItsOwnDimensionsAndAShortLiteral() =>
+    public void AFieldsOwnDimensionsMoveToItsType() =>
         WithNode("class A { int b[] = {1}; }", "variable_declarator", node =>
         {
-            Assert.Equal("int b[]", JavaSignatures.Field("int", node, withValue: true));
+            Assert.Equal("int[] b", JavaSignatures.Field("int", node, withValue: true));
         });
 
     [Fact]

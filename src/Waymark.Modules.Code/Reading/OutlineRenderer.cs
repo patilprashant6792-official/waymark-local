@@ -147,7 +147,7 @@ internal static class OutlineRenderer
         var type = file.Types[index];
         var language = file.Language;
         var comment = CodeLanguages.CommentMarker(language);
-        output.TryAppendLine($"### `{type.Name}` ({LineRange(type.StartLine, type.EndLine, comment).TrimStart('/', '#', ' ')})");
+        output.TryAppendLine($"### `{HeadingName(type, language)}` ({LineRange(type.StartLine, type.EndLine, comment).TrimStart('/', '#', ' ')})");
         output.TryAppendLine();
         if (!string.IsNullOrEmpty(type.DocSummary))
         {
@@ -176,6 +176,23 @@ internal static class OutlineRenderer
         {
             AppendGroup(output, language, tree, kind, members.Where(m => m.Kind == kind).ToList(), "####");
         }
+    }
+
+    /// <summary>
+    /// A Java type nested in another is headed by its name inside the package (<c>Nesting.Level1.Level2</c>), so two <c>Builder</c>s in one file are
+    /// told apart (N10); a top-level type and every other language keep the plain name.
+    /// </summary>
+    internal static string HeadingName(CodeTypeEntry type, CodeLanguage language)
+    {
+        if (language != CodeLanguage.Java || !type.FullName.Contains('.', StringComparison.Ordinal))
+        {
+            return type.Name;
+        }
+
+        var inPackage = type.Namespace is { Length: > 0 } package && type.FullName.StartsWith(package + ".", StringComparison.Ordinal)
+            ? type.FullName[(package.Length + 1)..]
+            : type.FullName;
+        return inPackage.EndsWith(type.Name, StringComparison.Ordinal) ? inPackage : type.Name;
     }
 
     private static void AppendModuleMembers(OutputBudget output, CodeFileIndex file, LocalTree tree, List<CodeMemberEntry> members)
@@ -303,7 +320,7 @@ internal static class OutlineRenderer
         var keyword = type.Kind == CodeTypeKind.Namespace ? "module" : isAnnotation ? "@interface" : KindWord(type.Kind);
         var modifiers = words.Count == 0 ? string.Empty : string.Join(' ', words) + " ";
         var bases = string.IsNullOrEmpty(type.BaseList) ? string.Empty : $"  // extends / implements: {type.BaseList}";
-        return $"{modifiers}{keyword} {type.Name}{bases}{(generated ? "  // generated" : string.Empty)}";
+        return $"{modifiers}{keyword} {type.Name}{type.TypeParameters}{bases}{(generated ? "  // generated" : string.Empty)}";
     }
 
     /// <summary>The modifiers to show and whether the member was generated (the modifier word <c>generated</c>, which is never shown as a modifier).</summary>

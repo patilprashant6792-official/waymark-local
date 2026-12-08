@@ -139,8 +139,30 @@ internal sealed class CodeReadService(
             return await ReadKeysAsync(guard.ResolveKeysView(space, relativeFilePath), ct).ConfigureAwait(false);
         }
 
-        var source = await LoadAsync(target, ct).ConfigureAwait(false);
         var output = new OutputBudget(pipeline.MaxOutputChars);
+        if ((hasQuery || startLine is not null) && IsOverReadLimit(target.AbsolutePath))
+        {
+            // Over the whole-file limit: a range or a query is streamed instead of refused (N13).
+            try
+            {
+                if (hasQuery)
+                {
+                    await LargeFileReader.AppendMatchesAsync(output, target.AbsolutePath, target.RelativePath, query!, options.MaxMatchLines, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await LargeFileReader.AppendRangeAsync(output, target.AbsolutePath, target.RelativePath, startLine!.Value, endLine!.Value, ct).ConfigureAwait(false);
+                }
+            }
+            catch (InvalidDataException ex)
+            {
+                throw new ArgumentException($"'{target.RelativePath}': {ex.Message}");
+            }
+
+            return output.Build().TrimEnd();
+        }
+
+        var source = await LoadAsync(target, ct).ConfigureAwait(false);
         if (hasQuery)
         {
             LineReader.AppendMatches(output, source, target.RelativePath, query!, options.MaxMatchLines);
@@ -292,6 +314,24 @@ internal sealed class CodeReadService(
         catch (InvalidDataException ex)
         {
             throw new ArgumentException($"'{target.RelativePath}': {ex.Message}");
+        }
+    }
+
+    private bool IsOverReadLimit(string absolutePath)
+    {
+        if (Waymark.Core.Code.EmbeddedFormats.IsNotebook(absolutePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var file = new FileInfo(absolutePath);
+            return file.Exists && file.Length > options.MaxReadBytes;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 }

@@ -285,7 +285,8 @@ public static partial class SettingsKeyView
 
         if (value[0] == '[')
         {
-            output.AppendLine("[list]");
+            // A flow list gives its length like a block list does (N21); one that runs onto more lines stays [list].
+            output.AppendLine(FlowListCount(value) is { } count ? $"[{count.ToString(CultureInfo.InvariantCulture)} items]" : "[list]");
         }
         else if (value[0] == '{')
         {
@@ -297,6 +298,52 @@ public static partial class SettingsKeyView
         }
 
         return -1;
+    }
+
+    /// <summary>The number of top-level items of a one-line YAML flow list (<c>[a, "b,c", [d, e]]</c> has 3), or null when it does not close on the line.</summary>
+    public static int? FlowListCount(string value)
+    {
+        var depth = 0;
+        var items = 0;
+        var sawItem = false;
+        char quote = '\0';
+        foreach (var c in value)
+        {
+            if (quote != '\0')
+            {
+                quote = c == quote ? '\0' : quote;
+                continue;
+            }
+
+            switch (c)
+            {
+                case '"' or '\'':
+                    quote = c;
+                    sawItem |= depth == 1;
+                    break;
+                case '[' or '{':
+                    sawItem |= depth == 1;
+                    depth++;
+                    break;
+                case ']' or '}':
+                    depth--;
+                    if (depth == 0)
+                    {
+                        return items + (sawItem ? 1 : 0);
+                    }
+
+                    break;
+                case ',' when depth == 1:
+                    items++;
+                    sawItem = false;
+                    break;
+                default:
+                    sawItem |= depth == 1 && !char.IsWhiteSpace(c);
+                    break;
+            }
+        }
+
+        return null;
     }
 
     private static bool IsBlockIndicator(string value) =>

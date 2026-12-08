@@ -62,7 +62,7 @@ public sealed class JavaIndexer(CodeIndexLimits limits, ILogger<JavaIndexer> log
         }
 
         // Every line break Roslyn's SourceText knows becomes \n, so the rows tree-sitter counts are the lines the readers show.
-        var text = NormalizeLineBreaks(decoded);
+        var text = JavaUnicodeEscapes.DecodeIdentifierEscapes(NormalizeLineBreaks(decoded));
         var lineCount = CountLines(text);
         JavaExtraction extraction;
         try
@@ -113,14 +113,33 @@ public sealed class JavaIndexer(CodeIndexLimits limits, ILogger<JavaIndexer> log
         return new JavaExtractor(relativePath, lineCount, limits, ct).Extract(tree.RootNode);
     }
 
-    /// <summary>UTF-8 (with or without a byte order mark) or UTF-16 with a mark. A file with NUL bytes and no UTF-16 mark is binary.</summary>
-    private static bool TryDecode(byte[] content, out string text)
+    /// <summary>
+    /// UTF-8 (with or without a byte order mark) or UTF-16 with a mark. A file with NUL bytes and no UTF-16 mark is binary. A file that is not valid
+    /// UTF-8 and has no mark is read as ISO-8859-1, the other encoding javac sources are commonly kept in, so <c>caf\xE9()</c> is indexed as
+    /// <c>café()</c> instead of losing its last letter (N14), as the readers show it.
+    /// </summary>
+    internal static bool TryDecode(byte[] content, out string text)
     {
         text = string.Empty;
         var utf16 = content.Length >= 2 && ((content[0] == 0xFF && content[1] == 0xFE) || (content[0] == 0xFE && content[1] == 0xFF));
         if (!utf16 && Array.IndexOf(content, (byte)0) >= 0)
         {
             return false;
+        }
+
+        var utf8Bom = content.Length >= 3 && content[0] == 0xEF && content[1] == 0xBB && content[2] == 0xBF;
+        if (!utf16 && !utf8Bom)
+        {
+            try
+            {
+                text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(content);
+                return true;
+            }
+            catch (DecoderFallbackException)
+            {
+                text = Encoding.Latin1.GetString(content);
+                return true;
+            }
         }
 
         using var reader = new StreamReader(new MemoryStream(content, writable: false), new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true);
