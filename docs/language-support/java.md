@@ -78,7 +78,7 @@ A missing parent or BOM POM is fetched on the first `pkg_*` call for the project
 - The sources jar is read by syntax. An artifact without one is read from its class files, as data: no docs, and parameter names only when the jar kept them. Kotlin libraries are shown as their JVM API.
 - Public and protected types only; shaded copies are left out; `internal` and `impl` packages, and packages `module-info` does not export, are marked internal and ranked last.
 - A BOM or parent POM has no API: the lookup lists what it manages. A relocation and a Gradle module redirect are followed once.
-- `~/.m2/repository` and the Gradle cache are read before the network; a `-SNAPSHOT` only from them. Only the configured public repositories are read (`Waymark:Maven:RepositoryUrls`, Maven Central by default): private ones need credentials from `settings.xml`, which Waymark never opens.
+- `~/.m2/repository` and the Gradle cache are read before the network; a `-SNAPSHOT` only from them. Only the configured public repositories are read (`Waymark:Maven:RepositoryUrls`, Maven Central then Google Maven by default): private ones need credentials from `settings.xml`, which Waymark never opens.
 - `packageId: "jdk"` reads the `java.*` modules of an installed JDK's `lib/src.zip`: the major given as `version`, else the project's Java release, else the highest JDK installed.
 
 ## Commands

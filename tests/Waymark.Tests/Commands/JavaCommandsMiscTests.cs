@@ -102,12 +102,19 @@ public sealed class JavaCatalogAndRulesTests
 
     [Theory]
     [InlineData("gradle", "8.10", 8, 23)]
+    [InlineData("gradle", "8.14.3", 8, 24)]
     [InlineData("gradle", "9.0.0", 17, 24)]
-    [InlineData("gradle", "9.7", 17, null)]
+    [InlineData("gradle", "9.3.1", 17, 25)]
+    [InlineData("gradle", "9.4.0", 17, 26)]
+    [InlineData("gradle", "9.7", 17, 26)]
+    [InlineData("gradle", "9.8.0", 17, null)]
+    [InlineData("gradle", "9.9.3", 17, null)]
     [InlineData("gradle", "7.6.4", 8, 19)]
+    [InlineData("gradle", "6.0", 8, 14)]
     [InlineData("maven", "3.9.9", 8, null)]
     [InlineData("maven", "4.0.0-rc-2", 17, null)]
     [InlineData("maven", null, 8, null)]
+    [InlineData("gradle", "not-a-version", 8, null)]
     public void ToolRequirements(string tool, string? version, int minimum, int? maximum) =>
         Assert.Equal((minimum, maximum), JavaToolRequirements.For(tool, version));
 }

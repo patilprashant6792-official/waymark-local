@@ -59,7 +59,7 @@ public sealed class BuildOutputFolders : IBuildOutputFolders, IDisposable
         var generation = Interlocked.Read(ref _generation);
         var workspace = (await _workspaces.ListAsync(ct).ConfigureAwait(false)).FirstOrDefault(w => w.Id == workspaceId);
         IReadOnlyList<string> folders = [];
-        if (workspace is not null && Directory.Exists(workspace.Path))
+        if (workspace is { Enabled: true } && Directory.Exists(workspace.Path))
         {
             try
             {

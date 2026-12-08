@@ -3,15 +3,18 @@ using Waymark.Core.Text;
 namespace Waymark.Modules.Commands.Recipes;
 
 /// <summary>
-/// The Java versions a Maven or Gradle version can run on, from the tools' compatibility pages (Gradle: "Compatibility Matrix", running Gradle;
-/// Maven: the release notes of 3.9 and 4.0). A version newer than the newest row has no known maximum, so a newer JDK is never refused on guesswork.
+/// The Java versions a Maven or Gradle version can run on, from the tools' compatibility pages (Gradle: "Compatibility Matrix", column "Support for
+/// running Gradle", read for Gradle 9.9.3 in December 2026; Maven: the release notes of 3.9 and 4.0). A version newer than the newest row has no known
+/// maximum, so a newer JDK is never refused on guesswork; Gradle itself says so when it cannot run on it.
 /// </summary>
 public static class JavaToolRequirements
 {
     // (from version, minimum Java, maximum Java or null). The first row whose version is not newer than the tool's applies.
+    // Gradle 9 needs Java 17 to run; Java 25 runs Gradle from 9.1.0, Java 26 from 9.4.0, Java 27 from 9.8.0.
     private static readonly (Version From, int Minimum, int? Maximum)[] Gradle =
     [
-        (new Version(9, 2), 17, null),
+        (new Version(9, 8), 17, null),
+        (new Version(9, 4), 17, 26),
         (new Version(9, 1), 17, 25),
         (new Version(9, 0), 17, 24),
         (new Version(8, 14), 8, 24),

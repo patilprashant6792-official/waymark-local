@@ -312,6 +312,7 @@ public static class KnownValueExtractor
         }
 
         AddUrlPassword(value, values);
+        AddUrlParameterSecrets(value, values);
         if (SensitiveNames.IsSensitive(name) || LooksGenerated(value))
         {
             AddValue(value, values);
@@ -374,6 +375,29 @@ public static class KnownValueExtractor
         }
     }
 
+    // A URL can carry the secret as a parameter, as JDBC URLs do: a password parameter after '?' or '&' (MySQL, PostgreSQL) or ';' (SQL Server).
+    private static void AddUrlParameterSecrets(string value, List<string> values)
+    {
+        var scheme = value.IndexOf("://", StringComparison.Ordinal);
+        if (scheme <= 0)
+        {
+            return;
+        }
+
+        foreach (var part in value[(scheme + 3)..].Split((char[])['?', '&', ';'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var equals = part.IndexOf('=');
+            if (equals <= 0 || equals == part.Length - 1 || !SensitiveNames.IsSensitive(part[..equals]))
+            {
+                continue;
+            }
+
+            var secret = part[(equals + 1)..];
+            AddValue(secret, values);
+            AddValue(Uri.UnescapeDataString(secret), values);
+        }
+    }
+
     // A docker 'auth' value is base64 of user:password.
     private static void AddBasicAuth(string value, List<string> values)
     {
@@ -395,9 +419,19 @@ public static class KnownValueExtractor
 
     private static void AddValue(string value, List<string> values)
     {
-        if (!string.IsNullOrWhiteSpace(value))
+        if (string.IsNullOrWhiteSpace(value))
         {
-            values.Add(value.Trim());
+            return;
+        }
+
+        var trimmed = value.Trim();
+        values.Add(trimmed);
+
+        // Maven writes an encrypted password, and the master password of settings-security.xml, as {base64}: a shape the placeholder filter drops as
+        // {name}. The inside is the secret, kept when it looks machine-made, so a placeholder such as {password} never makes 'password' a known value.
+        if (trimmed.Length > 2 && trimmed[0] == '{' && trimmed[^1] == '}' && LooksGenerated(trimmed[1..^1]))
+        {
+            values.Add(trimmed[1..^1]);
         }
     }
 

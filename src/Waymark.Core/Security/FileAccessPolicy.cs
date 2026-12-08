@@ -67,7 +67,7 @@ public sealed class FileAccessPolicy
         ".kt", ".groovy", ".scala",
         ".ftl", ".ftlh", ".vm", ".mustache", ".xhtml",
         ".proto", ".avsc", ".graphqls", ".graphql", ".xsd", ".wsdl", ".tld",
-        ".mf", ".factories", ".imports", ".pro",
+        ".mf", ".factories", ".imports", ".pro", ".lockfile",
     ];
 
     private static readonly string[] DefaultKeywordExemptExtensions = [".java"];

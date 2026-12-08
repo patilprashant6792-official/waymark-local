@@ -263,6 +263,10 @@ public sealed class FileAccessPolicyTests
     [InlineData("src/main/resources/META-INF/MANIFEST.MF")]
     [InlineData("src/main/resources/META-INF/spring.factories")]
     [InlineData("proguard-rules.pro")]
+    [InlineData("gradle.lockfile")]
+    [InlineData("buildscript-gradle.lockfile")]
+    [InlineData("gradle/dependency-locks/compileClasspath.lockfile")]
+    [InlineData("gradle/libs.versions.toml")]
     public void JavaFileTypesAreAllowed(string path) => Assert.Null(Policy.Evaluate(path));
 
     [Theory]

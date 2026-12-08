@@ -5,7 +5,8 @@ using Waymark.Core.Text;
 namespace Waymark.Modules.NuGet.Maven;
 
 /// <summary>The repositories, the folders and the limits for reading a Maven artifact. Set under <c>Waymark:Maven:*</c>.</summary>
-/// <param name="RepositoryUrls">The repositories tried in order, each an https base address; a 404 moves to the next.</param>
+/// <param name="RepositoryUrls">The repositories tried in order, each an https base address; a 404 moves to the next. Default: Maven Central, then
+/// Google Maven for Android and AndroidX artifacts, which are not on Central.</param>
 /// <param name="SearchUrl">The Central search service (<c>solrsearch/select</c>).</param>
 /// <param name="WorkDirectory">Where an artifact is unpacked while it is indexed; it is removed afterwards.</param>
 /// <param name="PomCacheDirectory">POMs fetched for static resolution, in the repository layout; read by the pins too.</param>
@@ -30,6 +31,7 @@ public sealed record MavenOptions(
     bool UseLocalCaches)
 {
     public const string DefaultRepositoryUrl = "https://repo.maven.apache.org/maven2/";
+    public const string GoogleRepositoryUrl = "https://dl.google.com/android/maven2/";
     public const string DefaultSearchUrl = "https://search.maven.org/solrsearch/select";
 
     private const string Prefix = "Waymark:Maven:";
@@ -46,7 +48,7 @@ public sealed record MavenOptions(
     public static MavenOptions FromConfiguration(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        var repositories = ReadText(configuration, "RepositoryUrls", DefaultRepositoryUrl)
+        var repositories = ReadText(configuration, "RepositoryUrls", DefaultRepositoryUrl + " " + GoogleRepositoryUrl)
             .Split((char[])[',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(url => RequireHttps(url.EndsWith('/') ? url : url + "/", "RepositoryUrls"))
             .ToList();

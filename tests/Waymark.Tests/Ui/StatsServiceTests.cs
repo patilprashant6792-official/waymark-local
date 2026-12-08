@@ -136,6 +136,9 @@ public sealed class StatsServiceTests
     [InlineData("nuget:Polly@8.4.0", "nuget", "Polly", "8.4.0")]
     [InlineData("npm:@tanstack/react-query@5.1.0", "npm", "@tanstack/react-query", "5.1.0")]
     [InlineData("pypi:requests@latest", "pypi", "requests", "latest")]
+    [InlineData("maven:org.x:lib@1.2", "maven", "org.x:lib", "1.2")]
+    [InlineData("maven:com.google.guava:guava@33.4.0-jre", "maven", "com.google.guava:guava", "33.4.0-jre")]
+    [InlineData("maven:jdk@21.0.2", "maven", "jdk", "21.0.2")]
     public void PackageSourcesAreRead(string source, string ecosystem, string id, string version) =>
         Assert.Equal((ecosystem, id, version), StatsService.ParsePackage(source));
 
