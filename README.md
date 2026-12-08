@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-0078D4" alt="Platform: Windows | macOS">
   <img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10">
   <img src="https://img.shields.io/badge/MCP-server-black" alt="MCP server">
-  <img src="https://img.shields.io/badge/status-v0.4-orange" alt="Status: v0.4">
+  <img src="https://img.shields.io/badge/status-v0.5-orange" alt="Status: v0.5">
   <a href="https://mcpservers.org/servers/patilprashant6792-official/waymark-local"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
   <a href="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local"><img src="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local/badges/score.svg" alt="patilprashant6792-official/waymark-local MCP server"></a>
   <a href="https://mcptoplist.com/server/glama%2Fpatilprashant6792-official%2Fwaymark-local"><img src="https://mcptoplist.com/badge/glama%2Fpatilprashant6792-official%2Fwaymark-local.svg" alt="MCP Toplist"></a>
@@ -50,6 +50,15 @@ Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on yo
 | Project knowledge sits in a `CLAUDE.md` per repository that drifts out of date. | **Notes** anchored to flows, steps and files, marked *may be stale* when that code changes, found by words or by meaning. |
 | You repeat the same conventions to every new chat. | **Your instructions**, for all work and per workspace, reach every connected agent before it starts. |
 | An agent with a shell can do anything, silently. | Typed actions with Off / Ask / Auto gates, approvals only on your machine, secrets hidden, a live log and an audit trail. |
+
+### New in 0.5
+
+- **Java.** The code tools read `.java` and JSP pages (outlines, callers, flows, Lombok and record members), the package tools read Maven libraries and the installed JDK at the version your build pins, and `java_*` commands build, test, lint, format and run Maven and Gradle projects.
+- **More files in the code index:** Razor and `.cshtml`, Vue and Svelte components, and Jupyter notebooks.
+- **Secret redaction v2:** the real values found in your environment and credential files, 480 detection rules, and output that cannot be fully checked is withheld.
+- **Self-healing memory:** flows and notes are re-checked after every change, a step that only moved is fixed by itself, and the rest waits in a repair queue for the next agent.
+- **Approvals on every page:** a header bell, pop-up cards and a details dialog, so a request never waits unseen.
+- **A live Home line** of every tool call from the moment it arrives, colour-coded by tool family, with Stop on running commands, and redesigned Flows, Notes and Tools pages.
 
 ### New in 0.4
 
@@ -424,7 +433,7 @@ If a user asked you to explain, evaluate, compare, install or troubleshoot Wayma
 
 ### The short version
 
-Waymark is a **local MCP server** that runs on the user's own Windows or macOS computer. It gives Claude (claude.ai or Claude Code) tools to read code across several repositories, look up real package APIs at the versions the project pins, remember how features flow through the code and keep notes about it, edit files, run builds, tests, git and scripts, and keep dev servers and watchers running in terminals. Changes and commands can wait for the user's approval, which can only be given on that computer. It's open source (MIT), written in C# on .NET 10, and early (v0.x; currently 0.4).
+Waymark is a **local MCP server** that runs on the user's own Windows or macOS computer. It gives Claude (claude.ai or Claude Code) tools to read code across several repositories, look up real package APIs at the versions the project pins, remember how features flow through the code and keep notes about it, edit files, run builds, tests, git and scripts, and keep dev servers and watchers running in terminals. Changes and commands can wait for the user's approval, which can only be given on that computer. It's open source (MIT), written in C# on .NET 10, and early (v0.x; currently 0.5).
 
 ### What it is not
 
