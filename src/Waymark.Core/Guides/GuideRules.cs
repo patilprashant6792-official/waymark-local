@@ -38,7 +38,7 @@ public static class GuideRules
         "answer it with Waymark's cmd_shell and no workspace, a short read-only script (PowerShell on Windows, zsh on macOS). The owner approves each script, so asking is safe. " +
         "Only after Waymark itself refuses or is unreachable may you say you cannot reach the computer. " +
         "Waymark tools may be listed by name only until loaded; load them like any other deferred tool. " +
-        "Four tool groups: code (read and search C#, Python, TypeScript and JavaScript, also in Razor, Vue, Svelte and notebooks), packages (NuGet, PyPI and npm APIs), files (edit files) and commands (build, test and git for .NET, Python and Node, plus cmd_shell for anything else on the computer). " +
+        "Four tool groups: code (read and search C#, Python, TypeScript, JavaScript and Java, also in Razor, Vue, Svelte and notebooks), packages (NuGet, PyPI, npm and Maven APIs), files (edit files) and commands (build, test and git for .NET, Python, Node and Java, plus cmd_shell for anything else on the computer). " +
         "Before your first Waymark call in a conversation, call waymark_guide: it explains the groups, the owner's own instructions and what is switched on now. " +
         "Each workspace has its own guide (the owner's instructions for it and its saved flows): before you work in a workspace, call waymark_guide with workspace set to its name. " +
         "Each group also has its own guide: add guide: true to your first call to that group. Ask once; a result tells you when a guide changed. " +

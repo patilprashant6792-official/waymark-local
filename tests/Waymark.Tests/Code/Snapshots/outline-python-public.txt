@@ -1,0 +1,64 @@
+# Python File Analysis: `service.py`
+
+**Workspace:** Snapshots  
+**Path:** `app/orders/service.py`  
+**Lines:** 26 | **Classification:** source  
+**Module:** `app.orders.service`
+**Members shown:** public only (set includePrivateMembers=true for all)
+
+<details>
+<summary>Imports</summary>
+
+```python
+import os
+from app.db import session
+```
+</details>
+
+## Types (1)
+
+### `OrderService` (Lines 5-19)
+
+_Places orders._
+
+```python
+class OrderService(BaseService)
+```
+
+#### Constructors (1)
+
+```python
+def __init__(self, repo) # Lines 8-9
+```
+
+#### Properties (1)
+
+```python
+@property
+def count(self) -> int # Lines 11-13
+```
+
+#### Fields (1)
+
+```python
+self.repo # Line 9
+```
+
+#### Methods (1)
+
+```python
+def place(self, order_id: str) -> bool # Lines 15-16
+```
+
+## Functions (1)
+
+```python
+def helper(x) # Lines 22-23
+```
+
+## Variables (1)
+
+```python
+LIMIT = 10 # Line 26
+```
+

@@ -41,6 +41,15 @@ public static class CodeFileClassification
     /// <summary>Settings of a project or an application (<c>settings.py</c>, <c>config.py</c>).</summary>
     public const string Configuration = "configuration";
 
+    /// <summary>A persisted entity: a Java type annotated <c>@Entity</c>, <c>@Table</c>, <c>@MappedSuperclass</c>, <c>@Embeddable</c>, <c>@Document</c> or <c>@Node</c>.</summary>
+    public const string Entity = "entity";
+
+    /// <summary>Where an application starts: <c>@SpringBootApplication</c>, <c>@QuarkusMain</c>, or a Java <c>main</c> method.</summary>
+    public const string EntryPoint = "entry-point";
+
+    /// <summary>Code an annotation processor or a code generator wrote (<c>target/generated-sources</c>, <c>build/generated</c>); ranked last in search, like tests.</summary>
+    public const string Generated = "generated";
+
     /// <summary>Any other source file.</summary>
     public const string Source = "source";
 }

@@ -11,7 +11,7 @@ public sealed class CodeSearchTools(ICodeSearchService search, ICodeCallersServi
 {
     [McpServerTool(Name = "code_search", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Finds types, members and attributes (decorators) in C#, Python, TypeScript and JavaScript (also inside Razor, Vue and Svelte components and Jupyter notebooks) by name or by what the code does, ranked best first. Unlike code_grep it searches symbols, not raw text.\n" +
+        "Finds types, members and attributes (decorators, Java annotations) in C#, Python, TypeScript, JavaScript and Java (also inside Razor, Vue and Svelte components and Jupyter notebooks) by name or by what the code does, ranked best first. Unlike code_grep it searches symbols, not raw text.\n" +
         "USE: to locate code whose file you do not know. Not for config keys, routes, log messages or SQL (→ code_grep). Next: read a hit with code_outline + code_method; its callers with code_callers; its implementers with code_types.\n" +
         "PARAMS: query: a name ('UserService'), camel-case initials ('PSS' finds ProjectSkeletonService), a word start ('Skeleton'), several words of one name ('search global'), or 2 to 5 words describing the code ('refresh token rotation'); " +
         "\"quoted\" words must be adjacent, +word must match, -word must not; terms: synonyms or other spellings the code may use, each worth half a query word; " +
@@ -59,7 +59,7 @@ public sealed class CodeSearchTools(ICodeSearchService search, ICodeCallersServi
     public Task<string> Callers(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
-        [Description("Path of the source file (.cs, .py, .ts, .tsx, .js, .jsx, .razor, .vue, .svelte, .ipynb and the like) that defines the method or function, relative to the workspace root (e.g. 'Services/UserService.cs')")]
+        [Description("Path of the source file (.cs, .py, .ts, .tsx, .js, .jsx, .java, .razor, .vue, .svelte, .ipynb and the like) that defines the method or function, relative to the workspace root (e.g. 'Services/UserService.cs')")]
         string relativeFilePath,
         [Description("Method or function name to analyze (e.g. 'GetUser', 'ProcessOrder'). A Python class name, or '__init__', finds the calls that create the class.")]
         string methodName,

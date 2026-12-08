@@ -1,0 +1,57 @@
+# TypeScript File Analysis: `service.ts`
+
+**Workspace:** Snapshots  
+**Path:** `src/orders/service.ts`  
+**Lines:** 20 | **Classification:** source  
+**Module:** `orders/service`
+**Members shown:** all
+
+<details>
+<summary>Imports</summary>
+
+```typescript
+import { Repo } from './repo';
+```
+</details>
+
+## Types (1)
+
+### `OrderService` (Lines 4-14)
+
+_Places orders._
+
+```typescript
+export class OrderService
+```
+
+#### Constructors (1)
+
+```typescript
+constructor(private repo: Repo) // Line 5
+```
+
+#### Fields (1)
+
+```typescript
+repo: Repo // Line 5
+```
+
+#### Methods (2)
+
+```typescript
+place(id: string): boolean // Lines 7-9
+save(id: string): boolean // Lines 11-13
+```
+
+## Functions (1)
+
+```typescript
+export function helper(x: number): number // Lines 16-18
+```
+
+## Variables (1)
+
+```typescript
+export const LIMIT = 10 // Line 20
+```
+

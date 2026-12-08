@@ -12,8 +12,19 @@ public sealed class WorkspaceAccessRules
     private readonly string[] _fileNames;
     private readonly string[] _keywords;
     private readonly string[] _unblockedFolders;
+    private readonly string[][] _outputFolders;
 
-    public WorkspaceAccessRules(IEnumerable<AccessRule> rules)
+    private static readonly HashSet<string> OpenOutputFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "generated-sources", "generated-test-sources", "generated",
+    };
+
+    /// <param name="rules">The workspace's stored rules.</param>
+    /// <param name="outputFolders">
+    /// Build-output folders found from the build files beside them (paths from the workspace root with '/'). They are derived, never stored, and act as
+    /// block rules that an UnblockFolder rule can lift.
+    /// </param>
+    public WorkspaceAccessRules(IEnumerable<AccessRule> rules, IEnumerable<string>? outputFolders = null)
     {
         ArgumentNullException.ThrowIfNull(rules);
         var active = rules.Where(rule => rule.Enabled).ToList();
@@ -21,10 +32,16 @@ public sealed class WorkspaceAccessRules
         _fileNames = Patterns(active, AccessRuleKind.BlockFileName);
         _keywords = Patterns(active, AccessRuleKind.BlockKeyword);
         _unblockedFolders = Patterns(active, AccessRuleKind.UnblockFolder);
+        OutputFolders = (outputFolders ?? [])
+            .Select(folder => folder.Replace('\\', '/').Trim('/'))
+            .Where(folder => folder.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        _outputFolders = OutputFolders.Select(folder => folder.Split('/', StringSplitOptions.RemoveEmptyEntries)).ToArray();
         AllowedExtensions = new HashSet<string>(Patterns(active, AccessRuleKind.AllowExtension), StringComparer.OrdinalIgnoreCase);
         UnblocksOnly = active.TrueForAll(rule => rule.Kind == AccessRuleKind.UnblockFolder)
             ? this
-            : new WorkspaceAccessRules(active.Where(rule => rule.Kind == AccessRuleKind.UnblockFolder));
+            : new WorkspaceAccessRules(active.Where(rule => rule.Kind == AccessRuleKind.UnblockFolder), OutputFolders);
     }
 
     public static WorkspaceAccessRules Empty { get; } = new([]);
@@ -32,11 +49,69 @@ public sealed class WorkspaceAccessRules
     /// <summary>Extra file types tools may open. The built-in blocks are checked first, so these never reach a secret.</summary>
     public IReadOnlySet<string> AllowedExtensions { get; }
 
+    /// <summary>The derived build-output folders of the workspace (shown on the Access rules page).</summary>
+    public IReadOnlyList<string> OutputFolders { get; }
+
     /// <summary>
-    /// Only the UnblockFolder rules of this workspace. The code index judges files by the built-in policy alone (the owner's block rules are applied
-    /// when a tool opens a file); it still has to enter the folders the owner unblocked, or their code would never be found.
+    /// Only the UnblockFolder rules of this workspace, with its build-output folders. The code index judges files by the built-in policy alone (the
+    /// owner's block rules are applied when a tool opens a file); it still has to enter the folders the owner unblocked, or their code would never be
+    /// found, and it must keep out of build output like every tool.
     /// </summary>
     public WorkspaceAccessRules UnblocksOnly { get; }
+
+    /// <summary>
+    /// Null unless the path lies under a build-output folder P. Open inside P: <c>generated-sources</c>, <c>generated-test-sources</c> and <c>generated</c>
+    /// (annotation processor and code generator output), and the folder probe <c>P/waymark-folder-probe</c>, so a walker can enter P to reach them.
+    /// An UnblockFolder rule that names P lifts the block. Otherwise the reason names P and how to unblock it.
+    /// </summary>
+    public string? EvaluateOutput(IReadOnlyList<string> segments)
+    {
+        ArgumentNullException.ThrowIfNull(segments);
+        foreach (var output in _outputFolders)
+        {
+            if (segments.Count < output.Length || !IsPrefix(output, segments))
+            {
+                continue;
+            }
+
+            if (segments.Count > output.Length)
+            {
+                var next = segments[output.Length];
+                if (OpenOutputFolders.Contains(next))
+                {
+                    return null;
+                }
+
+                if (segments.Count == output.Length + 1 && next.Equals(FileAccessPolicy.FolderProbeName, StringComparison.Ordinal))
+                {
+                    return null;
+                }
+            }
+
+            if (UnblocksFolder(segments, output.Length - 1))
+            {
+                return null;
+            }
+
+            var path = string.Join('/', output);
+            return $"'{path}' is build output (a build file beside it marks it). If it holds code you need, add an UnblockFolder rule for '{path}' under Workspaces, Access rules.";
+        }
+
+        return null;
+    }
+
+    private static bool IsPrefix(string[] prefix, IReadOnlyList<string> segments)
+    {
+        for (var i = 0; i < prefix.Length; i++)
+        {
+            if (!prefix[i].Equals(segments[i], StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// True when an UnblockFolder rule lifts the built-in block of the folder at <paramref name="index"/> of <paramref name="segments"/>.

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AssemblyName>Waymark.Languages.Java</AssemblyName><RootNamespace>Waymark.Languages.Java</RootNamespace></PropertyGroup>
+  <ItemGroup><ProjectReference Include="..\Waymark.Core\Waymark.Core.csproj" /></ItemGroup>
+  <ItemGroup><PackageReference Include="TreeSitter.DotNet" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Waymark.Tests" /></ItemGroup>
+</Project>

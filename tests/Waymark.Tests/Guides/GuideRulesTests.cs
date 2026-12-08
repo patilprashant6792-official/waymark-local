@@ -140,4 +140,13 @@ public sealed class GuideRulesTests
 
     [Fact]
     public void NoticeRefusesABlankModule() => Assert.ThrowsAny<ArgumentException>(() => GuideRules.Notice("", neverLoaded: true));
+
+    [Fact]
+    public void ServerInstructionsNameJavaMavenAndTheJavaCommands()
+    {
+        Assert.Contains("JavaScript and Java", GuideRules.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("Maven", GuideRules.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("Node and Java", GuideRules.ServerInstructions, StringComparison.Ordinal);
+        Assert.True(GuideRules.ServerInstructions.Length < 4_000);
+    }
 }

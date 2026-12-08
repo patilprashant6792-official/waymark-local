@@ -35,14 +35,53 @@ internal static partial class WorkspaceScanner
 
     public static async Task<WorkspaceMetadata> ScanAsync(string root, WorkspaceOptions options, CancellationToken ct)
     {
-        var (solutions, projects, python, sources, node, nodeSources, truncated) = await Task.Run(() => Walk(root, options, ct), ct).ConfigureAwait(false);
-        var framework = await DetectFrameworkAsync(root, projects, ct).ConfigureAwait(false);
-        var tool = await DetectPythonToolAsync(root, python, ct).ConfigureAwait(false);
-        var manager = await DetectPackageManagerAsync(root, node, ct).ConfigureAwait(false);
-        return new WorkspaceMetadata(solutions, projects, framework, truncated, python, tool, sources, node, manager, nodeSources);
+        var scan = await Task.Run(() => Walk(root, options, ct), ct).ConfigureAwait(false);
+        var framework = await DetectFrameworkAsync(root, scan.Projects, ct).ConfigureAwait(false);
+        var tool = await DetectPythonToolAsync(root, scan.Python, ct).ConfigureAwait(false);
+        var manager = await DetectPackageManagerAsync(root, scan.Node, ct).ConfigureAwait(false);
+        var javaTool = scan.Java.Count == 0 ? null : JavaToolOf(Path.GetFileName(scan.Java[0]));
+        return new WorkspaceMetadata(
+            scan.Solutions,
+            scan.Projects,
+            framework,
+            scan.Truncated,
+            scan.Python,
+            tool,
+            scan.PythonSources,
+            scan.Node,
+            manager,
+            scan.NodeSources,
+            scan.Java,
+            javaTool,
+            scan.JavaSources,
+            scan.OutputFolders);
     }
 
-    private static (List<string> Solutions, List<string> Projects, List<string> Python, int PythonSources, List<string> Node, int NodeSources, bool Truncated) Walk(string root, WorkspaceOptions options, CancellationToken ct)
+    /// <summary>
+    /// The build-output folders of a workspace: <c>target</c> beside a <c>pom.xml</c>, <c>build</c> beside a Gradle build file, <c>out</c> beside an
+    /// <c>.idea</c> folder or an <c>.iml</c> file; relative to the workspace folder with '/' separators.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> FindBuildOutputFoldersAsync(string root, WorkspaceOptions options, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        ArgumentNullException.ThrowIfNull(options);
+        var scan = await Task.Run(() => Walk(root, options, ct), ct).ConfigureAwait(false);
+        return scan.OutputFolders;
+    }
+
+    private sealed record ScanResult(
+        List<string> Solutions,
+        List<string> Projects,
+        List<string> Python,
+        int PythonSources,
+        List<string> Node,
+        int NodeSources,
+        List<string> Java,
+        int JavaSources,
+        List<string> OutputFolders,
+        bool Truncated);
+
+    private static ScanResult Walk(string root, WorkspaceOptions options, CancellationToken ct)
     {
         var solutions = Directory.EnumerateFiles(root, "*.sln", FileOptions)
             .Concat(Directory.EnumerateFiles(root, "*.slnx", FileOptions))
@@ -56,6 +95,9 @@ internal static partial class WorkspaceScanner
         var sources = 0;
         var node = new List<string>();
         var nodeSources = 0;
+        var java = new List<string>();
+        var javaSources = 0;
+        var outputs = new List<string>();
         var pending = new Stack<string>();
         pending.Push(root);
         var directoriesScanned = 0;
@@ -74,6 +116,11 @@ internal static partial class WorkspaceScanner
             string? pythonMarker = null;
             var pythonRank = int.MaxValue;
             string? nodeManifest = null;
+            string? javaMarker = null;
+            var javaRank = int.MaxValue;
+            var hasPom = false;
+            var hasGradle = false;
+            var hasIdeaFiles = false;
             foreach (var file in Directory.EnumerateFiles(directory, "*", FileOptions))
             {
                 var name = Path.GetFileName(file);
@@ -94,6 +141,11 @@ internal static partial class WorkspaceScanner
                     sources++;
                 }
 
+                if (name.EndsWith(".java", StringComparison.OrdinalIgnoreCase))
+                {
+                    javaSources++;
+                }
+
                 if (name.Equals("package.json", StringComparison.OrdinalIgnoreCase))
                 {
                     nodeManifest = file;
@@ -110,6 +162,17 @@ internal static partial class WorkspaceScanner
                     pythonRank = rank;
                     pythonMarker = file;
                 }
+
+                var markerRank = Waymark.Core.Text.JavaBuildFiles.MarkerRank(name);
+                if (markerRank < javaRank)
+                {
+                    javaRank = markerRank;
+                    javaMarker = file;
+                }
+
+                hasPom |= name.Equals("pom.xml", StringComparison.OrdinalIgnoreCase);
+                hasGradle |= markerRank is >= 1 and <= 4;
+                hasIdeaFiles |= name.EndsWith(".iml", StringComparison.OrdinalIgnoreCase);
             }
 
             if (nodeManifest is not null)
@@ -136,20 +199,54 @@ internal static partial class WorkspaceScanner
                 }
             }
 
-            foreach (var child in Directory.EnumerateDirectories(directory, "*", DirectoryOptions))
+            if (javaMarker is not null)
             {
-                if (!WorkspacePathRules.ExcludedDirectories.Contains(Path.GetFileName(child)))
+                if (java.Count >= options.MaxProjectFiles)
                 {
-                    pending.Push(child);
+                    truncated = true;
                 }
+                else
+                {
+                    java.Add(Path.GetRelativePath(root, javaMarker));
+                }
+            }
+
+            var children = Directory.EnumerateDirectories(directory, "*", DirectoryOptions).ToList();
+            hasIdeaFiles |= children.Any(child => Path.GetFileName(child).Equals(".idea", StringComparison.OrdinalIgnoreCase));
+            foreach (var child in children)
+            {
+                var name = Path.GetFileName(child);
+                if (WorkspacePathRules.ExcludedDirectories.Contains(name))
+                {
+                    continue;
+                }
+
+                // Build output is recorded and not walked: target beside a POM, build beside a Gradle build file, out beside IDE files.
+                var isOutput = (hasPom && name.Equals("target", StringComparison.OrdinalIgnoreCase))
+                    || (hasGradle && name.Equals("build", StringComparison.OrdinalIgnoreCase))
+                    || (hasIdeaFiles && name.Equals("out", StringComparison.OrdinalIgnoreCase));
+                if (isOutput)
+                {
+                    outputs.Add(Path.GetRelativePath(root, child).Replace('\\', '/'));
+                    continue;
+                }
+
+                pending.Push(child);
             }
         }
 
         projects.Sort(StringComparer.OrdinalIgnoreCase);
         python.Sort(StringComparer.OrdinalIgnoreCase);
         node.Sort(StringComparer.OrdinalIgnoreCase);
-        return (solutions, projects, python, sources, node, nodeSources, truncated);
+        java.Sort(StringComparer.OrdinalIgnoreCase);
+        outputs.Sort(StringComparer.OrdinalIgnoreCase);
+        return new ScanResult(solutions, projects, python, sources, node, nodeSources, java, javaSources, outputs, truncated);
     }
+
+    private static string JavaToolOf(string markerName) =>
+        markerName.Equals("pom.xml", StringComparison.OrdinalIgnoreCase) ? "maven"
+        : markerName.Equals("build.xml", StringComparison.OrdinalIgnoreCase) ? "ant"
+        : "gradle";
 
     /// <summary>A JavaScript or TypeScript source file (or a Vue or Svelte component), which a folder of plain scripts has without any package.json.</summary>
     private static bool IsNodeSource(string fileName)

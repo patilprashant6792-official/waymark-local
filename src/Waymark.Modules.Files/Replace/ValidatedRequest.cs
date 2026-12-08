@@ -50,9 +50,9 @@ internal static class ReplaceRequestValidator
             throw new ArgumentException("find and with are the same; there is nothing to replace.");
         }
 
-        if (request.Mode == ReplaceMode.CSharp && !request.CaseSensitive)
+        if (request.Mode is ReplaceMode.CSharp or ReplaceMode.Java && !request.CaseSensitive)
         {
-            throw new ArgumentException("mode 'csharp' always matches the exact identifier; leave caseSensitive at true.");
+            throw new ArgumentException($"mode '{(request.Mode == ReplaceMode.Java ? "java" : "csharp")}' always matches the exact identifier; leave caseSensitive at true.");
         }
 
         var hasGlob = !string.IsNullOrWhiteSpace(request.PathGlob);

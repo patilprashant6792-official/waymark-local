@@ -13,7 +13,7 @@ internal sealed record VisibleFile(string RelativePath, FileInfo Info);
 /// </summary>
 internal static class VisibleEntries
 {
-    private const string FolderProbeName = "waymark-folder-probe";
+    private const string FolderProbeName = FileAccessPolicy.FolderProbeName;
 
     private static readonly EnumerationOptions EntryOptions = new()
     {

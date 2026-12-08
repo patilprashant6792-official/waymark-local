@@ -14,7 +14,7 @@ internal sealed class FileManager(
 {
     // A folder path is judged as if a file with this name lived inside it: the policy then checks every folder segment
     // as a folder, and a folder called 'Waymark.Core' is not mistaken for a file with a disallowed extension.
-    private const string FolderProbeName = "waymark-folder-probe";
+    private const string FolderProbeName = FileAccessPolicy.FolderProbeName;
 
     private static readonly StringComparison PathComparison = Waymark.Core.Platform.PathComparisons.Comparison;
 

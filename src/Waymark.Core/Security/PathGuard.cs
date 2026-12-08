@@ -35,7 +35,11 @@ internal sealed partial class PathGuard(IWorkspaceStore workspaces, FileAccessPo
         return workspace;
     }
 
-    public GuardedPath Resolve(Workspace workspace, string? relativePath)
+    public GuardedPath Resolve(Workspace workspace, string? relativePath) => Resolve(workspace, relativePath, keysView: false);
+
+    public GuardedPath ResolveKeysView(Workspace workspace, string? relativePath) => Resolve(workspace, relativePath, keysView: true);
+
+    private GuardedPath Resolve(Workspace workspace, string? relativePath, bool keysView)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         var input = relativePath?.Trim() ?? string.Empty;
@@ -76,8 +80,8 @@ internal sealed partial class PathGuard(IWorkspaceStore workspaces, FileAccessPo
         var relative = ToRelative(root, absolute);
         RejectAlternateNames(relative);
         var rules = accessRules.Get(workspace.Id);
-        policy.EnsureAllowed(relative, rules);
-        EnsureNoLinkEscape(root, relative, rules);
+        EnsureAllowed(relative, rules, keysView);
+        EnsureNoLinkEscape(root, relative, rules, keysView);
         return new GuardedPath(workspace, relative, absolute);
     }
 
@@ -108,7 +112,7 @@ internal sealed partial class PathGuard(IWorkspaceStore workspaces, FileAccessPo
     // Every existing folder or file on the way is checked: a link may stay inside the workspace, never leave it,
     // and where it ends up is judged by the same policy. A dangling link (its target does not exist yet) is checked too: writing through it
     // would create its target, so one that points outside would let a write land outside the workspace.
-    private void EnsureNoLinkEscape(string root, string relative, WorkspaceAccessRules rules)
+    private void EnsureNoLinkEscape(string root, string relative, WorkspaceAccessRules rules, bool keysView)
     {
         var current = root;
         foreach (var segment in relative.Split('/', StringSplitOptions.RemoveEmptyEntries))
@@ -142,7 +146,22 @@ internal sealed partial class PathGuard(IWorkspaceStore workspaces, FileAccessPo
                 throw new FileAccessDeniedException(relative, "A link on the path points outside the workspace folder.");
             }
 
-            policy.EnsureAllowed(ToRelative(root, targetPath), rules);
+            EnsureAllowed(ToRelative(root, targetPath), rules, keysView);
+        }
+    }
+
+    private void EnsureAllowed(string relative, WorkspaceAccessRules rules, bool keysView)
+    {
+        if (!keysView)
+        {
+            policy.EnsureAllowed(relative, rules);
+            return;
+        }
+
+        var reason = policy.EvaluateKeysView(relative, rules);
+        if (reason is not null)
+        {
+            throw new FileAccessDeniedException(relative, reason);
         }
     }
 

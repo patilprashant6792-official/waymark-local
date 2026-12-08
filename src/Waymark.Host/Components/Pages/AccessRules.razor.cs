@@ -22,6 +22,7 @@ public partial class AccessRules : LiveComponentBase
     ];
     private IReadOnlyList<AccessRule> _rules = [];
     private Workspace? _workspace;
+    private IReadOnlyList<string> _outputFolders = [];
     private AccessListing? _listing;
     private AccessRuleKind _kind = AccessRuleKind.BlockFolder;
     private string _pattern = string.Empty;
@@ -48,6 +49,9 @@ public partial class AccessRules : LiveComponentBase
     private FileAccessPolicy Policy { get; set; } = default!;
 
     [Inject]
+    private IBuildOutputFolders OutputFolders { get; set; } = default!;
+
+    [Inject]
     private IDialogService Dialogs { get; set; } = default!;
 
     [Inject]
@@ -72,6 +76,7 @@ public partial class AccessRules : LiveComponentBase
         {
             _workspace = await Service.FindWorkspaceAsync(WorkspaceId, Cancel);
             _rules = _workspace is null ? [] : await Service.ListAsync(WorkspaceId, Cancel);
+            _outputFolders = _workspace is null ? [] : await Task.Run(() => OutputFolders.Get(WorkspaceId), Cancel);
             _loaded = true;
         }
         catch (OperationCanceledException)

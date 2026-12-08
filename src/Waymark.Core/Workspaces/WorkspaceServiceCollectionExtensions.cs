@@ -13,6 +13,9 @@ public static class WorkspaceServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(configuration);
         services.TryAddSingleton(WorkspaceOptions.FromConfiguration(configuration));
         services.TryAddSingleton<IWorkspaceService, WorkspaceService>();
+
+        // The commands module replaces this with the cache of approved java_deps runs; without it the pins are read from files only.
+        services.TryAddSingleton<Waymark.Core.Text.IJavaDepsCache, Waymark.Core.Text.NullJavaDepsCache>();
         return services;
     }
 }

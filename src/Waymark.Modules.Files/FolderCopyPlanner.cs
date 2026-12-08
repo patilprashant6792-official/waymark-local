@@ -14,7 +14,7 @@ internal sealed record FolderCopyPlan(Workspace SourceWorkspace, string SourceFo
 internal sealed class FolderCopyPlanner(IPathGuard guard, CopySourceReader reader, FilesOptions options)
 {
     // A folder cannot be resolved on its own through every rule set, so a file name inside it is checked instead.
-    private const string FolderProbe = "waymark-folder-probe";
+    private const string FolderProbe = FileAccessPolicy.FolderProbeName;
 
     /// <exception cref="PatchValidationException">The request is incomplete, too large, or two files would land on the same path.</exception>
     /// <exception cref="FileAccessDeniedException">The source folder itself is refused.</exception>

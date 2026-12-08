@@ -6,9 +6,9 @@ Typed tools run programs in a workspace without a shell, and the owner watches e
 
 | Need | Tool |
 |---|---|
-| build, test, format, packages, EF Core, run a .NET project; install, test, lint, type-check, run a Python project (actions starting with `py_`); install, type-check, build, test, run a Node project (actions starting with `node_`) | `cmd_project` |
+| build, test, format, packages, EF Core, run a .NET project; install, test, lint, type-check, run a Python project (actions starting with `py_`); install, type-check, build, test, run a Node project (actions starting with `node_`); build, test, lint, format, run a Maven or Gradle project (actions starting with `java_`) | `cmd_project` |
 | git | `cmd_git` |
-| ports, stop a program, build servers, delete bin/obj | `cmd_proc` |
+| ports, stop a program, build servers and Java daemons, delete build output | `cmd_proc` |
 | a question about the computer itself (monitors, hardware, OS settings, installed apps, processes, network, disks) | `cmd_shell` with no workspace, a short read-only script |
 | anything else none of those can do | `cmd_shell` (last resort) |
 | follow or inspect a run | `cmd_wait`, `cmd_output`, `cmd_list`, `cmd_stop` |
@@ -102,6 +102,36 @@ Node actions start with `node_` and work on one project: option `project` is its
 4. `node_run` keeps a dev server or watcher running in a terminal until it is stopped (see Terminals); hot reload applies your edits, and the terminal shows the compile errors.
 5. Starting from an empty folder: write package.json, tsconfig.json and the sources with the file tools, create the lock file with `npm install --package-lock-only --ignore-scripts` through `cmd_shell`, then `node_install`.
 
+## cmd_project: Java
+
+Java actions start with `java_` and work on one Maven or Gradle project: option `project` is its folder (or its pom.xml or Gradle build file), default the workspace folder. The build runs from the build root (the reactor root or the folder with `settings.gradle`), and `module` picks one module of it. `java_info` shows the JDKs of this computer, the one a build would use, the wrapper, the modules and the profiles; call it first when you do not know.
+
+| Gate by default | Actions |
+|---|---|
+| Auto | java_info |
+| Ask | java_deps, java_resolve, java_build, java_clean, java_test, java_lint, java_format, java_task, java_run |
+
+`java_task` can be raised to Ask at most, never Auto.
+
+### How the Java actions keep the owner safe
+
+- **Every action but `java_info` asks.** A Maven or Gradle build runs plugins, build scripts and annotation processors from the project, so it is code, not tooling. After a build file changes (a POM, a Gradle script, the version catalog, a wrapper file, anything under `buildSrc`) the next run asks again even if the owner set it to Auto.
+- **Build tools start without their scripts.** Waymark starts the chosen JDK's `java` with the launcher class that `gradlew`, `mvnw` or `mvn` would start, never the script itself: a script is project text a shell interprets. A layout Waymark does not recognise is refused with its name. A script-only Maven wrapper that never ran must be run once by hand.
+- **Wrappers are checked.** The approval card says when the wrapper jar does not match the checksum Gradle or Maven Central publishes for its version, when it could not be checked, when the distribution is not pinned by `distributionSha256Sum` or comes from another host, and when the first run will download the build tool.
+- **`.mvn/jvm.config` is filtered.** Only memory, GC, `--add-opens`, `--add-exports` and plain `-D` options are kept; an agent, a boot class path or an `OnError` hook is dropped and listed on the approval card. `.mvn/maven.config`, Maven core extensions and `org.gradle.jvmargs`, which the tools apply themselves, are listed there too. `JAVA_TOOL_OPTIONS`, `MAVEN_OPTS`, `GRADLE_OPTS` and similar variables never reach the build.
+- **Nothing is published.** `java_task` refuses deploy, publish, release, signing, jib and database migration names, and no action passes `-s`, `-gs`, `--init-script`, `--scan`, `-X` or a free `-D` or `-P` value. Use `cmd_shell` for those; it shows the owner the full script.
+- The JDK is the lowest installed one that fits both the project's Java release and the build tool; `jdk` asks for a major version, which must be installed. `JAVA_HOME` of the run is set to it and the approval card names it.
+
+### Typical flows
+
+1. Every Java action except `java_info` asks: a build runs plugins and scripts from the project.
+2. The first run can download the build tool and every dependency and take minutes; use `cmd_wait`.
+3. `java_build` with `goal: "compile"` is the fastest check after an edit; `java_test` with `filter` (a class, `Class#method` or a pattern) runs one class or method. Test totals come from the JUnit XML reports, so a multi-module run counts every module.
+4. A dependency is added by editing the build with the file tools, then building: in `pom.xml` a `<dependency>` with `groupId`, `artifactId` and `version` (leave `version` out when a parent or BOM manages it); in Groovy DSL `implementation 'group:artifact:version'`; in Kotlin DSL `implementation("group:artifact:version")`; with a version catalog, an entry under `[libraries]` in `gradle/libs.versions.toml` and `implementation(libs.name)`. Look the package up first with `pkg_find` and `ecosystem: "maven"`, and confirm with the user.
+5. `CI=1` is set for one-shot runs, as for every toolchain; a build that behaves differently on CI will show that.
+6. A running app locks files under `target/` on Windows; stop its terminal before `java_clean`.
+7. `java_run` keeps the app running in a terminal (see Terminals): Spring Boot, Quarkus dev mode, Micronaut, the Gradle application plugin, `exec:java` with `mainClass`, or `java -jar` with `jar`. In a multi-module build name the `module`.
+8. `java_deps` shows the resolved tree; its versions are then used by `pkg_*` and the code skeleton until a build file changes.
 ## cmd_git
 
 - Reading (status, diff, log, show, branches, stashes, remotes) is automatic. Changes ask the owner unless the owner set them to Auto. Nothing can force-push.
@@ -111,7 +141,7 @@ Node actions start with `node_` and work on one project: option `project` is its
 
 ## cmd_proc
 
-Use it for a port that stays busy (`ports`, then `stop_port`), for files locked by compiler servers (`build_server`), or for stale build output (`clean_outputs` with `dryRun` first). `stop_port` only ends programs that run from the workspace, or that are dotnet, Python or Node programs, never Waymark.
+Use it for a port that stays busy (`ports`, then `stop_port`), for files locked by compiler servers or build daemons (`build_server`, with `kind: "java"` for the Gradle, Kotlin and mvnd daemons), or for stale build output (`clean_outputs` with `dryRun` first; it removes bin and obj beside .NET projects, `target` beside a pom.xml and `build` beside a Gradle build file). `stop_port` only ends programs that run from the workspace, that are dotnet, Python or Node programs, or a `java` whose command line names the workspace; never Waymark.
 
 ## cmd_shell
 

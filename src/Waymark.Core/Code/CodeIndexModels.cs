@@ -10,7 +10,10 @@ public enum CodeLanguage
     TypeScript,
 
     /// <summary>A .js, .jsx, .mjs or .cjs file, read by the TypeScript indexer.</summary>
-    JavaScript
+    JavaScript,
+
+    /// <summary>A .java file (and, from phase J6, JSP pages projected into Java), read by the Java indexer. Appended so the stored names of the others stay.</summary>
+    Java
 }
 
 public enum CodeTypeKind

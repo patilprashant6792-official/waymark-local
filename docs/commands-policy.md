@@ -121,3 +121,23 @@ Tests, `dotnet run` and EF start the project's own code, which can be code Claud
 
 Gates: `python.info` and `python.lint` Auto; list, venv, install, test, format, typecheck, run and package add/remove Ask. Test, run, typecheck and list start the project's own code (the interpreter of its virtual environment is a program inside the workspace, which the approval card shows); lint and format are drift-sensitive; install and package add send out.
 Installs run no package code: wheels only (`uv --no-build`, `pip --only-binary :all:`), the project itself is never built, a requirements file with editable, path, URL or option lines (other than `--hash` and index settings) is refused, and `PIP_REQUIRE_VIRTUALENV` keeps pip out of the system Python. `ruff`, `uv`, `pyright` and `mypy` are found on PATH (and `~/.local/bin`, `~/.cargo/bin`), never in the workspace. The build fingerprint covers pyproject.toml, setup.py/cfg, lock files, requirements*.txt, conftest.py, noxfile.py and the tool settings. `.pypirc`, `pip.conf`, `.npmrc` and `.netrc` are blocked files. Poetry and PDM projects are not run yet.
+
+### Java (`cmd_project`, actions `java_*`)
+
+Every Java build runs code from the project: Maven plugins and extensions, Gradle build scripts, `buildSrc` and convention plugins, and annotation processors that dependencies bring into a compile. So every Java operation but `java.info` asks by default, is drift-sensitive, and counts as running project code.
+
+| Operation | Default | Why |
+|---|---|---|
+| `java.info` | Auto | reads files; only `java -version` of the chosen JDK runs |
+| `java.deps` | Ask | `dependency:tree` or `dependencies` run plugins and download; sends out |
+| `java.resolve` | Ask | `dependency:go-offline` (Maven only) downloads the build's whole classpath; sends out |
+| `java.build` | Ask | compiles: plugins and annotation processors run |
+| `java.clean` | Ask | runs the build tool, which runs its plugins |
+| `java.test` | Ask | the tests are project code; JUnit XML reports are read afterwards |
+| `java.lint` | Ask | Checkstyle, SpotBugs or PMD, only when the build declares the plugin |
+| `java.format` | Ask | Spotless changes files |
+| `java.format_check` | Ask | Spotless check; still runs the build tool |
+| `java.task` | Ask, capped at Ask | one checked lifecycle phase, `plugin:goal` of a declared plugin, or task name. Publishing, release, signing, image pushes and database migrations are refused; use `cmd_shell`, where the script is shown and can be edited |
+| `java.run` | Ask | Spring Boot, Quarkus, Micronaut, application, exec or `java -jar`, in a terminal |
+
+Maven and Gradle start as `java` plus their launcher class (`GradleWrapperMain`, `MavenWrapperMain`, or the classworlds launcher of a Maven home), never through `mvnw`, `gradlew`, `.cmd` or `.bat` scripts. The wrapper jar's SHA-256 is compared with the checksum published at services.gradle.org or Maven Central; an unknown or mismatching jar, a changed distribution URL, Maven extensions, Gradle init scripts, a Develocity plugin and dropped `.mvn/jvm.config` options are listed on the approval card. Waymark never passes `-s`, `-gs`, `--init-script`, `-I`, a free `-D` or `-P` value, `--scan`, `-X`, `--debug` or `-agentlib:jdwp`. `JAVA_HOME` is set to the JDK chosen for the project, and `QUARKUS_ANALYTICS_DISABLED=true` is set. The build fingerprint covers `pom.xml`, Gradle build and settings files, `gradle.properties`, version catalogs, lock files, the wrapper files and `.mvn/`. `settings.xml`, `settings-security.xml`, key stores and `local.properties` are blocked files.

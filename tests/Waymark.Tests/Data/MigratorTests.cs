@@ -146,4 +146,38 @@ public sealed class MigratorTests
             "INSERT INTO workspace_access_rules (workspace_id, kind, pattern, note, enabled, created_utc) VALUES (7, 'UnblockFolder', 'PACKAGES', '', 1, '2026-01-01T00:00:00.000Z')",
             _ct));
     }
+
+    [Fact]
+    public async Task TheJavaMigrationLetsAJavaFileInAndKeepsTheCheckAndTheSearchShape()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        await db.ExecuteAsync("INSERT INTO workspaces (id, name, path, enabled, added_utc) VALUES (3, 'j', 'C:/j', 1, '2026-01-01T00:00:00.000Z')", _ct);
+
+        await db.ExecuteAsync(
+            "INSERT INTO code_files (workspace_id, rel_path, hash, size, mtime_utc, line_count, classification, language, usings, indexed_utc) " +
+            "VALUES (3, 'src/A.java', 'h', 1, '2026-01-01T00:00:00.000Z', 1, 'source', 'java', '[]', '2026-01-01T00:00:00.000Z')",
+            _ct);
+        await db.ExecuteAsync(
+            "INSERT INTO code_files (workspace_id, rel_path, hash, size, mtime_utc, line_count, classification, language, usings, indexed_utc) " +
+            "VALUES (3, 'src/B.kt', 'h', 1, '2026-01-01T00:00:00.000Z', 1, 'source', 'kotlin', '[]', '2026-01-01T00:00:00.000Z')",
+            _ct);
+        await Assert.ThrowsAsync<SqliteException>(() => db.ExecuteAsync(
+            "INSERT INTO code_files (workspace_id, rel_path, hash, size, mtime_utc, line_count, classification, language, usings, indexed_utc) " +
+            "VALUES (3, 'src/C.rb', 'h', 1, '2026-01-01T00:00:00.000Z', 1, 'source', 'ruby', '[]', '2026-01-01T00:00:00.000Z')",
+            _ct));
+        Assert.Equal(2, await db.ScalarLongAsync("SELECT COUNT(*) FROM pragma_table_info('code_fts') WHERE name IN ('tokens', 'terms')", _ct));
+    }
+
+    [Fact]
+    public async Task TheJavaMigrationAppliesOnADatabaseAtTheVersionBefore()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        await db.ExecuteAsync("PRAGMA user_version = 29;", _ct);
+
+        var version = await db.CreateMigrator().MigrateAsync(_ct);
+
+        Assert.Equal(EmbeddedMigrationCount(), version);
+        Assert.Equal(0, await db.CountAsync("code_files", _ct));
+        Assert.Contains("'java'", await db.ScalarTextAsync("SELECT sql FROM sqlite_master WHERE name = 'code_files'", _ct), StringComparison.Ordinal);
+    }
 }

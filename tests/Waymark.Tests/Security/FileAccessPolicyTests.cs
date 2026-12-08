@@ -136,20 +136,21 @@ public sealed class FileAccessPolicyTests
     [Fact]
     public void AdditionalExtensionOpensThatFileTypeOnly()
     {
-        var policy = new FileAccessPolicy([".proto"]);
+        // .proto is allowed by default since Java support, so a type that is not on the list stands in for it.
+        var policy = new FileAccessPolicy([".capnp"]);
 
-        Assert.Null(policy.Evaluate("api/service.proto"));
-        Assert.NotNull(Policy.Evaluate("api/service.proto"));
+        Assert.Null(policy.Evaluate("api/service.capnp"));
+        Assert.NotNull(Policy.Evaluate("api/service.capnp"));
         Assert.NotNull(policy.Evaluate("api/service.thrift"));
     }
 
     [Fact]
     public void AdditionalExtensionsAreTrimmedAndLowerCased()
     {
-        var policy = new FileAccessPolicy(["  .PROTO "]);
+        var policy = new FileAccessPolicy(["  .CAPNP "]);
 
-        Assert.Contains(".proto", policy.AllowedExtensions);
-        Assert.Null(policy.Evaluate("a.proto"));
+        Assert.Contains(".capnp", policy.AllowedExtensions);
+        Assert.Null(policy.Evaluate("a.capnp"));
     }
 
     [Fact]
@@ -248,4 +249,103 @@ public sealed class FileAccessPolicyTests
         Assert.Contains("secret", FileAccessPolicy.BaselineKeywords);
         Assert.Contains(".cs", Policy.AllowedExtensions);
     }
+
+    [Theory]
+    [InlineData("src/main/java/com/acme/Order.java")]
+    [InlineData("web/WEB-INF/views/index.jsp")]
+    [InlineData("build.gradle")]
+    [InlineData("build.gradle.kts")]
+    [InlineData("gradle.properties")]
+    [InlineData("src/main/kotlin/A.kt")]
+    [InlineData("src/main/groovy/A.groovy")]
+    [InlineData("src/main/proto/order.proto")]
+    [InlineData("src/main/resources/templates/page.ftl")]
+    [InlineData("src/main/resources/META-INF/MANIFEST.MF")]
+    [InlineData("src/main/resources/META-INF/spring.factories")]
+    [InlineData("proguard-rules.pro")]
+    public void JavaFileTypesAreAllowed(string path) => Assert.Null(Policy.Evaluate(path));
+
+    [Theory]
+    [InlineData("settings.xml")]
+    [InlineData(".mvn/settings-security.xml")]
+    [InlineData("local.properties")]
+    [InlineData("keystore.properties")]
+    [InlineData("signing.properties")]
+    [InlineData("release.jks")]
+    [InlineData("app.keystore")]
+    [InlineData("trust.truststore")]
+    [InlineData("x.bks")]
+    [InlineData("AuthKey.p8")]
+    [InlineData("key.gpg")]
+    [InlineData("key.asc")]
+    [InlineData("secring.gpg")]
+    [InlineData("src/main/resources/application.properties")]
+    [InlineData("src/main/resources/application-prod.yml")]
+    [InlineData("src/main/resources/application.yaml")]
+    [InlineData("src/main/resources/bootstrap.properties")]
+    [InlineData("src/main/resources/bootstrap.yml")]
+    [InlineData("src/main/resources/bootstrap-dev.yaml")]
+    public void JavaSecretFilesAreRefused(string path) => Assert.Equal(SecretsReason, Policy.Evaluate(path));
+
+    [Theory]
+    [InlineData(".gradle/caches/x.txt", ".gradle")]
+    [InlineData("repo/.m2/repository/a.xml", ".m2")]
+    [InlineData(".kotlin/sessions/a.txt", ".kotlin")]
+    public void JavaCacheFoldersAreRefused(string path, string folder) =>
+        Assert.Contains($"'{folder}' is a restricted folder", Policy.Evaluate(path), StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData("src/main/resources/META-INF/services/com.acme.spi.Provider")]
+    [InlineData("META-INF/services/javax.annotation.processing.Processor")]
+    public void ServiceLoaderFilesAreText(string path) => Assert.Null(Policy.Evaluate(path));
+
+    [Fact]
+    public void ANameWithADotOutsideServicesStillNeedsAnAllowedExtension() =>
+        Assert.Equal("The extension '.Provider' is not on the allowed list.", Policy.Evaluate("META-INF/com.acme.spi.Provider"));
+
+    [Theory]
+    [InlineData("src/main/java/com/acme/auth/token/JwtTokenProvider.java")]
+    [InlineData("src/main/java/com/acme/security/PasswordEncoder.java")]
+    [InlineData("src/main/java/com/acme/secrets/Vault.java")]
+    [InlineData("src/main/java/com/acme/CredentialsMapper.java")]
+    public void JavaSourcesAreExemptFromTheSensitiveWordRule(string path) => Assert.Null(Policy.Evaluate(path));
+
+    [Theory]
+    [InlineData("src/main/java/com/acme/auth/token/keys.txt", "token")]
+    [InlineData("src/main/java/com/acme/auth/token/Reader.kt", "token")]
+    public void OtherFilesInTheSameFoldersStillHitTheWordRule(string path, string keyword) =>
+        Assert.Equal($"The path contains '{keyword}', which marks sensitive content.", Policy.Evaluate(path));
+
+    [Fact]
+    public void AnEmptyExemptionListRestoresTheWordRuleForJava()
+    {
+        var strict = new FileAccessPolicy(null, []);
+
+        Assert.Equal("The path contains 'token', which marks sensitive content.", strict.Evaluate("src/auth/token/JwtTokenProvider.java"));
+        Assert.Empty(strict.KeywordExemptExtensions);
+        Assert.Equal([".java"], Policy.KeywordExemptExtensions);
+    }
+
+    [Fact]
+    public void TheExemptionListIsReadFromConfiguration()
+    {
+        var configured = FileAccessPolicy.FromConfiguration(new TestConfiguration((FileAccessPolicy.KeywordExemptExtensionsKey, ".java, .KT")));
+        var none = FileAccessPolicy.FromConfiguration(new TestConfiguration((FileAccessPolicy.KeywordExemptExtensionsKey, "")));
+        var unset = FileAccessPolicy.FromConfiguration(new TestConfiguration());
+
+        Assert.Equal(2, configured.KeywordExemptExtensions.Count);
+        Assert.Null(configured.Evaluate("src/token/Reader.kt"));
+        Assert.Empty(none.KeywordExemptExtensions);
+        Assert.Equal([".java"], unset.KeywordExemptExtensions);
+    }
+
+    [Fact]
+    public void ABlockedFolderAndABlockedNameStillWinForAJavaFile()
+    {
+        Assert.Contains("'bin' is a restricted folder", Policy.Evaluate("bin/com/acme/Token.java"), StringComparison.Ordinal);
+        Assert.Equal(SecretsReason, Policy.Evaluate("src/main/resources/application.properties"));
+    }
+
+    [Fact]
+    public void TheFolderProbeNameIsShared() => Assert.Equal("waymark-folder-probe", FileAccessPolicy.FolderProbeName);
 }

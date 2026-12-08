@@ -35,7 +35,7 @@ public static class NavCatalog
         new("Workspaces", "workspaces", Icons.Material.Outlined.Folder, NavGroup.Configure, "Folders Claude may read", "folders index access rules flows"),
         new("Tools", "tools", Icons.Material.Outlined.Build, NavGroup.Configure, "Switch tools on or off", "profiles token"),
         new("Host prompt", "guides", Icons.Material.Outlined.MenuBook, NavGroup.Configure, "Your instructions for every connected agent", "guides instructions skills teach prompts"),
-        new("Packages", "packages", Icons.Material.Outlined.Inventory2, NavGroup.Configure, "Package index", "nuget pypi npm packages explorer cache"),
+        new("Packages", "packages", Icons.Material.Outlined.Inventory2, NavGroup.Configure, "Package index", "nuget pypi npm maven java packages explorer cache"),
         new("Commands", "commands", Icons.Material.Outlined.Tune, NavGroup.Configure, "What Claude may run", "gates off ask auto shell trust"),
         // Hidden until we decide what they do; the pages and routes stay.
         new("Connectors", "connectors", Icons.Material.Outlined.Extension, NavGroup.Configure, "Connected apps", "apps data", Hidden: true),

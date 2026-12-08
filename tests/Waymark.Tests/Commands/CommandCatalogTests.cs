@@ -22,7 +22,7 @@ public sealed class CommandCatalogTests
     {
         string[] families =
         [
-            CommandCatalog.DotnetFamily, CommandCatalog.PythonFamily, CommandCatalog.NodeFamily,
+            CommandCatalog.DotnetFamily, CommandCatalog.PythonFamily, CommandCatalog.NodeFamily, CommandCatalog.JavaFamily,
             CommandCatalog.GitFamily, CommandCatalog.ProcessFamily, CommandCatalog.ShellFamily, CommandCatalog.TerminalFamily,
         ];
 
@@ -39,7 +39,7 @@ public sealed class CommandCatalogTests
     {
         var present = CommandCatalog.Operations.Select(o => o.Family).ToHashSet();
 
-        Assert.Equal(7, present.Count);
+        Assert.Equal(8, present.Count);
     }
 
     [Fact]
@@ -47,11 +47,11 @@ public sealed class CommandCatalogTests
         Assert.All(CommandCatalog.Operations, o => Assert.True(o.Default <= o.MaxGate, o.Key));
 
     [Fact]
-    public void OnlyTheShellAnyPackageScriptAndTypingIntoAScriptAreCappedAtAsk()
+    public void OnlyTheShellAnyPackageScriptANamedJavaTaskAndTypingIntoAScriptAreCappedAtAsk()
     {
         var capped = CommandCatalog.Operations.Where(o => o.MaxGate == CommandGate.Ask).Select(o => o.Key).Order().ToList();
 
-        Assert.Equal(["node.script", "shell.run", "terminal.shell_input"], capped);
+        Assert.Equal(["java.task", "node.script", "shell.run", "terminal.shell_input"], capped);
     }
 
     [Theory]

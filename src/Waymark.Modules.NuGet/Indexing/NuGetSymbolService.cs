@@ -1,5 +1,6 @@
 ﻿using Waymark.Core.NuGetIndex;
 using Waymark.Modules.NuGet.Loading;
+using Waymark.Modules.NuGet.Maven;
 using Waymark.Modules.NuGet.Npm;
 using Waymark.Modules.NuGet.Pypi;
 
@@ -11,6 +12,7 @@ internal sealed class NuGetSymbolService(
     PackageFeed feed,
     PypiPackageSearch pypiSearch,
     NpmPackageSearch npmSearch,
+    MavenSearch mavenSearch,
     NuGetIndexOptions options,
     TimeProvider time) : INuGetSymbolService
 {
@@ -31,6 +33,7 @@ internal sealed class NuGetSymbolService(
             {
                 PackageEcosystems.PyPI => await pypiSearch.SearchAsync(query.Trim(), count, cancellationToken).ConfigureAwait(false),
                 PackageEcosystems.Npm => await npmSearch.SearchAsync(query.Trim(), count, cancellationToken).ConfigureAwait(false),
+                PackageEcosystems.Maven => await mavenSearch.SearchAsync(query.Trim(), count, cancellationToken).ConfigureAwait(false),
                 _ => await feed.SearchPackagesAsync(query.Trim(), count, includePrerelease, cancellationToken).ConfigureAwait(false),
             };
         }

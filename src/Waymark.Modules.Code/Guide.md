@@ -1,6 +1,6 @@
 # Waymark code tools
 
-Find before you read, and read only what the task needs: a full read of a large file costs context that the targeted calls avoid. Workspace names are exact; `code_skeleton('*')` lists them. The code tools understand C# (`.cs`), Python (`.py`, `.pyi`) and TypeScript and JavaScript (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`), also inside `.razor .cshtml .vue .svelte .ipynb` (the outline says how); other files go through `code_read` and `code_grep`.
+Find before you read, and read only what the task needs: a full read of a large file costs context that the targeted calls avoid. Workspace names are exact; `code_skeleton('*')` lists them. The code tools understand C# (`.cs`), Python (`.py`, `.pyi`), TypeScript and JavaScript (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`) and Java (`.java`), also inside `.razor .cshtml .vue .svelte .jsp .jspx .jspf .tag .tagx .ipynb` (the outline says how); other files go through `code_read` and `code_grep`.
 
 ## Which call
 
@@ -14,7 +14,7 @@ Find before you read, and read only what the task needs: a full read of a large 
 | What changed since a point in time (resuming, reviewing edits) | `code_changes_since(ws, ISO 8601 or unix seconds)` |
 | Type, member or attribute by name, or code found by what it does (a few words) | `code_search(query, ws or '*', memberType?, terms?, pathGlob?)` |
 | Text in any file (config keys, routes, log messages, SQL, Razor) | `code_grep(ws or '*', text, pathGlob?)` |
-| Structure of C# or Python files, no bodies | `code_outline(ws, 'A.cs,b.py')` |
+| Structure of C#, Python, TypeScript or Java files, no bodies | `code_outline(ws, 'A.cs,b.py,C.java')` |
 | Member bodies with real line numbers | `code_method(ws, file, 'M1,M2', className?)` |
 | A file the outline cannot read, a source file up to 15 KB, lines containing a word | `code_read(ws, file, startLine + endLine or query)` |
 | Who calls a method or function | `code_callers(ws, file, method)` |
@@ -79,7 +79,7 @@ Notes are the workspace's memory in words: the owner's and models' short hints, 
 
 - `code_outline` shows the public surface. Set `includePrivateMembers: true` for DI constructors, internals or private refactors.
 - `code_read` takes one mode: full file, range (1-based, inclusive) or `query` (case-insensitive, returns numbered matching lines). Prefer range or query.
-- `code_read` refuses appsettings*.json, secrets, .env, .npmrc, .pypirc, pip.conf, keys, database files and build output; do not look for a way around. For config shape, find the Options class with `code_search` and its binding; for values, ask the user.
+- `code_read` refuses secrets, .npmrc, .pypirc, pip.conf, settings.xml, keys, database files and build output; do not look for a way around. A settings file (appsettings*.json, .env, application*.properties, application*.yml, bootstrap*) is shown as its keys only: every value becomes `<text>`, `<number>`, `<true/false>` or `<empty>`, a list shows its length, and there are no line numbers. `code_grep` and the file tools still refuse it. For values, ask the user.
 - Before adding a feature, read one existing sibling (service, endpoint, DI registration, Python module) so new code follows the naming, layering, error handling and logging already used.
 
 ## Line numbers
@@ -102,7 +102,7 @@ Numbers from `code_method`, `code_read` and `code_outline` are real file lines a
 - Names follow each language's habit: a C# `TotalAmount` is `totalAmount` in JSON and `total_amount` in Python. Search for each spelling when a name crosses a boundary.
 - `code_grep(ws or '*', text, pathGlob?)` finds literal text in any readable file (config keys, routes, log messages, SQL, JSON, YAML, TOML, Razor, markdown), not only code. It reads the files from disk on every call, so it is never stale and its line numbers are real lines. Use `code_search` for names and `code_grep` when the text is not a name.
 - `code_grep` is plain text on one line, not a regex; narrow with `pathGlob` (`**/*.json`, `src/Orders/**`). It skips blocked files, vendored folders (wwwroot/lib, dist, vendor), minified, binary and very large files, and says how many it left out. A 'results are partial' note means narrow the search.
-- The package part of the skeleton gives the pinned versions the `pkg_*` tools need: NuGet packages with their target framework, Python dependencies with the version their lock file pins. When the folder holds many projects it is one summary of every pinned version; `code_skeleton(ws, path=<project folder>)` gives one project's pins.
+- The package part of the skeleton gives the pinned versions the `pkg_*` tools need: NuGet packages with their target framework, Python dependencies with the version their lock file pins, Java dependencies with the version and where it came from (`(lock)`, `(pom)`, `(BOM ...)`, `(catalog)`, `(unresolved: ...)`). When the folder holds many projects it is one summary of every pinned version; `code_skeleton(ws, path=<project folder>)` gives one project's pins.
 
 ## Python
 
@@ -132,13 +132,27 @@ Numbers from `code_method`, `code_read` and `code_outline` are real file lines a
 - Minified and bundled files and build output (`dist`, `out`, `.output`, JavaScript in `build`) are left out of the index, and `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `.angular`, `coverage`, `node_modules` are blocked folders for every tool.
 - A JSON field is `userName` in TypeScript, `UserName` in C# and `user_name` in Python: search for each spelling when a name crosses a boundary.
 - `code_skeleton` lists Node projects (every `package.json`) with the version the lock file pins for each dependency, the package manager, TypeScript and Node versions, workspaces and scripts.
-- Components: Razor, Vue and Svelte markup is one member (`BuildRenderTree`, `ExecuteAsync` in .cshtml, `template`) whose calls are its handlers and expressions, so `code_callers` and flows see them. A notebook is read as its cells (`# %%` opens one); edit its code lines with `file_edit_lines`.
+- Components: Razor, Vue and Svelte markup is one member (`BuildRenderTree`, `ExecuteAsync` in .cshtml, `template`) whose calls are its handlers and expressions, so `code_callers` and flows see them. A JSP page is a class named after the file: `<%! %>` declarations are its members, scriptlets and `<%= %>` expressions are `_jspService` (one per run of code between declarations), page imports are its imports; Expression Language (`${...}`) and tags are not calls, so find them with `code_grep`. A notebook is read as its cells (`# %%` opens one); edit its code lines with `file_edit_lines`.
+
+## Java
+
+- `.java` is indexed like C#: a class, interface, enum, record and annotation type (`@interface`, an interface with the modifier `annotation`) are types; the container is the *package* from the `package` line. Methods, constructors (named after the class), fields (one per declarator), enum constants and annotation elements are members. `module-info.java` is one type of kind namespace; the outline of `package-info.java` names the package, its annotations and its Javadoc.
+- Members marked `generated` (`// generated` in the outline) come from Lombok (`@Getter`, `@Setter`, `@Data`, `@Value`, `@Builder`, the constructor annotations, `@With`, `@Slf4j` and the other loggers), a record header (accessors, the canonical constructor) or an enum (`values`, `valueOf`). `code_method` returns the field or annotation that produces them. Lombok rules apply only when the file imports the annotation from `lombok`.
+- What the index cannot see: code that annotation processors write (MapStruct, Dagger, QueryDSL, protobuf) until a build has written it under `target/generated-sources` or `build/generated` (then classified *generated*, ranked last), naming flags in `lombok.config`, `@Delegate`, Spring AOP advice, proxies, reflection and `getBean` lookups. A build or a test run is the proof.
+- Package-private members (most JUnit 5 tests, many Spring handlers) show only with `includePrivateMembers: true`; the outline header says how many are hidden.
+- `code_callers` knows a receiver's declared type from fields, parameters, typed locals, `this`, `super` and static imports. A `var` initialised from a method call is unknown, so such calls are marked `?`.
+- Spring wiring is not a call. In a flow, declare it: `~di` for injection through an interface with several implementations, `~event` for `publishEvent` to an `@EventListener` or a message listener, `~job` for `@Scheduled`, `~http` for a Feign or `RestClient` call into another service.
+- Annotations are the attributes: `code_search(..., memberType='Attribute')` finds `GetMapping`, `KafkaListener`, `Transactional`, `Entity`. The first sentence of the Javadoc is the summary.
+- A JSON field is `userName` in Java and TypeScript, `UserName` in C#, `user_name` in Python and often in SQL columns.
+- Classifications: tests (`src/test`, `src/it`, `*Test`, `*IT`, `@Test`), tools, entry-point (`@SpringBootApplication`, a `main` method), dependency-injection (`@Configuration`, `@Bean`), controller, entity, configuration (`@ConfigurationProperties`, `module-info.java`), interfaces, generated.
+- Kotlin, Groovy and Scala files are readable and searchable with `code_read` and `code_grep`, not indexed. `.gradle`, `.m2` and `.kotlin` are blocked folders; `target` and `build` are blocked only where a `pom.xml` or Gradle build file beside them marks them as build output.
 ## Overview
 
 - Without `depth`, `code_skeleton` opens folders level by level until a size budget is used, so it fits any workspace. A folder left closed is marked ▸ with a summary in brackets: folders, files, size, large files (⚠️), main extensions, project file. Counts cover only what the tools may open.
 - Open a ▸ folder with `code_skeleton(ws, path=...)`; the notes under the tree name the largest closed folders. Vendored code (wwwroot/lib, dist, vendor) and folders with very many entries stay closed in the overview, and a folder with more entries than fit at once is paged with `page`.
 - 'not scanned' and '≥' mean the scan hit its limit on a very large workspace: open a subfolder to see it in full.
 - Migrating between two workspaces: `code_skeleton` each of them (`code_skeleton('*')` lists the names), compare the layouts, then copy folder by folder. The overview of the target also shows which packages and target framework the copied code will compile against.
+- Java projects (every `pom.xml`, `settings.gradle*` or `build.gradle*`) are listed with their modules, Java release, build tool and wrapper version, framework, and each dependency's version tagged with where it came from. Nothing is built and no network call is made: `(unresolved: ...)` means `pkg_*` needs `version`, or one `java_deps` run.
 
 ## Impact before changing a contract
 

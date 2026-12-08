@@ -88,6 +88,11 @@ internal static class MethodRenderer
 
         output.TryAppendLine($"| **Modifiers** | `{member.Modifiers ?? string.Empty}` |");
         output.TryAppendLine();
+        if (IsGenerated(member))
+        {
+            output.TryAppendLine("_This member is generated: it exists only after compilation (Lombok, a record header or an enum). The lines below are the field, annotation or header that produces it._");
+            output.TryAppendLine();
+        }
         if (!string.IsNullOrEmpty(member.DocSummary))
         {
             output.TryAppendLine($"_{member.DocSummary}_");
@@ -110,6 +115,9 @@ internal static class MethodRenderer
         output.TryAppendLine("```");
         output.TryAppendLine();
     }
+
+    private static bool IsGenerated(CodeMemberEntry member) =>
+        member.Modifiers is not null && member.Modifiers.Split(' ').Contains(OutlineRenderer.GeneratedModifier, StringComparer.Ordinal);
 
     /// <summary>
     /// A member too large to show whole: its size, its local members (nested ones indented) with their line ranges, and its opening lines up to the first

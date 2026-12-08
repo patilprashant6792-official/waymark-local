@@ -83,6 +83,33 @@ public sealed class RecipeContext(Workspace workspace, IPathGuard guard, RecipeO
             : throw new ArgumentException($"Option '{key}' must be an existing project folder, or the pyproject.toml, setup.py, Pipfile or requirements file of one.");
     }
 
+    /// <summary>
+    /// The folder of the Java project a command works on: the option (a project folder, or the pom.xml, build.gradle(.kts) or settings.gradle(.kts)
+    /// in it), else the workspace folder.
+    /// </summary>
+    public string JavaProjectFolder(string key = "project")
+    {
+        var path = OptionalPath(key);
+        if (path is null)
+        {
+            return Root;
+        }
+
+        if (Directory.Exists(path))
+        {
+            return path;
+        }
+
+        var name = Path.GetFileName(path);
+        var isBuildFile = name.Equals("pom.xml", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("build.gradle", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("build.gradle.kts", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("settings.gradle", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("settings.gradle.kts", StringComparison.OrdinalIgnoreCase);
+        return isBuildFile && File.Exists(path)
+            ? Path.GetDirectoryName(path) ?? Root
+            : throw new ArgumentException($"Option '{key}' must be an existing project folder, or the pom.xml, build.gradle(.kts) or settings.gradle(.kts) of one.");
+    }
     private static string ExistingFile(string? path, string key, string[] extensions, string what)
     {
         if (path is null)

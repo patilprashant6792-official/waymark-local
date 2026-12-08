@@ -17,6 +17,7 @@ using Waymark.Modules.Code.Memory.Semantic;
 using Waymark.Modules.Code.Memory.Repairs;
 using Waymark.Core.Workspaces;
 using Waymark.Modules.Code.Skeleton;
+using Waymark.Languages.Java;
 using Waymark.Languages.Python;
 using Waymark.Languages.TypeScript;
 using Waymark.Modules.Code.Tools;
@@ -37,6 +38,8 @@ public sealed class CodeModule : IMcpModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, CSharpIndexer>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, PythonIndexer>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, TypeScriptIndexer>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, JavaIndexer>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, JspIndexer>());
 
         // Code inside another format, each read by its host language's parser through a projection with the same lines (EmbeddedFormats).
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ILanguageIndexer, RazorIndexer>());
@@ -59,6 +62,7 @@ public sealed class CodeModule : IMcpModule
         services.TryAddSingleton(ContentOptions.FromConfiguration(configuration));
         services.TryAddSingleton<ITextSearchService, TextSearchService>();
         services.TryAddSingleton<ICSharpRewriter, CSharpRewriter>();
+        services.TryAddSingleton<IJavaRewriter, JavaRewriter>();
         services.TryAddSingleton(FlowOptions.FromConfiguration(configuration));
         services.TryAddSingleton<FlowStepReader>();
         services.TryAddSingleton<FlowLinkChecker>();

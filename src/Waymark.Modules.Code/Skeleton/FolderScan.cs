@@ -83,10 +83,13 @@ internal sealed class FolderScanner(FileAccessPolicy policy, SkeletonOptions opt
 {
     private const string ProjectExtension = ".csproj";
     private const string NoExtension = "(none)";
-    private const string FolderProbeName = "waymark-folder-probe";
+    private const string FolderProbeName = FileAccessPolicy.FolderProbeName;
 
-    // The Python files that mark a folder as a project, shown in the folder summary the way a .csproj is.
-    private static readonly HashSet<string> PythonProjectFiles = new(StringComparer.OrdinalIgnoreCase) { "pyproject.toml", "setup.py", "Pipfile", "package.json" };
+    // The files that mark a folder as a Python, Node or Java project, shown in the folder summary the way a .csproj is.
+    private static readonly HashSet<string> PythonProjectFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "pyproject.toml", "setup.py", "Pipfile", "package.json", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
+    };
 
     /// <param name="workspaceRoot">Absolute workspace folder; relative paths are measured from it.</param>
     /// <param name="startAbsolute">Absolute folder to scan.</param>

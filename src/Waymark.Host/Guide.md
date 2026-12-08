@@ -8,10 +8,10 @@ A question about the computer itself (which monitors are connected, hardware, OS
 
 | Group | Use it to | Guide: send `guide: true` on your first call to it |
 |---|---|---|
-| code | find, read and trace source code (C#, Python, TypeScript and JavaScript, also inside Razor, Vue and Svelte components and Jupyter notebooks) | any `code_*` tool |
-| packages | check what a NuGet, PyPI or npm package exposes at the version the project uses | any `pkg_*` tool |
+| code | find, read and trace source code (C#, Python, TypeScript, JavaScript and Java, also inside Razor, Vue and Svelte components and Jupyter notebooks) | any `code_*` tool |
+| packages | check what a NuGet, PyPI, npm or Maven package exposes at the version the project uses | any `pkg_*` tool |
 | files | create, edit, copy, move and delete files and folders | any `file_*` or `folder_*` tool |
-| commands | build, test and run .NET, Python or Node projects, run git, and run scripts on the computer itself (`cmd_shell`) | any `cmd_*` tool |
+| commands | build, test and run .NET, Python, Node or Java (Maven and Gradle) projects, run git, and run scripts on the computer itself (`cmd_shell`) | any `cmd_*` tool |
 
 A group's guide covers its tools, their order and their pitfalls. Ask for it once, when you first use the group; a group you never use costs nothing. `waymark_guide` returns this overview again with a fresh live setup; a call that succeeds also shows that Waymark is reachable.
 

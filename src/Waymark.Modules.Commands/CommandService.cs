@@ -28,6 +28,7 @@ public sealed class CommandService(
     ProcRecipes proc,
     PythonRecipes python,
     NodeRecipes node,
+    JavaRecipes java,
     IWorkspaceStore workspaces,
     ToolPipelineOptions pipeline,
     CommandsOptions options,
@@ -48,7 +49,7 @@ public sealed class CommandService(
     private static readonly TimeSpan MaxStopWait = TimeSpan.FromSeconds(40);
     private static readonly TimeSpan AfterInput = TimeSpan.FromMilliseconds(1500);
 
-    /// <summary>The project toolchains: a .NET action (build, test, ef_...), a Python action (py_test, py_install ...) or a Node action (node_test, node_install ...). The action's name says which; they never overlap.</summary>
+    /// <summary>The project toolchains: a .NET action (build, test, ef_...), a Python action (py_*), a Node action (node_*) or a Java action (java_*). The action's name says which; they never overlap.</summary>
     public Task<string> ProjectAsync(string workspace, string action, string purpose, string? optionsJson, int? waitSeconds, CancellationToken ct)
     {
         var name = action?.Trim().ToLowerInvariant() ?? string.Empty;
@@ -57,6 +58,10 @@ public sealed class CommandService(
             return RecipeAsync(CommandToolNames.Project, workspace, purpose, waitSeconds, optionsJson, (context, token) => python.PlanAsync(name, context, token), ct);
         }
 
+        if (JavaRecipes.Handles(name))
+        {
+            return RecipeAsync(CommandToolNames.Project, workspace, purpose, waitSeconds, optionsJson, (context, token) => java.PlanAsync(name, context, token), ct);
+        }
         return NodeRecipes.Handles(name)
             ? RecipeAsync(CommandToolNames.Project, workspace, purpose, waitSeconds, optionsJson, (context, token) => node.PlanAsync(name, context, token), ct)
             : RecipeAsync(CommandToolNames.Project, workspace, purpose, waitSeconds, optionsJson, (context, _) => Task.FromResult(DotnetRecipes.Plan(name, context)), ct);
@@ -678,7 +683,7 @@ public sealed class CommandService(
                 built,
                 null,
                 null,
-                [],
+                built.Risks,
                 ToolName: toolName);
             if (built.Lifetime == PlanLifetime.Terminal)
             {

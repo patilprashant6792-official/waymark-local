@@ -166,6 +166,10 @@
                 <dd class="wm-mono">@string.Join(", ", FileAccessPolicy.BaselineKeywords.Order())</dd>
                 <dt>File types allowed</dt>
                 <dd class="wm-mono">@string.Join(" ", Policy.AllowedExtensions.Order())</dd>
+                <dt>Source types exempt from the word rule (their paths are package and class names)</dt>
+                <dd class="wm-mono">@(Policy.KeywordExemptExtensions.Count == 0 ? "none" : string.Join(" ", Policy.KeywordExemptExtensions.Order()))</dd>
+                <dt>Build output in this workspace (found from the build file beside it; an unblock rule for the path opens it)</dt>
+                <dd class="wm-mono">@(_outputFolders.Count == 0 ? "none" : string.Join(", ", _outputFolders))</dd>
             </dl>
         </section>
     }

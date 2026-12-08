@@ -15,9 +15,9 @@ public sealed class CommandRunTools(CommandService service)
     [McpServerTool(Name = "cmd_project", ReadOnly = false, Destructive = false, Idempotent = false)]
     [ToolGate(ToolGate.Confirm)]
     [Description(
-        "Runs a project command in a workspace as a typed action, without a shell: .NET (build, test, packages, EF Core, run), Python (py_ actions) or Node (node_ actions). Each action has its own gate: some run at once, others wait for the owner's approval, and the result says which. The owner watches every run live in the Waymark Console.\n" +
+        "Runs a project command in a workspace as a typed action, without a shell: .NET (build, test, packages, EF Core, run), Python (py_ actions), Node (node_ actions) or Java with Maven or Gradle (java_ actions). Each action has its own gate: some run at once, others wait for the owner's approval, and the result says which. The owner watches every run live in the Waymark Console.\n" +
         "PARAMS: action + optionsJson: the action decides the keys listed below; .NET picks the project with 'target' (a .sln, .slnx or project file; when omitted, the only .sln or .slnx in the workspace root), " +
-        "Python and Node with 'project' (a folder, or its pyproject.toml, requirements or package.json; default the workspace folder), where the command then runs; " +
+        "Python, Node and Java with 'project' (a folder, or its pyproject.toml, requirements, package.json, pom.xml or Gradle build file; default the workspace folder), where the command then runs; " +
         "purpose: what the owner reads before approving; waitSeconds: how long this call waits before returning a run id; guide: true on your first commands call adds the commands guide.\n" +
         ".NET ACTIONS and their optionsJson keys (* = required, all paths relative to the workspace, unknown keys are refused):\n" +
         "  build, rebuild, clean, restore: target, configuration, framework, noRestore, verbosity (quiet|minimal|normal|detailed), timeoutMinutes\n" +
@@ -59,14 +59,27 @@ public sealed class CommandRunTools(CommandService service)
         "  node_run: script (default dev, else start), args (array) + TERMINAL OPTIONS   - a dev server or watcher, in a terminal until it is stopped\n" +
         "  node_package_add: package*, version*, dev   - npm install of one package at an exact version, --save-exact --ignore-scripts\n" +
         "  node_package_remove: package*   - npm uninstall --ignore-scripts\n" +
-        "TERMINAL OPTIONS (run, watch, py_run, node_run): terminal (a name such as web or api; default the project folder's name), readyPattern (text it prints when it is up), " +
+        "JAVA ACTIONS (every one accepts project, a folder or its pom.xml, build.gradle(.kts) or settings.gradle(.kts), default the workspace folder; tool (maven|gradle) when both are present; module (a Maven module folder or Gradle path such as :app, declared by the build); " +
+        "jdk (a major version such as 21; default the lowest installed JDK that fits the project and the tool); offline; profiles (array, Maven, declared in the POMs); timeoutMinutes. Maven and Gradle start as java plus their launcher class, never through mvnw or gradlew; " +
+        "every Java action runs the project's plugins and build scripts, so each waits for the owner unless set to Auto):\n" +
+        "  java_info: -   - the JDKs found and the one chosen, JAVA_HOME, the build tool, wrapper, modules and profiles; runs only java -version\n" +
+        "  java_deps: configuration (Gradle configuration, default runtimeClasspath; Maven scope)   - the resolved dependency tree; a successful run's versions are kept for pkg_* until a build file changes\n" +
+        "  java_resolve: -   - Maven dependency:go-offline (Gradle downloads when it builds)\n" +
+        "  java_build: goal (compile|testCompile|package, default compile)   - Maven compile, test-compile or package -DskipTests; Gradle classes, testClasses or assemble\n" +
+        "  java_clean: -\n" +
+        "  java_test: filter (Surefire -Dtest or Gradle --tests: Class, Class#method, *Pattern*), integration (Maven verify, Gradle integrationTest)   - totals come from the JUnit XML reports\n" +
+        "  java_lint: linter (checkstyle|spotbugs|pmd; default the first the build applies)\n" +
+        "  java_format: check (true: spotless check only, changes nothing)   - Spotless apply\n" +
+        "  java_task: name* (one Gradle task or one Maven phase or prefix:goal of a declared plugin)   - publish, deploy, release, signing, jib and database migration names are refused\n" +
+        "  java_run: kind (spring-boot|quarkus|micronaut|application|exec|jar; default from the framework), mainClass (exec), jar (jar: a .jar in the workspace), springProfiles (array), appArgs (array) + TERMINAL OPTIONS   - the app in a terminal until it is stopped\n" +
+        "TERMINAL OPTIONS (run, watch, py_run, node_run, java_run): terminal (a name such as web or api; default the project folder's name), readyPattern (text it prints when it is up), " +
         "readyPort (a port it listens on when it is up), readyTimeoutSeconds (5-600, default 120), replace (true: stop what runs in that terminal first), timeoutMinutes (most it may run; default no limit). " +
         "These keep running in a named terminal and the call returns as soon as the program is up (or crashed, or waits for the owner), never when it ends. Follow them with cmd_terminal.\n" +
         "USE: building, testing, packages, migrations and running apps. Not for git (→ cmd_git), ports and locked build files (→ cmd_proc) or anything without a typed action (→ cmd_shell).\n" +
         "RETURNS: result, compiler or linter findings with workspace-relative paths, test summary and the last output lines; a run id for cmd_wait and cmd_output when it waits for approval or takes longer than waitSeconds.")]
     public Task<string> Project(
         [Description(WorkspaceHelp)] string workspace,
-        [Description("One of: build, rebuild, clean, restore, test, format_check, format, info, list, new, sln, reference, package_add, package_remove, tool_restore, ef_list, ef_migrations_add, ef_migrations_remove, ef_database_update, run, watch, py_info, py_list, py_venv, py_install, py_test, py_lint, py_format, py_typecheck, py_run, py_package_add, py_package_remove, node_info, node_list, node_install, node_typecheck, node_build, node_test, node_lint, node_script, node_run, node_package_add, node_package_remove")]
+        [Description("One of: build, rebuild, clean, restore, test, format_check, format, info, list, new, sln, reference, package_add, package_remove, tool_restore, ef_list, ef_migrations_add, ef_migrations_remove, ef_database_update, run, watch, py_info, py_list, py_venv, py_install, py_test, py_lint, py_format, py_typecheck, py_run, py_package_add, py_package_remove, node_info, node_list, node_install, node_typecheck, node_build, node_test, node_lint, node_script, node_run, node_package_add, node_package_remove, java_info, java_deps, java_resolve, java_build, java_clean, java_test, java_lint, java_format, java_task, java_run")]
         string action,
         [Description(PurposeHelp)] string purpose,
         [Description("JSON object with the options of the action, for example {\"configuration\":\"Release\",\"noRestore\":true} or {\"project\":\"api\",\"filter\":\"test_login\"}. Omit when none are needed.")]
@@ -113,14 +126,14 @@ public sealed class CommandRunTools(CommandService service)
     [McpServerTool(Name = "cmd_proc", ReadOnly = false, Destructive = true, Idempotent = false)]
     [ToolGate(ToolGate.Confirm)]
     [Description(
-        "Lists listening ports, stops the program on a port, shuts down .NET build servers, or deletes bin and obj folders in a workspace, done by Waymark itself without a shell. Unlike cmd_stop it reaches programs Waymark did not start.\n" +
+        "Lists listening ports, stops the program on a port, shuts down .NET build servers or Java build daemons, or deletes build output folders in a workspace, done by Waymark itself without a shell. Unlike cmd_stop it reaches programs Waymark did not start.\n" +
         "USE: a port is already in use, a build fails because files are locked, or stale build output must go. Not for runs Waymark started (→ cmd_stop), building or running (→ cmd_project) or anything else (→ cmd_shell).\n" +
         "ACTIONS and optionsJson keys (* = required):\n" +
         "  ports: port (1-65535, show only that port)   - a PORT, PID, PROGRAM, ADDRESS table of listening TCP ports; changes nothing\n" +
-        "  stop_port: port*   - kills the program listening on that port and its child processes. It must be a dotnet, Python or Node program, or one that runs from the workspace; " +
+        "  stop_port: port*   - kills the program listening on that port and its child processes. It must be a dotnet, Python or Node program, one that runs from the workspace, or a java whose command line names the workspace; " +
         "Waymark itself, system processes and any other program are refused with their path. A port that belongs to a terminal is refused: stop the terminal instead. Nothing listening is not an error\n" +
-        "  build_server: timeoutMinutes (1-10, default 2)   - runs dotnet build-server shutdown, which frees files that compiler servers keep locked after a build\n" +
-        "  clean_outputs: path (a folder; default the workspace), dryRun (true: list only)   - deletes the bin and obj folders next to each .csproj, .fsproj or .vbproj, skipping node_modules, .git, .vs and .idea\n" +
+        "  build_server: kind (dotnet|java, default dotnet), timeoutMinutes (1-10, default 2)   - dotnet: dotnet build-server shutdown, which frees files compiler servers keep locked; java: ends this user's Gradle, Kotlin compile and mvnd daemons\n" +
+        "  clean_outputs: path (a folder; default the workspace), dryRun (true: list only)   - deletes bin and obj next to each .csproj, .fsproj or .vbproj, target next to each pom.xml and build next to each build.gradle(.kts), skipping node_modules, .git, .gradle, .vs and .idea\n" +
         "PARAMS: purpose: what the owner reads before approving; waitSeconds: how long this call waits before returning a run id; guide: true on your first commands call adds the commands guide.\n" +
         "BEHAVIOR: a kill and a deletion cannot be undone, so run clean_outputs with dryRun first. Like every cmd_* call it may wait for the owner's approval.\n" +
         "RETURNS: status, exit code and what was done (the ports table, each program ended or refused, each folder deleted or listed); a run id for cmd_wait when it is slow.")]

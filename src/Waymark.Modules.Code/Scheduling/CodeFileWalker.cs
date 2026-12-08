@@ -13,7 +13,7 @@ internal sealed record DiskFile(string RelativePath, string AbsolutePath, long S
 /// </summary>
 internal static class CodeFileWalker
 {
-    private const string FolderProbeName = "waymark-folder-probe";
+    private const string FolderProbeName = FileAccessPolicy.FolderProbeName;
 
     private static readonly EnumerationOptions EntryOptions = new()
     {

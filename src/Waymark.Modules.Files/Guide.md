@@ -67,6 +67,7 @@ Find and replace across the files of one workspace, in two calls. The server cha
 |---|---|
 | `mode: "literal"` (default) | Plain text on one line. `caseSensitive` defaults to true; `wholeWord` (default false) keeps `Order` from matching `OrderId`. |
 | `mode: "csharp"` | `find` and `with` are identifiers; every identifier token with that name in `.cs` files is renamed (declarations, uses, `nameof`, doc `cref`, `#if` symbols), never strings or comments. Syntax only: a same-named member of another type changes too, so read the preview. Run a literal pass afterwards for `.razor`, `.json` and docs. |
+| `mode: "java"` | The same for `.java` files: every identifier and type name `find` (declarations, uses, imports, annotations, method references) is renamed, never strings, text blocks, comments or Javadoc. A file renamed with its class (`Order.java` to `Invoice.java`) is a `file_move` you do yourself; run a literal pass afterwards for `.jsp`, `.xml`, `.properties` and docs. |
 
 Rules that prevent known failures:
 
@@ -145,10 +146,12 @@ Before a move or delete, check the impact (`code_callers`, `code_types`, `code_s
 
 Moves leave C# namespaces and usings alone, and renaming a file does not rename its type. In Python a moved file changes its module name, so every `import` of it breaks.
 
+In Java the folder is the package. Moving a package is `fromFolder` (or `folder_move`) with `pathRename` on `com/old`, plus `file_replace` on the `package com.old` and `import com.old.` lines, previewed with `dryRun` first. Renaming a public class also needs its file renamed (`file_move`), then a replace plan for its references in `.java`, Spring XML, `.properties`, `.yml` and `META-INF/services`.
+
 Copies made with `from` / `fromFolder` can rename namespaces and types as they are copied (`csharp`, C# files only; use `replace` for Python and other text), so prefer a copy to a move plus manual fixes when the namespace changes. `file_move` itself never changes file content.
 
 1. `code_search` the old namespace or type name (`matchIn='Names'`, so only declarations match), and `code_grep` it for references outside C# (.csproj, .razor, json, docs).
-2. Fix the references: for a name used in many files, `file_replace` (`mode: "csharp"` for C#, literal with `wholeWord` for other text) in one previewed step; otherwise `file_edit_lines` (one call per file), including the type and its references for a rename.
+2. Fix the references: for a name used in many files, `file_replace` (`mode: "csharp"` for C#, `mode: "java"` for Java, literal with `wholeWord` for other text) in one previewed step; otherwise `file_edit_lines` (one call per file), including the type and its references for a rename.
 3. Build with `cmd_project`: CS0246 and CS0234 errors show what is left. For Python, run the tests (`py_test`) and the type check (`py_typecheck`): an `ImportError` shows a moved module.
 
 After a delete, build at once: a clean build is the only proof that nothing depended on it.

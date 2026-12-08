@@ -64,6 +64,7 @@ public sealed class CommandCoordinator : ICommandRuns
     private readonly ExecutableLocator _executables;
     private readonly CommandsOptions _options;
     private readonly ILogger<CommandCoordinator> _logger;
+    private const int MaxCapturedChars = 8_000_000;
     private readonly LiveActivity _activity;
     private readonly ConcurrentDictionary<long, ActiveRun> _active = new();
     private readonly ConcurrentDictionary<long, SemaphoreSlim> _workspaceLocks = new();
@@ -807,8 +808,38 @@ public sealed class CommandCoordinator : ICommandRuns
             return new RunOutcome(CommandRunStatus.Failed, null, missing);
         }
 
-        var spec = new RunSpec(program, plan.Arguments, submission.WorkingDirectory, ChildEnvironment.Build(), submission.Timeout);
-        return ToOutcome(await _runner.RunAsync(spec, run.Append, run.Stop.Token).ConfigureAwait(false), submission.Timeout, StopNote(run));
+        var spec = new RunSpec(program, plan.Arguments, submission.WorkingDirectory, ChildEnvironment.Build(plan.Environment), submission.Timeout);
+        if (plan.Completed is null)
+        {
+            return ToOutcome(await _runner.RunAsync(spec, run.Append, run.Stop.Token).ConfigureAwait(false), submission.Timeout, StopNote(run));
+        }
+
+        // A recipe that reads its own output afterwards (java_deps keeps the resolved versions) gets the plain text once the program ended.
+        var captured = new System.Text.StringBuilder();
+        void Capture(string text)
+        {
+            run.Append(text);
+            if (captured.Length < MaxCapturedChars)
+            {
+                captured.Append(text);
+            }
+        }
+
+        var outcome = ToOutcome(await _runner.RunAsync(spec, Capture, run.Stop.Token).ConfigureAwait(false), submission.Timeout, StopNote(run));
+        if (outcome.ExitCode is { } exitCode)
+        {
+            try
+            {
+                await plan.Completed(exitCode, Waymark.Modules.Commands.Execution.AnsiText.Strip(captured.ToString()), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // What a recipe keeps from a run is a convenience: its failure never changes the run's result.
+                _logger.LogWarning(ex, "A recipe could not keep the result of run {RunId}.", run.Id);
+            }
+        }
+
+        return outcome;
     }
 
     private async Task<RunOutcome> RunShellAsync(ActiveRun run)
@@ -841,7 +872,7 @@ public sealed class CommandCoordinator : ICommandRuns
                     return new RunOutcome(CommandRunStatus.Failed, null, missingBuilder);
                 }
 
-                var buildSpec = new RunSpec(builder, prepare.Arguments, submission.WorkingDirectory, ChildEnvironment.Build(), prepare.Timeout);
+                var buildSpec = new RunSpec(builder, prepare.Arguments, submission.WorkingDirectory, ChildEnvironment.Build(prepare.Environment), prepare.Timeout);
                 var built = ToOutcome(await _runner.RunAsync(buildSpec, run.Append, run.Stop.Token).ConfigureAwait(false), prepare.Timeout, StopNote(run));
                 if (built.Status != CommandRunStatus.Succeeded)
                 {
@@ -874,7 +905,7 @@ public sealed class CommandCoordinator : ICommandRuns
                     return new RunOutcome(CommandRunStatus.Failed, null, missing);
                 }
 
-                spec = new RunSpec(program, plan.Arguments, submission.WorkingDirectory, ChildEnvironment.BuildForTerminal(), Timeout.InfiniteTimeSpan);
+                spec = new RunSpec(program, plan.Arguments, submission.WorkingDirectory, ChildEnvironment.BuildForTerminal(plan.Environment), Timeout.InfiniteTimeSpan);
             }
 
             using (scriptFile)

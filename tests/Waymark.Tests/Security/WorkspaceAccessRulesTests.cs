@@ -176,10 +176,10 @@ public sealed class WorkspaceAccessRulesTests
     public void PolicyAcceptsAnExtraFileTypeFromTheRulesButNeverASecretOne()
     {
         var policy = new FileAccessPolicy();
-        var rules = Rules(Rule(AccessRuleKind.AllowExtension, ".proto"), Rule(AccessRuleKind.AllowExtension, ".pem"));
+        var rules = Rules(Rule(AccessRuleKind.AllowExtension, ".capnp"), Rule(AccessRuleKind.AllowExtension, ".pem"));
 
-        Assert.NotNull(policy.Evaluate("api/a.proto"));
-        Assert.Null(policy.Evaluate("api/a.proto", rules));
+        Assert.NotNull(policy.Evaluate("api/a.capnp"));
+        Assert.Null(policy.Evaluate("api/a.capnp", rules));
         Assert.Equal(SecretsReason, policy.Evaluate("tls/server.pem", rules));
     }
 

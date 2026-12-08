@@ -15,15 +15,16 @@ public sealed class FileReplaceTool(IReplaceService replacer, ToolPipelineOption
 {
     private const string LiteralMode = "literal";
     private const string CSharpMode = "csharp";
+    private const string JavaMode = "java";
     private const int MaxCountedFiles = 30;
 
     [McpServerTool(Name = "file_replace", ReadOnly = false, Destructive = true, Idempotent = false)]
     [ToolGate(ToolGate.Confirm)]
     [Description(
-        "Finds and replaces text, or renames a C# identifier, across the files of one workspace, in two calls: a preview that writes nothing, then an apply that writes exactly the previewed matches in every file, or nothing.\n" +
+        "Finds and replaces text, or renames a C# or Java identifier, across the files of one workspace, in two calls: a preview that writes nothing, then an apply that writes exactly the previewed matches in every file, or nothing.\n" +
         "USE: the same text or identifier changes in many places or files. Not for edits at known lines of one file (→ file_edit_lines) or whole files (→ file_write).\n" +
         "STEPS: 1. preview without planId: every match with its line, the count and a planId. 2. apply: the same arguments plus planId and confirmCount, the count after exclusions.\n" +
-        "PARAMS: mode: 'literal' matches find as plain text on one line (caseSensitive and wholeWord apply only here); 'csharp' renames every identifier token named find in .cs files by syntax, never in strings or comments, " +
+        "PARAMS: mode: 'literal' matches find as plain text on one line (caseSensitive and wholeWord apply only here); 'csharp' renames every identifier token named find in .cs files by syntax, and 'java' every identifier named find in .java files, never in strings, text blocks or comments, " +
         "so same-named members of other types change too: drop wrong lines with excludeJson; pathGlob or pathsJson, exactly one: a glob such as '**/*.cs', or the exact files code_grep found; " +
         "with: an empty string deletes the matches; guide: true on your first files call adds the files guide.\n" +
         "BEHAVIOR: only the matched characters change; encoding, byte order mark and line endings stay. The access rules apply; vendored, minified, binary and files over 1 MB are left out and counted. " +
@@ -33,15 +34,15 @@ public sealed class FileReplaceTool(IReplaceService replacer, ToolPipelineOption
     public async Task<string> Replace(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
-        [Description("Text to find: one line, at most 200 characters. In mode 'csharp', an identifier.")]
+        [Description("Text to find: one line, at most 200 characters. In mode 'csharp' or 'java', an identifier.")]
         string find,
-        [Description("Replacement: one line, at most 1000 characters; an empty string deletes the matches. In mode 'csharp', an identifier.")]
+        [Description("Replacement: one line, at most 1000 characters; an empty string deletes the matches. In mode 'csharp' or 'java', an identifier.")]
         string with,
         [Description("Files to search, relative to the workspace: '**/*.cs', 'src/Orders/**', '*.json', '**' for all. Give this or pathsJson.")]
         string? pathGlob = null,
         [Description("JSON array of exact workspace-relative file paths, at most 200: [\"src/A.cs\",\"docs/a.md\"]. Give this or pathGlob.")]
         string? pathsJson = null,
-        [Description("'literal' (default) or 'csharp'")]
+        [Description("'literal' (default), 'csharp' or 'java'")]
         string? mode = null,
         [Description("Literal mode: match letter case exactly (default true).")]
         bool caseSensitive = true,
@@ -110,9 +111,14 @@ public sealed class FileReplaceTool(IReplaceService replacer, ToolPipelineOption
             return ReplaceMode.Literal;
         }
 
-        return string.Equals(value, CSharpMode, StringComparison.OrdinalIgnoreCase)
-            ? ReplaceMode.CSharp
-            : throw new McpException($"mode must be '{LiteralMode}' or '{CSharpMode}'.");
+        if (string.Equals(value, CSharpMode, StringComparison.OrdinalIgnoreCase))
+        {
+            return ReplaceMode.CSharp;
+        }
+
+        return string.Equals(value, JavaMode, StringComparison.OrdinalIgnoreCase)
+            ? ReplaceMode.Java
+            : throw new McpException($"mode must be '{LiteralMode}', '{CSharpMode}' or '{JavaMode}'.");
     }
 
     private static List<string>? ParseList(string? json, string name)
@@ -254,6 +260,10 @@ public sealed class FileReplaceTool(IReplaceService replacer, ToolPipelineOption
         {
             parts.Add("C# identifiers");
         }
+        else if (request.Mode == ReplaceMode.Java)
+        {
+            parts.Add("Java identifiers");
+        }
         else
         {
             parts.Add("literal");
@@ -278,6 +288,7 @@ public sealed class FileReplaceTool(IReplaceService replacer, ToolPipelineOption
         Add(left, summary.NotText, "not UTF-8/UTF-16 text");
         Add(left, summary.Unreadable, "unreadable");
         Add(left, summary.NotCSharp, "not C#");
+        Add(left, summary.NotJava, "not Java");
         Add(left, summary.Unscanned, "not read in time");
         var notRead = left.Count == 0 ? "nothing" : string.Join(", ", left);
         return string.Create(CultureInfo.InvariantCulture, $"Read {summary.Read} file(s); left out: {notRead}.");

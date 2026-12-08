@@ -2,11 +2,12 @@ using Waymark.Core.Text;
 
 namespace Waymark.Modules.Files.Replace;
 
-/// <summary>How file_replace finds the text: a literal string, or a C# identifier found by syntax.</summary>
+/// <summary>How file_replace finds the text: a literal string, or a C# or Java identifier found by syntax.</summary>
 public enum ReplaceMode
 {
     Literal,
     CSharp,
+    Java,
 }
 
 /// <summary>The arguments of one file_replace call, as the agent sent them. Give PathGlob or Paths, not both.</summary>
@@ -40,6 +41,8 @@ public sealed class ScanSummary
     public int NotText { get; set; }
 
     public int NotCSharp { get; set; }
+
+    public int NotJava { get; set; }
 
     public int Unscanned { get; set; }
 

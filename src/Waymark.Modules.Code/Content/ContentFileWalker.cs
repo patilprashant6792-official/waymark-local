@@ -10,7 +10,7 @@ namespace Waymark.Modules.Code.Content;
 /// </summary>
 internal static class ContentFileWalker
 {
-    private const string FolderProbeName = "waymark-folder-probe";
+    private const string FolderProbeName = FileAccessPolicy.FolderProbeName;
 
     private static readonly EnumerationOptions EntryOptions = new()
     {

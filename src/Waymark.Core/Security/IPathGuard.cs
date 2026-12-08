@@ -20,4 +20,12 @@ public interface IPathGuard
 
     /// <summary>GetWorkspaceAsync followed by Resolve.</summary>
     Task<GuardedPath> ResolveAsync(string? workspaceName, string? relativePath, CancellationToken ct);
+
+    /// <summary>
+    /// Like <see cref="Resolve"/> for a settings file refused only by its name (appsettings*.json, .env, application*.yml ...), whose keys alone
+    /// <c>code_read</c> may show through <see cref="SettingsKeyView"/>. Every other check still applies. No other tool may call this.
+    /// </summary>
+    /// <exception cref="FileAccessDeniedException">Not such a settings file, or refused for another reason.</exception>
+    GuardedPath ResolveKeysView(Workspace workspace, string? relativePath) =>
+        throw new FileAccessDeniedException(relativePath ?? string.Empty, "This file cannot be shown as keys here.");
 }

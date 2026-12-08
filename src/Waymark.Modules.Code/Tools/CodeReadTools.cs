@@ -12,18 +12,19 @@ public sealed class CodeReadTools(ICodeReadService reader, ILogger<CodeReadTools
 {
     [McpServerTool(Name = "code_outline", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Returns the structure of one or more source files (C#, Python, TypeScript, JavaScript, Razor .razor/.cshtml, Vue, Svelte and Jupyter notebooks) without their bodies, for far fewer tokens than code_read: namespace or module, imports, types and their members with signatures, attributes or decorators and line ranges, module-level functions and variables, and the file's classification.\n" +
+        "Returns the structure of one or more source files (C#, Python, TypeScript, JavaScript, Java, Razor .razor/.cshtml, Vue, Svelte and Jupyter notebooks) without their bodies, for far fewer tokens than code_read: namespace, package or module, imports, types and their members with signatures, attributes, annotations or decorators and line ranges, module-level functions and variables, and the file's classification.\n" +
         "USE: before code_method, to see what a file holds and where. Not for other file types (→ code_read) or member bodies (→ code_method).\n" +
         "PARAMS: relativeFilePath: several files in one call, comma separated with no spaces, any mix of languages; includePrivateMembers: true for constructors (dependency injection), private helpers or a refactor of internals, false for the public API; guide: true on your first code call adds the code guide.\n" +
         "BEHAVIOR: each file is parsed from disk on every call, so the result is never stale. In TypeScript and JavaScript, functions declared inside a function (a React component's handlers, useCallback and useMemo values, a hook's helpers) are listed indented under it. " +
-        "A component's markup is one member (BuildRenderTree in Razor, template in Vue and Svelte) whose calls are its handlers and expressions; a notebook is read as its cells. " +
+        "A component's markup is one member (BuildRenderTree in Razor, template in Vue and Svelte, _jspService in a JSP page) whose calls are its handlers and expressions; a notebook is read as its cells. " +
+        "In Java, members that exist only after compilation (Lombok accessors and builders, record accessors, enum values) are listed and marked generated; package-private members need includePrivateMembers. " +
         "A file of any other type is refused with a pointer to code_read, which also works when a language parser cannot start.\n" +
         "RETURNS: one section per file; its line numbers are real file lines, usable with code_method and file_edit_lines.")]
     public Task<string> Outline(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
         [Description(
-            "Path(s) of source file(s) (.cs, .py, .pyi, .ts, .tsx, .js, .jsx, .mts, .cts, .mjs, .cjs, .razor, .cshtml, .vue, .svelte, .ipynb) relative to the workspace root. " +
+            "Path(s) of source file(s) (.cs, .py, .pyi, .ts, .tsx, .js, .jsx, .mts, .cts, .mjs, .cjs, .java, .jsp, .jspx, .jspf, .tag, .tagx, .razor, .cshtml, .vue, .svelte, .ipynb) relative to the workspace root. " +
             "Single: 'Services/UserService.cs' | " +
             "Batch: 'Services/UserService.cs,app/models/user.py,src/components/Table.tsx' (NO SPACES), any mix of languages")]
         string relativeFilePath,
@@ -54,9 +55,9 @@ public sealed class CodeReadTools(ICodeReadService reader, ILogger<CodeReadTools
     [McpServerTool(Name = "code_read", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
         "Returns the raw text of one file with line numbers: whole, as a line range, or only the lines that contain a word. For files the code tools cannot outline (Dockerfile, launchSettings.json, project files, pyproject.toml, .razor) and source files up to about 15 KB.\n" +
-        "USE: when code_outline and code_method do not fit. Not for larger C#, Python, TypeScript or JavaScript files (→ code_outline + code_method, far fewer tokens) or text across many files (→ code_grep).\n" +
+        "USE: when code_outline and code_method do not fit. Not for larger C#, Python, TypeScript, JavaScript or Java files (→ code_outline + code_method, far fewer tokens) or text across many files (→ code_grep).\n" +
         "PARAMS: choose one mode, they do not combine: no optional parameter = the whole file; startLine + endLine = a slice; query = only the lines that contain it, any letter case. guide: true on your first code call adds the code guide.\n" +
-        "BEHAVIOR: refused, with the reason: sensitive files (appsettings*.json, secrets, credentials, keys, .env, database files) and build output; a refusal is final, so do not read the file another way. The file is read from disk on every call.\n" +
+        "BEHAVIOR: refused, with the reason: sensitive files (secrets, credentials, keys, settings.xml, database files) and build output; a refusal is final, so do not read the file another way. A settings file (appsettings*.json, .env, application*.properties or .yml) shows its keys only, every value replaced by <text>, <number>, <true/false> or <empty>. The file is read from disk on every call.\n" +
         "RETURNS: the requested lines, numbered with their real line numbers (valid for file_edit_lines until the file changes).")]
     public Task<string> Read(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]

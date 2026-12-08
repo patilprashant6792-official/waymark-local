@@ -12,6 +12,7 @@ public static class FileAccessServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
         services.TryAddSingleton(FileAccessPolicy.FromConfiguration(configuration));
+        services.TryAddSingleton<IBuildOutputFolders, BuildOutputFolders>();
         services.TryAddSingleton<IAccessRuleCache, AccessRuleCache>();
         services.TryAddSingleton<IPathGuard, PathGuard>();
         return services;

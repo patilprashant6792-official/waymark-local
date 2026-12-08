@@ -25,6 +25,7 @@ public static class CommandCatalog
     public const string DotnetFamily = "dotnet";
     public const string PythonFamily = "python";
     public const string NodeFamily = "node";
+    public const string JavaFamily = "java";
     public const string GitFamily = "git";
     public const string ProcessFamily = "processes";
     public const string ShellFamily = "shell";
@@ -81,6 +82,18 @@ public static class CommandCatalog
         new("node.run", NodeFamily, "Run a dev server or script", "a package.json script in a terminal (stays running until stopped)", CommandGate.Ask, false, true),
         new("node.package_add", NodeFamily, "Add a package", "npm install --save-exact --ignore-scripts of one package at an exact version", CommandGate.Ask, true, false),
         new("node.package_remove", NodeFamily, "Remove a package", "npm uninstall --ignore-scripts", CommandGate.Ask, true, false),
+
+        new("java.info", JavaFamily, "Java info", "JDKs found, JAVA_HOME, Maven or Gradle version and wrapper facts, read from files; only java -version runs", CommandGate.Auto, false, false),
+        new("java.deps", JavaFamily, "Dependency tree", "mvn dependency:tree or gradle dependencies (Maven or Gradle plugins and build scripts of the project run)", CommandGate.Ask, false, true),
+        new("java.resolve", JavaFamily, "Download dependencies", "mvn dependency:go-offline (plugins of the project run; downloads from its repositories)", CommandGate.Ask, true, true),
+        new("java.build", JavaFamily, "Build", "Maven compile or package, Gradle classes or assemble (plugins, build scripts and annotation processors of the project run)", CommandGate.Ask, true, true),
+        new("java.clean", JavaFamily, "Clean", "mvn clean or gradle clean (plugins and build scripts of the project run)", CommandGate.Ask, true, true),
+        new("java.test", JavaFamily, "Test", "mvn test or gradle test (runs the test code, which can be code Claude has just written, and the project's build scripts)", CommandGate.Ask, true, true),
+        new("java.lint", JavaFamily, "Lint", "Checkstyle, SpotBugs or PMD as the project configures them (project plugins run)", CommandGate.Ask, true, true),
+        new("java.format", JavaFamily, "Format", "spotless apply (changes files; project plugins run)", CommandGate.Ask, true, true),
+        new("java.format_check", JavaFamily, "Check formatting", "spotless check (project plugins run)", CommandGate.Ask, false, true),
+        new("java.task", JavaFamily, "Run a named task or goal", "one Gradle task or Maven goal the project declares; its name is shown on the approval card (project code)", CommandGate.Ask, true, true, CommandGate.Ask),
+        new("java.run", JavaFamily, "Run the app", "spring-boot:run, quarkus:dev, bootRun, run or java -jar in a terminal (stays running until stopped; project code)", CommandGate.Ask, false, true),
 
         new("git.read", GitFamily, "Read the repository", "status, diff, log, show, blame, branches, stashes", CommandGate.Auto, false, true),
         new("git.add", GitFamily, "Stage files", "git add", CommandGate.Ask, true, true),

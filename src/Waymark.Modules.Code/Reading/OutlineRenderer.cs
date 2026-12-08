@@ -25,6 +25,9 @@ internal static class OutlineRenderer
 
     private static readonly CodeMemberKind[] ModuleOrder = [CodeMemberKind.Function, CodeMemberKind.Variable];
 
+    /// <summary>The modifier word the Java indexer puts on members that exist only after compilation (Lombok, records, enums).</summary>
+    internal const string GeneratedModifier = "generated";
+
     public static string Heading(CodeMemberKind kind) => kind switch
     {
         CodeMemberKind.EnumMember => "Enum members",
@@ -62,6 +65,7 @@ internal static class OutlineRenderer
             {
                 CodeLanguage.Python => Waymark.Languages.Python.PythonModuleNames.FromPath(path),
                 CodeLanguage.TypeScript or CodeLanguage.JavaScript => Waymark.Languages.TypeScript.TypeScriptModuleNames.FromPath(path),
+                CodeLanguage.Java => Waymark.Languages.Java.JavaPackageNames.FromPath(path),
                 _ => string.Empty,
             };
             if (module.Length > 0)
@@ -73,7 +77,7 @@ internal static class OutlineRenderer
         output.TryAppendLine($"**{CodeLanguages.ContainerWord(language)}:** {(namespaces.Count == 0 ? "(none)" : string.Join(", ", namespaces.Select(n => $"`{n}`")))}");
         output.TryAppendLine(includePrivate
             ? "**Members shown:** all"
-            : "**Members shown:** public only (set includePrivateMembers=true for all)");
+            : "**Members shown:** public only (set includePrivateMembers=true for all)" + HiddenCount(file));
         if (truncated)
         {
             output.TryAppendLine("_The file hit the indexing limits; the last members are not listed._");
@@ -95,7 +99,7 @@ internal static class OutlineRenderer
         var moduleMembers = ModuleMembers(file, tree, includePrivate);
         if (file.Types.Count == 0 && moduleMembers.Count == 0)
         {
-            output.TryAppendLine(language == CodeLanguage.CSharp ? "*No types found*" : "*No classes, functions or variables found*");
+            output.TryAppendLine(language is CodeLanguage.CSharp or CodeLanguage.Java ? "*No types found*" : "*No classes, functions or variables found*");
             return;
         }
 
@@ -142,7 +146,7 @@ internal static class OutlineRenderer
     {
         var type = file.Types[index];
         var language = file.Language;
-        var comment = CommentMarker(language);
+        var comment = CodeLanguages.CommentMarker(language);
         output.TryAppendLine($"### `{type.Name}` ({LineRange(type.StartLine, type.EndLine, comment).TrimStart('/', '#', ' ')})");
         output.TryAppendLine();
         if (!string.IsNullOrEmpty(type.DocSummary))
@@ -189,8 +193,8 @@ internal static class OutlineRenderer
             return;
         }
 
-        var comment = CommentMarker(language);
-        var csharp = language == CodeLanguage.CSharp;
+        var comment = CodeLanguages.CommentMarker(language);
+        var showModifiers = CodeLanguages.ShowsModifiers(language);
         output.TryAppendLine($"{heading} {Heading(kind)} ({group.Count})");
         output.TryAppendLine();
         output.TryAppendLine($"```{CodeLanguages.Fence(language)}");
@@ -198,10 +202,13 @@ internal static class OutlineRenderer
         {
             AppendAttributes(output, member.Attributes, language);
 
-            // C# shows the modifiers as written; for Python they only say public or private, which the listing already reflects.
-            var memberModifiers = csharp && !string.IsNullOrEmpty(member.Modifiers) ? member.Modifiers + " " : string.Empty;
+            // C# and Java show the modifiers as written; for Python they only say public or private, which the listing already reflects.
+            // A member that exists only after compilation (Lombok, a record header, an enum) says so after its line range, not among its modifiers.
+            var (shownModifiers, generated) = SplitGenerated(member.Modifiers);
+            var memberModifiers = showModifiers && !string.IsNullOrEmpty(shownModifiers) ? shownModifiers + " " : string.Empty;
             var (exportPrefix, exportSuffix) = ExportMarker(language, member);
-            output.TryAppendLine($"{memberModifiers}{exportPrefix}{member.Signature} {LineRange(member.StartLine, member.EndLine, comment)}{exportSuffix}");
+            var generatedSuffix = generated ? $" {comment} generated" : string.Empty;
+            output.TryAppendLine($"{memberModifiers}{exportPrefix}{member.Signature} {LineRange(member.StartLine, member.EndLine, comment)}{exportSuffix}{generatedSuffix}");
             AppendLocals(output, tree, member, 1, comment);
         }
 
@@ -258,6 +265,11 @@ internal static class OutlineRenderer
             return $"{modifiers}{KindWord(type.Kind)} {type.Name}{bases}";
         }
 
+        if (language == CodeLanguage.Java)
+        {
+            return JavaTypeHeader(type);
+        }
+
         if (IsScript(language))
         {
             var exported = type.Modifiers is not null && type.Modifiers.Split(' ').Contains("public", StringComparer.Ordinal) ? "export " : string.Empty;
@@ -279,7 +291,45 @@ internal static class OutlineRenderer
         return $"class {type.Name}{parents}{note}";
     }
 
-    private static string CommentMarker(CodeLanguage language) => language == CodeLanguage.Python ? "#" : "//";
+    /// <summary>
+    /// <c>public sealed class Shape  // extends / implements: Base, Comparable&lt;Shape&gt;</c>: modifiers as written without <c>annotation</c> and
+    /// <c>generated</c>, the keyword (<c>@interface</c> for an annotation type, <c>module</c> for a module), the name, then the base list as a comment.
+    /// </summary>
+    private static string JavaTypeHeader(CodeTypeEntry type)
+    {
+        var words = (type.Modifiers ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        var isAnnotation = words.Remove("annotation");
+        var generated = words.Remove(GeneratedModifier);
+        var keyword = type.Kind == CodeTypeKind.Namespace ? "module" : isAnnotation ? "@interface" : KindWord(type.Kind);
+        var modifiers = words.Count == 0 ? string.Empty : string.Join(' ', words) + " ";
+        var bases = string.IsNullOrEmpty(type.BaseList) ? string.Empty : $"  // extends / implements: {type.BaseList}";
+        return $"{modifiers}{keyword} {type.Name}{bases}{(generated ? "  // generated" : string.Empty)}";
+    }
+
+    /// <summary>The modifiers to show and whether the member was generated (the modifier word <c>generated</c>, which is never shown as a modifier).</summary>
+    private static (string? Modifiers, bool Generated) SplitGenerated(string? modifiers)
+    {
+        if (string.IsNullOrEmpty(modifiers))
+        {
+            return (modifiers, false);
+        }
+
+        var words = modifiers.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        var generated = words.Remove(GeneratedModifier);
+        return (words.Count == 0 ? null : string.Join(' ', words), generated);
+    }
+
+    /// <summary>For a Java outline of public members only: how many non-public members are left out (package-private JUnit 5 tests and Spring handlers).</summary>
+    private static string HiddenCount(CodeFileIndex file)
+    {
+        if (file.Language != CodeLanguage.Java)
+        {
+            return string.Empty;
+        }
+
+        var hidden = file.Members.Count(m => !IsPublic(m.Modifiers));
+        return hidden == 0 ? string.Empty : $"; {hidden} non-public member(s) hidden";
+    }
 
     private static bool IsScript(CodeLanguage language) => language is CodeLanguage.TypeScript or CodeLanguage.JavaScript;
 

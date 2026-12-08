@@ -127,7 +127,18 @@ internal sealed class CodeReadService(
             throw new ArgumentException("'startLine' and 'endLine' must both be provided together.");
         }
 
-        var target = await guard.ResolveAsync(workspace, relativeFilePath, ct).ConfigureAwait(false);
+        var space = await guard.GetWorkspaceAsync(workspace, ct).ConfigureAwait(false);
+        GuardedPath target;
+        try
+        {
+            target = guard.Resolve(space, relativeFilePath);
+        }
+        catch (FileAccessDeniedException) when (SettingsKeyView.Applies(relativeFilePath))
+        {
+            // A settings file refused only by its name: its keys are shown, never a value. Any other refusal still stands.
+            return await ReadKeysAsync(guard.ResolveKeysView(space, relativeFilePath), ct).ConfigureAwait(false);
+        }
+
         var source = await LoadAsync(target, ct).ConfigureAwait(false);
         var output = new OutputBudget(pipeline.MaxOutputChars);
         if (hasQuery)
@@ -141,6 +152,32 @@ internal sealed class CodeReadService(
         else
         {
             LineReader.AppendAll(output, source, target.RelativePath);
+        }
+
+        return output.Build().TrimEnd();
+    }
+
+    private async Task<string> ReadKeysAsync(GuardedPath target, CancellationToken ct)
+    {
+        var source = await LoadAsync(target, ct).ConfigureAwait(false);
+        string keys;
+        try
+        {
+            keys = SettingsKeyView.Render(target.RelativePath, source.Text.ToString());
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ArgumentException($"'{target.RelativePath}': {ex.Message}");
+        }
+
+        var output = new OutputBudget(pipeline.MaxOutputChars);
+        output.TryAppendLine($"// {target.RelativePath} - values are hidden: this is a settings file, so only its keys are shown (no line numbers).");
+        foreach (var line in keys.Split('\n'))
+        {
+            if (!output.TryAppendLine(line.TrimEnd('\r')))
+            {
+                break;
+            }
         }
 
         return output.Build().TrimEnd();

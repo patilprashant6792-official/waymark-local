@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using Waymark.Core.Security;
 using Waymark.Core.Tools;
+using Waymark.Core.Text;
 using Waymark.Core.Workspaces;
 using Waymark.Modules.Code.Content;
 
@@ -14,10 +15,11 @@ internal sealed class SkeletonService(
     SkeletonOptions options,
     ContentOptions content,
     ToolPipelineOptions pipeline,
-    TimeProvider time) : ISkeletonService
+    TimeProvider time,
+    IJavaDepsCache javaDeps) : ISkeletonService
 {
     private const string AllWorkspaces = "*";
-    private const string FolderProbeName = "waymark-folder-probe";
+    private const string FolderProbeName = FileAccessPolicy.FolderProbeName;
     private const int MinTreeBudgetChars = 2_000;
     private const int NotesAllowanceChars = 800;
     private const int LargestClosedShown = 3;
@@ -33,6 +35,7 @@ internal sealed class SkeletonService(
     private readonly ProjectFileSummarizer _projects = new(policy, options);
     private readonly PythonProjectSummarizer _python = new(policy, options);
     private readonly NodeProjectSummarizer _node = new(policy, options);
+    private readonly JavaProjectSummarizer _java = new(policy, options, MavenLocations.DefaultPomSource(), javaDeps);
     private readonly ChangedFilesReporter _changes = new(policy, options);
     private readonly FolderFileLister _folders = new(policy, options);
 
@@ -104,6 +107,14 @@ internal sealed class SkeletonService(
         if (node.Length > 0)
         {
             projects = projects.Length == 0 ? node : projects + "\n\n" + node;
+        }
+
+        var java = await _java
+            .RenderAsync(root, start, relative, found.Name, rules, request.IsOverview, pipeline.MaxOutputChars, ct)
+            .ConfigureAwait(false);
+        if (java.Length > 0)
+        {
+            projects = projects.Length == 0 ? java : projects + "\n\n" + java;
         }
 
         var output = new OutputBudget(pipeline.MaxOutputChars);

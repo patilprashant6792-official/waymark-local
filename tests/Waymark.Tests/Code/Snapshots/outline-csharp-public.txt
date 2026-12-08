@@ -1,0 +1,57 @@
+# C# File Analysis: `OrderService.cs`
+
+**Workspace:** Snapshots  
+**Path:** `src/Orders/OrderService.cs`  
+**Lines:** 21 | **Classification:** source  
+**Namespace:** `Demo.Orders`
+**Members shown:** public only (set includePrivateMembers=true for all)
+
+<details>
+<summary>Using Directives</summary>
+
+```csharp
+using System;
+```
+</details>
+
+## Types (2)
+
+### `OrderService` (Lines 6-19)
+
+_Places orders._
+
+```csharp
+[Service]
+public sealed class OrderService : IOrderService
+```
+
+#### Constructors (1)
+
+```csharp
+public OrderService(int count) // Line 11
+```
+
+#### Properties (1)
+
+```csharp
+public int Count { get; } // Line 13
+```
+
+#### Methods (1)
+
+```csharp
+public Task<int> PlaceAsync(string id, CancellationToken ct) // Line 16
+```
+
+### `IOrderService` (Line 21)
+
+```csharp
+public interface IOrderService
+```
+
+#### Methods (1)
+
+```csharp
+public Task<int> PlaceAsync(string id, CancellationToken ct) // Line 21
+```
+

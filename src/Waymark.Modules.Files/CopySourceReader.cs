@@ -195,7 +195,7 @@ internal sealed class CopySourceReader(IPathGuard guard, IContentInspector inspe
     {
         if (source.Csharp is not null && !path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
         {
-            throw new PatchValidationException($"csharp renames only work on C# files, and '{path}' is not one. Use replace for other languages.");
+            throw new PatchValidationException($"csharp renames only work on C# files, and '{path}' is not one. Use replace for other languages, or after the copy file_replace with mode 'java' for Java.");
         }
 
         var current = text;
