@@ -62,7 +62,7 @@ public sealed class WorkspaceBundleService(
     /// <summary>One workspace (<paramref name="workspaceId"/>) or all of them, with the kinds of content asked for.</summary>
     /// <exception cref="KeyNotFoundException">The workspace no longer exists.</exception>
     /// <exception cref="InvalidOperationException">There is nothing to export, or the text looks like it holds a secret, so no file is made.</exception>
-    public async Task<BundleFile> ExportAsync(long? workspaceId, BundleContent content, CancellationToken ct)
+    public async Task<BundleFile> ExportAsync(long? workspaceId, BundleContent content, bool ownerConfirmedSecrets, CancellationToken ct)
     {
         var all = await workspaces.ListAsync(ct).ConfigureAwait(false);
         var selected = workspaceId is null ? all : [.. all.Where(workspace => workspace.Id == workspaceId)];
@@ -119,10 +119,8 @@ public sealed class WorkspaceBundleService(
 
         var now = time.GetUtcNow();
         var text = WorkspaceBundleJson.Serialize(new WorkspaceBundle(WorkspaceBundleJson.FormatName, WorkspaceBundleJson.CurrentVersion, now, items));
-        if ((await inspector.InspectAsync(text, ct).ConfigureAwait(false)).Count > 0)
-        {
-            throw new InvalidOperationException("Some text looks like it holds a secret or a redaction marker, so no file was made. Find it in the rules or feature maps, remove it, and export again.");
-        }
+        // Text that looks like a secret stops the export until the owner confirms in the admin UI; no MCP tool reaches this method.
+        var accepted = BundleRiskCheck.Enforce(await inspector.InspectAsync(text, ct).ConfigureAwait(false), ownerConfirmedSecrets, BundleRiskCheck.ExportMessage);
 
         var label = workspaceId is null ? "workspaces" : selected[0].Name;
         var kind = content switch
@@ -134,23 +132,21 @@ public sealed class WorkspaceBundleService(
             _ => string.Empty,
         };
         var fileName = string.Create(CultureInfo.InvariantCulture, $"waymark-{label}{kind}-{now:yyyyMMdd-HHmmss}.json");
-        await AuditAsync("config.bundle_exported", workspaceId is null ? "all workspaces" : selected[0].Name, Describe(content, items), ct).ConfigureAwait(false);
+        await AuditAsync("config.bundle_exported", workspaceId is null ? "all workspaces" : selected[0].Name, Describe(content, items) + accepted, ct).ConfigureAwait(false);
         return new BundleFile(fileName, text);
     }
 
     /// <summary>Reads the text of a file the owner chose and cleans it.</summary>
     /// <exception cref="ArgumentException">The text is not a bundle this Waymark can import; the message says why.</exception>
-    public async Task<ParsedBundle> ParseAsync(string text, CancellationToken ct)
+    public async Task<ParsedBundle> ParseAsync(string text, bool ownerConfirmedSecrets, CancellationToken ct)
     {
         if (!WorkspaceBundleJson.TryParse(text, out var bundle, out var error))
         {
             throw new ArgumentException(error);
         }
 
-        if ((await inspector.InspectAsync(text, ct).ConfigureAwait(false)).Count > 0)
-        {
-            throw new ArgumentException("The file looks like it holds a secret or a redaction marker, so it was not read. Open it, take that out, and try again.");
-        }
+        var findings = await inspector.InspectAsync(text, ct).ConfigureAwait(false);
+        BundleRiskCheck.Enforce(findings, ownerConfirmedSecrets, BundleRiskCheck.ImportMessage);
 
         var clean = WorkspaceBundleSanitizer.Sanitize(bundle);
         if (clean.Bundle.Workspaces.Count == 0)
@@ -158,7 +154,13 @@ public sealed class WorkspaceBundleService(
             throw new ArgumentException("The file has no workspace that Waymark can import." + (clean.Notes.Count > 0 ? " " + clean.Notes[0] : string.Empty));
         }
 
-        return new ParsedBundle(clean.Bundle, clean.Notes);
+        if (BundleRiskCheck.Total(findings) == 0)
+        {
+            return new ParsedBundle(clean.Bundle, clean.Notes);
+        }
+
+        var accepted = string.Create(CultureInfo.InvariantCulture, $"You chose to read this file although it looks like it holds {BundleRiskCheck.Total(findings)} possible secret(s): {BundleRiskCheck.Describe(findings)}. Notes and instructions that hold one are still left out.");
+        return new ParsedBundle(clean.Bundle, [.. clean.Notes, accepted]);
     }
 
     /// <summary>

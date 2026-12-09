@@ -50,7 +50,12 @@ public partial class BundleToolbar : LiveComponentBase
         _error = null;
         try
         {
-            var file = await Bundles.ExportAsync(WorkspaceId, Content, Cancel);
+            var file = await ExportConfirmedAsync();
+            if (file is null)
+            {
+                return;
+            }
+
             await Js.InvokeVoidAsync("waymark.download", Cancel, file.FileName, file.Text, "application/json");
             Snackbar.Add($"Saved {file.FileName}. It lists your access rules, flows and instructions, so keep it somewhere you trust.", Severity.Success);
         }
@@ -74,6 +79,31 @@ public partial class BundleToolbar : LiveComponentBase
         finally
         {
             _busy = false;
+        }
+    }
+
+    // Exports, and when the check finds text that looks like a secret, asks the owner before exporting again with that confirmed. Null when the owner says no.
+    private async Task<BundleFile?> ExportConfirmedAsync()
+    {
+        try
+        {
+            return await Bundles.ExportAsync(WorkspaceId, Content, ownerConfirmedSecrets: false, Cancel);
+        }
+        catch (BundleSecretsFoundException ex)
+        {
+            var confirmed = await ConfirmDialogs.AskAsync(
+                Dialogs,
+                "Export text that looks like a secret?",
+                "Some text in this export looks like a secret or a redaction marker. The file will hold it exactly as it is stored here. Keep the file somewhere you trust, and never paste it into a chat or share it.",
+                "Export anyway",
+                detail: "Found: " + ex.Summary,
+                destructive: true);
+            if (!confirmed)
+            {
+                return null;
+            }
+
+            return await Bundles.ExportAsync(WorkspaceId, Content, ownerConfirmedSecrets: true, Cancel);
         }
     }
 

@@ -62,6 +62,9 @@ public partial class ImportBundleDialog : LiveComponentBase
     [Inject]
     private ILogger<ImportBundleDialog> Logger { get; set; } = default!;
 
+    [Inject]
+    private IDialogService Dialogs { get; set; } = default!;
+
     private string Intro =>
         "Choose a bundle file that another Waymark exported. Before anything is saved you see what it adds"
         + (TargetWorkspaceId is null ? string.Empty : $" to this workspace's {ContentName}")
@@ -97,7 +100,12 @@ public partial class ImportBundleDialog : LiveComponentBase
                 text = await reader.ReadToEndAsync(Cancel);
             }
 
-            var parsed = await Bundles.ParseAsync(text, Cancel);
+            var parsed = await ParseConfirmedAsync(text);
+            if (parsed is null)
+            {
+                _error = "The file was not read.";
+                return;
+            }
             var choices = await Bundles.SuggestAsync(parsed, TargetWorkspaceId, Cancel);
             _existing = await Workspaces.ListAsync(Cancel);
             _rows = [.. parsed.Bundle.Workspaces.Select(source => NewRow(source, choices))];
@@ -125,6 +133,26 @@ public partial class ImportBundleDialog : LiveComponentBase
         finally
         {
             _busy = false;
+        }
+    }
+
+    // Reads the file, and when the check finds text that looks like a secret, asks the owner before reading it with that confirmed. Null when the owner says no.
+    private async Task<ParsedBundle?> ParseConfirmedAsync(string text)
+    {
+        try
+        {
+            return await Bundles.ParseAsync(text, ownerConfirmedSecrets: false, Cancel);
+        }
+        catch (BundleSecretsFoundException ex)
+        {
+            var confirmed = await ConfirmDialogs.AskAsync(
+                Dialogs,
+                "Read a file that looks like it holds a secret?",
+                "Some text in this file looks like a secret or a redaction marker. Read it only if it is a file you exported yourself. Notes and instructions that hold such text are still left out.",
+                "Read it anyway",
+                detail: "Found: " + ex.Summary,
+                destructive: true);
+            return confirmed ? await Bundles.ParseAsync(text, ownerConfirmedSecrets: true, Cancel) : null;
         }
     }
 
