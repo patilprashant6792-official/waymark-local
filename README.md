@@ -122,7 +122,7 @@ The admin page opens at <http://localhost:47100>. Then:
 
 1. **Workspaces:** add a project folder Claude may read.
 2. **Connect Claude:**
-   - **Claude Code** (no tunnel): `claude mcp add --transport http waymark http://localhost:47101/mcp`, then approve the pairing on **Approvals**.
+   - **Claude Code** (no tunnel): create a key on **Access keys**, run `claude mcp add --transport http --scope user waymark http://localhost:47101/mcp --header "Authorization: Bearer <key>"` once, then start `claude --tools ""` in your project. That switches off Claude Code's own file, shell and search tools, so all work goes through Waymark.
    - **claude.ai**: set up the tunnel once ([steps below](#connect-claudeai-with-ngrok)), add the connector address in claude.ai, and approve the pairing code.
 3. Ask Claude something about your code. Watch it on **Live**. **Pause all** in the header stops every tool at once.
 
@@ -486,7 +486,7 @@ You can explain and guide; the user has to run the installer and approve things.
 1. Check the platform: Windows 10/11, or macOS 14+ on Apple silicon or Intel. On macOS, the clone and the workspaces should be outside Documents, Desktop and Downloads, or `Waymark.Host` needs Full Disk Access.
 2. They clone the repository and run `install.cmd` (Windows) or `bash install.sh` (macOS). The installer adds the .NET 10 SDK if it's missing. The first build takes a minute or two.
 3. The admin page opens at `http://localhost:47100`. They add a workspace (a project folder) on **Workspaces**.
-4. Connect a client: for Claude Code, `claude mcp add --transport http waymark http://localhost:47101/mcp`; for claude.ai, the ngrok steps in [Connect claude.ai with ngrok](#connect-claudeai-with-ngrok). Either way they approve the pairing on **Approvals**.
+4. Connect a client: for Claude Code, create a key on **Access keys**, add it with `claude mcp add --transport http --scope user waymark http://localhost:47101/mcp --header "Authorization: Bearer <key>"` and start `claude --tools ""`; for claude.ai, the ngrok steps in [Connect claude.ai with ngrok](#connect-claudeai-with-ngrok), then approve the pairing on **Approvals**.
 5. Every tool starts switched on. If they want Claude to only read, they switch the file tools off on **Tools**. They can review command gates on **Commands**.
 
 Common problems: a port already in use (47100 and 47101 are the defaults; [docs/install.md](docs/install.md) shows how to change them); the tunnel check failing in Setup (it shows the command to run by hand); macOS folder access (above); a build failure during install (nothing changes, and the log shows why). Status: `waymark.ps1 status` on Windows, `bash install.sh status` on macOS.

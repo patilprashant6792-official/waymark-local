@@ -71,44 +71,15 @@ public partial class Setup : LiveComponentBase
 
     private string TunnelCommand => $"ngrok http {Edge.McpPort}";
 
-    private string LocalMcpUrl => $"http://localhost:{Edge.McpPort}/mcp";
+    private string LocalMcpUrl => LocalAgentSnippets.McpUrl(Edge.McpPort);
 
-    private string ClaudeCodeCommand => $"claude mcp add --transport http waymark {LocalMcpUrl}";
+    private string ClaudeCodeAddCommand => LocalAgentSnippets.ClaudeCodeAdd(LocalMcpUrl);
 
-    private string McpConfigJson => $$"""
-        {
-          "mcpServers": {
-            "waymark": {
-              "type": "http",
-              "url": "{{LocalMcpUrl}}"
-            }
-          }
-        }
-        """;
+    private static string ClaudeCodeStartCommand => LocalAgentSnippets.ClaudeCodeWaymarkOnly;
 
-    /// <summary>Claude Desktop reads only stdio servers, so mcp-remote bridges to the HTTP address and sends the access key as a Bearer header. The key is a placeholder here and is never stored in this page.</summary>
-    private string ClaudeDesktopConfigJson => $$"""
-        {
-          "mcpServers": {
-            "waymark": {
-              "command": "npx",
-              "args": [
-                "-y",
-                "mcp-remote",
-                "{{LocalMcpUrl}}",
-                "--allow-http",
-                "--transport",
-                "http-only",
-                "--header",
-                "Authorization:${WAYMARK_AUTH}"
-              ],
-              "env": {
-                "WAYMARK_AUTH": "Bearer YOUR_ACCESS_KEY"
-              }
-            }
-          }
-        }
-        """;
+    private string McpConfigJson => LocalAgentSnippets.HttpConfigWithKey(LocalMcpUrl);
+
+    private string ClaudeDesktopConfigJson => LocalAgentSnippets.ClaudeDesktopConfig(LocalMcpUrl);
 
     private TunnelStatus TunnelNow => Tunnel.Status;
 

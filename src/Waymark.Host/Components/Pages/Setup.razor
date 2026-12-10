@@ -180,25 +180,32 @@
                     @switch (_agentTab)
                     {
                         case "other":
-                            <p class="wm-muted wm-setup-small">An entry for a config file with an mcpServers list. Some agents name the type differently, for example streamable-http; the address stays the same.</p>
+                            <p class="wm-muted wm-setup-small">Add this to the agent's config file, in its mcpServers list. Create an <a href="access-keys">access key</a> and put it in place of YOUR_ACCESS_KEY. Some agents call the type streamable-http; the address stays the same.</p>
                             <div class="wm-snippet">
                                 <pre class="wm-code">@McpConfigJson</pre>
                                 <CopyButton Text="@McpConfigJson" Label="Copy the config entry" Compact="true" />
                             </div>
                             break;
                         case "claude-desktop":
-                            <p class="wm-muted wm-setup-small">Add this under mcpServers in claude_desktop_config.json. Claude Desktop cannot load an HTTP entry directly, so mcp-remote (needs Node.js) bridges to Waymark. Create an <a href="access-keys">access key</a>, replace YOUR_ACCESS_KEY, then quit and reopen Claude Desktop.</p>
+                            <p class="wm-muted wm-setup-small">Add this under mcpServers in claude_desktop_config.json. Claude Desktop cannot load an HTTP entry directly, so mcp-remote (needs Node.js) bridges to Waymark. Create an <a href="access-keys">access key</a>, put it in place of YOUR_ACCESS_KEY, then quit and reopen Claude Desktop.</p>
                             <div class="wm-snippet">
                                 <pre class="wm-code">@ClaudeDesktopConfigJson</pre>
                                 <CopyButton Text="@ClaudeDesktopConfigJson" Label="Copy the config entry" Compact="true" />
                             </div>
                             break;
                         default:
-                            <p class="wm-muted wm-setup-small">Run this in a terminal.</p>
+                            <p class="wm-muted wm-setup-small"><strong>1.</strong> Create an <a href="access-keys">access key</a>.</p>
+                            <p class="wm-muted wm-setup-small"><strong>2.</strong> Add Waymark to Claude Code once. Put your key in place of YOUR_ACCESS_KEY and run this in a terminal.</p>
                             <div class="wm-snippet">
-                                <code class="wm-code">@ClaudeCodeCommand</code>
-                                <CopyButton Text="@ClaudeCodeCommand" Label="Copy the command" Compact="true" />
+                                <code class="wm-code">@ClaudeCodeAddCommand</code>
+                                <CopyButton Text="@ClaudeCodeAddCommand" Label="Copy the add command" Compact="true" />
                             </div>
+                            <p class="wm-muted wm-setup-small"><strong>3.</strong> Start Claude Code with only Waymark, in your project folder.</p>
+                            <div class="wm-snippet">
+                                <code class="wm-code">@ClaudeCodeStartCommand</code>
+                                <CopyButton Text="@ClaudeCodeStartCommand" Label="Copy the start command" Compact="true" />
+                            </div>
+                            <p class="wm-muted wm-setup-small">This switches off Claude Code's own file, shell and search tools, so every read, edit, build and test goes through Waymark: secrets stay hidden, you approve commands here, and flows and notes are kept for the next session. Plain <code>claude</code> keeps both sets of tools. Type /mcp in Claude Code to check that waymark is connected; it needs a recent Claude Code (claude update). Claude Code keeps the key in ~/.claude.json, so revoke it on Access keys when you no longer need it.</p>
                             break;
                     }
                 </div>
@@ -210,7 +217,8 @@
                     <p>How a local agent proves who it is.</p>
                 </div>
                 <div class="wm-setting-body">
-                    <p class="wm-muted wm-setup-small">An agent that opens a browser sign-in and returns to localhost, as Claude Code does, pairs as usual, and you approve it on the <a href="approvals">Approvals</a> page. Any other agent, including Claude Desktop through mcp-remote, needs an <a href="access-keys">access key</a>, sent as an Authorization: Bearer header. mcp-remote's own browser sign-in does not work, because Waymark accepts only a /callback path for loopback sign-ins.</p>
+                    <p class="wm-muted wm-setup-small">With an <a href="access-keys">access key</a>, sent as an Authorization: Bearer header. It works for every agent, with no browser step, also for headless runs (claude -p).</p>
+                    <p class="wm-muted wm-setup-small">Anyone who has a key can use Waymark on this computer: keep keys out of repositories and shared config, and revoke one you no longer use. An agent that opens a browser sign-in instead can still pair without a key; you approve it on the <a href="approvals">Approvals</a> page.</p>
                 </div>
             </div>
         </section>
