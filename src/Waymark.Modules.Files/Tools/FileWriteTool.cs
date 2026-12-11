@@ -24,7 +24,7 @@ public sealed class FileWriteTool(IFileEditor editor, ToolPipelineOptions pipeli
         "Creates, overwrites or copies one or more files of a workspace in one call, including whole folder trees for migrations. Parent folders are created as needed.\n" +
         "USE: new files, full rewrites, copies and folder migrations. Not for edits at known lines (→ file_edit_lines), the same change across many files (→ file_replace) or a move or rename (→ file_move).\n" +
         "PARAMS: filesJson: one entry per file (several scaffold a feature in one call), each with a mode: create fails if the file exists (use it for new files and copies, so nothing is overwritten by accident), " +
-        "overwrite fails if it does not exist, upsert does either; dryRun: true runs every check and copy and reports without writing; guide: true on your first files call adds the files guide.\n" +
+        "overwrite fails if it does not exist, upsert does either; dryRun: true runs every check and copy and reports without writing.\n" +
         "COPY, DO NOT RETYPE: an entry may carry \"from\" instead of content, and the server copies a whole file or a line range from any enabled workspace, to duplicate, migrate or split files. Keys of from:\n" +
         "  file (required), workspace (default this one), startLine + endLine (both out = the whole file); expectFirstLine, expectLastLine: compared trimmed, the copy is refused if the lines moved\n" +
         "  replace: [{find, with, count}] literal, the match count must equal count; csharp: {namespaces: {old: new}, identifiers: {old: new}}, C# only, by syntax, strings and comments untouched; indent: shift every line\n" +

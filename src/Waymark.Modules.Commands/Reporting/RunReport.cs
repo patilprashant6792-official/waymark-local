@@ -1,33 +1,29 @@
 using System.Globalization;
 using Waymark.Core.Commands;
+using Waymark.Core.Text;
 using Waymark.Core.Tools;
 using Waymark.Modules.Commands.Execution;
 
 namespace Waymark.Modules.Commands.Reporting;
 
 /// <summary>
-/// What Claude reads after a command: the result first, then the compiler errors and failed tests found in the output, then the last lines.
-/// The full output stays one call away (cmd_output), so a build that prints thousands of lines costs a short answer.
+/// What Claude reads after a command: the state first (running, waiting, succeeded, failed), then the compiler errors and failed tests found in
+/// the output, then only as many of the last lines as <see cref="ReportLimits"/> allows. Never the whole output: it stays one call away
+/// (cmd_output), so a build that prints thousands of lines costs a short answer.
 /// </summary>
 public static class RunReport
 {
     private const int MaxErrors = 40;
     private const int MaxWarnings = 15;
-    private const int MaxLineChars = 300;
-    private const int TailOnFailure = 60;
-    private const int TailOnSuccess = 20;
-    private const int TailWhileRunning = 25;
 
     public static string Build(CommandRun run, string plainOutput, string? workspaceRoot, DateTimeOffset now, int maxChars)
     {
         ArgumentNullException.ThrowIfNull(run);
         var output = new OutputBudget(maxChars);
         output.TryAppendLine(Header(run, now));
-        output.TryAppendLine($"command: {FirstLine(run.CommandLine)}");
-        output.TryAppendLine($"folder: {run.WorkingDirectory}");
-        if (run.Purpose.Length > 0)
+        foreach (var line in ReportLines.About(run, workspaceRoot))
         {
-            output.TryAppendLine($"purpose: {run.Purpose}");
+            output.TryAppendLine(line);
         }
 
         if (!string.IsNullOrWhiteSpace(run.Note))
@@ -43,11 +39,11 @@ public static class RunReport
         {
             output.TryAppendLine();
             output.TryAppendLine("The command is still going. cmd_wait(runId) waits for it; cmd_output(runId) reads what it printed; cmd_stop(runId) ends it.");
-            AppendTail(output, plainOutput, TailWhileRunning, "last output so far");
+            AppendTail(output, ReportLines.WithoutScriptEcho(plainOutput), ReportLimits.TailWhileRunning, "last output so far");
         }
         else
         {
-            AppendFinished(output, run, plainOutput, workspaceRoot);
+            AppendFinished(output, run, ReportLines.WithoutFooter(ReportLines.WithoutScriptEcho(plainOutput)), workspaceRoot);
         }
 
         return output.Build().TrimEnd();
@@ -164,27 +160,46 @@ public static class RunReport
             }
         }
 
-        AppendTail(output, plainOutput, failed && errors.Count == 0 ? TailOnFailure : failed ? 12 : TailOnSuccess, "end of the output");
-        output.TryAppendLine();
-        output.TryAppendLine(NextStep(run, errors.Count));
+        var cut = AppendTail(output, plainOutput, TailLines(run, failed, diagnostics.Count > 0 || tests is not null), "end of the output");
+        if (NextStep(run, errors.Count, cut) is { } next)
+        {
+            output.TryAppendLine();
+            output.TryAppendLine(next);
+        }
     }
 
-    private static string NextStep(CommandRun run, int errorCount)
+    // One line on how to get more, only when something was left out: a run that showed all of its output needs no pointer to the rest.
+    private static string? NextStep(CommandRun run, int errorCount, bool outputCut)
     {
-        if (run.Status == CommandRunStatus.Succeeded)
+        var more = outputCut ? string.Create(CultureInfo.InvariantCulture, $"More: cmd_output(runId={run.Id}) with lines, fromLine or grep.") : null;
+        if (run.Status != CommandRunStatus.Succeeded && errorCount > 0)
         {
-            return $"Full output: cmd_output(runId={run.Id}).";
+            const string FixFirst = "Fix the errors above, then run the same action again.";
+            return more is null ? FixFirst : $"{FixFirst} {more}";
         }
 
-        if (errorCount > 0)
-        {
-            return "Fix the errors above, then run the same action again. Full output: cmd_output(runId, grep=...).";
-        }
-
-        return $"Read more with cmd_output(runId={run.Id}, fromLine=..., lines=...) or search it with grep.";
+        return more;
     }
 
-    private static void AppendTail(OutputBudget output, string plainOutput, int lines, string label)
+    /// <summary>
+    /// Minimal by default: a failure shows a short tail under its parsed errors and failed tests; a success with a parsed summary (test totals,
+    /// findings) shows no raw output at all; a success without one shows the last few lines, more when the output is what was asked for.
+    /// </summary>
+    internal static int TailLines(CommandRun run, bool failed, bool hasParsedSummary) =>
+        failed ? ReportLimits.TailOnFailure
+        : hasParsedSummary ? 0
+        : OutputIsTheAnswer(run) ? ReportLimits.TailWhenOutputIsTheAnswer
+        : ReportLimits.TailOnSuccess;
+
+    // A shell script, and every operation that changes nothing (git status, diff and log, info, list, ports): what it prints is the result.
+    private static bool OutputIsTheAnswer(CommandRun run) =>
+        run.Tier == CommandTier.Shell || (CommandCatalog.TryGet(run.Operation, out var info) && info is { Mutating: false });
+
+    /// <summary>
+    /// Appends the last <paramref name="lines"/> lines of the output, each cut to the report's line width; true when lines before them were left
+    /// out. With zero lines nothing is appended: the parsed summary above already answers, and the return value says whether there is output to read.
+    /// </summary>
+    private static bool AppendTail(OutputBudget output, string plainOutput, int lines, string label)
     {
         var all = plainOutput.Split('\n').Select(l => l.TrimEnd('\r', ' ')).ToList();
         while (all.Count > 0 && all[^1].Length == 0)
@@ -192,20 +207,27 @@ public static class RunReport
             all.RemoveAt(all.Count - 1);
         }
 
+        if (lines <= 0)
+        {
+            return all.Count > 0;
+        }
+
         if (all.Count == 0)
         {
             output.TryAppendLine();
             output.TryAppendLine("(no output yet)");
-            return;
+            return false;
         }
 
         var tail = all.Skip(Math.Max(0, all.Count - lines)).ToList();
         output.TryAppendLine();
-        output.TryAppendLine($"{label} ({tail.Count} of {all.Count} lines):");
+        output.TryAppendLine(tail.Count == all.Count ? $"{label} ({all.Count} lines):" : $"{label} ({tail.Count} of {all.Count} lines):");
         foreach (var line in tail)
         {
             output.TryAppendLine("  " + Cut(line));
         }
+
+        return tail.Count < all.Count;
     }
 
     private static string Describe(BuildDiagnostic d)
@@ -214,14 +236,7 @@ public static class RunReport
         return $"{where}{d.Code} {Cut(d.Message)}";
     }
 
-    private static string Cut(string text) => text.Length <= MaxLineChars ? text : text[..MaxLineChars] + "...";
-
-    private static string FirstLine(string commandLine)
-    {
-        var index = commandLine.IndexOf('\n', StringComparison.Ordinal);
-        var line = index < 0 ? commandLine : commandLine[..index] + " (script continues)";
-        return Cut(line.Trim());
-    }
+    private static string Cut(string text) => LineCut.Head(text, ReportLimits.LineChars);
 
     private static string Duration(CommandRun run) =>
         run.StartedUtc is { } start && run.EndedUtc is { } end

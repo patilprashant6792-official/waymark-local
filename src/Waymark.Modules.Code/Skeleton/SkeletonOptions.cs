@@ -7,6 +7,8 @@ namespace Waymark.Modules.Code.Skeleton;
 /// <param name="OverviewBudgetChars">Size of the tree when code_skeleton is called without a depth; folders open breadth-first until it is used.</param>
 /// <param name="MaxChildrenShown">Entries of one folder shown at once: the viewed folder is paged by it, and the overview leaves a bigger folder closed.</param>
 /// <param name="MaxDepth">Largest depth a call may ask for.</param>
+/// <param name="LargeFileBytes">Above this size a file is marked ⚠️: read it with code_outline + code_method, because a whole read costs more than the
+/// outline and the members a task needs. At or below it (✓) a whole read is about as cheap.</param>
 /// <param name="ScanBudgetSeconds">Time the folder scan may take before it stops and the result is marked partial.</param>
 /// <param name="MaxProjectsInline">Up to this many projects under the viewed folder, the overview lists each project's packages; above it, one summary.</param>
 /// <param name="SolutionInlineChars">The overview shows a solution file's text only up to this size; a bigger one is named with its size.</param>
@@ -31,7 +33,7 @@ public sealed record SkeletonOptions(
 {
     public const int DefaultMaxTreeEntries = 5_000;
     public const int DefaultCollapseThreshold = 50;
-    public const int DefaultLargeFileBytes = 15 * 1024;
+    public const int DefaultLargeFileBytes = 4 * 1024;
     public const int DefaultMaxLineCountBytes = 1_000_000;
     public const int DefaultMaxScanEntries = 100_000;
     public const int DefaultMaxListedFiles = 500;

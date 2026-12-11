@@ -21,7 +21,7 @@ public sealed class MemoryTools(IFeatureMemoryService memory, ICallerContext cal
         "  notes: the notes of flows (ids) or of a file or member (about); noteIds opens chosen notes in full; history lists one note's revisions\n" +
         "  repairs: drift found after code changes (steps gone or moved, links that no longer call, notes whose code or flow changed), each with the exact call that fixes it, and whether the owner approved repairing without asking\n" +
         "PARAMS: query: words or a description, not code; ids: the flow ids list returned; from: the step to continue at when get cut a long flow, as the reply says; " +
-        "noteIds, about and ids are three ways into notes, use one; page/pageSize: continue list, notes and repairs, whose replies say how many pages there are; guide: true on your first code call adds the code guide.\n" +
+        "noteIds, about and ids are three ways into notes, use one; page/pageSize: continue list, notes and repairs, whose replies say how many pages there are.\n" +
         "BEHAVIOR: get never returns code: read only the steps you need with code_method. A note is marked may be stale when its code changed since. " +
         "With search by meaning on (the workspace guide says so), list answers per flow with name, match score (0 to 1) and id only; with it off it matches words and shows the step that matched, often enough to go straight to code_method. " +
         "Lists show notes by title only and never list them in bulk: search them with list. Steps on another branch are never listed as repairs. A 🔧 line in any result points to repairs.\n" +
@@ -71,7 +71,7 @@ public sealed class MemoryTools(IFeatureMemoryService memory, ICallerContext cal
         "PARAMS: steps: one 'path:Type.Member' per line, indented 2 spaces under the step that calls it, the first line the only trigger; " +
         "after a step, ~event, ~http, ~ui, ~di or ~job declares a link a direct call cannot show, and ' | label' says why the step matters; " +
         "expectedVersion: the v memory_recall showed, so a flow changed meanwhile is never overwritten; distinct: how a new flow differs from an existing one that starts at the same step, which is refused without it; " +
-        "title: the line every list shows, so state the point; guide: true on your first code call adds the code guide.\n" +
+        "title: the line every list shows, so state the point.\n" +
         "BEHAVIOR: each new step must exist in the code now and each new link must be a call the code makes, or nothing is saved. A stale expectedVersion saves nothing and returns the current flow to merge with. " +
         "Every AI client writes as one author, Agent: an agent may edit, retire or confirm an agent's note, never the owner's. Text that looks like a secret is refused.\n" +
         "RETURNS: what was saved with its ids and versions, or the refusal listing what to fix.")]

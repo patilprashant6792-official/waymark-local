@@ -22,9 +22,8 @@ internal sealed class TextSearchService(
     private const string AllWorkspaces = "*";
     private const int BatchSize = 64;
     private const int Parallelism = 4;
-    private const string Ellipsis = "…";
 
-    public async Task<string> GrepAsync(string? workspace, string? query, bool caseSensitive, string? pathGlob, int? pageSize, int? page, CancellationToken ct)
+    public async Task<string> GrepAsync(string? workspace, string? query, bool caseSensitive, string? pathGlob, int? pageSize, int? page, bool countOnly, CancellationToken ct)
     {
         var text = ValidateQuery(query);
         var glob = PathGlob.Parse(pathGlob);
@@ -43,7 +42,7 @@ internal sealed class TextSearchService(
             report.BudgetExceeded = true;
         }
 
-        return Render(report, pageSize, page);
+        return countOnly ? RenderCounts(report, pageSize, page) : Render(report, pageSize, page);
     }
 
     private string ValidateQuery(string? query)
@@ -218,26 +217,11 @@ internal sealed class TextSearchService(
             total++;
             if (shown.Count < options.MaxLinesPerFile)
             {
-                shown.Add(new MatchedLine(line.LineNumber + 1, Excerpt(span, at, options.MaxDisplayedLineChars)));
+                shown.Add(new MatchedLine(line.LineNumber + 1, LineCut.Around(span, at, options.MaxDisplayedLineChars)));
             }
         }
 
         return new FileScan(ScanOutcome.Scanned, total, shown);
-    }
-
-    // Leading and trailing blanks are dropped; a long line is cut to a window around the match so the match stays visible.
-    private static string Excerpt(ReadOnlySpan<char> line, int matchIndex, int maxChars)
-    {
-        var lead = line.Length - line.TrimStart().Length;
-        var trimmed = line[lead..].TrimEnd();
-        if (trimmed.Length <= maxChars)
-        {
-            return trimmed.ToString();
-        }
-
-        var start = Math.Clamp(Math.Max(0, matchIndex - lead) - (maxChars / 4), 0, trimmed.Length - maxChars);
-        var window = trimmed.Slice(start, maxChars).ToString();
-        return (start > 0 ? Ellipsis : string.Empty) + window + (start + maxChars < trimmed.Length ? Ellipsis : string.Empty);
     }
 
     private string Render(TextSearchReport report, int? requestedPageSize, int? requestedPage)
@@ -247,20 +231,11 @@ internal sealed class TextSearchService(
         var pages = Math.Max(1, (int)Math.Ceiling(rows.Count / (double)size));
         var page = Math.Clamp(requestedPage ?? 1, 1, pages);
         var showWorkspace = report.Workspaces.Count > 1;
-        var totalLines = report.Matches.Sum(m => m.MatchingLines);
 
         var output = new OutputBudget(pipeline.MaxOutputChars);
-        output.TryAppendLine($"# Text search: \"{report.Query}\"");
-        output.TryAppendLine();
-        output.TryAppendLine(string.Create(
-            CultureInfo.InvariantCulture,
-            $"**Workspaces searched:** {string.Join(", ", report.Workspaces)} | **Files with matches:** {report.Matches.Count} | **Matching lines:** {totalLines} | **Page:** {page} of {pages} ({size} per page)"));
-        output.TryAppendLine(report.CaseSensitive
-            ? "_Literal text, case-sensitive, one line at a time, in path order. Read from disk just now._"
-            : "_Literal text, any letter case, one line at a time, in path order. Read from disk just now._");
-        foreach (var note in Notes(report))
+        foreach (var line in GrepHeader.Lines(report, page, pages, size, options))
         {
-            output.TryAppendLine(note);
+            output.TryAppendLine(line);
         }
 
         output.TryAppendLine();
@@ -292,6 +267,44 @@ internal sealed class TextSearchService(
         return output.Build().TrimEnd();
     }
 
+    // Counts only: one "path: N" line per file with a match, paged over files. No line text, so counting usages costs one short line per file.
+    private string RenderCounts(TextSearchReport report, int? requestedPageSize, int? requestedPage)
+    {
+        var size = Math.Clamp(requestedPageSize ?? options.PageSize, 1, options.MaxPageSize);
+        var pages = Math.Max(1, (int)Math.Ceiling(report.Matches.Count / (double)size));
+        var page = Math.Clamp(requestedPage ?? 1, 1, pages);
+        var showWorkspace = report.Workspaces.Count > 1;
+
+        var output = new OutputBudget(pipeline.MaxOutputChars);
+        foreach (var line in GrepHeader.Lines(report, page, pages, size, options, countOnly: true))
+        {
+            output.TryAppendLine(line);
+        }
+
+        output.TryAppendLine();
+        if (report.Matches.Count == 0)
+        {
+            output.TryAppendLine("No matches.");
+            return output.Build().TrimEnd();
+        }
+
+        foreach (var file in report.Matches.Skip((page - 1) * size).Take(size))
+        {
+            var where = showWorkspace ? $"{file.Workspace}: {file.Path}" : file.Path;
+            if (!output.TryAppendLine(string.Create(CultureInfo.InvariantCulture, $"{where}: {file.MatchingLines}")))
+            {
+                break;
+            }
+        }
+
+        if (page < pages)
+        {
+            output.TryAppendLine();
+            output.TryAppendLine($"More files: call again with page={page + 1}.");
+        }
+
+        return output.Build().TrimEnd();
+    }
     private static string CountLines(int count) => count == 1 ? "1 matching line" : string.Create(CultureInfo.InvariantCulture, $"{count} matching lines");
 
     // A file whose lines continue on another page says which of its matches this page shows.
@@ -322,59 +335,6 @@ internal sealed class TextSearchService(
 
         return rows;
     }
-
-    private IEnumerable<string> Notes(TextSearchReport report)
-    {
-        var coverage = report.Coverage;
-        var left = new List<string>();
-        AddIf(left, coverage.TooLarge, $"over {FormatSize(options.MaxFileBytes)}");
-        AddIf(left, coverage.VendoredOrMinified, "vendored or minified");
-        AddIf(left, coverage.Binary, "binary");
-        AddIf(left, coverage.Unreadable, "unreadable");
-        var notRead = left.Count == 0 ? "nothing else" : string.Join(", ", left);
-        yield return string.Create(
-            CultureInfo.InvariantCulture,
-            $"_Read {coverage.Scanned} files. Not read: {notRead}. Files the access policy blocks are never searched._");
-
-        foreach (var name in report.UnreachableWorkspaces)
-        {
-            yield return $"_Workspace '{name}' folder was not found on disk and was not searched._";
-        }
-
-        foreach (var name in report.TruncatedWorkspaces)
-        {
-            yield return string.Create(
-                CultureInfo.InvariantCulture,
-                $"_Workspace '{name}' has more than {options.MaxFilesPerWorkspace} searchable files; only part of it was searched. Use pathGlob to target a folder._");
-        }
-
-        if (report.BudgetExceeded)
-        {
-            yield return string.Create(
-                CultureInfo.InvariantCulture,
-                $"_Stopped after {options.ScanBudgetSeconds} seconds; {report.UnscannedFiles} files were not read, so results are partial. Narrow with pathGlob or a single workspace._");
-        }
-
-        if (report.MatchLimitReached)
-        {
-            yield return string.Create(
-                CultureInfo.InvariantCulture,
-                $"_Stopped after {options.MaxMatchingFiles} files with matches; {report.UnscannedFiles} files were not read. Use a longer query or pathGlob._");
-        }
-    }
-
-    private static void AddIf(List<string> target, int count, string reason)
-    {
-        if (count > 0)
-        {
-            target.Add(string.Create(CultureInfo.InvariantCulture, $"{count} {reason}"));
-        }
-    }
-
-    private static string FormatSize(int bytes) =>
-        bytes >= 1_048_576
-            ? string.Create(CultureInfo.InvariantCulture, $"{bytes / 1_048_576.0:0.##} MB")
-            : string.Create(CultureInfo.InvariantCulture, $"{bytes / 1024.0:0.#} KB");
 
     private sealed record ScanTarget(string Workspace, ContentFile File);
 

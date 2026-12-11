@@ -171,7 +171,7 @@ public sealed class OutlineSnapshotTests : IDisposable
         var file = await IndexAsync(new JavaIndexer(JavaTestSupport.Limits, NullLogger<JavaIndexer>.Instance), "src/main/java/com/acme/orders/OrderService.java", JavaSource);
 
         var publicOnly = Render(file, includePrivate: false);
-        Assert.Contains("# Java File Analysis: `OrderService.java`", publicOnly, StringComparison.Ordinal);
+        Assert.Contains("# `src/main/java/com/acme/orders/OrderService.java`", publicOnly, StringComparison.Ordinal);
         Assert.Contains("**Package:** `com.acme.orders`", publicOnly, StringComparison.Ordinal);
         Assert.Contains("non-public member(s) hidden", publicOnly, StringComparison.Ordinal);
         Assert.Contains("public class OrderService  // extends / implements: BaseService, Placing", publicOnly, StringComparison.Ordinal);
@@ -183,7 +183,7 @@ public sealed class OutlineSnapshotTests : IDisposable
 
         var all = Render(file, includePrivate: true);
         Assert.Contains("void audit()", all, StringComparison.Ordinal);
-        Assert.Contains("**Members shown:** all", all, StringComparison.Ordinal);
+        Assert.DoesNotContain("Public members only", all, StringComparison.Ordinal);
         Assert.DoesNotContain("hidden", all, StringComparison.Ordinal);
     }
 
@@ -198,10 +198,47 @@ public sealed class OutlineSnapshotTests : IDisposable
         Assert.Contains("**Package:** `com.acme`", text, StringComparison.Ordinal);
     }
 
-    private static string Render(CodeFileIndex file, bool includePrivate)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ImportsAreListedOnlyWhenAskedFor(bool includeImports)
+    {
+        var file = await IndexAsync(new CSharpIndexer(CodeIndexOptions.FromConfiguration(new TestConfiguration())), "src/Orders/OrderService.cs", CSharpSource);
+
+        var text = Render(file, includePrivate: false, includeImports);
+
+        Assert.Equal(includeImports, text.Contains("using System;", StringComparison.Ordinal));
+        Assert.Equal(includeImports, text.Contains("<summary>Using Directives</summary>", StringComparison.Ordinal));
+        Assert.Contains("## Types (2)", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheHeaderIsTwoLinesWithoutWorkspaceOrPlainClassification()
+    {
+        var file = await IndexAsync(new CSharpIndexer(CodeIndexOptions.FromConfiguration(new TestConfiguration())), "src/Orders/OrderService.cs", CSharpSource);
+
+        var lines = Render(file, includePrivate: true).Split('\n');
+
+        Assert.Equal("# `src/Orders/OrderService.cs`", lines[0]);
+        Assert.Equal("**Lines:** 21 | **Namespace:** `Demo.Orders`", lines[1]);
+        Assert.Equal(string.Empty, lines[2]);
+        Assert.DoesNotContain(lines, line => line.Contains("**Workspace:**", StringComparison.Ordinal) || line.Contains("**Classification:**", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AClassificationOtherThanSourceIsNamed()
+    {
+        var test = new CodeFileIndex(new CodeFileStamp("tests/OrderTests.cs", "h", 0, DateTimeOffset.UnixEpoch), 3, CodeFileClassification.Tests, [], [], [], [], CodeLanguage.CSharp);
+
+        var text = Render(test, includePrivate: true);
+
+        Assert.Contains("**Lines:** 3 | **Namespace:** (none) | **Classification:** " + CodeFileClassification.Tests, text, StringComparison.Ordinal);
+    }
+
+    private static string Render(CodeFileIndex file, bool includePrivate, bool includeImports = false)
     {
         var output = new OutputBudget(200_000);
-        OutlineRenderer.Render(output, "Snapshots", file, includePrivate, truncated: false);
+        OutlineRenderer.Render(output, file, includePrivate, truncated: false, includeImports);
         return output.Build().Replace("\r\n", "\n", StringComparison.Ordinal);
     }
 

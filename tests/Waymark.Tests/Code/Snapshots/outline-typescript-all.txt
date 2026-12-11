@@ -1,18 +1,5 @@
-# TypeScript File Analysis: `service.ts`
-
-**Workspace:** Snapshots  
-**Path:** `src/orders/service.ts`  
-**Lines:** 20 | **Classification:** source  
-**Module:** `orders/service`
-**Members shown:** all
-
-<details>
-<summary>Imports</summary>
-
-```typescript
-import { Repo } from './repo';
-```
-</details>
+# `src/orders/service.ts`
+**Lines:** 20 | **Module:** `orders/service`
 
 ## Types (1)
 

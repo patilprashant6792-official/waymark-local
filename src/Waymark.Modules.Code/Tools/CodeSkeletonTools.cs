@@ -15,7 +15,7 @@ public sealed class CodeSkeletonTools(ISkeletonService skeleton, ILogger<CodeSke
         "Shows the folder tree of a workspace, or of one folder in it, with file sizes and line counts, solution files and, per project, its pinned packages, SDK and target framework; for a Maven or Gradle project also its modules, Java release, build tool and each dependency's version tagged with where it came from. Unlike code_folder_files it covers many levels in one answer.\n" +
         "USE: first, before any change, to learn the layout. Not for every file of one crowded folder (→ code_folder_files) or what changed lately (→ code_changes_since).\n" +
         "PARAMS: workspace: '*' lists every registered workspace instead of a tree; path: a folder to open, such as one marked ▸ in an earlier answer; " +
-        "depth: leave it out for the overview, or set an exact number of levels (a large depth shows the whole tree); page: the next entries of a folder too wide for one answer; guide: true on your first code call adds the code guide.\n" +
+        "depth: leave it out for the overview, or set an exact number of levels (a large depth shows the whole tree); page: the next entries of a folder too wide for one answer.\n" +
         "BEHAVIOR: the overview opens folders level by level until a size budget is used and closes the rest as ▸ with a one-line summary (folders, files, size, large files, main extensions, project file), so even a very large workspace fits. " +
         "Folders with many files are collapsed. Files the tools may not open (build output, .git, secrets, keys, the workspace's access rules) are neither listed nor counted.\n" +
         "RETURNS: the tree with a legend (✓ small file, ⚠️ large file, ▸ closed folder) and the call that opens the largest closed folders.")]
@@ -36,7 +36,7 @@ public sealed class CodeSkeletonTools(ISkeletonService skeleton, ILogger<CodeSke
         "Lists the files directly inside one folder of a workspace (not its subfolders), sorted by name and paged, each with path, size, line count and a mark: small (read it with code_read) or large (use code_outline + code_method).\n" +
         "USE: code_skeleton showed the folder collapsed or too big, or you need every file of one folder, such as all '*Transaction*' files in Entities/Exchange. " +
         "Not for the folder tree (→ code_skeleton), a type or member anywhere (→ code_search) or text inside files (→ code_grep).\n" +
-        "PARAMS: folderPath: '.' for the workspace root; searchPattern: part of a file name, matched anywhere in the name and in any letter case, never a glob; page/pageSize: walk a folder with more files than one page; guide: true on your first code call adds the code guide.\n" +
+        "PARAMS: folderPath: '.' for the workspace root; searchPattern: part of a file name, matched anywhere in the name and in any letter case, never a glob; page/pageSize: walk a folder with more files than one page.\n" +
         "BEHAVIOR: files the tools may not open (build output, .git, secrets, keys, the workspace's access rules) are not listed. A folder that does not exist is an error.\n" +
         "RETURNS: 'Showing N of M file(s) - page p/q', the files, and the exact call for the next page.")]
     public Task<string> FolderFiles(
@@ -57,7 +57,7 @@ public sealed class CodeSkeletonTools(ISkeletonService skeleton, ILogger<CodeSke
     [Description(
         "Lists every file in a workspace, in all folders, whose last-modified time on disk is after a point in time, in path order, with its modified time (UTC), size and line count. Unlike cmd_git it reads file times, not commits.\n" +
         "USE: resuming work after a break, or checking what you, the owner or a tool changed since a moment. Not for changes against the last commit (→ cmd_git status or diff) or the folder layout (→ code_skeleton).\n" +
-        "PARAMS: sinceTimestamp: add the owner's offset for a local time, because a time without one is read as UTC; a later time narrows a list that was cut; guide: true on your first code call adds the code guide.\n" +
+        "PARAMS: sinceTimestamp: add the owner's offset for a local time, because a time without one is read as UTC; a later time narrows a list that was cut.\n" +
         "BEHAVIOR: at most 500 files are listed. Files the tools may not open (build output, .git, secrets, the workspace's access rules) are left out. Deleted files are not listed (they have no time on disk); cmd_git status shows them.\n" +
         "RETURNS: the files with time, size and line count, and a note when the list was cut at the limit.")]
     public Task<string> ChangesSince(

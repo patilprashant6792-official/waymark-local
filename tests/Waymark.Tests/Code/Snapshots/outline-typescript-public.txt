@@ -1,18 +1,6 @@
-# TypeScript File Analysis: `service.ts`
-
-**Workspace:** Snapshots  
-**Path:** `src/orders/service.ts`  
-**Lines:** 20 | **Classification:** source  
-**Module:** `orders/service`
-**Members shown:** public only (set includePrivateMembers=true for all)
-
-<details>
-<summary>Imports</summary>
-
-```typescript
-import { Repo } from './repo';
-```
-</details>
+# `src/orders/service.ts`
+**Lines:** 20 | **Module:** `orders/service`
+_Public members only; includePrivateMembers=true shows all._
 
 ## Types (1)
 

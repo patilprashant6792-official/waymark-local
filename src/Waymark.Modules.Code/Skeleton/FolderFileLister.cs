@@ -57,8 +57,8 @@ internal sealed class FolderFileLister(FileAccessPolicy policy, SkeletonOptions 
         }
 
         output.TryAppendLine("## Legend");
-        output.TryAppendLine($"- ✓ **Small file** (≤{options.LargeFileBytes / 1024}KB) - Use `code_read`");
-        output.TryAppendLine($"- ⚠️ **Large file** (>{options.LargeFileBytes / 1024}KB) - Use `code_outline` + `code_method`");
+        output.TryAppendLine(SkeletonLegend.SmallFile(options));
+        output.TryAppendLine(SkeletonLegend.LargeFile(options));
         output.TryAppendLine();
 
         foreach (var file in paged)

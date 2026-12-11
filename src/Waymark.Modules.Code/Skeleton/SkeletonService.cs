@@ -128,8 +128,8 @@ internal sealed class SkeletonService(
             ? string.Create(CultureInfo.InvariantCulture, $"**View:** {depth} level(s) below the folder")
             : "**View:** overview - folders open level by level until the size budget is used");
         output.TryAppendLine("## Legend");
-        output.TryAppendLine($"- ✓ **Small file** (≤{options.LargeFileBytes / 1024}KB) - Use `code_read`");
-        output.TryAppendLine($"- ⚠️ **Large file** (>{options.LargeFileBytes / 1024}KB) - Use `code_outline` + `code_method`");
+        output.TryAppendLine(SkeletonLegend.SmallFile(options));
+        output.TryAppendLine(SkeletonLegend.LargeFile(options));
         output.TryAppendLine($"- {FileFacts.ClosedMark} **Closed folder** - its summary in brackets; open it with `code_skeleton` and its `path`");
         output.TryAppendLine("- Files and folders that tools may not open (build output, version control, secrets, keys, unsupported file types, the workspace's access rules) are not listed or counted.");
         output.TryAppendLine();

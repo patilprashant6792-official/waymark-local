@@ -27,7 +27,7 @@ public sealed record ContentOptions(
         MaxQueryLength: 200,
         MaxLinesPerFile: 20,
         MaxMatchingFiles: 1_000,
-        MaxDisplayedLineChars: 240,
+        MaxDisplayedLineChars: Waymark.Core.Text.LineCut.DefaultChars,
         PageSize: 50,
         MaxPageSize: 200,
         ScanBudgetSeconds: 20,

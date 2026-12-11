@@ -48,15 +48,15 @@ internal static class OutlineRenderer
     public static string LineRange(int start, int end, string comment = "//") =>
         start == end ? $"{comment} Line {start}" : $"{comment} Lines {start}-{end}";
 
-    public static void Render(OutputBudget output, string workspace, CodeFileIndex file, bool includePrivate, bool truncated)
+    /// <summary>
+    /// Writes the outline of one file. The header is two lines (path, then line count, namespace and classification when it is not plain
+    /// source), so a batch of outlines spends its tokens on members. Usings and imports are listed only when <paramref name="includeImports"/>.
+    /// </summary>
+    public static void Render(OutputBudget output, CodeFileIndex file, bool includePrivate, bool truncated, bool includeImports = false)
     {
         var path = file.Stamp.RelativePath;
         var language = file.Language;
-        output.TryAppendLine($"# {CodeLanguages.DisplayName(language)} File Analysis: `{Path.GetFileName(path)}`");
-        output.TryAppendLine();
-        output.TryAppendLine($"**Workspace:** {workspace}  ");
-        output.TryAppendLine($"**Path:** `{path}`  ");
-        output.TryAppendLine($"**Lines:** {file.LineCount} | **Classification:** {file.Classification}  ");
+        output.TryAppendLine($"# `{path}`");
         var namespaces = file.Types.Select(t => t.Namespace).Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.Ordinal).ToList();
         if (namespaces.Count == 0)
         {
@@ -74,10 +74,14 @@ internal static class OutlineRenderer
             }
         }
 
-        output.TryAppendLine($"**{CodeLanguages.ContainerWord(language)}:** {(namespaces.Count == 0 ? "(none)" : string.Join(", ", namespaces.Select(n => $"`{n}`")))}");
-        output.TryAppendLine(includePrivate
-            ? "**Members shown:** all"
-            : "**Members shown:** public only (set includePrivateMembers=true for all)" + HiddenCount(file));
+        var container = $"**{CodeLanguages.ContainerWord(language)}:** {(namespaces.Count == 0 ? "(none)" : string.Join(", ", namespaces.Select(n => $"`{n}`")))}";
+        var classification = string.Equals(file.Classification, CodeFileClassification.Source, StringComparison.Ordinal) ? string.Empty : $" | **Classification:** {file.Classification}";
+        output.TryAppendLine($"**Lines:** {file.LineCount} | {container}{classification}");
+        if (!includePrivate)
+        {
+            output.TryAppendLine($"_Public members only{HiddenCount(file)}; includePrivateMembers=true shows all._");
+        }
+
         if (truncated)
         {
             output.TryAppendLine("_The file hit the indexing limits; the last members are not listed._");
@@ -95,7 +99,11 @@ internal static class OutlineRenderer
         }
 
         output.TryAppendLine();
-        AppendUsings(output, file);
+        if (includeImports)
+        {
+            AppendUsings(output, file);
+        }
+
         var moduleMembers = ModuleMembers(file, tree, includePrivate);
         if (file.Types.Count == 0 && moduleMembers.Count == 0)
         {

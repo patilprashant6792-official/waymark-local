@@ -27,7 +27,7 @@ public sealed class FileEditLinesTool(IFileEditor editor, ToolPipelineOptions pi
         "  patch: replace startLine..endLine with content; insert: content after startLine (0 prepends); delete: remove startLine..endLine; append: content at the end, lines ignored\n" +
         "PARAMS: patchesJson: every change to this file in one call, with the original line numbers from your last read. They are applied bottom-up, so they stay correct; " +
         "a second call would use numbers the first one shifted and land on the wrong lines. Ranges must not overlap. Content is lines separated by line breaks; one final line break adds no empty line. " +
-        "dryRun: true runs every check and copy and reports without writing; guide: true on your first files call adds the files guide.\n" +
+        "dryRun: true runs every check and copy and reports without writing.\n" +
         "COPY, DO NOT RETYPE: patch, insert and append may carry \"from\" instead of content, and the server copies the lines (this file, another file or another workspace). Use it for more than about 10 lines that stay mostly the same; take line numbers from code_outline or code_method. Keys of from:\n" +
         "  file (default this file), workspace (default this one), startLine + endLine (the source as it is now; both out = the whole file)\n" +
         "  expectFirstLine, expectLastLine: compared trimmed; the copy is refused if the lines moved\n" +

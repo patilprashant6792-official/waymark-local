@@ -32,6 +32,10 @@ public static partial class CallResult
     [GeneratedRegex(@"^#+\s+([A-Za-z]+)\s*\((\d+)\)", RegexOptions.CultureInvariant | RegexOptions.Multiline, 200)]
     private static partial Regex HeadingCount();
 
+    // The findings of a command report: "errors (3):", "warnings (12):".
+    [GeneratedRegex(@"^(errors|warnings) \((\d+)\):", RegexOptions.CultureInvariant | RegexOptions.Multiline, 200)]
+    private static partial Regex LabelCount();
+
     [GeneratedRegex(@"\bLines\s+(\d+)\s*-\s*(\d+)\s+of\s+([\d,]+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, 200)]
     private static partial Regex LineRange();
 
@@ -84,6 +88,11 @@ public static partial class CallResult
                 Add(heading.Groups[1].Value, heading.Groups[2].Value);
             }
 
+            foreach (Match label in LabelCount().Matches(head))
+            {
+                Add(label.Groups[1].Value, label.Groups[2].Value);
+            }
+
             // Loose phrases ("27 match(es)", "0 Error(s)", "6 files changed") count only on the output's own summary lines: its first lines, or a
             // line that starts with the count. Elsewhere they are content: a search hit's "7 methods", an example in a file's comments. A count in
             // quotes is an example too.
@@ -125,7 +134,8 @@ public static partial class CallResult
                 continue;
             }
 
-            if (seen++ == 0 || char.IsAsciiDigit(text[0]) || text[0] is '✅' or '❌' or '⛔')
+            // A command report states its test totals on a "tests:" line; it shows no raw output under a parsed summary.
+            if (seen++ == 0 || char.IsAsciiDigit(text[0]) || text[0] is '✅' or '❌' or '⛔' || text.StartsWith("tests:", StringComparison.Ordinal))
             {
                 kept.Add(text);
             }

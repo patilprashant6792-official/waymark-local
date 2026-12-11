@@ -42,6 +42,7 @@ internal sealed class CodeCallersService(
         bool includeUnrelated,
         int? pageSize,
         int? page,
+        bool countOnly,
         CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(methodName))
@@ -97,7 +98,7 @@ internal sealed class CodeCallersService(
             includeTests,
             includeUnrelated,
             localScope);
-        return Render(view, OutgoingCalls(file, owner, name), pageSize, page);
+        return Render(view, OutgoingCalls(file, owner, name), pageSize, page, countOnly);
     }
 
     private static (int StartLine, int EndLine)? LocalScopeOf(CodeFileIndex file, List<CodeMemberEntry> overloads)
@@ -225,22 +226,24 @@ internal sealed class CodeCallersService(
             : null;
     }
 
-    private string Render(View view, List<CodeCallSiteEntry> calls, int? requestedPageSize, int? requestedPage)
+    private string Render(View view, List<CodeCallSiteEntry> calls, int? requestedPageSize, int? requestedPage, bool countOnly)
     {
+        // Counts only pages over calling members, not call sites: that is what the reply lists.
+        var groups = countOnly ? GroupByCaller(view.Shown) : [];
+        var rows = countOnly ? groups.Count : view.Shown.Count;
         var size = Math.Clamp(requestedPageSize ?? options.DefaultPageSize, 1, options.MaxPageSize);
-        var pages = Math.Max(1, (int)Math.Ceiling(view.Shown.Count / (double)size));
+        var pages = Math.Max(1, (int)Math.Ceiling(rows / (double)size));
         var page = Math.Clamp(requestedPage ?? 1, 1, pages);
         var qualified = view.Owner is null ? view.Overloads[0].Name : $"{view.Owner.Name}.{view.Overloads[0].Name}";
-        var pageItems = view.Shown.Skip((page - 1) * size).Take(size).ToList();
 
         var output = new OutputBudget(pipeline.MaxOutputChars);
-        output.TryAppendLine($"# Callers of `{qualified}`");
+        output.TryAppendLine(countOnly ? $"# Callers of `{qualified}` (counts per calling member)" : $"# Callers of `{qualified}`");
         output.TryAppendLine();
         output.TryAppendLine(string.Create(
             CultureInfo.InvariantCulture,
             $"**Workspace:** {view.Workspace} | **Defined in:** `{view.Path}:{view.Overloads[0].StartLine}` | **Overloads:** {view.Overloads.Count} | **Callers:** {CallerCounts(view)} | **Page:** {page} of {pages} ({size} per page)"));
         output.TryAppendLine();
-        foreach (var note in Notes(view))
+        foreach (var note in Notes(view, countOnly))
         {
             output.TryAppendLine(note);
         }
@@ -253,9 +256,12 @@ internal sealed class CodeCallersService(
             output.TryAppendLine("No callers found.");
         }
 
-        foreach (var caller in pageItems)
+        var lines = countOnly
+            ? groups.Skip((page - 1) * size).Take(size).Select(g => string.Create(CultureInfo.InvariantCulture, $"- `{g.Path}` {g.Caller}: {g.Sites}"))
+            : view.Shown.Skip((page - 1) * size).Take(size).Select(CallerLine);
+        foreach (var line in lines)
         {
-            if (!output.TryAppendLine(CallerLine(caller)))
+            if (!output.TryAppendLine(line))
             {
                 break;
             }
@@ -265,6 +271,12 @@ internal sealed class CodeCallersService(
         {
             output.TryAppendLine();
             output.TryAppendLine($"More callers: call again with page={page + 1}.");
+        }
+
+        if (countOnly)
+        {
+            // The calls the method makes are not what a count asks for.
+            return output.Build().TrimEnd();
         }
 
         output.TryAppendLine();
@@ -304,7 +316,7 @@ internal sealed class CodeCallersService(
         return $"{view.Shown.Count} ({string.Join(", ", parts)})";
     }
 
-    private IEnumerable<string> Notes(View view)
+    private IEnumerable<string> Notes(View view, bool countOnly)
     {
         if (view.LocalScope is { } scope)
         {
@@ -315,7 +327,7 @@ internal sealed class CodeCallersService(
         {
             yield return $"_Matched by method name only ({view.FilterOff}): a same-named method on another type is listed too, and so are all overloads. Use the receiver to tell them apart._";
         }
-        else
+        else if (!countOnly)
         {
             yield return "_Calls are matched by name, then sorted by the declared type of their receiver: `?` marks a receiver whose type is unknown (kept, but may belong to another type). All overloads share one result._";
         }
@@ -341,7 +353,6 @@ internal sealed class CodeCallersService(
     private static string CallerLine(ClassifiedSite caller)
     {
         var site = caller.Site;
-        var from = string.Join('.', new[] { site.CallerType, site.CallerMember }.Where(p => !string.IsNullOrEmpty(p)));
         var receiver = string.IsNullOrEmpty(site.Receiver) ? string.Empty : $" via `{site.Receiver}`";
         var mark = caller.Match switch
         {
@@ -349,6 +360,20 @@ internal sealed class CodeCallersService(
             SiteMatch.Unrelated => $" [on {site.ReceiverType}]",
             _ => string.Empty,
         };
-        return $"- `{site.RelativePath}:{site.Line}` {(from.Length == 0 ? "(top-level code)" : "`" + from + "`")}{receiver}{mark}";
+        return $"- `{site.RelativePath}:{site.Line}` {CallerName(site)}{receiver}{mark}";
     }
+
+    private static string CallerName(CodeCallSiteRow site)
+    {
+        var from = string.Join('.', new[] { site.CallerType, site.CallerMember }.Where(p => !string.IsNullOrEmpty(p)));
+        return from.Length == 0 ? "(top-level code)" : "`" + from + "`";
+    }
+
+    // Counts only: the call sites of one calling member in one file are one row, in the order the sites are listed (by path).
+    private static List<CallerGroup> GroupByCaller(IReadOnlyList<ClassifiedSite> shown) =>
+        [.. shown
+            .GroupBy(s => (s.Site.RelativePath, Caller: CallerName(s.Site)))
+            .Select(g => new CallerGroup(g.Key.RelativePath, g.Key.Caller, g.Count()))];
+
+    private sealed record CallerGroup(string Path, string Caller, int Sites);
 }

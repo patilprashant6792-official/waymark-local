@@ -1,19 +1,6 @@
-# Python File Analysis: `service.py`
-
-**Workspace:** Snapshots  
-**Path:** `app/orders/service.py`  
-**Lines:** 26 | **Classification:** source  
-**Module:** `app.orders.service`
-**Members shown:** public only (set includePrivateMembers=true for all)
-
-<details>
-<summary>Imports</summary>
-
-```python
-import os
-from app.db import session
-```
-</details>
+# `app/orders/service.py`
+**Lines:** 26 | **Module:** `app.orders.service`
+_Public members only; includePrivateMembers=true shows all._
 
 ## Types (1)
 

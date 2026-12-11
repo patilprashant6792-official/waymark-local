@@ -27,6 +27,7 @@ public sealed class CodeReadKeysViewTests : IDisposable
             guard,
             new LanguageIndexers([new CSharpIndexer(CodeIndexOptions.FromConfiguration(new TestConfiguration()))]),
             new CodeReadOptions(10, 5, 1_000_000, 100),
+            Waymark.Modules.Code.Skeleton.SkeletonOptions.FromConfiguration(new TestConfiguration()),
             new ToolPipelineOptions(TimeSpan.FromSeconds(30), 100_000));
     }
 
@@ -53,7 +54,7 @@ public sealed class CodeReadKeysViewTests : IDisposable
     {
         Write(".env", $"API_KEY={Secret}\n");
 
-        var result = await _reader.ReadAsync(_temp.Workspace.Name, ".env", 1, 1, null, _ct);
+        var result = await _reader.ReadAsync(_temp.Workspace.Name, ".env", 1, 1, null, false, _ct);
 
         Assert.Contains("API_KEY=<text>", result, StringComparison.Ordinal);
         Assert.DoesNotContain(Secret, result, StringComparison.Ordinal);
@@ -103,7 +104,7 @@ public sealed class CodeReadKeysViewTests : IDisposable
         Assert.Equal("appsettings.json", guard.ResolveKeysView(_temp.Workspace, "appsettings.json").RelativePath);
     }
 
-    private Task<string> Read(string path) => _reader.ReadAsync(_temp.Workspace.Name, path, null, null, null, _ct);
+    private Task<string> Read(string path) => _reader.ReadAsync(_temp.Workspace.Name, path, null, null, null, false, _ct);
 
     private void Write(string path, string text) => _temp.Write(path, Encoding.UTF8.GetBytes(text));
 }

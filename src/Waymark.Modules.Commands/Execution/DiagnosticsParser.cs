@@ -28,6 +28,16 @@ public static partial class DiagnosticsParser
     [GeneratedRegex(@"^\s+Failed\s+(?<name>\S.*?)(?:\s+\[[^\]]*\])?\s*$", RegexOptions.None, 200)]
     private static partial Regex FailedTestPattern();
 
+    // Microsoft.Testing.Platform:  "Test run summary: Failed!", then "  total: 12", "  failed: 1", "  succeeded: 11", "  skipped: 0".
+    private const string PlatformSummaryLine = "Test run summary:";
+
+    [GeneratedRegex(@"^\s*(?<key>total|failed|succeeded|skipped):\s*(?<count>\d+)\s*$", RegexOptions.None, 200)]
+    private static partial Regex PlatformCountPattern();
+
+    // Microsoft.Testing.Platform:  "failed App.Tests.OrderTests.Adds(a: 1, b: 2) (1s 204ms)"
+    [GeneratedRegex(@"^failed\s+(?<name>\S.*?)\s+\((?:\d+(?:\.\d+)?(?:ms|s|m|h)\s*)+\)\s*$", RegexOptions.None, 200)]
+    private static partial Regex PlatformFailedPattern();
+
     // ruff --output-format concise:  src/app.py:12:5: F401 [*] `os` imported but unused
     [GeneratedRegex(@"^(?<file>.+?):(?<line>\d+):(?<col>\d+): (?<code>[A-Z]{1,5}\d{1,4})\s+(?:\[\*\]\s+)?(?<msg>.+)$", RegexOptions.None, 200)]
     private static partial Regex RuffPattern();
@@ -107,7 +117,7 @@ public static partial class DiagnosticsParser
             var totals = TestTotalsPattern().Matches(plainOutput);
             if (totals.Count == 0)
             {
-                return null;
+                return ParsePlatformTests(plainOutput);
             }
 
             var passed = 0;
@@ -138,6 +148,54 @@ public static partial class DiagnosticsParser
         {
             return null;
         }
+    }
+
+    // The summary Microsoft.Testing.Platform prints (dotnet test with xunit v3, the MSTest runner, TUnit): one block per test run, summed up.
+    private static TestSummary? ParsePlatformTests(string plainOutput)
+    {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var names = new List<string>();
+        var inSummary = false;
+        var sawSummary = false;
+        foreach (var rawLine in plainOutput.Split('\n'))
+        {
+            var line = rawLine.TrimEnd('\r');
+            if (line.Length > 2000)
+            {
+                continue;
+            }
+
+            if (line.StartsWith(PlatformSummaryLine, StringComparison.Ordinal))
+            {
+                inSummary = true;
+                sawSummary = true;
+                continue;
+            }
+
+            if (inSummary)
+            {
+                var count = PlatformCountPattern().Match(line);
+                if (count.Success)
+                {
+                    var key = count.Groups["key"].Value;
+                    counts[key] = counts.GetValueOrDefault(key) + Number(count, "count");
+                    continue;
+                }
+
+                // "duration: 26s" and whatever follows are not counts; the block is over at its first other line.
+                inSummary = false;
+            }
+
+            var failed = PlatformFailedPattern().Match(line);
+            if (failed.Success && !names.Contains(failed.Groups["name"].Value, StringComparer.Ordinal))
+            {
+                names.Add(failed.Groups["name"].Value);
+            }
+        }
+
+        return sawSummary && counts.Count > 0
+            ? new TestSummary(counts.GetValueOrDefault("succeeded"), counts.GetValueOrDefault("failed"), counts.GetValueOrDefault("skipped"), counts.GetValueOrDefault("total"), names.Take(50).ToList())
+            : null;
     }
 
     /// <summary>

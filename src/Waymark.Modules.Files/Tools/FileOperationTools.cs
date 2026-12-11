@@ -18,7 +18,7 @@ public sealed class FileOperationTools(IFileManager manager, ToolPipelineOptions
         "Creates one or more empty folders in a workspace, with any missing parent folders, in one call.\n" +
         "USE: only for folders that must exist before any file is in them (a layout to fill later, an output folder a tool expects). file_write and file_move already create the folders they need, so do not call this first. " +
         "Not for renaming or moving (→ folder_move) or removal (→ folder_delete).\n" +
-        "PARAMS: pathsJson: list only the deepest folder of each branch, since a nested path creates every level; workspace: the one to create them in; guide: true on your first files call adds the files guide.\n" +
+        "PARAMS: pathsJson: list only the deepest folder of each branch, since a nested path creates every level; workspace: the one to create them in.\n" +
         "BEHAVIOR: each path is handled on its own: a path that is already a file, outside the workspace or blocked by the access rules fails alone and the others are still created. A folder that already exists is not an error, so a retry is safe. At most 50 paths per call.\n" +
         "RETURNS: one line per path: created, already existed, or the error.")]
     public async Task<string> CreateFolder(
@@ -38,7 +38,7 @@ public sealed class FileOperationTools(IFileManager manager, ToolPipelineOptions
     [Description(
         "Moves or renames one or more files inside one workspace: a destination in the same folder renames, one in another folder moves.\n" +
         "USE: renaming or reorganising files. Not for a whole folder (→ folder_move) or a copy (→ file_write with a copy entry).\n" +
-        "PARAMS: movesJson: 'to' is the full new file path, and the folder it names is created when missing; guide: true on your first files call adds the files guide.\n" +
+        "PARAMS: movesJson: 'to' is the full new file path, and the folder it names is created when missing.\n" +
         "BEHAVIOR: all or nothing: every entry is checked first (source exists and is a file, destination free, no two entries to the same place, access rules); if one fails, nothing moves and each problem is listed. " +
         "An existing destination is never overwritten: delete it first with file_delete if it must be replaced. At most 50 entries per call. " +
         "Contents are not changed: C# namespaces, imports and references to the old path stay as they were, so fix them afterwards (file_replace) and build. Saved flows whose steps lived in a moved file are named in the reply, to update with memory_save.\n" +
@@ -60,7 +60,7 @@ public sealed class FileOperationTools(IFileManager manager, ToolPipelineOptions
     [Description(
         "Deletes one or more files of a workspace. There is no backup or recycle bin: only git can bring back a tracked file.\n" +
         "USE: removing files nothing uses any more, after code_callers or code_grep shows that. Not for a rename or move (→ file_move), emptying a file (→ file_write) or folders (→ folder_delete).\n" +
-        "PARAMS: pathsJson: the exact files, listed one by one; workspace: the one that holds them; guide: true on your first files call adds the files guide.\n" +
+        "PARAMS: pathsJson: the exact files, listed one by one; workspace: the one that holds them.\n" +
         "BEHAVIOR: each file is handled on its own, so some can succeed while others fail; a retry is safe, since a file already deleted only reports as missing. At most 50 paths per call. " +
         "Refused: a folder path, files in restricted folders (bin, obj, .git and the like), files that hold secrets, keys or databases, and anything the workspace's access rules hide. " +
         "Saved flows whose steps lived in a deleted file are named in the reply, to update with memory_save.\n" +
@@ -82,7 +82,7 @@ public sealed class FileOperationTools(IFileManager manager, ToolPipelineOptions
     [Description(
         "Moves or renames one folder with everything in it, inside one workspace: a new name under the same parent renames it, another parent moves it.\n" +
         "USE: reorganising a feature or project folder. Not for single files (→ file_move, many per call) or removal (→ folder_delete).\n" +
-        "PARAMS: from: the folder as it is now; to: its full new path, not the parent to move into; missing parent folders are created; a change of letter case only is a valid rename; guide: true on your first files call adds the files guide.\n" +
+        "PARAMS: from: the folder as it is now; to: its full new path, not the parent to move into; missing parent folders are created; a change of letter case only is a valid rename.\n" +
         "BEHAVIOR: one folder per call on purpose, since a folder move touches many files at once. The destination must not exist (it is never overwritten or merged) and a folder cannot move into itself. " +
         "Contents are not changed: C# namespaces, imports and project references to the old path stay as they were, so fix them afterwards (file_replace) and build. The code index follows the move, but the reply names no affected flows: check them with memory_recall list.\n" +
         "RETURNS: the new path, or the error.")]
@@ -104,7 +104,7 @@ public sealed class FileOperationTools(IFileManager manager, ToolPipelineOptions
     [Description(
         "Deletes one or more folders of a workspace with everything in them. There is no backup or recycle bin: only git can bring back tracked files.\n" +
         "USE: removing a feature, test or sample folder that is no longer needed. Not for keeping the contents under another name (→ folder_move) or single files (→ file_delete).\n" +
-        "PARAMS: pathsJson: a parent and its child may both be listed, since folders go deepest first; workspace: the one that holds them; guide: true on your first files call adds the files guide.\n" +
+        "PARAMS: pathsJson: a parent and its child may both be listed, since folders go deepest first; workspace: the one that holds them.\n" +
         "BEHAVIOR: each folder is handled on its own, so some can succeed while others fail; a folder already gone is reported as such, not as an error, which makes a retry safe. " +
         "Refused: a file path (→ file_delete), the workspace root, a folder that contains a link (it could reach outside the workspace), a folder with more than 20,000 entries (delete its subfolders one at a time), " +
         "and restricted folders (bin, obj, .git, .vs, .ssh, node_modules, backups, logs, packages and anything the workspace's access rules hide).\n" +

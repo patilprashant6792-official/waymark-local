@@ -54,6 +54,26 @@ public sealed class CallResultTests
         Assert.Equal("git diff Ui", LineView.CommandGist("git --no-pager -c core.fsmonitor=false -c core.quotepath=false diff --no-ext-diff --stat -- src/Waymark.Host/Ui"));
         Assert.Equal("dotnet build Waymark.Core.csproj", LineView.CommandGist("dotnet build --no-incremental /Users/me/waymark/src/Waymark.Core/Waymark.Core.csproj -v minimal -nodeReuse:false -tl:off"));
     }
+
+    [Fact]
+    public void ACommandReportIsSummedUpFromItsParsedSummaryWithoutAnyRawOutput()
+    {
+        const string Warnings = "✅ Run #9 dotnet.build succeeded (exit code 0) in 3.0s\ncommand: dotnet build Waymark.slnx\n\nwarnings (3):\n  src/a.cs(1): CS0168 unused\n\nMore: cmd_output(runId=9) with lines, fromLine or grep.";
+        const string Errors = "❌ Run #9 dotnet.build failed (exit code 1) in 3.0s\ncommand: dotnet build Waymark.slnx\n\nerrors (2):\n  src/a.cs(1): CS1002 ; expected\n\nwarnings (1):\n  src/a.cs(2): CS0168 unused";
+        const string Tests = "❌ Run #9 dotnet.test failed (exit code 1) in 3.0s\ncommand: dotnet test Waymark.slnx\n\ntests: 4 passed, 1 failed, 0 skipped, 5 total\n  failed: A.B";
+
+        Assert.Equal("3 warnings", CallResult.Summarize(Warnings));
+        Assert.Equal("2 errors · 1 warning", CallResult.Summarize(Errors));
+        Assert.Equal("1 failed · 4 passed", CallResult.Summarize(Tests));
+    }
+
+    [Fact]
+    public void TheNewResultShapesKeepTheirCounts()
+    {
+        Assert.Equal("2 files · 4 matching lines", CallResult.Summarize("# Text search: \"needle\" (counts per file)\n\n**Files with matches:** 2 | **Matching lines:** 4\n\nsrc/a.txt: 3\nsrc/deep/b.txt: 1"));
+        Assert.Equal("1 type · 316 lines", CallResult.Summarize("_Outline, not the text: this code file is 12.3 KB (over 4 KB). Read members with code_method, a region with startLine + endLine, or all of it with whole: true._\n\n# `src/Big.cs`\n**Lines:** 316 | **Namespace:** `Demo`\n\n## Types (1)"));
+        Assert.Equal("lines 61–100 of 100", CallResult.Summarize("Run #7 (Succeeded) - lines 61-100 of 100:\n    61 | line 61"));
+    }
     [Fact]
     public void AnOutputWithoutCountsSaysNothing()
     {

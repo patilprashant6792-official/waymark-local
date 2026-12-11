@@ -18,7 +18,7 @@ public sealed class CommandRunTools(CommandService service)
         "Runs a project command in a workspace as a typed action, without a shell: .NET (build, test, packages, EF Core, run), Python (py_ actions), Node (node_ actions) or Java with Maven or Gradle (java_ actions). Each action has its own gate: some run at once, others wait for the owner's approval, and the result says which. The owner watches every run live in the Waymark Console.\n" +
         "PARAMS: action + optionsJson: the action decides the keys listed below; .NET picks the project with 'target' (a .sln, .slnx or project file; when omitted, the only .sln or .slnx in the workspace root), " +
         "Python, Node and Java with 'project' (a folder, or its pyproject.toml, requirements, package.json, pom.xml or Gradle build file; default the workspace folder), where the command then runs; " +
-        "purpose: what the owner reads before approving; waitSeconds: how long this call waits before returning a run id; guide: true on your first commands call adds the commands guide.\n" +
+        "purpose: what the owner reads before approving; waitSeconds: how long this call waits before returning a run id.\n" +
         ".NET ACTIONS and their optionsJson keys (* = required, all paths relative to the workspace, unknown keys are refused):\n" +
         "  build, rebuild, clean, restore: target, configuration, framework, noRestore, verbosity (quiet|minimal|normal|detailed), timeoutMinutes\n" +
         "  test: target, configuration, framework, filter, noBuild, noRestore\n" +
@@ -76,7 +76,7 @@ public sealed class CommandRunTools(CommandService service)
         "readyPort (a port it listens on when it is up), readyTimeoutSeconds (5-600, default 120), replace (true: stop what runs in that terminal first), timeoutMinutes (most it may run; default no limit). " +
         "These keep running in a named terminal and the call returns as soon as the program is up (or crashed, or waits for the owner), never when it ends. Follow them with cmd_terminal.\n" +
         "USE: building, testing, packages, migrations and running apps. Not for git (→ cmd_git), ports and locked build files (→ cmd_proc) or anything without a typed action (→ cmd_shell).\n" +
-        "RETURNS: result, compiler or linter findings with workspace-relative paths, test summary and the last output lines; a run id for cmd_wait and cmd_output when it waits for approval or takes longer than waitSeconds.")]
+        "RETURNS: the result first, then compiler or linter findings with workspace-relative paths and test totals with the failed tests, then only a few of the last output lines (none when the totals say it all, 15 after a failure) and, when there is more, the cmd_output call that reads it; a run id for cmd_wait and cmd_output when it waits for approval or takes longer than waitSeconds.")]
     public Task<string> Project(
         [Description(WorkspaceHelp)] string workspace,
         [Description("One of: build, rebuild, clean, restore, test, format_check, format, info, list, new, sln, reference, package_add, package_remove, tool_restore, ef_list, ef_migrations_add, ef_migrations_remove, ef_database_update, run, watch, py_info, py_list, py_venv, py_install, py_test, py_lint, py_format, py_typecheck, py_run, py_package_add, py_package_remove, node_info, node_list, node_install, node_typecheck, node_build, node_test, node_lint, node_script, node_run, node_package_add, node_package_remove, java_info, java_deps, java_resolve, java_build, java_clean, java_test, java_lint, java_format, java_task, java_run")]
@@ -111,7 +111,7 @@ public sealed class CommandRunTools(CommandService service)
         "  reset_hard: revision (default HEAD)\n" +
         "  clean: dryRun (default true), paths (array)\n" +
         "  branch_delete: name*\n" +
-        "RETURNS: result and the output of git.")]
+        "RETURNS: the result first, then the last lines of git's output (20 at most, each cut to 240 characters) and, when there is more, the cmd_output call that reads it.")]
     public Task<string> Git(
         [Description(WorkspaceHelp)] string workspace,
         [Description("One of: status, diff, log, show, branches, stashes, remotes, add, commit, branch_create, branch_switch, stash_push, stash_pop, restore, pull, push, reset_hard, clean, branch_delete")]
@@ -134,7 +134,7 @@ public sealed class CommandRunTools(CommandService service)
         "Waymark itself, system processes and any other program are refused with their path. A port that belongs to a terminal is refused: stop the terminal instead. Nothing listening is not an error\n" +
         "  build_server: kind (dotnet|java, default dotnet), timeoutMinutes (1-10, default 2)   - dotnet: dotnet build-server shutdown, which frees files compiler servers keep locked; java: ends this user's Gradle, Kotlin compile and mvnd daemons\n" +
         "  clean_outputs: path (a folder; default the workspace), dryRun (true: list only)   - deletes bin and obj next to each .csproj, .fsproj or .vbproj, target next to each pom.xml and build next to each build.gradle(.kts), skipping node_modules, .git, .gradle, .vs and .idea\n" +
-        "PARAMS: purpose: what the owner reads before approving; waitSeconds: how long this call waits before returning a run id; guide: true on your first commands call adds the commands guide.\n" +
+        "PARAMS: purpose: what the owner reads before approving; waitSeconds: how long this call waits before returning a run id.\n" +
         "BEHAVIOR: a kill and a deletion cannot be undone, so run clean_outputs with dryRun first. Like every cmd_* call it may wait for the owner's approval.\n" +
         "RETURNS: status, exit code and what was done (the ports table, each program ended or refused, each folder deleted or listed); a run id for cmd_wait when it is slow.")]
     public Task<string> Proc(
@@ -157,10 +157,10 @@ public sealed class CommandRunTools(CommandService service)
         "PARAMS: script: written for the shell that runs it; a short script that does one thing is approved faster; purpose: what the owner reads on the approval card; " +
         "workspace: start in that workspace, with cwd relative to it; without it the script is a system script that starts in the home folder; shell: name one only when the script needs it; " +
         "terminal: keep the script running in a named terminal until it is stopped (a tunnel, a worker); timeoutSeconds is then its longest lifetime, and the call returns once it prints readyPattern, listens on readyPort or, given neither, goes quiet after its first output; " +
-        "waitSeconds: how long this call waits, approval time included; guide: true on your first commands call adds the commands guide.\n" +
+        "waitSeconds: how long this call waits, approval time included.\n" +
         "BEHAVIOR: the script runs exactly as approved (the owner's edit wins) with the owner's permissions, so a mistake can change or delete the owner's files. A denied script is final: do not send it again unchanged; ask the user why. " +
         "An undecided request is denied after about 10 minutes. Without terminal the script runs to its end and nothing can be typed into it; with terminal, follow it with cmd_terminal (read, send, restart, stop).\n" +
-        "RETURNS: status, exit code and the end of the output; a run id for cmd_wait while approval or the run takes longer than waitSeconds.")]
+        "RETURNS: status and exit code first, then the last lines of the output (20 at most, 15 after a failure, each cut to 240 characters) and, when there is more, the cmd_output call that reads it; a run id for cmd_wait while approval or the run takes longer than waitSeconds.")]
     public Task<string> Shell(
         [Description("The script text.")] string script,
         [Description(PurposeHelp)] string purpose,

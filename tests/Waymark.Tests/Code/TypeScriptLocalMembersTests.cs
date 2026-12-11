@@ -246,7 +246,7 @@ public sealed class TypeScriptLocalMembersTests : IDisposable
         var file = await IndexAsync("src/components/Grid.tsx", GridSource);
         var output = new OutputBudget(100_000);
 
-        OutlineRenderer.Render(output, "ws", file, includePrivate: false, truncated: false);
+        OutlineRenderer.Render(output, file, includePrivate: false, truncated: false);
         var text = output.Build();
 
         Assert.Contains("const Grid = forwardRef<GridRef, GridProps>(", text, StringComparison.Ordinal);
@@ -265,12 +265,13 @@ public sealed class TypeScriptLocalMembersTests : IDisposable
         var (file, source) = await IndexAndLoadAsync("src/components/Grid.tsx", GridSource);
         var output = new OutputBudget(100_000);
 
-        MethodRenderer.Render(output, "ws", file, source, [Single(file, "inner")], [], [], 100_000);
+        MethodRenderer.Render(output, file, source, [Single(file, "inner")], [], [], 100_000);
         var text = output.Build();
 
-        Assert.Contains("## `Grid › describe › inner`", text, StringComparison.Ordinal);
-        Assert.Contains("| **Declared in** | `describe`", text, StringComparison.Ordinal);
+        Assert.Matches(@"## `Grid › describe › inner` \(\w+, line 33\)", text);
+        Assert.Contains("_Declared in `describe`: a local member", text, StringComparison.Ordinal);
         Assert.Contains("const inner = () => formatRow(row);", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("| Property | Value |", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -280,7 +281,7 @@ public sealed class TypeScriptLocalMembersTests : IDisposable
         const int budget = 2_600;
         var output = new OutputBudget(budget);
 
-        MethodRenderer.Render(output, "ws", file, source, [Single(file, "Grid")], [], [], budget);
+        MethodRenderer.Render(output, file, source, [Single(file, "Grid")], [], [], budget);
         var text = output.Build();
 
         Assert.False(output.IsTruncated);

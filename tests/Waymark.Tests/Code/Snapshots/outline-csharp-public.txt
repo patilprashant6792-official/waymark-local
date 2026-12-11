@@ -1,18 +1,6 @@
-# C# File Analysis: `OrderService.cs`
-
-**Workspace:** Snapshots  
-**Path:** `src/Orders/OrderService.cs`  
-**Lines:** 21 | **Classification:** source  
-**Namespace:** `Demo.Orders`
-**Members shown:** public only (set includePrivateMembers=true for all)
-
-<details>
-<summary>Using Directives</summary>
-
-```csharp
-using System;
-```
-</details>
+# `src/Orders/OrderService.cs`
+**Lines:** 21 | **Namespace:** `Demo.Orders`
+_Public members only; includePrivateMembers=true shows all._
 
 ## Types (2)
 

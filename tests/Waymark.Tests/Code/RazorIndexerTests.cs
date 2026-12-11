@@ -179,7 +179,7 @@ public sealed class RazorIndexerTests : IDisposable
         var file = await IndexAsync("Components/Pages/Counter.razor", Component);
         var output = new OutputBudget(100_000);
 
-        OutlineRenderer.Render(output, "ws", file, includePrivate: true, truncated: false);
+        OutlineRenderer.Render(output, file, includePrivate: true, truncated: false);
         var text = output.Build();
 
         Assert.Contains("Razor component", text, StringComparison.Ordinal);

@@ -26,7 +26,7 @@ public sealed class FileReplaceTool(IReplaceService replacer, ToolPipelineOption
         "STEPS: 1. preview without planId: every match with its line, the count and a planId. 2. apply: the same arguments plus planId and confirmCount, the count after exclusions.\n" +
         "PARAMS: mode: 'literal' matches find as plain text on one line (caseSensitive and wholeWord apply only here); 'csharp' renames every identifier token named find in .cs files by syntax, and 'java' every identifier named find in .java files, never in strings, text blocks or comments, " +
         "so same-named members of other types change too: drop wrong lines with excludeJson; pathGlob or pathsJson, exactly one: a glob such as '**/*.cs', or the exact files code_grep found; " +
-        "with: an empty string deletes the matches; guide: true on your first files call adds the files guide.\n" +
+        "with: an empty string deletes the matches.\n" +
         "BEHAVIOR: only the matched characters change; encoding, byte order mark and line endings stay. The access rules apply; vendored, minified, binary and files over 1 MB are left out and counted. " +
         "A plan lasts 10 minutes and is used once. A wrong confirmCount or changed arguments are refused and the plan stays usable; a planned file that changed after the preview (another editor, git, an agent) is refused and uses the plan up: preview again. " +
         "A partial scan (too many files, too slow, over the limits) shows only counts per file and no planId: narrow the scope.\n" +

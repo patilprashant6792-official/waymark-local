@@ -26,7 +26,7 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
         "Finds a package in its public registry when you do not know its exact id: NuGet, npm and Maven Central by keyword, PyPI by project name.\n" +
         "USE: only to discover or confirm an id. Skip it when the id is in the project's package list, lock file or build and go straight to pkg_find; for the namespaces, modules or packages of a known package use pkg_outline.\n" +
         "PARAMS: query: keywords for NuGet, npm and Maven (for Maven also g:group, a:artifact or group:artifact); for PyPI the project name as in 'pip install name'; ecosystem: nuget unless the package is PyPI, npm or Maven; take: raise it when the first hits miss; " +
-        "includePrerelease: NuGet only, when you need a preview package; guide: true on your first packages call adds the packages guide.\n" +
+        "includePrerelease: NuGet only, when you need a preview package.\n" +
         "BEHAVIOR: PyPI has no search, so the query is tried as project names: the words joined with '-', then each word alone; only projects that exist come back, and none means no project has that name. NuGet, npm and Maven hits come in the registry's own relevance order.\n" +
         "RETURNS: per hit the id (group:artifact for Maven), latest version, download count when the registry gives one and a one-line description, then the pkg_find call to make next.")]
     public Task<string> Search(
@@ -46,7 +46,7 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
         "Shows the map of one package: its namespaces (NuGet), modules (PyPI, npm) or Java packages (Maven), each with a count, never a listing of types.\n" +
         "USE: for a completely unfamiliar package, or with refresh after a version bump; otherwise go straight to pkg_find. Not for finding a package id (→ pkg_search).\n" +
         "PARAMS: version, or workspace (+ project) for PyPI, npm and Maven so the lock file or build decides, and targetFramework for NuGet: pin what the project runs against, so the map matches its API; namespace: only the part that starts with it; " +
-        "refresh: rebuild the index from the package, after a bump or a broken index; additionalPackageIds: only after an error that names a missing assembly; ecosystem: nuget unless the package is PyPI, npm or Maven; guide: true on your first packages call adds the packages guide.\n" +
+        "refresh: rebuild the index from the package, after a bump or a broken index; additionalPackageIds: only after an error that names a missing assembly; ecosystem: nuget unless the package is PyPI, npm or Maven.\n" +
         "BEHAVIOR: the first call for a package version downloads and indexes it, which can take a few seconds; later calls are instant. PyPI packages are read from their wheel, npm packages from their declaration files and Maven artifacts from their sources jar (or their class files when there is none), without installing, importing or running anything. " +
         "A package that cannot be resolved is an error that names it and points to pkg_search.\n" +
         "RETURNS: the package's namespaces, modules or Java packages with their counts.")]
@@ -84,7 +84,7 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
         "USE: the usual first call for a known package. Before it, pkg_search only when the id is unknown and pkg_outline only for a completely unfamiliar package; next, pkg_expand with up to 5 of the ids for exact signatures. Not for code in the workspace (→ code_search).\n" +
         "PARAMS: query: a name, camel-case or snake_case words, or a description; empty lists the most prominent symbols; kind, namespace (exact; for PyPI and npm the module) and declaringType (all methods of one type, or for PyPI and npm all functions of a module) narrow it; " +
         "limit: raise it when the total shows more you need; version, or workspace (+ project) for PyPI, npm and Maven so the lock file or build decides, and targetFramework for NuGet: pin what the project uses; " +
-        "additionalPackageIds: only after an error that names a missing assembly; ecosystem: nuget unless the package is PyPI, npm or Maven; guide: true on your first packages call adds the packages guide.\n" +
+        "additionalPackageIds: only after an error that names a missing assembly; ecosystem: nuget unless the package is PyPI, npm or Maven.\n" +
         "BEHAVIOR: the first call for a package version downloads and indexes it (a few seconds); later calls are instant. Nothing matched gives hints, not an error; a package that cannot be resolved is an error that names it and points to pkg_search.\n" +
         "RETURNS: symbol ids, each with a one-line card (a type: kind, full name, member counts and summary; a method: parameter and return types), then the total and the next call.")]
     public Task<string> Find(
@@ -130,7 +130,7 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
         "It is read from the package itself (the compiled assembly, the wheel or its stub package, the declaration files or their @types package, the sources jar or the class files), so it is the source of truth for what exists: write calls from it, not from memory.\n" +
         "USE: after pkg_find gave you ids, before you write code that calls them. Not for locating symbols (→ pkg_find), the namespace map (→ pkg_outline) or a package id (→ pkg_search).\n" +
         "PARAMS: identifiers: ids from pkg_find, or from a 'rel' section to follow a parameter or return type; sections: ask for one section of a large type, such as 'methods'; " +
-        "version, or workspace (+ project) for PyPI, npm and Maven so the lock file or build decides, and targetFramework for NuGet: pin what the project runs against, or the signatures may not match its code; ecosystem: nuget unless the package is PyPI, npm or Maven; guide: true on your first packages call adds the packages guide.\n" +
+        "version, or workspace (+ project) for PyPI, npm and Maven so the lock file or build decides, and targetFramework for NuGet: pin what the project runs against, or the signatures may not match its code; ecosystem: nuget unless the package is PyPI, npm or Maven.\n" +
         "BEHAVIOR: the first call for a package version downloads and indexes it (a few seconds); later calls are instant. An id that is not in the package is reported as not found while the others are still shown; more than 5 ids is an error. " +
         "A package that cannot be resolved is an error that names it and points to pkg_search.\n" +
         "RETURNS: one block per symbol with the sections asked for (by default a type gets sig, methods, props, doc and rel; a method sig, doc and rel; an enum data and doc).")]

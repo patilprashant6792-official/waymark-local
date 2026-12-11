@@ -13,11 +13,11 @@ Find before you read, and read only what the task needs: a full read of a large 
 | Folder shows 'N files collapsed'; does file X exist | `code_folder_files(ws, folder, searchPattern, page)` |
 | What changed since a point in time (resuming, reviewing edits) | `code_changes_since(ws, ISO 8601 or unix seconds)` |
 | Type, member or attribute by name, or code found by what it does (a few words) | `code_search(query, ws or '*', memberType?, terms?, pathGlob?)` |
-| Text in any file (config keys, routes, log messages, SQL, Razor) | `code_grep(ws or '*', text, pathGlob?)` |
+| Text in any file (config keys, routes, log messages, SQL, Razor); only how many matches, per file | `code_grep(ws or '*', text, pathGlob?)`; `code_grep(ws or '*', text, pathGlob?, countOnly: true)` |
 | Structure of C#, Python, TypeScript or Java files, no bodies | `code_outline(ws, 'A.cs,b.py,C.java')` |
 | Member bodies with real line numbers | `code_method(ws, file, 'M1,M2', className?)` |
-| A file the outline cannot read, a source file up to 15 KB, lines containing a word | `code_read(ws, file, startLine + endLine or query)` |
-| Who calls a method or function | `code_callers(ws, file, method)` |
+| A file the outline cannot read (.csproj, .md, Dockerfile), the lines that contain a word, or a line range | `code_read(ws, file, query or startLine + endLine)` |
+| Who calls a method or function; only how many call sites, per calling member | `code_callers(ws, file, method)`; `code_callers(ws, file, method, countOnly: true)` |
 | Who implements or derives from a type | `code_types(ws, typeName)` |
 | Lines or a file to move or copy (also to another workspace) | `code_outline` / `code_method` give the line numbers; pass them as `from` to `file_edit_lines` / `file_write` (files guide). No need to read the body. |
 | Start of work on a feature | `memory_recall(ws, 'list', query='what you look for')` (ranked flows and notes with the matching step), then `memory_recall(ws, 'get', ids)` (flows and notes below) |
@@ -71,14 +71,20 @@ Notes are the workspace's memory in words: the owner's and models' short hints, 
 
 ## Reading
 
-| File | Do |
-|---|---|
-| C# or Python over 15 KB (⚠️ in the skeleton) | `code_outline`, then `code_method` for the members needed |
-| C# or Python up to 15 KB (✓) | `code_read` with a line range, or `code_outline` when only structure matters |
-| Anything else (.csproj, pyproject.toml, .razor, .md, Dockerfile) | `code_read` with a range or `query` |
+Read the least that answers the question. Each step down costs more tokens, so take the first one that fits:
 
-- `code_outline` shows the public surface. Set `includePrivateMembers: true` for DI constructors, internals or private refactors.
-- `code_read` takes one mode: full file, range (1-based, inclusive) or `query` (case-insensitive, returns numbered matching lines). Prefer range or query.
+| You know | Call |
+|---|---|
+| The member's name | `code_search` if you lack the file, then `code_method(ws, file, 'A,B')`: only those bodies |
+| The file, not the member | `code_outline` (batch files), then `code_method` for the members you need |
+| A word or text, not a name | one file: `code_read(ws, file, query=...)`; many files: `code_grep` |
+| A region (fields, a block between members, the lines around an error) | `code_read` with `startLine` + `endLine` from the outline or the error |
+| Only how many (usages, call sites, files a change touches) | `code_grep(..., countOnly: true)` for text, `code_callers(..., countOnly: true)` for calls: counts per file, no lines |
+| You need the whole file | last resort: `code_read` with neither `query` nor a range. A non-code file and a code file up to about 4 KB (✓ in the skeleton) come back whole; a larger code file (⚠️) comes back as its outline, so read members with `code_method` or a range, and add `whole: true` only when you need nearly every member |
+
+- An outline costs a few percent of the file, and a member costs only its own lines: outline + the two members you need is cheaper than any whole read above about 4 KB.
+- `code_outline` shows the public surface. Set `includePrivateMembers: true` for DI constructors, internals or private refactors, and `includeImports: true` only when the imports matter.
+- `code_read` takes one mode: `query` (case-insensitive, numbered matching lines), a range (1-based, inclusive) or, with neither, the whole file. In that last mode a code file over about 4 KB returns its outline (every member, private ones too, with line ranges) under one line that says so; `whole: true` returns its text. Files that are not code, notebooks, settings key views and code files up to about 4 KB are returned as before, and `whole` changes nothing for `query` or a range.
 - `code_read` refuses secrets, .npmrc, .pypirc, pip.conf, settings.xml, keys, database files and build output; do not look for a way around. A settings file (appsettings*.json, .env, application*.properties, application*.yml, bootstrap*) is shown as its keys only: every value becomes `<text>`, `<number>`, `<true/false>` or `<empty>`, a list shows its length, and there are no line numbers. `code_grep` and the file tools still refuse it. For values, ask the user.
 - Before adding a feature, read one existing sibling (service, endpoint, DI registration, Python module) so new code follows the naming, layering, error handling and logging already used.
 
@@ -101,7 +107,8 @@ Numbers from `code_method`, `code_read` and `code_outline` are real file lines a
 - `ws='*'` searches every enabled workspace, so a .NET backend and a Python service in two workspaces are found together; the other code tools need one workspace.
 - Names follow each language's habit: a C# `TotalAmount` is `totalAmount` in JSON and `total_amount` in Python. Search for each spelling when a name crosses a boundary.
 - `code_grep(ws or '*', text, pathGlob?)` finds literal text in any readable file (config keys, routes, log messages, SQL, JSON, YAML, TOML, Razor, markdown), not only code. It reads the files from disk on every call, so it is never stale and its line numbers are real lines. Use `code_search` for names and `code_grep` when the text is not a name.
-- `code_grep` is plain text on one line, not a regex; narrow with `pathGlob` (`**/*.json`, `src/Orders/**`). It skips blocked files, vendored folders (wwwroot/lib, dist, vendor), minified, binary and very large files, and says how many it left out. A 'results are partial' note means narrow the search.
+- `code_grep` is plain text on one line, not a regex; narrow with `pathGlob` (`**/*.json`, `src/Orders/**`). It skips blocked files, vendored folders (wwwroot/lib, dist, vendor), minified, binary and very large files, and says how many it left out. A 'results are partial' note means narrow the search. A long matching line is cut to a window of 240 characters around the match.
+- `countOnly: true` answers "how many, and where" without the lines: `code_grep` returns one `path: N` line per file with the same totals (`pageSize` then counts files), `code_callers` one line per calling file and member with its number of call sites, and no outgoing calls. Use it to count usages or size a rename; ask for the lines only for the files you will open.
 - The package part of the skeleton gives the pinned versions the `pkg_*` tools need: NuGet packages with their target framework, Python dependencies with the version their lock file pins, Java dependencies with the version and where it came from (`(lock)`, `(pom)`, `(BOM ...)`, `(catalog)`, `(unresolved: ...)`). When the folder holds many projects it is one summary of every pinned version; `code_skeleton(ws, path=<project folder>)` gives one project's pins.
 
 ## Python
@@ -158,7 +165,7 @@ Numbers from `code_method`, `code_read` and `code_outline` are real file lines a
 
 | Change | First |
 |---|---|
-| Method or function signature or behavior, rename, delete | `code_callers` (`includeTests: true` when tests matter) |
+| Method or function signature or behavior, rename, delete | `code_callers` (`countOnly: true` first when you only size the change; `includeTests: true` when tests matter) |
 | Interface or base class | `code_types` (`memberName` shows implementations and overrides) |
 | Move or delete a file | `code_search` for its type names and namespace or module |
 

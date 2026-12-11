@@ -109,7 +109,7 @@ public sealed class JavaLabOutlineFixesTests
     private static string Outline(CodeFileIndex file, bool includePrivate = true)
     {
         var output = new OutputBudget(200_000);
-        OutlineRenderer.Render(output, "ws", file, includePrivate, truncated: false);
+        OutlineRenderer.Render(output, file, includePrivate, truncated: false);
         return output.Build();
     }
 }

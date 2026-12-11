@@ -9,7 +9,7 @@ One fixed order, so agents scan the same places on every tool. Labels are plain 
 ```
 <Verb> <resource> <scope>. <What sets it apart from the nearest sibling.>
 USE: <when to call it>. Not for <case> (→ sibling_tool).
-PARAMS: name: <meaning the schema cannot give>; name: ...; guide: true on your first <group> call adds the <group> guide.
+PARAMS: name: <meaning the schema cannot give>; name: ...
 BEHAVIOR: <limits, paging, refusals, partial failure and retry, timing, freshness>.
 RETURNS: <shape of the reply, including the empty and error cases>.
 ```
@@ -23,7 +23,7 @@ A tool with actions (cmd_project, memory_recall) puts an `ACTIONS:` block after 
 | Purpose | First sentence: verb + resource + scope. Second: how it differs from the sibling an agent might confuse it with. |
 | Usage | `USE:` names the trigger; `Not for` routes each near miss to the right tool by name. |
 | Behavior | Only what annotations cannot say: limits and caps, paging, refusals and their reasons, per-item vs all-or-nothing, whether a failed call is safe to retry, timing (first call slow, later instant), freshness (read from disk each call). Never restate annotations ("Reads only", "changes nothing", "destructive"). |
-| Parameters | The schema already holds each parameter's format, range and default (TDQS baseline 3). `PARAMS:` adds what the schema cannot: how to choose a value, how parameters combine or exclude each other, what a value changes in the reply. Cover every parameter, `guide` included, in a few words each. |
+| Parameters | The schema already holds each parameter's format, range and default (TDQS baseline 3). `PARAMS:` adds what the schema cannot: how to choose a value, how parameters combine or exclude each other, what a value changes in the reply. Cover every parameter in a few words each, except `guide`: its schema description (`GuideRules.PropertyDescription`) already says when to set it, and repeating that on every tool costs tokens on every turn. |
 | Completeness | `RETURNS:` gives the reply's shape, its empty case and its error case, so no output schema is needed. |
 | Conciseness | Short complete clauses. No fact twice, in the description or between description and schema. No examples that repeat a parameter description. No emphasis words (CRITICAL, MUST, PREFERRED) beyond the block labels. |
 
@@ -33,7 +33,7 @@ A tool with actions (cmd_project, memory_recall) puts an `ACTIONS:` block after 
 |---|---|
 | A parameter's format, range, default, example value | the parameter's `[Description]` |
 | How parameters relate, when to set one, what it changes | the tool's `PARAMS:` |
-| Shared rules (approval, guide flag) | one short clause per tool; the detail lives in the group guide |
+| Shared rules (approval, guide flag) | the approval rule: one short clause per tool; the guide flag: its schema description only; the detail lives in the group guide |
 
 ## Check before merging
 

@@ -1,4 +1,5 @@
-﻿using Waymark.Core.Code;
+﻿using System.Globalization;
+using Waymark.Core.Code;
 using Waymark.Core.Security;
 using Waymark.Core.Tools;
 using Waymark.Core.Workspaces;
@@ -9,12 +10,13 @@ internal sealed class CodeReadService(
     IPathGuard guard,
     LanguageIndexers languages,
     CodeReadOptions options,
+    Skeleton.SkeletonOptions skeleton,
     ToolPipelineOptions pipeline) : ICodeReadService
 {
     private const char ListSeparator = ',';
     private const int MaxListedMemberNames = 40;
 
-    public async Task<string> OutlineAsync(string? workspace, string? relativeFilePaths, bool includePrivateMembers, CancellationToken ct)
+    public async Task<string> OutlineAsync(string? workspace, string? relativeFilePaths, bool includePrivateMembers, bool includeImports, CancellationToken ct)
     {
         var paths = SplitList(relativeFilePaths, "relativeFilePath", options.MaxOutlineFiles);
         var found = await guard.GetWorkspaceAsync(workspace, ct).ConfigureAwait(false);
@@ -40,7 +42,7 @@ internal sealed class CodeReadService(
         var output = new OutputBudget(pipeline.MaxOutputChars);
         if (paths.Count > 1)
         {
-            AppendBatchHeader(output, found.Name, parsed, warnings);
+            AppendBatchHeader(output, parsed.Count, warnings);
         }
 
         for (var i = 0; i < parsed.Count; i++)
@@ -51,7 +53,7 @@ internal sealed class CodeReadService(
                 output.TryAppendLine();
             }
 
-            OutlineRenderer.Render(output, found.Name, parsed[i].File, includePrivateMembers, parsed[i].Truncated);
+            OutlineRenderer.Render(output, parsed[i].File, includePrivateMembers, parsed[i].Truncated, includeImports);
         }
 
         return output.Build().TrimEnd();
@@ -110,11 +112,11 @@ internal sealed class CodeReadService(
         }
 
         var output = new OutputBudget(pipeline.MaxOutputChars);
-        MethodRenderer.Render(output, found.Name, file, source, selected, notFound, available, pipeline.MaxOutputChars);
+        MethodRenderer.Render(output, file, source, selected, notFound, available, pipeline.MaxOutputChars);
         return output.Build().TrimEnd();
     }
 
-    public async Task<string> ReadAsync(string? workspace, string? relativeFilePath, int? startLine, int? endLine, string? query, CancellationToken ct)
+    public async Task<string> ReadAsync(string? workspace, string? relativeFilePath, int? startLine, int? endLine, string? query, bool whole, CancellationToken ct)
     {
         var hasQuery = !string.IsNullOrEmpty(query);
         if (hasQuery && (startLine is not null || endLine is not null))
@@ -162,6 +164,10 @@ internal sealed class CodeReadService(
             return output.Build().TrimEnd();
         }
 
+        if (!hasQuery && startLine is null && !whole && await TryAppendOutlineAsync(space, target, output, ct).ConfigureAwait(false))
+        {
+            return output.Build().TrimEnd();
+        }
         var source = await LoadAsync(target, ct).ConfigureAwait(false);
         if (hasQuery)
         {
@@ -205,40 +211,19 @@ internal sealed class CodeReadService(
         return output.Build().TrimEnd();
     }
 
-    private static void AppendBatchHeader(
-        OutputBudget output,
-        string workspace,
-        List<(CodeFileIndex File, bool Truncated)> parsed,
-        List<string> warnings)
+    // Each file's own section names its path and counts, so a batch adds only how many files it holds and which could not be read.
+    private static void AppendBatchHeader(OutputBudget output, int fileCount, List<string> warnings)
     {
-        output.TryAppendLine($"# Batch File Analysis: {parsed.Count} file(s)");
-        output.TryAppendLine();
-        output.TryAppendLine($"**Workspace:** {workspace}");
-        output.TryAppendLine();
+        output.TryAppendLine(fileCount == 1 ? "# Outline of 1 file" : $"# Outline of {fileCount} files");
         if (warnings.Count > 0)
         {
-            output.TryAppendLine("⚠️ **Warnings:**");
+            output.TryAppendLine("⚠️ **Not analyzed:**");
             foreach (var warning in warnings)
             {
                 output.TryAppendLine($"- {warning}");
             }
-
-            output.TryAppendLine();
         }
 
-        output.TryAppendLine("## Files Index");
-        output.TryAppendLine();
-        for (var i = 0; i < parsed.Count; i++)
-        {
-            var file = parsed[i].File;
-            var methods = file.Members.Count(m => m.Kind is CodeMemberKind.Method or CodeMemberKind.Constructor);
-            var functions = file.Members.Count(m => m.Kind == CodeMemberKind.Function && !LocalMembers.IsLocal(m));
-            var functionText = functions == 0 ? string.Empty : $", {functions} function(s)";
-            output.TryAppendLine($"{i + 1}. **{Path.GetFileName(file.Stamp.RelativePath)}** → {file.Types.Count} type(s), {methods} method(s){functionText}");
-        }
-
-        output.TryAppendLine();
-        output.TryAppendLine("---");
         output.TryAppendLine();
     }
 
@@ -334,4 +319,63 @@ internal sealed class CodeReadService(
             return false;
         }
     }
+
+    /// <summary>
+    /// A whole read of a code file over the large-file limit (the ⚠️ mark of code_skeleton) is answered with the file's outline, all members
+    /// with their line ranges, and one line on how to read more: the members a task needs cost a fraction of the file. False leaves the plain
+    /// read to answer: another kind of file, a notebook, a small file, a file with nothing to outline, or one the parser cannot read.
+    /// </summary>
+    private async Task<bool> TryAppendOutlineAsync(Workspace workspace, GuardedPath target, OutputBudget output, CancellationToken ct)
+    {
+        if (!languages.Handles(target.RelativePath) || Waymark.Core.Code.EmbeddedFormats.IsNotebook(target.RelativePath))
+        {
+            return false;
+        }
+
+        long size;
+        try
+        {
+            var info = new FileInfo(target.AbsolutePath);
+            if (!info.Exists || info.Length <= skeleton.LargeFileBytes)
+            {
+                return false;
+            }
+
+            size = info.Length;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        CodeFileIndex file;
+        bool truncated;
+        try
+        {
+            (file, truncated) = await ParseAsync(workspace, target.RelativePath, ct).ConfigureAwait(false);
+        }
+        catch (ArgumentException)
+        {
+            // Too large, binary or no parser on this computer: the plain read works, or says what is wrong.
+            return false;
+        }
+
+        if (file.Types.Count == 0 && file.Members.Count == 0)
+        {
+            return false;
+        }
+
+        output.TryAppendLine(OutlineInsteadNote(size, skeleton.LargeFileBytes));
+        output.TryAppendLine();
+        OutlineRenderer.Render(output, file, includePrivate: OutlineInsteadShowsPrivate, truncated);
+        return true;
+    }
+
+    /// <summary>The outline that stands in for a whole read lists private members too: the reader asked for everything, so every member must be reachable by name.</summary>
+    internal const bool OutlineInsteadShowsPrivate = true;
+
+    internal static string OutlineInsteadNote(long sizeBytes, int limitBytes) =>
+        string.Create(
+            CultureInfo.InvariantCulture,
+            $"_Outline, not the text: this code file is {sizeBytes / 1024.0:0.#} KB (over {limitBytes / 1024.0:0.#} KB). Read members with code_method, a region with startLine + endLine, or all of it with whole: true._");
 }

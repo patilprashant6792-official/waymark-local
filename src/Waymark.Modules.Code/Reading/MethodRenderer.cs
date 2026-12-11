@@ -18,9 +18,12 @@ internal static class MethodRenderer
     /// <summary>Most opening lines shown for a member too large to show whole.</summary>
     private const int MaxPreviewLines = 80;
 
+    /// <summary>
+    /// Writes the members found. The file is named once; each member gets one heading line (name, kind, line range) instead of a property
+    /// table, because its signature line already shows the return type and modifiers and the numbered body shows the lines.
+    /// </summary>
     public static void Render(
         OutputBudget output,
-        string workspace,
         CodeFileIndex file,
         LoadedText source,
         IReadOnlyList<CodeMemberEntry> found,
@@ -30,12 +33,7 @@ internal static class MethodRenderer
     {
         var path = file.Stamp.RelativePath;
         var tree = new OutlineRenderer.LocalTree(file);
-        output.TryAppendLine(found.Count == 1
-            ? $"# Member: `{found[0].Name}`"
-            : $"# Members: {found.Count} found");
-        output.TryAppendLine();
-        output.TryAppendLine($"**Workspace:** {workspace}  ");
-        output.TryAppendLine($"**File:** `{path}`");
+        output.TryAppendLine(found.Count == 1 ? $"# `{path}`" : $"# `{path}` · {found.Count} members");
         output.TryAppendLine();
 
         foreach (var member in found)
@@ -64,29 +62,12 @@ internal static class MethodRenderer
         var title = owner is not null
             ? owner.Name + "." + member.Name
             : declaredIn.Count > 0 ? string.Join(" › ", declaredIn) + " › " + member.Name : member.Name;
-        output.TryAppendLine($"## `{title}`");
-        output.TryAppendLine();
-        output.TryAppendLine("| Property | Value |");
-        output.TryAppendLine("|----------|-------|");
-        output.TryAppendLine($"| **Kind** | {member.Kind} |");
-        if (owner is not null)
-        {
-            output.TryAppendLine($"| **Class** | `{owner.Name}` |");
-            output.TryAppendLine($"| **{CodeLanguages.ContainerWord(file.Language)}** | `{owner.Namespace ?? "(none)"}` |");
-        }
-
+        output.TryAppendLine($"## `{title}` ({member.Kind}, {LineText(member.StartLine, member.EndLine)})");
         if (declaredIn.Count > 0)
         {
-            output.TryAppendLine($"| **Declared in** | `{declaredIn[^1]}` (a local member: it exists only inside that function's body) |");
+            output.TryAppendLine($"_Declared in `{declaredIn[^1]}`: a local member, it exists only inside that function's body._");
         }
 
-        output.TryAppendLine($"| **Lines** | {member.StartLine}-{member.EndLine} |");
-        if (!string.IsNullOrEmpty(member.ReturnType))
-        {
-            output.TryAppendLine($"| **Return Type** | `{member.ReturnType}` |");
-        }
-
-        output.TryAppendLine($"| **Modifiers** | `{member.Modifiers ?? string.Empty}` |");
         output.TryAppendLine();
         if (IsGenerated(member))
         {
@@ -116,6 +97,7 @@ internal static class MethodRenderer
         output.TryAppendLine();
     }
 
+    private static string LineText(int start, int end) => start == end ? $"line {start}" : $"lines {start}-{end}";
     private static bool IsGenerated(CodeMemberEntry member) =>
         member.Modifiers is not null && member.Modifiers.Split(' ').Contains(OutlineRenderer.GeneratedModifier, StringComparer.Ordinal);
 

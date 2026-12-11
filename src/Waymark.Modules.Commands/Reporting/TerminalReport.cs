@@ -1,5 +1,6 @@
 using System.Globalization;
 using Waymark.Core.Commands;
+using Waymark.Core.Text;
 using Waymark.Core.Tools;
 using Waymark.Modules.Commands.Execution;
 using Waymark.Modules.Commands.Terminals;
@@ -12,9 +13,6 @@ namespace Waymark.Modules.Commands.Reporting;
 /// </summary>
 public static class TerminalReport
 {
-    private const int TailWhileRunning = 25;
-    private const int MaxLineChars = 300;
-
     /// <summary>The report after a command was started in a terminal, or after Claude asked about it.</summary>
     public static string Build(CommandRun run, Terminal? terminal, TerminalRuntime? runtime, string plainOutput, string? workspaceRoot, DateTimeOffset now, int maxChars)
     {
@@ -29,17 +27,15 @@ public static class TerminalReport
             var body = RunReport.Build(run, CutLines(plainOutput), workspaceRoot, now, maxChars);
             var next = run.Status == CommandRunStatus.WaitingApproval
                 ? string.Empty
-                : $"\nStart it again: cmd_terminal(action='rerun', name='{name}'{ScopeArg(terminal)}). Read all of it: cmd_output(runId={run.Id}).";
+                : $"\nStart it again: cmd_terminal(action='rerun', name='{name}'{ScopeArg(terminal)}).";
             return lead + "\n" + body + next;
         }
 
         var output = new OutputBudget(maxChars);
         output.TryAppendLine(Header(run, terminal, runtime, now));
-        output.TryAppendLine($"command: {FirstLine(run.CommandLine)}");
-        output.TryAppendLine($"folder: {run.WorkingDirectory}");
-        if (run.Purpose.Length > 0)
+        foreach (var line in ReportLines.About(run, workspaceRoot))
         {
-            output.TryAppendLine($"purpose: {run.Purpose}");
+            output.TryAppendLine(line);
         }
 
         if (terminal is not null && terminal.Urls.Count > 0)
@@ -69,7 +65,9 @@ public static class TerminalReport
             }
         }
 
-        AppendTail(output, plainOutput, TailWhileRunning);
+        // Up: the first line says so, a few lines confirm it. Still starting: the output is the only clue, so more of it is shown.
+        var tailLines = runtime?.Detector.IsReady == true ? ReportLimits.TailWhileRunning : ReportLimits.TailWhileStarting;
+        AppendTail(output, ReportLines.WithoutScriptEcho(plainOutput), tailLines);
         output.TryAppendLine();
         output.TryAppendLine(NextSteps(name, terminal, runtime?.Log.LineCount ?? 0));
         return output.Build().TrimEnd();
@@ -121,7 +119,7 @@ public static class TerminalReport
             output.TryAppendLine(string.Create(invariant, $"{grepHits.Lines.Count} line(s) after line {since} contain '{grep}'{more}:"));
             foreach (var line in grepHits.Lines)
             {
-                output.TryAppendLine(string.Create(invariant, $"{line.Number,6} | {Cut(line.Text)}"));
+                output.TryAppendLine(string.Create(invariant, $"{line.Number,6} | {LineCut.Around(line.Text, grep, ReportLimits.LineChars)}"));
             }
 
             nextPage = grepHits.After > 0 && grepHits.Lines.Count > 0 ? grepHits.Lines[^1].Number : null;
@@ -327,7 +325,7 @@ public static class TerminalReport
         }
 
         var tail = all.Skip(Math.Max(0, all.Count - lines)).ToList();
-        output.TryAppendLine($"last output ({tail.Count} lines):");
+        output.TryAppendLine(tail.Count == all.Count ? $"last output ({tail.Count} lines):" : $"last output ({tail.Count} of {all.Count} lines):");
         foreach (var line in tail)
         {
             output.TryAppendLine("  " + Cut(line));
@@ -346,16 +344,9 @@ public static class TerminalReport
         return line.Length > 80 ? line[..80] + "..." : line;
     }
 
-    private static string FirstLine(string commandLine)
-    {
-        var index = commandLine.IndexOf('\n', StringComparison.Ordinal);
-        var line = index < 0 ? commandLine : commandLine[..index] + " (script continues)";
-        return Cut(line.Trim());
-    }
+    private static string Cut(string text) => LineCut.Head(text, ReportLimits.LineChars);
 
-    private static string Cut(string text) => text.Length <= MaxLineChars ? text : text[..MaxLineChars] + "...";
-
-    // Every line cut to the same width as a read shows, so a report of a program that printed huge lines stays readable.
+    // A terminal can print megabytes on one line; every line is cut before the report is built from them.
     private static string CutLines(string text)
     {
         if (text.Length == 0)
@@ -364,6 +355,6 @@ public static class TerminalReport
         }
 
         var lines = text.Split('\n');
-        return lines.Any(l => l.Length > MaxLineChars) ? string.Join('\n', lines.Select(Cut)) : text;
+        return lines.Any(l => l.Length > ReportLimits.LineChars) ? string.Join('\n', lines.Select(Cut)) : text;
     }
 }

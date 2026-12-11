@@ -1,18 +1,6 @@
-# Java File Analysis: `OrderService.java`
-
-**Workspace:** Snapshots  
-**Path:** `src/main/java/com/acme/orders/OrderService.java`  
-**Lines:** 19 | **Classification:** source  
-**Package:** `com.acme.orders`
-**Members shown:** public only (set includePrivateMembers=true for all); 2 non-public member(s) hidden
-
-<details>
-<summary>Imports</summary>
-
-```java
-import lombok.Getter
-```
-</details>
+# `src/main/java/com/acme/orders/OrderService.java`
+**Lines:** 19 | **Package:** `com.acme.orders`
+_Public members only; 2 non-public member(s) hidden; includePrivateMembers=true shows all._
 
 ## Types (2)
 

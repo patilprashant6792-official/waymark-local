@@ -1,18 +1,5 @@
-# C# File Analysis: `OrderService.cs`
-
-**Workspace:** Snapshots  
-**Path:** `src/Orders/OrderService.cs`  
-**Lines:** 21 | **Classification:** source  
-**Namespace:** `Demo.Orders`
-**Members shown:** all
-
-<details>
-<summary>Using Directives</summary>
-
-```csharp
-using System;
-```
-</details>
+# `src/Orders/OrderService.cs`
+**Lines:** 21 | **Namespace:** `Demo.Orders`
 
 ## Types (2)
 

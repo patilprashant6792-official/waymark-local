@@ -16,7 +16,7 @@ public sealed class CodeSearchTools(ICodeSearchService search, ICodeCallersServi
         "PARAMS: query: a name ('UserService'), camel-case initials ('PSS' finds ProjectSkeletonService), a word start ('Skeleton'), several words of one name ('search global'), or 2 to 5 words describing the code ('refresh token rotation'); " +
         "\"quoted\" words must be adjacent, +word must match, -word must not; terms: synonyms or other spellings the code may use, each worth half a query word; " +
         "memberType: one kind; Interface also finds the types that list it as a base, Attribute finds where an attribute is used; matchIn: Names ignores bodies and docs, Code searches body words only; " +
-        "pathGlob and includeTests: narrow by place; caseSensitive: applies to names only; page/pageSize: continue; workspace: '*' searches every enabled workspace; guide: true on your first code call adds the code guide.\n" +
+        "pathGlob and includeTests: narrow by place; caseSensitive: applies to names only; page/pageSize: continue; workspace: '*' searches every enabled workspace.\n" +
         "BEHAVIOR: reads a syntax index, not compiled symbols. Besides names it matches doc comments, file paths and the words inside member bodies (identifiers, comments, strings), with stemming, so code is found even when its name says none of the query. " +
         "An exact name always ranks first, then words covered, kind of symbol and how often a method is called; tests come last. " +
         "Body words are stored as single words with secrets masked first, never as lines of code; a secret written in an unusual way can remain, so keep credentials out of source.\n" +
@@ -51,11 +51,11 @@ public sealed class CodeSearchTools(ICodeSearchService search, ICodeCallersServi
         "USE: before changing a method's signature or behavior, renaming it or deleting it, to see what breaks. Not for implementations or overrides (→ code_types); when you do not know the method's file, code_search first.\n" +
         "PARAMS: relativeFilePath + methodName: where the method is declared, not a call site; a Python class name or '__init__' finds the calls that create the class; " +
         "className: needed when two types, or two components, in the file declare that name; includeUnrelated: true lists calls whose receiver has an unrelated declared type, false only counts them; " +
-        "includeTests: true when tests must change too; page/pageSize: continue a long list; guide: true on your first code call adds the code guide.\n" +
+        "includeTests: true when tests must change too; countOnly: true when you only need how many call sites there are and where (the size of a change), not each line; page/pageSize: continue a long list.\n" +
         "BEHAVIOR: callers are matched by name in the syntax index, then sorted by their receiver's declared type; '?' marks a receiver whose type is unknown, common in Python and JavaScript. All overloads share one result. " +
         "A TypeScript or JavaScript local function (a handler or useCallback in a React component) works too, and calls inside it are reported under its own name. " +
         "With no symbol resolution, zero callers is not proof of none (reflection, generated or dynamic code): a clean build is.\n" +
-        "RETURNS: the callers page by page with the total, how many test and unrelated calls were left out, and the calls made inside the method.")]
+        "RETURNS: the callers page by page with the total, how many test and unrelated calls were left out, and the calls made inside the method; with countOnly one line per calling file and member with its number of call sites, the same totals, and no call-site lines or outgoing calls.")]
     public Task<string> Callers(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
@@ -69,12 +69,14 @@ public sealed class CodeSearchTools(ICodeSearchService search, ICodeCallersServi
         bool includeTests = false,
         [Description("Optional: also list calls whose receiver is declared as an unrelated type, marked [on Type] (default false: they are only counted)")]
         bool includeUnrelated = false,
-        [Description("Optional: callers per page (default 20, max 200). Use with 'page' when a method has many callers.")]
+        [Description("Optional: callers per page, or calling members per page with countOnly (default 20, max 200). Use with 'page' when a method has many callers.")]
         int? pageSize = null,
         [Description("Optional: page number, 1-based (default 1). Increment to see more callers.")]
         int? page = null,
+        [Description("Optional: true returns only the number of call sites per calling file and member (default false)")]
+        bool countOnly = false,
         CancellationToken cancellationToken = default) =>
-        RunAsync(() => callers.CallersAsync(workspace, relativeFilePath, methodName, className, includeTests, includeUnrelated, pageSize, page, cancellationToken));
+        RunAsync(() => callers.CallersAsync(workspace, relativeFilePath, methodName, className, includeTests, includeUnrelated, pageSize, page, countOnly, cancellationToken));
 
     [McpServerTool(Name = "code_types", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
@@ -82,7 +84,7 @@ public sealed class CodeSearchTools(ICodeSearchService search, ICodeCallersServi
         "USE: before changing an interface, base class or virtual member (every implementer and subclass is affected), or to answer 'who implements IFoo' or 'what does this class inherit'. " +
         "Not for call sites (→ code_callers); when you do not know the exact name, code_search first.\n" +
         "PARAMS: typeName: the simple name in its exact letter case; direction: 'derived' when only implementers matter, 'bases' when only what it builds on matters; " +
-        "memberName: marks each listed type that declares that member, which finds the implementations and overrides of a method; includeTests: false to leave out test doubles; guide: true on your first code call adds the code guide.\n" +
+        "memberName: marks each listed type that declares that member, which finds the implementations and overrides of a method; includeTests: false to leave out test doubles.\n" +
         "BEHAVIOR: built from the base lists in the syntax index, with no symbol resolution. Types that share the name are merged and named in a note; a base type from a library shows as not in the index; very deep or wide trees stop at a limit and say so.\n" +
         "RETURNS: the tree with kind, file and line per type, plus notes; a name that is not in the index is an error.")]
     public Task<string> Types(

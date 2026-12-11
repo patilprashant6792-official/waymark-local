@@ -41,9 +41,7 @@ public sealed class CommandService(
     private const int MaxPurposeChars = 300;
     private const int DefaultShellTimeoutSeconds = 300;
     private const int MaxShellTimeoutSeconds = 3600;
-    private const int MaxOutputLines = 500;
     private const int MaxListed = 30;
-    private const int DefaultReadLines = 150;
     private const int MaxInputChars = 4_000;
     private static readonly TimeSpan PlainStopWait = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan MaxStopWait = TimeSpan.FromSeconds(40);
@@ -198,66 +196,33 @@ public sealed class CommandService(
         return await ReportAsync(stopped, ct).ConfigureAwait(false);
     }
 
-    public async Task<string> OutputAsync(long runId, int? fromLine, int? lines, string? grep, CancellationToken ct)
+    public async Task<string> OutputAsync(long runId, int? fromLine, int? lines, string? grep, int? width, CancellationToken ct)
     {
         var run = await coordinator.GetAsync(runId, ct).ConfigureAwait(false) ?? throw new McpException($"Run #{runId} does not exist.");
-        var count = Math.Clamp(lines ?? (string.IsNullOrWhiteSpace(grep) ? 150 : 100), 1, MaxOutputLines);
+        var needle = string.IsNullOrWhiteSpace(grep) ? null : grep.Trim();
+        var count = OutputView.Count(lines, needle is not null);
+        var chars = OutputView.Width(width);
 
         // A terminal's output is its streamed log, which can be far longer than what memory keeps: read with the same line numbers as cmd_terminal.
-        if (run.TerminalId is not null && TerminalOutput(run, fromLine, count, grep) is { } terminalOutput)
+        if (run.TerminalId is not null && TerminalOutput(run, fromLine, count, needle, chars) is { } terminalOutput)
         {
             return terminalOutput;
         }
 
         var plain = await coordinator.ReadPlainOutputAsync(runId, ct).ConfigureAwait(false) ?? string.Empty;
-        var all = plain.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-        while (all.Count > 0 && all[^1].Length == 0)
-        {
-            all.RemoveAt(all.Count - 1);
-        }
-
-        var output = new OutputBudget(pipeline.MaxOutputChars);
-        var invariant = CultureInfo.InvariantCulture;
-        if (!string.IsNullOrWhiteSpace(grep))
-        {
-            var needle = grep.Trim();
-            var hits = all.Select((text, index) => (text, number: index + 1)).Where(x => x.text.Contains(needle, StringComparison.OrdinalIgnoreCase)).ToList();
-            output.TryAppendLine(string.Create(invariant, $"Run #{runId} ({run.Status}) - {hits.Count} of {all.Count} lines contain '{needle}' (showing {Math.Min(count, hits.Count)}):"));
-            foreach (var (text, number) in hits.Take(count))
-            {
-                output.TryAppendLine(string.Create(invariant, $"{number,6} | {text}"));
-            }
-
-            return output.Build().TrimEnd();
-        }
-
-        var first = fromLine is { } requested && requested >= 1 ? requested : Math.Max(1, all.Count - count + 1);
-        var window = all.Skip(first - 1).Take(count).ToList();
-        output.TryAppendLine(window.Count == 0
-            ? string.Create(invariant, $"Run #{runId} ({run.Status}) - there is no line {first}; the output has {all.Count} lines.")
-            : string.Create(invariant, $"Run #{runId} ({run.Status}) - lines {first}-{first + window.Count - 1} of {all.Count}:"));
-        for (var i = 0; i < window.Count; i++)
-        {
-            output.TryAppendLine(string.Create(invariant, $"{first + i,6} | {window[i]}"));
-        }
-
-        if (run.Status.IsActive())
-        {
-            output.TryAppendLine(run.TerminalId is null
-                ? "(the command is still running; call again for newer lines)"
-                : "(it keeps running in a terminal; cmd_terminal(action='read') gives only the lines that are new since your last read)");
-        }
-
-        return output.Build().TrimEnd();
+        var all = OutputView.Lines(plain);
+        var inTerminal = run.TerminalId is not null;
+        return needle is not null
+            ? OutputView.Grep(runId, run.Status, inTerminal, all, needle, fromLine, count, chars, pipeline.MaxOutputChars)
+            : OutputView.Window(runId, run.Status, inTerminal, all, fromLine, count, chars, pipeline.MaxOutputChars);
     }
 
     // The output of a terminal run, from its log: while it runs from the live log, after it ended from the stored files. Null when there is no log
     // (it never started), so the caller shows what the run record has.
-    private string? TerminalOutput(CommandRun run, int? fromLine, int count, string? grep)
+    private string? TerminalOutput(CommandRun run, int? fromLine, int count, string? needle, int width)
     {
         var runtime = coordinator.GetTerminalRuntime(run.Id);
         var since = Math.Max(0, (fromLine ?? 1) - 1);
-        var needle = string.IsNullOrWhiteSpace(grep) ? null : grep.Trim();
         LogRead read;
         if (runtime is not null)
         {
@@ -276,41 +241,7 @@ public sealed class CommandService(
             return null;
         }
 
-        var invariant = CultureInfo.InvariantCulture;
-        var output = new OutputBudget(pipeline.MaxOutputChars);
-        if (needle is not null)
-        {
-            var more = read.After > 0 ? string.Create(invariant, $", {read.After} more after the last one shown") : string.Empty;
-            output.TryAppendLine(string.Create(invariant, $"Run #{run.Id} ({run.Status}) - {read.Lines.Count} line(s) of {read.Total} after line {since} contain '{needle}'{more}:"));
-        }
-        else
-        {
-            output.TryAppendLine(read.Lines.Count == 0
-                ? string.Create(invariant, $"Run #{run.Id} ({run.Status}) - there is no line {since + 1}; the output has {read.Total} lines.")
-                : string.Create(invariant, $"Run #{run.Id} ({run.Status}) - lines {read.Lines[0].Number}-{read.Lines[^1].Number} of {read.Total}:"));
-        }
-
-        foreach (var line in read.Lines)
-        {
-            output.TryAppendLine(string.Create(invariant, $"{line.Number,6} | {line.Text}"));
-        }
-
-        if (read.Lines.Count > 0 && read.After > 0)
-        {
-            output.TryAppendLine(string.Create(invariant, $"(more after: fromLine={read.Lines[^1].Number + 1})"));
-        }
-
-        if (read.OldestKept > 1)
-        {
-            output.TryAppendLine(string.Create(invariant, $"(lines before {read.OldestKept} are no longer stored: the log keeps only its newest files)"));
-        }
-
-        if (run.Status.IsActive())
-        {
-            output.TryAppendLine("(it keeps running in a terminal; cmd_terminal(action='read') gives only the lines that are new since your last read)");
-        }
-
-        return output.Build().TrimEnd();
+        return OutputView.Terminal(run.Id, run.Status, read, since, needle, width, pipeline.MaxOutputChars);
     }
 
     public async Task<string> ListAsync(string? workspaceName, int? limit, CancellationToken ct)
@@ -391,7 +322,7 @@ public sealed class CommandService(
                 case "read":
                 {
                     var since = options.Number("since", 0, int.MaxValue);
-                    var lines = options.Number("lines", 1, MaxOutputLines) ?? DefaultReadLines;
+                    var lines = options.Number("lines", 1, ReportLimits.MaxOutputLines) ?? ReportLimits.TerminalReadLines;
                     var grep = options.Text("grep", 200);
                     options.EnsureNoUnknown();
                     return await ReadTerminalAsync(terminal, since, lines, grep, now, ct).ConfigureAwait(false);

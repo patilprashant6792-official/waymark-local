@@ -23,6 +23,7 @@ public interface ICodeSearchService
 
 public interface ICodeCallersService
 {
+    /// <param name="countOnly">True lists the number of call sites per calling file and member instead of each site, and leaves out the calls the method makes.</param>
     /// <exception cref="ArgumentException">The file is not an indexed C# file, or the member is missing or ambiguous.</exception>
     Task<string> CallersAsync(
         string? workspace,
@@ -33,6 +34,7 @@ public interface ICodeCallersService
         bool includeUnrelated,
         int? pageSize,
         int? page,
+        bool countOnly,
         CancellationToken ct);
 }
 

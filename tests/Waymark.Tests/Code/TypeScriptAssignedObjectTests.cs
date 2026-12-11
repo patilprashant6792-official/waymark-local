@@ -148,7 +148,7 @@ public sealed class TypeScriptAssignedObjectTests : IDisposable
         var file = await IndexAsync("wwwroot/site.js", ScriptSource);
         var output = new OutputBudget(100_000);
 
-        OutlineRenderer.Render(output, "ws", file, includePrivate: false, truncated: false);
+        OutlineRenderer.Render(output, file, includePrivate: false, truncated: false);
         var text = output.Build();
 
         Assert.Contains("waymark", text, StringComparison.Ordinal);

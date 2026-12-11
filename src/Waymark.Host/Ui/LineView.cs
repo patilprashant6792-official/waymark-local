@@ -247,40 +247,7 @@ public static class LineView
     public static string CommandGist(string commandLine)
     {
         ArgumentNullException.ThrowIfNull(commandLine);
-        var firstLine = commandLine.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
-        var words = new List<string>();
-        var skipNext = false;
-        foreach (var raw in firstLine.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var token = raw.Trim('"', '\'');
-            if (skipNext)
-            {
-                skipNext = false;
-                continue;
-            }
-
-            if (token.StartsWith('-'))
-            {
-                // "-v minimal", "-c key=value": a one-letter option takes the next word as its value.
-                skipNext = token.Length == 2 && char.IsAsciiLetter(token[1]);
-                continue;
-            }
-
-            if (token.Length == 0 || token.Contains('=', StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var trimmed = token.TrimEnd('/', '\\');
-            var cut = trimmed.LastIndexOfAny(['/', '\\']);
-            words.Add(cut >= 0 && cut < trimmed.Length - 1 ? trimmed[(cut + 1)..] : trimmed);
-            if (words.Count == 5)
-            {
-                break;
-            }
-        }
-
-        var gist = string.Join(' ', words);
+        var gist = CommandWords.Gist(commandLine);
         return gist.Length == 0 ? TerminalView.ShortCommand(commandLine, CommandChars) : gist;
     }
 
