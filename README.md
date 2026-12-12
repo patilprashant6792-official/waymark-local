@@ -26,7 +26,8 @@
   <a href="#what-changes-when-claude-has-waymark">What it does</a> ·
   <a href="#why-not-just-use-claude-code">Why not just Claude Code?</a> ·
   <a href="#safety-model">Safety</a> ·
-  <a href="#all-34-tools">All tools</a> ·
+  <a href="docs/agents.md">Agents</a> ·
+  <a href="#all-35-tools">All tools</a> ·
   <a href="docs/">Docs</a>
 </p>
 
@@ -37,7 +38,7 @@
 
 ## In one paragraph
 
-Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on your computer and lets Claude work across all your repositories in one conversation. It reads C#, Python, TypeScript, JavaScript and Java through a syntax index, also inside Razor, Vue, Svelte and JSP files and Jupyter notebooks, so Claude reads an outline and one method instead of whole files. It checks NuGet, PyPI, npm and Maven APIs against the exact versions your lock files and builds pin, so Claude stops inventing methods. It **remembers how each feature flows** through your code and keeps **notes** on what the code doesn't say, so the next chat starts where the last one stopped. And it builds, tests and runs your projects through typed commands that you approve, on your machine, with every call audited.
+Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on your computer and lets Claude work across all your repositories in one conversation. It reads C#, Python, TypeScript, JavaScript and Java through a syntax index, also inside Razor, Vue, Svelte and JSP files and Jupyter notebooks, so Claude reads an outline and one method instead of whole files. It checks NuGet, PyPI, npm and Maven APIs against the exact versions your lock files and builds pin, so Claude stops inventing methods. It **remembers how each feature flows** through your code and keeps **notes** on what the code doesn't say, so the next chat starts where the last one stopped. It builds, tests and runs your projects through typed commands that you approve, on your machine, with every call audited. And it runs **background agents** of its own, which take work from Claude, from a schedule or from each other.
 
 ## What changes when Claude has Waymark
 
@@ -50,6 +51,15 @@ Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on yo
 | Project knowledge sits in a `CLAUDE.md` per repository that drifts out of date. | **Notes** anchored to flows, steps and files, marked *may be stale* when that code changes, found by words or by meaning. |
 | You repeat the same conventions to every new chat. | **Your instructions**, for all work and per workspace, reach every connected agent before it starts. |
 | An agent with a shell can do anything, silently. | Typed actions with Off / Ask / Auto gates, approvals only on your machine, secrets hidden, a live log and an audit trail. |
+| One chat does every step itself, and everything it reads fills its context. | **Background agents** take self-contained work in parallel, on a cheaper model, on a schedule or from each other, and hand back short answers. |
+
+### New on main since 0.5
+
+- **Background agents that work together.** Waymark runs its own Claude agents on your computer, each with its own model, instructions, tools, workspaces and token budget. They take work from you, from Claude in a chat (the new `agents` tool), from a schedule, or **from each other**: an orchestrator splits a task, hands the parts to the agents it may call, waits for their answers and reports back, all set up with prompts. One priority queue, scheduled jobs (cron in your time zone, or every N minutes), live transcripts, and every call in the audit trail. See [docs/agents.md](docs/agents.md).
+- **Token-lean results.** `code_grep` and `code_callers` take `countOnly` for counts per file or member without the lines; `code_read` of a large code file returns its outline unless you ask for the whole file; command, terminal and output reports are shorter.
+- **The installer checks this computer first:** disk space, ports, NuGet sources, a Waymark already running, and Smart App Control on Windows. It fixes what it safely can (it adds nuget.org when it's missing and installs ngrok), and a failed build comes with a one-line hint for the usual causes. On Windows, a blocked start names the file and the policy that blocked it. The Windows checks are new and not yet tested on Windows; please report anything odd.
+- **Claude Code setup in three steps** on **Setup**: an access key, `claude mcp add --scope user` with an `Authorization: Bearer` header, and `claude --tools ""` so every read, edit, build and test goes through Waymark.
+- **Export and import ask instead of refusing** when a bundle holds text that looks like a secret: a dialog names the kinds and counts found (never values), and a confirmed export is audited.
 
 ### New in 0.5
 
@@ -164,6 +174,7 @@ A **flow** is one trigger (an endpoint, a tool, a queue message, a button) to on
 - **Host prompt** (the **Host prompt** page): how you like work done, delivered to every connected agent with the overview it reads first.
 - **Per workspace** (a workspace's **Instructions** tab): a one-line summary that helps Claude pick the right workspace, and instructions for that codebase that win over the host prompt there. Gates and approvals still apply.
 - Agents are told once when you change either, so none works from an old copy. Text that looks like a secret is refused, because every agent receives it.
+- **Background agents don't receive either.** They never read Waymark's guides, so you teach each one in its own instructions on the Agents page ([how](docs/agents.md#teaching-an-agent-its-tools)).
 
 ### 📦 Real package APIs
 
@@ -219,9 +230,29 @@ A dev server, a `dotnet watch`, a Vite server or a tunnel never ends by itself, 
 
 Terminals on Windows are newer and less tested than on macOS; please [report](https://github.com/patilprashant6792-official/waymark-local/issues) anything that doesn't stop or keeps running.
 
+### 🤖 Background agents that work together
+
+Waymark can run its own Claude agents on this computer, in the background. Each has a model (Claude Haiku suits routine work), your instructions, the tools and workspaces you allow, approvals for file changes, and a daily token budget. Work reaches them in four ways, through one priority queue:
+
+| Who asks | How |
+|---|---|
+| You | **Run** on the **Agents** page |
+| Claude in a chat | the `agents` tool: `list`, `run` (go on, or wait up to 45 s), `status`, `tasks`, `cancel` |
+| Another agent | the same tool, from inside its own task, only to the agents you ticked under **May call** |
+| A schedule | jobs: a cron expression in your time zone or every N minutes, previewed and checked before you save |
+
+- **Agents talk to each other.** An orchestrator agent splits a job, hands the parts to other agents, waits for their answers and writes one report. The orchestration is only prompts: who may call whom, and each agent's instructions. No self-calls, no loops, at most three levels, and a wait that would deadlock is refused.
+- **Faster and cheaper than one long chat.** Agents read in their own context and hand back short answers, run in parallel (2 at once by default, up to 8), and can use a cheaper model, so Claude's own context stays on your task.
+- **Routine work runs itself:** keep flows and notes current every weekday morning, work through the memory repair queue every hour, review the day's changes in the evening. Jobs never pile up and run at the lowest priority.
+- **No more power than you give them.** An agent sees and calls only its tools and workspaces, through the same gates, approvals, secret hiding and audit trail as any client, with a credential that ends with its task. Every task keeps its transcript, tokens and answer, and every call shows under `agent:<name>`.
+
+Scenarios, orchestration patterns and job ideas: [docs/agents.md](docs/agents.md).
+
 ### 🖥️ The admin UI
 
 A live log of every call as it happens, one inbox for approvals, a side panel with the full input and output of any call, each workspace's Flows, Notes and Instructions, Packages, Commands gates, Safety, Audit with retention settings, and Setup for the tunnel, desktop notifications and search by meaning. **Console** shows everything Claude runs, per workspace: running terminals and one-time commands side by side, with live output, Stop, and a way to delete a finished command or clear a workspace's finished history (terminals and running commands are kept; deletions are audited). The browser tab shows a dot when something is waiting for you, and a **desktop notification** (Windows or macOS, on by default, switchable in Setup) says so even when the page is closed. It carries counts only; approving still happens on the page. The **feedback** button in the header opens a ready email to the author in your own mail app.
+
+**Agents** lists your background agents with their model, tools, workspaces, state and tokens today, every scheduled job with its next run, and the task queue. Each task opens to its live transcript, the work it gave other agents, and its answer.
 
 ---
 
@@ -238,6 +269,7 @@ Use both. Waymark is an MCP server, and Claude Code connects to it locally in on
 | Memory of how features flow, checked against the code | `CLAUDE.md` notes you maintain | ✅ flows Claude keeps and Waymark verifies |
 | Token-efficient reading (outline → one method) | reads files | ✅ syntax index |
 | Per-operation Off / Ask / Auto, approvals on the machine, secret hiding, audit trail | permission prompts in the terminal | ✅ |
+| Background workers that keep running between chats, on a schedule, and call each other | subagents inside one session | ✅ queued, scheduled, budgeted and audited |
 
 ---
 
@@ -254,6 +286,7 @@ Waymark has **no sandbox**. Its job is to limit, show and record what Claude doe
 - **Secrets are hidden** in tool results, in the index and in stored call details, in layers: the exact values found in your environment variables, machine credential files (AWS, Azure, gcloud, kube, Docker, npm, PyPI, NuGet, git, GitHub CLI and more), .NET user-secrets and workspace settings files, also when JSON-escaped, URL-encoded or base64; your Vault values; 480 detection rules (Waymark's own plus 453 provider formats adapted from [Betterleaks](THIRD-PARTY-NOTICES.md)); and your own rules in `custom-redaction-rules.json`. A check that cannot finish withholds the output instead of sending it unchecked. See [docs/safety.md](docs/safety.md).
 - **The tunnel carries sign-in and tool traffic only.** The admin pages are never reachable through it.
 - **Everything is audited**, with optional call input and output kept for 1–30 days. **Pause all** stops every tool at once.
+- **Background agents get no more than you give them.** Each sees and calls only the tools and workspaces you chose, through the same gates, approvals and secret hiding. Its credential ends with its task, it can't approve anything, and it has a daily token budget. Jobs can't run more often than every 5 minutes.
 - **Search by meaning is off by default.** When you turn it on, only the text of notes and flows goes to the embedding provider you chose, never file contents, and you can leave any workspace out.
 - **Secrets at rest:** DPAPI on Windows; on macOS, an AES-256-GCM key ring under a master key in your login Keychain.
 
@@ -405,7 +438,7 @@ src/
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
 └── Waymark.Connectors(.Abstractions)
-tests/Waymark.Tests                 4,205 xunit tests, run on Windows and macOS in CI
+tests/Waymark.Tests                 4,846 xunit tests, run on Windows and macOS in CI
 ```
 
 ## Documentation
@@ -417,6 +450,7 @@ tests/Waymark.Tests                 4,205 xunit tests, run on Windows and macOS 
 | [docs/auth-and-setup.md](docs/auth-and-setup.md) | how Claude connects and pairs, the tunnel |
 | [docs/commands-policy.md](docs/commands-policy.md) | every command operation and its default gate |
 | [docs/live-log.md](docs/live-log.md) | what the Live page shows |
+| [docs/agents.md](docs/agents.md) | background agents: setup, the queue, Claude calling agents, agents calling agents, scheduled jobs, scenarios |
 | [docs/language-support/](docs/language-support/) | Python, TypeScript / Node and Java in depth |
 
 Knowledge for working on Waymark's own code (how the modules fit, conventions, decisions, gotchas) is not kept in files: it lives in Waymark's memory as flows and notes, which Waymark checks against the code after every change.
@@ -434,7 +468,7 @@ If a user asked you to explain, evaluate, compare, install or troubleshoot Wayma
 
 ### The short version
 
-Waymark is a **local MCP server** that runs on the user's own Windows or macOS computer. It gives Claude (claude.ai or Claude Code) tools to read code across several repositories, look up real package APIs at the versions the project pins, remember how features flow through the code and keep notes about it, edit files, run builds, tests, git and scripts, and keep dev servers and watchers running in terminals. Changes and commands can wait for the user's approval, which can only be given on that computer. It's open source (MIT), written in C# on .NET 10, and early (v0.x; currently 0.5).
+Waymark is a **local MCP server** that runs on the user's own Windows or macOS computer. It gives Claude (claude.ai or Claude Code) tools to read code across several repositories, look up real package APIs at the versions the project pins, remember how features flow through the code and keep notes about it, edit files, run builds, tests, git and scripts, and keep dev servers and watchers running in terminals. It can also run **background agents** of its own that take work from the owner, from Claude, from schedules or from each other. Changes and commands can wait for the user's approval, which can only be given on that computer. It's open source (MIT), written in C# on .NET 10, and early (v0.x; currently 0.5).
 
 ### What it is not
 
@@ -477,8 +511,12 @@ Every call appears on the Live page as it happens and is kept in the audit trail
 
 **Can Claude run a dev server or a watcher?**
 Yes, in a **terminal**: `cmd_project` run / watch / py_run / node_run, or `cmd_shell` with a `terminal` name. The call returns once the app is up (ready text, a listening port, or quiet output), the app keeps running without blocking other calls, and Claude follows it with `cmd_terminal` (read, send, restart, stop). The user sees every terminal on the Console page and can stop one, or all, at any time. Starting one asks for approval like any run.
+
+**Can Waymark run agents of its own?**
+Yes: **background agents**, on the Agents page. Each is a Claude model (with an Anthropic API key saved on Setup) with instructions the owner writes for it, chosen tools and workspaces, approvals for file changes and a daily token budget. Work comes from the owner (Run), from any connected client through the `agents` tool, from scheduled jobs, or from other agents the owner allowed under **May call** (no self-calls or loops, at most three levels). Agents don't read Waymark's guides or the host prompt; the owner teaches them in their own instructions. They don't run in `--stdio` mode. Details: [docs/agents.md](docs/agents.md).
+
 **Is it stable?**
-It's early software (v0.x): tools and options may change between versions. It has 4,205 automated tests that run on Windows and macOS in CI.
+It's early software (v0.x): tools and options may change between versions. It has 4,846 automated tests that run on Windows and macOS in CI.
 
 ### Helping a user install it
 
@@ -500,6 +538,7 @@ Common problems: a port already in use (47100 and 47101 are the defaults; [docs/
 - A refusal is a decision (a tool off, a gate Off, a denial, Pause all). Don't look for another route to the same effect; tell the user what's blocked.
 - Never write a `[redacted:...]` marker into a file or command. If you see a real secret, don't repeat it, and advise the user to rotate it.
 - For questions about the computer itself (hardware, OS, installed apps), use `cmd_shell` with no workspace and a short read-only script. The user approves it.
+- If the owner has background agents, `agents(action='list')` shows them. Give self-contained work to one whose description fits (the agent sees nothing of your conversation), so your own context stays on the user's task.
 
 ### When summarising Waymark for someone
 
