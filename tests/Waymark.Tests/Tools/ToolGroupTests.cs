@@ -34,6 +34,7 @@ public sealed class ToolGroupTests
     [InlineData("dotnet.test", ToolGroup.Commands)]
     [InlineData("terminal.shell_input", ToolGroup.Commands)]
     [InlineData("CODE_READ", ToolGroup.Code)]
+    [InlineData("agents", ToolGroup.Agents)]
     [InlineData("something_new", ToolGroup.Other)]
     [InlineData("", ToolGroup.Other)]
     [InlineData(null, ToolGroup.Other)]
@@ -45,6 +46,18 @@ public sealed class ToolGroupTests
     {
         Assert.NotEmpty(Registry.Tools);
         Assert.All(Registry.Tools, tool => Assert.NotEqual(ToolGroup.Other, ToolGroups.Of(tool.Name)));
+        Assert.Equal(ToolGroup.Agents, ToolGroups.Of(Assert.Single(Registry.Tools, tool => tool.Name == AgentTools.ToolName).Name));
+    }
+
+    [Fact]
+    public void TheAgentsFamily_HasItsOwnLookAndHomeLineFilter()
+    {
+        Assert.Equal("Agents", ToolGroups.Title(ToolGroup.Agents));
+        Assert.Equal("wm-g-agents", ToolGroups.Css(ToolGroup.Agents));
+        Assert.Equal(MudBlazor.Icons.Material.Outlined.SmartToy, ToolGroupView.Icon(ToolGroup.Agents));
+        Assert.StartsWith("Agents:", ToolGroupView.Description(ToolGroup.Agents), StringComparison.Ordinal);
+        Assert.Equal(LineFilter.Agents, ToolGroupView.FilterOf(ToolGroup.Agents));
+        Assert.Equal(["agents"], LineService.PrefixesOf(LineFilter.Agents));
     }
 
     [Fact]
@@ -68,6 +81,7 @@ public sealed class ToolGroupTests
     [InlineData("code", ToolGroup.Code)]
     [InlineData(" Files ", ToolGroup.Files)]
     [InlineData("COMMANDS", ToolGroup.Commands)]
+    [InlineData("agents", ToolGroup.Agents)]
     public void TheAddress_NamesAFamily(string name, ToolGroup expected) =>
         Assert.Equal(expected, ToolGroupView.Parse(name));
 
@@ -110,8 +124,8 @@ public sealed class ToolGroupTests
     public void TheFamilyColours_AreDistinctAndVisibleOnTheirSurface(bool dark)
     {
         string[] colours = dark
-            ? [DesignSystem.Dark.GroupCode, DesignSystem.Dark.GroupMemory, DesignSystem.Dark.GroupFiles, DesignSystem.Dark.GroupPackages, DesignSystem.Dark.GroupCommands]
-            : [DesignSystem.Light.GroupCode, DesignSystem.Light.GroupMemory, DesignSystem.Light.GroupFiles, DesignSystem.Light.GroupPackages, DesignSystem.Light.GroupCommands];
+            ? [DesignSystem.Dark.GroupCode, DesignSystem.Dark.GroupMemory, DesignSystem.Dark.GroupFiles, DesignSystem.Dark.GroupPackages, DesignSystem.Dark.GroupCommands, DesignSystem.Dark.GroupAgents]
+            : [DesignSystem.Light.GroupCode, DesignSystem.Light.GroupMemory, DesignSystem.Light.GroupFiles, DesignSystem.Light.GroupPackages, DesignSystem.Light.GroupCommands, DesignSystem.Light.GroupAgents];
         var surface = dark ? DesignSystem.Dark.Surface : DesignSystem.Light.Surface;
 
         Assert.Equal(colours.Length, colours.Distinct(StringComparer.OrdinalIgnoreCase).Count());

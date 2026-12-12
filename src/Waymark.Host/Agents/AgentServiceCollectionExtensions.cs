@@ -1,0 +1,49 @@
+using System.Net.Http.Headers;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Waymark.Core.Agents;
+using Waymark.Host.Agents.Providers;
+
+namespace Waymark.Host.Agents;
+
+public static class AgentServiceCollectionExtensions
+{
+    /// <summary>A reply with thousands of output tokens takes a while; the run's own time limit is the real bound.</summary>
+    private static readonly TimeSpan ProviderTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Registers the agents: the providers (Anthropic first) and their encrypted keys, the in-memory grants the bearer handler and the tool pipeline
+    /// check, the queue, the approvals, the executor, the admin service and the worker. In --stdio mode (mcpAvailable false) everything is
+    /// registered so the pages work, but the worker starts nothing.
+    /// </summary>
+    public static IServiceCollection AddWaymarkAgents(this IServiceCollection services, IConfiguration configuration, bool mcpAvailable)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(AgentOptions.FromConfiguration(configuration, mcpAvailable));
+        services.AddSingleton(AnthropicOptions.FromConfiguration(configuration));
+        services.AddHttpClient(AnthropicModelProvider.HttpClientName, client =>
+        {
+            client.Timeout = ProviderTimeout;
+            client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Waymark", "0.1"));
+        });
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAgentModelProvider, AnthropicModelProvider>());
+        services.TryAddSingleton<IAgentProviders, AgentProviders>();
+        services.TryAddSingleton<AgentKeyStore>();
+        services.TryAddSingleton<AgentProviderHealth>();
+        services.TryAddSingleton<AgentGrants>();
+        services.TryAddSingleton<AgentRuns>();
+        services.TryAddSingleton<AgentWorkSignal>();
+        services.TryAddSingleton<AgentApprovals>();
+        services.TryAddSingleton<IAgentApprovalGate>(provider => provider.GetRequiredService<AgentApprovals>());
+        services.TryAddSingleton<IAgentToolHostFactory, McpAgentToolHostFactory>();
+        services.TryAddSingleton<IAgentQueue, AgentQueueService>();
+        services.TryAddSingleton<AgentTaskExecutor>();
+        services.TryAddSingleton<AgentCallerContext>();
+        services.TryAddSingleton<AgentDelegationService>();
+        services.TryAddSingleton<AgentAdminService>();
+        services.AddHostedService<AgentWorker>();
+        return services;
+    }
+}

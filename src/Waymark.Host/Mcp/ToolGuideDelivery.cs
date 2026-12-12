@@ -75,14 +75,20 @@ public sealed class ToolGuideDelivery(
     /// <summary>
     /// The guide goes first in the result; a notice goes last. Returns the size that was added. <paramref name="workspaceName"/> is the workspace the
     /// call named (null for none or for '*'): with <c>waymark_guide</c> it asks for that workspace's guide, with any other tool it may add a notice about it.
+    /// <paramref name="groupGuidesOnly"/> is set for a background agent: the owner trains agents on their tools, so an agent gets only the group guide it
+    /// asks for, or the notice about that guide, and never the overview, a workspace guide or a line that tells it to call <c>waymark_guide</c>.
     /// </summary>
-    public async Task<GuideAdded> AttachAsync(CallToolResult result, string module, bool requested, string client, string? workspaceName, CancellationToken ct)
+    public async Task<GuideAdded> AttachAsync(CallToolResult result, string module, bool requested, string client, string? workspaceName, bool groupGuidesOnly, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(result);
         try
         {
             var added = new List<string>();
-            if (requested && GuideRules.IsOverview(module) && workspaceName is not null)
+            if (groupGuidesOnly)
+            {
+                await AttachGroupGuideAsync(result, module, requested, client, added, ct);
+            }
+            else if (requested && GuideRules.IsOverview(module) && workspaceName is not null)
             {
                 // waymark_guide with a workspace: that workspace's guide, with the overview in front of it when the client's copy is not current.
                 var workspace = await FindAsync(workspaceName, ct);
@@ -136,6 +142,28 @@ public sealed class ToolGuideDelivery(
         {
             logger.LogError(ex, "The {Module} guide could not be added to a tool result", module);
             return default;
+        }
+    }
+
+    // A background agent's share: the group guide when asked for, else at most the notice about it. Nothing about the overview or a workspace.
+    private async Task AttachGroupGuideAsync(CallToolResult result, string module, bool requested, string client, List<string> added, CancellationToken ct)
+    {
+        if (GuideRules.IsOverview(module))
+        {
+            return;
+        }
+
+        if (requested)
+        {
+            await DeliverAsync(result, module, client, added, ct);
+            return;
+        }
+
+        var notice = await NoticeAsync(client, module, ct);
+        if (notice is not null)
+        {
+            result.Content.Add(new TextContentBlock { Text = notice });
+            added.Add(notice);
         }
     }
 

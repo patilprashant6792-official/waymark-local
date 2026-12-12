@@ -26,6 +26,7 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
     private PageErrorBoundary? _boundary;
     private int _lastAlert = -1;
     private bool _appsOpen;
+    private IDisposable? _agentApprovalsSubscription;
 
     [Inject]
     private ShellStatus Status { get; set; } = default!;
@@ -47,6 +48,12 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
 
     [Inject]
     private TimeProvider Time { get; set; } = default!;
+
+    [Inject]
+    private Waymark.Host.Agents.AgentApprovals AgentApprovals { get; set; } = default!;
+
+    [Inject]
+    private Waymark.Core.Events.IEventBus Events { get; set; } = default!;
 
     private string AppsText => Status.RunningTerminals == 1 ? "1 app live" : $"{Status.RunningTerminals} apps live";
 
@@ -91,6 +98,7 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
     {
         NavBadge.Approvals when WaitingTotal > 0 => (WaitingTotal, ApprovalText),
         NavBadge.Commands when Status.PendingCommands > 0 => (Status.PendingCommands, CommandText),
+        NavBadge.Agents when AgentApprovals.Count > 0 => (AgentApprovals.Count, AgentApprovals.Count == 1 ? "1 agent call waiting for your decision" : $"{AgentApprovals.Count} agent calls waiting for your decision"),
         _ => null
     };
 
@@ -99,6 +107,12 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
         await Status.RefreshAsync(_cancel.Token);
         Status.Changed += OnStatusChanged;
         Navigation.LocationChanged += OnLocationChanged;
+        // An agent call that asks first waits in memory, not in the stores the status reads, so its count comes from its own event.
+        _agentApprovalsSubscription = Events.Subscribe<Waymark.Core.Agents.AgentApprovalsChanged>(_ =>
+        {
+            OnStatusChanged();
+            return ValueTask.CompletedTask;
+        });
         _ = PollAsync();
     }
 
@@ -281,6 +295,7 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
     {
         Navigation.LocationChanged -= OnLocationChanged;
         Status.Changed -= OnStatusChanged;
+        _agentApprovalsSubscription?.Dispose();
         _cancel.Cancel();
         _cancel.Dispose();
         GC.SuppressFinalize(this);

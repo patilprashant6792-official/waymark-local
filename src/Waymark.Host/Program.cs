@@ -9,6 +9,7 @@ using Waymark.Core.Tools;
 using Waymark.Core.Workspaces;
 using Waymark.Data;
 using Waymark.Data.Sqlite;
+using Waymark.Host.Agents;
 using Waymark.Host.Auth;
 using Waymark.Host.Components;
 using Waymark.Host.Edge;
@@ -66,6 +67,10 @@ builder.Services.AddHostedService<Waymark.Host.Redaction.RedactionRefreshService
 // Waymark Memory: notes and search by meaning (providers, encrypted keys, settings, admin services). Off until the owner switches it on.
 builder.Services.AddWaymarkMemory();
 
+// Background agents: model providers and their encrypted keys, the task queue and the worker that runs tasks as MCP clients of this Waymark.
+// In --stdio mode there is no MCP listener, so the pages work but nothing runs.
+builder.Services.AddWaymarkAgents(builder.Configuration, mcpAvailable: !isStdio);
+
 // A background service that fails is logged (the Live page shows it under Errors) and the rest of Waymark keeps running.
 builder.Services.Configure<HostOptions>(options => options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore);
 
@@ -93,6 +98,7 @@ var mcpServer = builder.Services.AddMcpServer(options =>
 });
 var mcp = (isStdio ? mcpServer.WithStdioServerTransport() : mcpServer.WithHttpTransport(options => options.Stateless = true))
     .WithTools<WaymarkTools>()
+    .WithTools<AgentTools>()
     .WithWaymarkToolPipeline();
 
 foreach (var module in modules)

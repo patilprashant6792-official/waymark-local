@@ -1,0 +1,452 @@
+using Waymark.Core.Agents;
+using Waymark.Core.Audit;
+using Waymark.Core.Auth;
+using Waymark.Core.Events;
+using Waymark.Core.Tools;
+using Waymark.Core.Workspaces;
+
+namespace Waymark.Host.Agents;
+
+/// <param name="Waiting">Why this agent's queued tasks do not start now, in words; null when they can.</param>
+public sealed record AgentOverviewRow(AgentDefinition Agent, AgentTaskSummary Summary, string? Waiting);
+
+public sealed record AgentProviderView(IAgentModelProvider Provider, AgentKeyInfo Key, AgentProviderState State);
+
+public sealed record AgentSaveResult(AgentDefinition? Agent, IReadOnlyList<string> Errors)
+{
+    public bool Saved => Agent is not null && Errors.Count == 0;
+}
+
+public sealed record AgentJobSaveResult(AgentJob? Job, IReadOnlyList<string> Errors)
+{
+    public bool Saved => Job is not null && Errors.Count == 0;
+}
+
+/// <summary>
+/// What the Setup and Agents pages do, in one place: the provider keys (save, test, remove), the agents (create, change, switch, delete), their
+/// jobs, work (run now, cancel) and the calls waiting for the owner. Every change is checked, audited and announced on the event bus.
+/// </summary>
+/// </summary>
+public sealed class AgentAdminService(
+    IAgentStore agents,
+    IAgentTaskStore tasks,
+    IAgentJobStore jobs,
+    IAgentQueue queue,
+    IAgentProviders providers,
+    AgentKeyStore keys,
+    AgentProviderHealth health,
+    AgentApprovals approvals,
+    AgentRuns runs,
+    AgentWorkSignal signal,
+    IToolRegistry registry,
+    IWorkspaceStore workspaces,
+    IAuditStore audit,
+    IEventBus events,
+    TimeProvider time,
+    AgentOptions options,
+    ILogger<AgentAdminService> logger)
+{
+    public const int TranscriptLimit = 500;
+
+    public AgentOptions Options => options;
+
+    public IReadOnlyList<IAgentModelProvider> Providers => providers.All;
+
+    /// <summary>The tools an agent can be given: every registered tool except the withheld (waymark_guide).</summary>
+    public IReadOnlyList<ToolDescriptor> Tools => AgentToolProfiles.Offered(registry.Tools);
+
+    public IReadOnlyList<PendingAgentApproval> PendingApprovals => approvals.List();
+
+    /// <summary>Why no agent can run at all right now, or null.</summary>
+    public string? Offline => !options.McpAvailable
+        ? "Agents do not run in --stdio mode: there is no MCP listener for them to connect to. Start Waymark normally to use them."
+        : !options.Enabled ? "Agents are switched off in configuration (Waymark:Agents:Enabled). Queued tasks wait." : null;
+
+    public AgentSettings NewSettings()
+    {
+        var provider = providers.Find("anthropic") ?? providers.All.FirstOrDefault();
+        return new AgentSettings(
+            string.Empty,
+            string.Empty,
+            provider?.Id ?? string.Empty,
+            provider?.DefaultModel ?? string.Empty,
+            string.Empty,
+            AgentToolProfiles.Resolve(AgentToolProfiles.Memory, registry.Tools),
+            [],
+            AgentApprovalMode.Auto,
+            AgentRules.DefaultLimits,
+            [],
+            true);
+    }
+
+    /// <summary>The models the editor offers: the ones the last key check listed, else the provider's suggestions.</summary>
+    public IReadOnlyList<string> ModelsFor(string provider)
+    {
+        var found = providers.Find(provider);
+        if (found is null)
+        {
+            return [];
+        }
+
+        var listed = health.Get(found.Id).LastCheck?.Models;
+        return listed is { Count: > 0 } ? [.. listed.Order(StringComparer.Ordinal)] : found.SuggestedModels;
+    }
+
+    public async Task<IReadOnlyList<Workspace>> WorkspacesAsync(CancellationToken ct) =>
+        [.. (await workspaces.ListAsync(ct)).Where(workspace => workspace.Enabled).OrderBy(workspace => workspace.Name, StringComparer.OrdinalIgnoreCase)];
+
+    public async Task<IReadOnlyList<AgentProviderView>> ProvidersAsync(CancellationToken ct)
+    {
+        var views = new List<AgentProviderView>();
+        foreach (var provider in providers.All)
+        {
+            views.Add(new AgentProviderView(provider, await keys.GetInfoAsync(provider.Id, ct), health.Get(provider.Id)));
+        }
+
+        return views;
+    }
+
+    public async Task<IReadOnlyList<AgentOverviewRow>> OverviewAsync(CancellationToken ct)
+    {
+        var all = await agents.ListAsync(ct);
+        var summaries = (await tasks.SummarizeAsync(AgentWorker.StartOfDay(time.GetUtcNow()), ct)).ToDictionary(summary => summary.AgentId);
+        var keyReady = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var rows = new List<AgentOverviewRow>();
+        foreach (var agent in all)
+        {
+            var summary = summaries.GetValueOrDefault(agent.Id) ?? new AgentTaskSummary(agent.Id, 0, 0, null, null, 0);
+            rows.Add(new AgentOverviewRow(agent, summary, await WaitingAsync(agent, summary, keyReady, ct)));
+        }
+
+        return rows;
+    }
+
+    public Task<AgentDefinition?> GetAsync(long id, CancellationToken ct) => agents.GetAsync(id, ct);
+
+    public async Task<AgentSaveResult> SaveAsync(long? id, AgentSettings settings, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var errors = AgentRules.Normalize(settings, out var clean).ToList();
+        if (clean.Provider.Length > 0 && providers.Find(clean.Provider) is null)
+        {
+            errors.Add($"There is no provider '{clean.Provider}'.");
+        }
+
+        var known = registry.Tools.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
+        var unknownTools = clean.Tools.Where(tool => !known.Contains(tool)).ToList();
+        if (unknownTools.Count > 0)
+        {
+            errors.Add($"These are not Waymark tools: {string.Join(", ", unknownTools)}.");
+        }
+
+        // Workspace names are stored as Waymark spells them, so the grant and the prompt match the tools' own names.
+        var existing = (await workspaces.ListAsync(ct)).ToDictionary(workspace => workspace.Name, workspace => workspace.Name, StringComparer.OrdinalIgnoreCase);
+        var unknownWorkspaces = clean.Workspaces.Where(name => !existing.ContainsKey(name)).ToList();
+        if (unknownWorkspaces.Count > 0)
+        {
+            errors.Add($"There is no workspace named {string.Join(", ", unknownWorkspaces.Select(name => $"'{name}'"))}.");
+        }
+
+        // The agents it may call must exist and must not be itself; calling them takes the agents tool.
+        var allAgents = (await agents.ListAsync(ct)).ToDictionary(agent => agent.Id);
+        var unknownDelegates = clean.Delegates.Where(delegateId => !allAgents.ContainsKey(delegateId)).ToList();
+        if (unknownDelegates.Count > 0)
+        {
+            errors.Add("Some of the agents it may call no longer exist; pick them again.");
+        }
+
+        if (id is { } selfId && clean.Delegates.Contains(selfId))
+        {
+            errors.Add("An agent cannot call itself.");
+        }
+
+        if (clean.Delegates.Count > 0 && !clean.Tools.Contains(AgentPrompt.AgentToolName, StringComparer.Ordinal))
+        {
+            errors.Add($"To call other agents it needs the {AgentPrompt.AgentToolName} tool: tick it under Tools, or pick the Orchestrator preset.");
+        }
+
+        if (errors.Count > 0)
+        {
+            return new AgentSaveResult(null, errors);
+        }
+
+        clean = clean with { Workspaces = [.. clean.Workspaces.Select(name => existing[name])] };
+
+        var now = time.GetUtcNow();
+        var saved = id is { } existingId
+            ? await agents.UpdateAsync(existingId, clean, AuthDefaults.AdminActor, now, ct)
+            : await agents.CreateAsync(clean, AuthDefaults.AdminActor, now, ct);
+        if (saved is null)
+        {
+            var taken = await agents.GetByNameAsync(clean.Name, ct);
+            return new AgentSaveResult(null, [taken is not null && taken.Id != id ? $"An agent named '{clean.Name}' already exists." : "That agent no longer exists."]);
+        }
+
+        await AuditAsync(id is null ? "agent.created" : "agent.updated", saved.ClientId, $"{saved.Settings.Provider}/{saved.Settings.Model}, {saved.Settings.Tools.Count} tools, {saved.Settings.ApprovalMode.ToString().ToLowerInvariant()}", ct);
+        await events.PublishAsync(new AgentsChanged(saved.Id));
+        signal.Notify();
+        return new AgentSaveResult(saved, []);
+    }
+
+    public async Task<bool> SetEnabledAsync(long id, bool enabled, CancellationToken ct)
+    {
+        var agent = await agents.GetAsync(id, ct);
+        if (agent is null || !await agents.SetEnabledAsync(id, enabled, AuthDefaults.AdminActor, time.GetUtcNow(), ct))
+        {
+            return false;
+        }
+
+        await AuditAsync(enabled ? "agent.enabled" : "agent.disabled", agent.ClientId, null, ct);
+        await events.PublishAsync(new AgentsChanged(id));
+        signal.Notify();
+        return true;
+    }
+
+    /// <summary>Stops its running task, then deletes the agent with its tasks and transcripts. Its audit rows stay.</summary>
+    public async Task<bool> DeleteAsync(long id, CancellationToken ct)
+    {
+        var agent = await agents.GetAsync(id, ct);
+        if (agent is null)
+        {
+            return false;
+        }
+
+        runs.CancelAgent(id);
+        if (!await agents.DeleteAsync(id, ct))
+        {
+            return false;
+        }
+
+        await AuditAsync("agent.deleted", agent.ClientId, null, ct);
+        await events.PublishAsync(new AgentsChanged(id));
+        return true;
+    }
+
+    public async Task<EnqueueOutcome> RunNowAsync(long agentId, string prompt, string? workspace, CancellationToken ct)
+    {
+        var outcome = await queue.EnqueueAsync(new NewAgentTask(agentId, prompt, workspace, AgentTaskSources.Manual, Priority: AgentPriorities.Owner), ct);
+        if (outcome.Task is { } task && outcome.Accepted)
+        {
+            await AuditAsync("agent.task.queued", AgentRules.ClientIdOf(task.AgentName), $"#{task.Id}", ct);
+        }
+
+        return outcome;
+    }
+
+    public async Task<bool> CancelTaskAsync(long taskId, CancellationToken ct)
+    {
+        var task = await tasks.GetAsync(taskId, ct);
+        if (task is null || task.IsFinished || !await queue.CancelAsync(taskId, ct))
+        {
+            return false;
+        }
+
+        await AuditAsync("agent.task.cancelled", AgentRules.ClientIdOf(task.AgentName), $"#{task.Id}", ct);
+        return true;
+    }
+
+    public Task<IReadOnlyList<AgentTask>> ListTasksAsync(AgentTaskQuery query, CancellationToken ct) => tasks.ListAsync(query, ct);
+
+    public Task<AgentTask?> GetTaskAsync(long taskId, CancellationToken ct) => tasks.GetAsync(taskId, ct);
+
+    public Task<IReadOnlyList<StoredAgentStep>> ListStepsAsync(long taskId, CancellationToken ct) => tasks.ListStepsAsync(taskId, TranscriptLimit, ct);
+
+    public async Task SaveKeyAsync(string provider, string key, CancellationToken ct)
+    {
+        var found = providers.Find(provider) ?? throw new ArgumentException($"There is no provider '{provider}'.", nameof(provider));
+        await keys.SetAsync(found.Id, key, AuthDefaults.AdminActor, ct);
+        health.Reset(found.Id);
+        await AuditAsync("agent.key.saved", found.Id, null, ct);
+        await events.PublishAsync(new AgentProviderChanged(found.Id));
+        signal.Notify();
+    }
+
+    public async Task ClearKeyAsync(string provider, CancellationToken ct)
+    {
+        var found = providers.Find(provider) ?? throw new ArgumentException($"There is no provider '{provider}'.", nameof(provider));
+        await keys.ClearAsync(found.Id, AuthDefaults.AdminActor, ct);
+        health.Reset(found.Id);
+        await AuditAsync("agent.key.cleared", found.Id, null, ct);
+        await events.PublishAsync(new AgentProviderChanged(found.Id));
+    }
+
+    /// <summary>Checks the saved key with the provider and remembers the answer (and the models it lists) for the editor and the worker.</summary>
+    public async Task<ModelKeyCheck> TestKeyAsync(string provider, CancellationToken ct)
+    {
+        var found = providers.Find(provider) ?? throw new ArgumentException($"There is no provider '{provider}'.", nameof(provider));
+        var key = await keys.GetAsync(found.Id, ct);
+        var check = key is null
+            ? new ModelKeyCheck(false, $"No {found.DisplayName} key is saved.", [], KeyRejected: true)
+            : await found.CheckKeyAsync(key, ct);
+        health.RecordCheck(found.Id, check);
+        await AuditAsync("agent.key.tested", found.Id, check.Ok ? "ok" : check.Message, ct, check.Ok ? AuditOutcome.Ok : AuditOutcome.Error);
+        await events.PublishAsync(new AgentProviderChanged(found.Id));
+        if (check.Ok)
+        {
+            signal.Notify();
+        }
+
+        return check;
+    }
+
+    public Task<bool> DecideAsync(long approvalId, bool approve, CancellationToken ct) => approvals.DecideAsync(approvalId, approve, ct);
+
+    /// <summary>Every job, or one agent's.</summary>
+    public Task<IReadOnlyList<AgentJob>> ListJobsAsync(long? agentId, CancellationToken ct) => jobs.ListAsync(agentId, ct);
+
+    /// <summary>
+    /// Creates (jobId null) or changes one job of an agent: checks every rule, spells its workspace as Waymark does, and sets its next run from now,
+    /// so a changed schedule takes effect at once.
+    /// </summary>
+    public async Task<AgentJobSaveResult> SaveJobAsync(long agentId, long? jobId, AgentJobSettings settings, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var agent = await agents.GetAsync(agentId, ct);
+        if (agent is null)
+        {
+            return new AgentJobSaveResult(null, ["That agent no longer exists."]);
+        }
+
+        var now = time.GetUtcNow();
+        var errors = AgentJobRules.Normalize(settings, agent.Settings.Workspaces, now, out var clean).ToList();
+        var existingJobs = await jobs.ListAsync(agentId, ct);
+        if (jobId is null && existingJobs.Count >= AgentJobRules.MaxJobsPerAgent)
+        {
+            errors.Add($"An agent can have at most {AgentJobRules.MaxJobsPerAgent} jobs.");
+        }
+
+        if (jobId is { } id && existingJobs.All(job => job.Id != id))
+        {
+            errors.Add("That job no longer exists.");
+        }
+
+        if (clean.Workspace is { } named)
+        {
+            var found = await workspaces.GetByNameAsync(named, ct);
+            if (found is null)
+            {
+                errors.Add($"There is no workspace named '{named}'.");
+            }
+            else
+            {
+                clean = clean with { Workspace = found.Name };
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            return new AgentJobSaveResult(null, errors);
+        }
+
+        var next = AgentJobRules.NextRun(clean, now);
+        var saved = jobId is { } existingId
+            ? await jobs.UpdateAsync(existingId, clean, next, AuthDefaults.AdminActor, now, ct)
+            : await jobs.CreateAsync(agentId, clean, next, AuthDefaults.AdminActor, now, ct);
+        if (saved is null)
+        {
+            return new AgentJobSaveResult(null, ["That agent or job no longer exists."]);
+        }
+
+        await AuditAsync(jobId is null ? "agent.job.created" : "agent.job.updated", agent.ClientId, $"{saved.Settings.Name}: {AgentJobRules.Describe(saved.Settings)}", ct);
+        await events.PublishAsync(new AgentsChanged(agentId));
+        return new AgentJobSaveResult(saved, []);
+    }
+
+    /// <summary>Switches a job on (its next run counted from now) or off.</summary>
+    public async Task<bool> SetJobEnabledAsync(long jobId, bool enabled, CancellationToken ct)
+    {
+        var job = await jobs.GetAsync(jobId, ct);
+        if (job is null)
+        {
+            return false;
+        }
+
+        var settings = job.Settings with { Enabled = enabled };
+        var now = time.GetUtcNow();
+        var saved = await jobs.UpdateAsync(jobId, settings, AgentJobRules.NextRun(settings, now), AuthDefaults.AdminActor, now, ct);
+        if (saved is null)
+        {
+            return false;
+        }
+
+        await AuditAsync(enabled ? "agent.job.enabled" : "agent.job.disabled", AgentRules.ClientIdOf((await agents.GetAsync(job.AgentId, ct))?.Name ?? "?"), job.Settings.Name, ct);
+        await events.PublishAsync(new AgentsChanged(job.AgentId));
+        return true;
+    }
+
+    public async Task<bool> DeleteJobAsync(long jobId, CancellationToken ct)
+    {
+        var job = await jobs.GetAsync(jobId, ct);
+        if (job is null || !await jobs.DeleteAsync(jobId, ct))
+        {
+            return false;
+        }
+
+        await AuditAsync("agent.job.deleted", AgentRules.ClientIdOf((await agents.GetAsync(job.AgentId, ct))?.Name ?? "?"), job.Settings.Name, ct);
+        await events.PublishAsync(new AgentsChanged(job.AgentId));
+        return true;
+    }
+
+    /// <summary>Queues a job's task now, as the owner's own run; the job's schedule is unchanged.</summary>
+    public async Task<EnqueueOutcome> RunJobNowAsync(long jobId, CancellationToken ct)
+    {
+        var job = await jobs.GetAsync(jobId, ct);
+        return job is null
+            ? new EnqueueOutcome(EnqueueResult.Invalid, null, "That job no longer exists.")
+            : await RunNowAsync(job.AgentId, job.Settings.Prompt, job.Settings.Workspace, ct);
+    }
+
+    /// <summary>The tasks one task asked other agents for, oldest first, for its page.</summary>
+    public async Task<IReadOnlyList<AgentTask>> ListChildTasksAsync(long taskId, CancellationToken ct) =>
+        [.. (await tasks.ListAsync(new AgentTaskQuery(Limit: AgentDelegation.MaxOpenPerTask * 10, ParentTaskId: taskId), ct)).OrderBy(task => task.Id)];
+
+    private async Task<string?> WaitingAsync(AgentDefinition agent, AgentTaskSummary summary, Dictionary<string, bool> keyReady, CancellationToken ct)
+    {
+        if (Offline is { } offline)
+        {
+            return offline;
+        }
+
+        if (!agent.Settings.Enabled)
+        {
+            return "Switched off: queued tasks wait.";
+        }
+
+        var provider = providers.Find(agent.Settings.Provider);
+        if (provider is null)
+        {
+            return $"The provider '{agent.Settings.Provider}' is not available.";
+        }
+
+        if (!keyReady.TryGetValue(provider.Id, out var hasKey))
+        {
+            hasKey = await keys.GetAsync(provider.Id, ct) is not null;
+            keyReady[provider.Id] = hasKey;
+        }
+
+        if (!hasKey)
+        {
+            return $"No {provider.DisplayName} key: add one on the Setup page.";
+        }
+
+        if (health.BlockReason(provider.Id) is { } blocked)
+        {
+            return blocked;
+        }
+
+        var budget = agent.Settings.Limits.DailyTokenBudget;
+        return budget > 0 && summary.TokensToday >= budget ? "Today's token budget is spent: tasks wait until midnight UTC." : null;
+    }
+
+    private async Task AuditAsync(string action, string? target, string? args, CancellationToken ct, AuditOutcome outcome = AuditOutcome.Ok)
+    {
+        try
+        {
+            await audit.AppendAsync(AuditEntries.Create(time, AuditCategory.Config, action, AuthDefaults.AdminActor, target, outcome, args), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Could not write the audit row for {Action}", action);
+        }
+    }
+}

@@ -1,0 +1,123 @@
+@page "/agents/tasks/{Id:long}"
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+
+<PageFrame Title="@($"Task #{Id}")" Back="@(new PageFrame.PageBack("agents", "Agents"))">
+    <Actions>
+        @if (_task is { IsFinished: false })
+        {
+            <WmButton Kind="ButtonKind.Danger" Disabled="_busy" OnClick="CancelAsync">Cancel task</WmButton>
+        }
+    </Actions>
+    <ChildContent>
+        @if (_error is not null)
+        {
+            <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+        }
+
+        @if (_task is null)
+        {
+            @if (_loaded)
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.Inbox" Title="No such task" Text="Finished tasks are kept for a while, then removed." />
+            }
+        }
+        else
+        {
+            var task = _task;
+            var state = AgentsView.TaskState(task);
+            <section class="wm-card" aria-label="Task facts">
+                <div class="wm-agent-facts">
+                    <WmStatus State="state.State" Text="@state.Text" Live="@(task.Status == AgentTaskStatus.Running)" />
+                    <span>Agent <a href="@($"agents/{task.AgentId}")"><strong>@task.AgentName</strong></a></span>
+                    <span>From @AgentsView.AskedBy(task)</span>
+                    @if (task.ParentTaskId is { } parentId)
+                    {
+                        <span>for task <a href="@($"agents/tasks/{parentId}")">#@parentId</a></span>
+                    }
+                    @if (task.Depth > 0)
+                    {
+                        <span>Level @task.Depth</span>
+                    }
+                    <span>Priority @task.Priority</span>
+                    <span>Workspace @(task.Workspace ?? "any")</span>
+                    @if (task.Model is { } model)
+                    {
+                        <span class="wm-mono">@model</span>
+                    }
+                    <span>Queued @DisplayFormat.DateAndClock(task.CreatedUtc)</span>
+                    <span>Took @AgentsView.Duration(task, Time.GetUtcNow())</span>
+                    <span>@task.Turns turns · @task.ToolCalls tool calls</span>
+                    <span title="input · output · cache read · cache write">Tokens @AgentsView.Tokens(task.Usage.InputTokens) in · @AgentsView.Tokens(task.Usage.OutputTokens) out · @AgentsView.Tokens(task.Usage.CacheReadTokens) cached</span>
+                    @if (task.Attempts > 1)
+                    {
+                        <span>Attempt @task.Attempts</span>
+                    }
+                </div>
+            </section>
+
+            <section class="wm-card" aria-labelledby="task-prompt">
+                <h2 id="task-prompt" class="wm-card-title">Task</h2>
+                <p class="wm-prewrap wm-flush">@task.Prompt</p>
+            </section>
+
+            @if (task.Error is { } failure)
+            {
+                <InlineAlert Severity="@(task.Status == AgentTaskStatus.Cancelled ? Severity.Info : Severity.Error)" Title="@(task.Status == AgentTaskStatus.Cancelled ? "Cancelled" : "Why it stopped")">@failure</InlineAlert>
+            }
+
+            @if (task.Summary is { } summary)
+            {
+                <section class="wm-card" aria-labelledby="task-summary">
+                    <h2 id="task-summary" class="wm-card-title">@(task.Status == AgentTaskStatus.Succeeded ? "Summary" : "Last words")</h2>
+                    <p class="wm-prewrap wm-flush">@summary</p>
+                </section>
+            }
+
+            @if (_children.Count > 0)
+            {
+                <section class="wm-card" aria-labelledby="task-children">
+                    <h2 id="task-children" class="wm-card-title">Work it gave other agents (@_children.Count)</h2>
+                    <ul class="wm-agent-chain">
+                        @foreach (var child in _children)
+                        {
+                            var childState = AgentsView.TaskState(child);
+                            <li>
+                                <a href="@($"agents/tasks/{child.Id}")">#@child.Id</a>
+                                <strong>@child.AgentName</strong>
+                                <WmStatus State="childState.State" Text="@childState.Text" Live="@(child.Status == AgentTaskStatus.Running)" />
+                                <span class="wm-muted">@Waymark.Host.Agents.AgentToolText.Short(child.Prompt, 120)</span>
+                            </li>
+                        }
+                    </ul>
+                </section>
+            }
+
+            <SectionHeader Title="Transcript" Lead="What the agent said and did, shortened. The full input and output of every tool call is in the Audit trail." />
+            @if (_steps.Count == 0)
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.Notes" Title="@(task.Status == AgentTaskStatus.Queued ? "Not started yet" : "Nothing recorded")" />
+            }
+            else
+            {
+                <ol class="wm-agent-steps">
+                    @foreach (var stored in _steps)
+                    {
+                        var step = stored.Step;
+                        <li class="wm-agent-step @(step.IsError || step.Kind == AgentStepKind.Error ? "err" : null)">
+                            <div class="wm-agent-step-kind">
+                                <div>@AgentsView.StepLabel(step.Kind)</div>
+                                @if (step.Tool is { } tool)
+                                {
+                                    <div class="wm-mono">@tool</div>
+                                }
+                                <div>@DisplayFormat.Clock(stored.CreatedUtc)</div>
+                            </div>
+                            <pre>@step.Text</pre>
+                        </li>
+                    }
+                </ol>
+            }
+        }
+    </ChildContent>
+</PageFrame>

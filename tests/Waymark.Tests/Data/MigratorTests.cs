@@ -172,6 +172,7 @@ public sealed class MigratorTests
     public async Task TheJavaMigrationAppliesOnADatabaseAtTheVersionBefore()
     {
         await using var db = await TestDatabase.CreateAsync(_ct);
+        await db.UndoAgentCallsMigrationAsync(_ct);
         await db.ExecuteAsync("PRAGMA user_version = 29;", _ct);
 
         var version = await db.CreateMigrator().MigrateAsync(_ct);

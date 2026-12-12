@@ -1,0 +1,47 @@
+@inherits LiveComponentBase
+@using Waymark.Host.Agents
+
+<section id="setup-agents" class="wm-panel wm-setup-section" aria-labelledby="setup-agents-title">
+    <div class="wm-panel-head">
+        <h2 id="setup-agents-title">Agent providers</h2>
+        <WmStatus State="@Overall.State" Text="@Overall.Text" />
+    </div>
+    <p class="wm-muted wm-setup-intro">Background <a href="agents">agents</a> think with a model provider and work with Waymark's own tools, like any connected client. The key is encrypted on this computer and sent only to the provider; usage is billed by the provider (Claude Max includes monthly API credits).</p>
+
+    @if (_error is not null)
+    {
+        <div class="wm-setup-intro"><InlineAlert Severity="Severity.Warning">@_error</InlineAlert></div>
+    }
+
+    @foreach (var view in _views)
+    {
+        var provider = view.Provider;
+        <div class="wm-setting">
+            <div class="wm-setting-label">
+                <h3>@provider.DisplayName</h3>
+                <p>Create a key on the <a href="@provider.KeyUrl" target="_blank" rel="noopener noreferrer">API keys page</a> of the Claude Console, save it here, then test it.</p>
+            </div>
+            <div class="wm-setting-body">
+                <WriteOnlyField Label="API key" IsSet="@view.Key.Saved" Hint="@view.Key.LastFour"
+                                HelperText="Stored encrypted on this computer and sent only to the provider."
+                                OnSave="key => SaveAsync(provider, key)" OnClear="() => ClearAsync(provider)">
+                    <Actions>
+                        <WmActionIcon Icon="@Icons.Material.Outlined.NetworkCheck" Label="Test the key" ResultText="@(view.State.LastCheck?.Message)" OnRun="() => TestAsync(provider)" Disabled="@(_busy || !view.Key.Saved)" />
+                    </Actions>
+                </WriteOnlyField>
+                @if (view.State.LastCheck is { } check)
+                {
+                    <p class="wm-setup-small wm-flush @(check.Ok ? "wm-muted" : "wm-err-text")">@check.Message@(view.State.LastCheckUtc is { } at ? $" · tested {DisplayFormat.Ago(at, Time.GetUtcNow())}" : string.Empty)</p>
+                }
+                @if (view.State.Rejected || view.State.PausedUntil is not null)
+                {
+                    <InlineAlert Severity="Severity.Warning">@(view.State.Problem ?? "The provider is paused.") Queued tasks wait until this is fixed.</InlineAlert>
+                }
+                @if (view.Key.Unreadable)
+                {
+                    <InlineAlert Severity="Severity.Warning">The saved key can no longer be read on this computer (the key ring changed). Enter it again.</InlineAlert>
+                }
+            </div>
+        </div>
+    }
+</section>

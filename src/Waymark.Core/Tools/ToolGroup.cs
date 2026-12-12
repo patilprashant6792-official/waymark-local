@@ -26,6 +26,9 @@ public enum ToolGroup
 
     /// <summary>Builds, tests, git, scripts and terminals: anything that runs a program.</summary>
     Commands,
+
+    /// <summary>Giving work to Waymark's own background agents and following it.</summary>
+    Agents,
 }
 
 /// <summary>The one place that says which family a tool belongs to. Tools are named by family prefix, so a new tool joins its family by its name.</summary>
@@ -33,7 +36,7 @@ public static class ToolGroups
 {
     /// <summary>The families in the order the UI lists them; <see cref="ToolGroup.Other"/> comes last.</summary>
     public static IReadOnlyList<ToolGroup> Ordered { get; } =
-        [ToolGroup.Guide, ToolGroup.Code, ToolGroup.Memory, ToolGroup.Files, ToolGroup.Packages, ToolGroup.Commands, ToolGroup.Other];
+        [ToolGroup.Guide, ToolGroup.Code, ToolGroup.Memory, ToolGroup.Files, ToolGroup.Packages, ToolGroup.Commands, ToolGroup.Agents, ToolGroup.Other];
 
     // Longest prefixes first is not needed: no prefix is the start of another.
     private static readonly (string Prefix, ToolGroup Group)[] Prefixes =
@@ -45,6 +48,7 @@ public static class ToolGroups
         ("folder_", ToolGroup.Files),
         ("pkg_", ToolGroup.Packages),
         ("cmd_", ToolGroup.Commands),
+        ("agents", ToolGroup.Agents),
     ];
 
     /// <summary>
@@ -83,6 +87,7 @@ public static class ToolGroups
         ToolGroup.Files => "Files",
         ToolGroup.Packages => "Packages",
         ToolGroup.Commands => "Commands",
+        ToolGroup.Agents => "Agents",
         _ => "Other",
     };
 

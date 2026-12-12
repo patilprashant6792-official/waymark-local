@@ -15,6 +15,8 @@ A question about the computer itself (which monitors are connected, hardware, OS
 
 A group's guide covers its tools, their order and their pitfalls. Ask for it once, when you first use the group; a group you never use costs nothing. `waymark_guide` returns this overview again with a fresh live setup; a call that succeeds also shows that Waymark is reachable.
 
+The owner may also run background agents in Waymark: each has its own model, instructions, tools and workspaces, and some run jobs on a schedule. The `agents` tool lists them and hands one a task: wait for the answer (up to 45 seconds a call, then `status` again) or go on and check later. Use it for self-contained work an agent's description fits, such as refreshing the memory of a workspace, so you keep your own context for the user's task.
+
 ## Workspaces have their own guides
 
 The live setup below lists each workspace in one line. Everything particular to one workspace is in its own guide: the owner's instructions for it, its saved flows and the command gates set for it alone. Before you work in a workspace, call `waymark_guide(workspace='<name>')` once in the conversation; always do so for a workspace marked "has instructions". The owner's instructions for a workspace win over the owner's instructions in this overview for work in that workspace. A result that names a workspace tells you when its instructions are new to you or changed.

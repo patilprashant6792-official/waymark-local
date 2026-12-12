@@ -923,3 +923,31 @@
 .wm-tool-used { font-size: var(--wm-text-xs); color: var(--wm-muted); text-align: right; white-space: nowrap; }
 .wm-tool-used.never { color: var(--wm-hint); }
 @media (max-width: 700px) { .wm-tool-row { grid-template-columns: auto minmax(0, 1fr) 4.5rem; } .wm-tool-tokens, .wm-tool-used { display: none; } }
+
+/* Agents: chips for tools, workspaces and models; the approval cards; the task facts and transcript */
+.wm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wm-agent-family { display: flex; flex-direction: column; gap: 6px; }
+.wm-agent-family h4 { margin: 0; font-size: var(--wm-text-sm); font-weight: 600; color: var(--wm-muted); }
+.wm-agent-approval { display: flex; flex-direction: column; gap: var(--wm-space-2); padding: var(--wm-space-3) 0; border-top: 1px solid var(--wm-line); }
+.wm-agent-approval pre { margin: 0; max-height: 12rem; overflow: auto; }
+.wm-agent-note td { padding-top: 0; border-top: 0; }
+.wm-agent-result { max-width: 28rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-agent-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wm-space-2) var(--wm-space-5); font-size: var(--wm-text-sm); }
+.wm-prewrap { white-space: pre-wrap; word-break: break-word; }
+.wm-agent-steps { margin: 0; padding: 0; list-style: none; }
+.wm-agent-step { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--wm-space-3); padding: var(--wm-space-3) 0; border-top: 1px solid var(--wm-line); }
+.wm-agent-step:first-child { border-top: 0; }
+.wm-agent-step-kind { display: flex; flex-direction: column; gap: 2px; font-size: var(--wm-text-sm); color: var(--wm-muted); min-width: 0; overflow-wrap: anywhere; }
+.wm-agent-step pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: var(--wm-mono); font-size: var(--wm-text-sm); max-height: 24rem; overflow: auto; }
+.wm-agent-step.err pre { color: var(--wm-err); }
+
+/* Agents: jobs on the agent's page (one row each, the editor below them) and the chain of tasks on a task's page */
+.wm-agent-job { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--wm-space-2) var(--wm-space-4); padding: var(--wm-space-3) 0; border-top: 1px solid var(--wm-line); }
+.wm-agent-job:first-of-type { border-top: 0; }
+.wm-agent-job-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 22rem; font-size: var(--wm-text-sm); }
+.wm-agent-job-prompt { color: var(--wm-muted); overflow-wrap: anywhere; }
+.wm-agent-job-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wm-space-2); }
+.wm-agent-job-editor { display: flex; flex-direction: column; gap: var(--wm-space-3); padding: var(--wm-space-3) 0 0; border-top: 1px solid var(--wm-line); }
+.wm-agent-job-editor h3 { margin: 0; font-size: var(--wm-text-md, 1rem); }
+.wm-agent-chain { display: flex; flex-direction: column; gap: var(--wm-space-2); margin: 0; padding: 0; list-style: none; font-size: var(--wm-text-sm); }
+.wm-agent-chain li { display: flex; flex-wrap: wrap; gap: var(--wm-space-2); align-items: baseline; }

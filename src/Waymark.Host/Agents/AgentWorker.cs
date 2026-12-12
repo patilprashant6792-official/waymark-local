@@ -1,0 +1,261 @@
+using System.Text.Json;
+using Waymark.Core.Agents;
+using Waymark.Core.Events;
+using Waymark.Core.Settings;
+
+namespace Waymark.Host.Agents;
+
+/// <summary>
+/// The background loop that turns the queue into runs. At start it recovers tasks left running by a crash and prunes old ones. Then, until
+/// Waymark stops: it queues the agents' jobs that are due, and starts queued tasks while fewer than MaxConcurrent work, one per agent at a time,
+/// highest priority first, skipping agents whose provider has no key or is blocked and agents over their daily budget (their tasks wait). A run
+/// that waits for another agent's task leaves its place free. It does nothing while Waymark is paused, and nothing at all in --stdio mode.
+/// </summary>
+public sealed class AgentWorker(
+    IAgentStore agents,
+    IAgentTaskStore tasks,
+    IAgentJobStore jobs,
+    IAgentQueue queue,
+    IAgentProviders providers,
+    AgentKeyStore keys,
+    AgentProviderHealth health,
+    AgentTaskExecutor executor,
+    AgentRuns runs,
+    AgentWorkSignal signal,
+    IConfigStore config,
+    IEventBus events,
+    TimeProvider time,
+    AgentOptions options,
+    ILogger<AgentWorker> logger) : BackgroundService
+{
+    /// <summary>At most this many times MaxConcurrent runs at once, waiting ones included: waits free a place, but not without bound.</summary>
+    public const int MaxRunsFactor = 4;
+
+    private const int MaxJobsPerPass = 100;
+    private static readonly TimeSpan PruneInterval = TimeSpan.FromHours(6);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!options.CanRun)
+        {
+            logger.LogInformation(options.McpAvailable
+                ? "Agents are switched off (Waymark:Agents:Enabled); queued tasks wait."
+                : "Agents do not run in --stdio mode: there is no MCP listener for them to connect to.");
+            return;
+        }
+
+        await Task.Yield();
+        await StartUpAsync(stoppingToken).ConfigureAwait(false);
+
+        // Pausing or resuming takes effect at once, not at the next poll.
+        using var onAccess = events.Subscribe<ToolAccessChanged>(_ =>
+        {
+            signal.Notify();
+            return ValueTask.CompletedTask;
+        });
+
+        var running = new List<Task>();
+        var nextSchedule = DateTimeOffset.MinValue;
+        var nextPrune = time.GetUtcNow() + PruneInterval;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                running.RemoveAll(run => run.IsCompleted);
+                var now = time.GetUtcNow();
+                if (now >= nextSchedule)
+                {
+                    await QueueDueJobsAsync(stoppingToken).ConfigureAwait(false);
+                    nextSchedule = now + options.ScheduleInterval;
+                }
+
+                if (now >= nextPrune)
+                {
+                    await PruneAsync(stoppingToken).ConfigureAwait(false);
+                    nextPrune = now + PruneInterval;
+                }
+
+                // Paused: nothing starts, and what runs stops at once rather than spending tokens on calls the pipeline refuses.
+                var paused = await IsPausedAsync(stoppingToken).ConfigureAwait(false);
+                if (paused && runs.Count > 0)
+                {
+                    logger.LogInformation("Waymark is paused: stopped {Count} running agent task(s).", runs.StopAll(AgentStopReason.Paused));
+                }
+
+                if (HasRoom(running.Count, runs.WaitingCount, options.MaxConcurrent) && !paused)
+                {
+                    var excluded = await ExcludedAgentsAsync(stoppingToken).ConfigureAwait(false);
+                    while (HasRoom(running.Count, runs.WaitingCount, options.MaxConcurrent))
+                    {
+                        var task = await tasks.ClaimNextAsync(excluded, time.GetUtcNow(), stoppingToken).ConfigureAwait(false);
+                        if (task is null)
+                        {
+                            break;
+                        }
+
+                        await events.PublishAsync(new AgentTaskChanged(task.Id, task.AgentId, AgentTaskStatus.Running)).ConfigureAwait(false);
+                        running.Add(Task.Run(() => executor.RunAsync(task, stoppingToken), CancellationToken.None));
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "The agent worker hit an error; it tries again shortly");
+            }
+
+            try
+            {
+                await signal.WaitAsync(options.PollInterval, stoppingToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+
+        // Every run sees the stop and puts its task back in the queue; wait for them so nothing is left half-written.
+        try
+        {
+            await Task.WhenAll(running).WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            logger.LogWarning("Some agent runs did not stop within 10 seconds; the next start recovers them.");
+        }
+    }
+
+    /// <summary>The agents whose tasks must wait now: no provider, no key, a blocked provider, or the day's budget spent.</summary>
+    public async Task<IReadOnlyList<long>> ExcludedAgentsAsync(CancellationToken ct)
+    {
+        var all = await agents.ListAsync(ct).ConfigureAwait(false);
+        var usage = (await tasks.SummarizeAsync(StartOfDay(time.GetUtcNow()), ct).ConfigureAwait(false)).ToDictionary(summary => summary.AgentId);
+        var ready = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var excluded = new List<long>();
+        foreach (var agent in all)
+        {
+            var providerId = agent.Settings.Provider;
+            if (!ready.TryGetValue(providerId, out var ok))
+            {
+                ok = providers.Find(providerId) is not null
+                    && health.BlockReason(providerId) is null
+                    && await keys.GetAsync(providerId, ct).ConfigureAwait(false) is not null;
+                ready[providerId] = ok;
+            }
+
+            var budget = agent.Settings.Limits.DailyTokenBudget;
+            var spent = budget > 0 && usage.TryGetValue(agent.Id, out var summary) && summary.TokensToday >= budget;
+            if (!ok || spent)
+            {
+                excluded.Add(agent.Id);
+            }
+        }
+
+        return excluded;
+    }
+
+    /// <summary>
+    /// Queues the task of every job that is due, then sets its next run from now: a job that was due while Waymark was off runs once, not once per
+    /// missed time. A job whose last task still waits or runs is skipped (its dedupe key) and simply moves on to its next time. A job that cannot
+    /// queue (its workspace was switched off, say) is logged and moves on too, so it never blocks the loop.
+    /// </summary>
+    public async Task<int> QueueDueJobsAsync(CancellationToken ct)
+    {
+        var queued = 0;
+        var now = time.GetUtcNow();
+        var due = await jobs.ListDueAsync(now, MaxJobsPerPass, ct).ConfigureAwait(false);
+        if (due.Count == 0)
+        {
+            return 0;
+        }
+
+        var byId = (await agents.ListAsync(ct).ConfigureAwait(false)).ToDictionary(agent => agent.Id);
+        foreach (var job in due)
+        {
+            var agent = byId.GetValueOrDefault(job.AgentId);
+            if (agent is not null && AgentJobRules.IsDue(job, agent.Settings.Enabled, now))
+            {
+                var outcome = await queue.EnqueueAsync(
+                    new NewAgentTask(agent.Id, job.Settings.Prompt, job.Settings.Workspace, AgentTaskSources.Schedule, job.DedupeKey, AgentPriorities.Job, JobId: job.Id),
+                    ct).ConfigureAwait(false);
+                if (outcome.Accepted)
+                {
+                    queued++;
+                }
+                else if (outcome.Result != EnqueueResult.Duplicate)
+                {
+                    logger.LogWarning("The job {Job} of agent {Agent} could not queue its task: {Message}", job.Settings.Name, agent.Name, outcome.Message);
+                }
+            }
+
+            // A switched-off agent's job moves on as well, so switching the agent on later does not fire every missed time at once.
+            await jobs.MarkRunAsync(job.Id, now, AgentJobRules.NextRun(job.Settings, now), ct).ConfigureAwait(false);
+        }
+
+        if (queued > 0)
+        {
+            await events.PublishAsync(new AgentsChanged(null)).ConfigureAwait(false);
+        }
+
+        return queued;
+    }
+
+    /// <summary>
+    /// Whether the worker may start another task: fewer than MaxConcurrent runs are working (a run that waits for another agent's task does not
+    /// count, or the task it waits for could never start), and never more than <see cref="MaxRunsFactor"/> times MaxConcurrent in all.
+    /// </summary>
+    public static bool HasRoom(int running, int waiting, int maxConcurrent) =>
+        running - Math.Min(waiting, running) < maxConcurrent && running < maxConcurrent * MaxRunsFactor;
+
+    public static DateTimeOffset StartOfDay(DateTimeOffset now) => new(now.UtcDateTime.Date, TimeSpan.Zero);
+
+    private async Task StartUpAsync(CancellationToken ct)
+    {
+        try
+        {
+            var recovered = await tasks.RecoverInterruptedAsync(options.MaxAttempts, time.GetUtcNow(), ct).ConfigureAwait(false);
+            if (recovered > 0)
+            {
+                logger.LogWarning("{Count} agent task(s) were running when Waymark stopped; they were queued again or, after a second stop, failed.", recovered);
+                await events.PublishAsync(new AgentsChanged(null)).ConfigureAwait(false);
+            }
+
+            await PruneAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Agent tasks left running could not be recovered");
+        }
+    }
+
+    private async Task PruneAsync(CancellationToken ct)
+    {
+        var removed = await tasks.PruneAsync(time.GetUtcNow() - TimeSpan.FromDays(options.RetentionDays), ct).ConfigureAwait(false);
+        if (removed > 0)
+        {
+            logger.LogInformation("Removed {Count} agent task(s) older than {Days} days", removed, options.RetentionDays);
+        }
+    }
+
+    // Fails closed, like the tool pipeline: a value that cannot be read counts as paused.
+    private async Task<bool> IsPausedAsync(CancellationToken ct)
+    {
+        var setting = await config.GetAsync(SettingScope.Global, SettingKeys.Paused, ct).ConfigureAwait(false);
+        if (setting is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<bool>(setting.ValueJson);
+        }
+        catch (JsonException)
+        {
+            return true;
+        }
+    }
+}

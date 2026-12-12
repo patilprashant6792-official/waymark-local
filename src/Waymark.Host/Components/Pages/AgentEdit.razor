@@ -1,0 +1,281 @@
+@page "/agents/new"
+@page "/agents/{Id:long}"
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Core.Tools
+@using Waymark.Host.Agents
+@using Waymark.Host.Ui
+
+<PageFrame Title="@(Id is null ? "New agent" : $"Agent {_originalName}")" Back="@(new PageFrame.PageBack("agents", "Agents"))"
+           Lead="An agent is a model, instructions, and the Waymark tools and workspaces it may use. It works alone: every call it makes is audited like any client's.">
+    <Actions>
+        <WmButton Kind="ButtonKind.Ghost" Href="agents">Cancel</WmButton>
+        <WmButton Kind="ButtonKind.Primary" Disabled="@(_busy || _form is null)" OnClick="SaveAsync">Save agent</WmButton>
+    </Actions>
+    <ChildContent>
+        @if (_errors.Count > 0)
+        {
+            <InlineAlert Severity="Severity.Error" Title="Fix these first">
+                <ul class="wm-flush">
+                    @foreach (var error in _errors)
+                    {
+                        <li>@error</li>
+                    }
+                </ul>
+            </InlineAlert>
+        }
+
+        @if (_notFound)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.SmartToy" Title="No such agent" Text="It may have been deleted." />
+        }
+        else if (_form is { } form)
+        {
+            <section class="wm-panel wm-setup-section" aria-labelledby="agent-identity">
+                <div class="wm-panel-head">
+                    <h2 id="agent-identity">Agent</h2>
+                    <WmSwitch Value="form.Enabled" ValueChanged="on => form.Enabled = on" Label="Agent on" Tooltip="@(form.Enabled ? "On: it takes work" : "Off: its queued tasks wait")" />
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Name</h3><p>Lower-case words joined by hyphens. Its tool calls show as agent:name in the audit trail, and it is the author of the notes it writes.</p></div>
+                    <div class="wm-setting-body wm-setting-fields">
+                        <WmTextField Label="Name" @bind-Value="form.Name" MaxLength="@AgentRules.MaxNameLength" Placeholder="memory-curator" Width="FieldWidth.Full" />
+                        <WmTextField Label="Description" @bind-Value="form.Description" MaxLength="@AgentRules.MaxDescriptionLength" HelperText="One line: what it is for." Width="FieldWidth.Full" />
+                    </div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Model</h3><p>A cheaper model (Haiku) suits steady background work; save and test a key on the <a href="setup#setup-agents">Setup page</a> to list every model your key can use.</p></div>
+                    <div class="wm-setting-body">
+                        <div class="wm-setting-fields">
+                            <WmSelect TValue="string" Label="Provider" Options="ProviderOptions" Value="form.Provider" ValueChanged="ChangeProvider" Width="FieldWidth.Full" />
+                            <WmTextField Label="Model id" @bind-Value="form.Model" MaxLength="@AgentRules.MaxModelLength" Width="FieldWidth.Full" />
+                        </div>
+                        <div class="wm-chips" aria-label="Models">
+                            @foreach (var model in Models)
+                            {
+                                var id = model;
+                                <WmToggle Pressed="@(form.Model == id)" OnClick="() => form.Model = id">@id</WmToggle>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="agent-instructions">
+                <div class="wm-panel-head"><h2 id="agent-instructions">Instructions</h2></div>
+                <div class="wm-setup-body">
+            <p class="wm-muted wm-setup-small">What this agent is for and how it should work, including how to use its tools: agents never read Waymark's overview or workspace guides, so teach it here. Waymark adds the rest: that it works alone, which workspace, and to end with a summary. Each task's own text comes on top.</p>
+                    <WmTextField Label="Instructions" @bind-Value="form.Instructions" Lines="12" MaxLength="@AgentRules.MaxInstructionsLength" Width="FieldWidth.Full"
+                                 HelperText="@($"{form.Instructions.Length:N0} of {AgentRules.MaxInstructionsLength:N0} characters")" />
+                    @if (form.Instructions.Length == 0)
+                    {
+                        <div class="wm-row"><WmButton Small="true" Kind="ButtonKind.Ghost" OnClick="UseMemoryExample">Start from the memory-curator example</WmButton></div>
+                    }
+                </div>
+            </section>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="agent-tools">
+                <div class="wm-panel-head">
+                    <h2 id="agent-tools">Tools</h2>
+                    <span class="wm-muted wm-setup-small">@form.Tools.Count selected</span>
+                </div>
+                <div class="wm-setup-body">
+                    <p class="wm-muted wm-setup-small">Waymark enforces this list on its side: the agent cannot see or call any other tool. A tool you switch off on the Tools page is off for agents too.</p>
+                    <WmSegmented TValue="string" Label="Tool preset" Options="PresetOptions" Value="Preset" ValueChanged="ApplyPreset" />
+                    <p class="wm-muted wm-setup-small">@PresetDescription</p>
+                    @foreach (var (group, tools) in Families)
+                    {
+                        <div class="wm-agent-family">
+                            <h4>@ToolGroups.Title(group)</h4>
+                            <div class="wm-chips">
+                                @foreach (var tool in tools)
+                                {
+                                    var name = tool.Name;
+                                    <WmToggle Pressed="@form.Tools.Contains(name)" OnClick="() => ToggleTool(name)" title="@(tool.Gate == ToolGate.Confirm ? "Changes files or runs commands" : "Only reads")">@name@(tool.Gate == ToolGate.Confirm ? " ✎" : string.Empty)</WmToggle>
+                                }
+                            </div>
+                        </div>
+                    }
+                    <p class="wm-muted wm-setup-small">✎ marks tools that change files or run commands. Command gates you set on the Commands page still apply to agents.</p>
+                </div>
+            </section>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="agent-scope">
+                <div class="wm-panel-head"><h2 id="agent-scope">Workspaces and approvals</h2></div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Workspaces</h3><p>None selected: every workspace. Otherwise the agent can name only these, and a task can narrow it to one.</p></div>
+                    <div class="wm-setting-body">
+                        <div class="wm-chips">
+                            @foreach (var workspace in _workspaces)
+                            {
+                                var name = workspace;
+                                <WmToggle Pressed="@form.Workspaces.Contains(name)" OnClick="() => ToggleWorkspace(name)">@name</WmToggle>
+                            }
+                        </div>
+                        @if (form.Workspaces.Count == 0)
+                        {
+                            <p class="wm-muted wm-setup-small wm-flush">Every workspace.</p>
+                        }
+                    </div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Approvals</h3><p>Reading tools and memory never ask. This setting is for tools that change files (✎).</p></div>
+                    <div class="wm-setting-body">
+                        <WmSegmented TValue="AgentApprovalMode" Label="Approvals" Options="ApprovalOptions" Value="form.ApprovalMode" ValueChanged="mode => form.ApprovalMode = mode" />
+                        <p class="wm-muted wm-setup-small wm-flush">@(form.ApprovalMode == AgentApprovalMode.Ask ? "Each file-changing call waits on the Agents page until you approve it." : "File-changing calls run at once, like the reading ones.")</p>
+                    </div>
+                </div>
+            </section>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="agent-limits">
+                <div class="wm-panel-head"><h2 id="agent-limits">Limits</h2></div>
+                <div class="wm-setup-body">
+                    <div class="wm-setting-fields">
+                        <WmTextField Label="Max turns" @bind-Value="form.MaxTurns" HelperText="@($"Model replies per task, {AgentRules.MinTurns} to {AgentRules.MaxTurns}")" Width="FieldWidth.Full" />
+                        <WmTextField Label="Max output tokens" @bind-Value="form.MaxOutputTokens" HelperText="Per reply" Width="FieldWidth.Full" />
+                        <WmTextField Label="Time limit (minutes)" @bind-Value="form.TimeLimitMinutes" HelperText="Per task" Width="FieldWidth.Full" />
+                        <WmTextField Label="Daily token budget" @bind-Value="form.DailyTokenBudget" HelperText="Input + output per UTC day; 0 = none" Width="FieldWidth.Full" />
+                    </div>
+                </div>
+            </section>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="agent-delegates">
+                <div class="wm-panel-head">
+                    <h2 id="agent-delegates">May call</h2>
+                    <span class="wm-muted wm-setup-small">@form.Delegates.Count selected</span>
+                </div>
+                <div class="wm-setup-body">
+                    <p class="wm-muted wm-setup-small">The agents this one may give work to with the @AgentPrompt.AgentToolName tool, and wait for. Its own requests go ahead of their scheduled jobs. It never calls itself or an agent already above it in a chain, and work is passed on at most @AgentDelegation.MaxDepth levels deep. Claude Code and other MCP clients may call any agent that is on.</p>
+                    @if (_otherAgents.Count == 0)
+                    {
+                        <p class="wm-muted wm-setup-small wm-flush">There are no other agents yet.</p>
+                    }
+                    else
+                    {
+                        <div class="wm-chips" aria-label="Agents it may call">
+                            @foreach (var other in _otherAgents)
+                            {
+                                var otherId = other.Id;
+                                <WmToggle Pressed="@form.Delegates.Contains(otherId)" OnClick="() => ToggleDelegate(otherId)" title="@other.Settings.Description">@other.Name</WmToggle>
+                            }
+                        </div>
+                    }
+                    @if (form.Delegates.Count > 0 && !form.Tools.Contains(AgentPrompt.AgentToolName))
+                    {
+                        <InlineAlert Severity="Severity.Warning" Title="It needs the agents tool">Tick @AgentPrompt.AgentToolName under Tools, or pick the Orchestrator preset, so it can call them.</InlineAlert>
+                    }
+                </div>
+            </section>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="agent-jobs">
+                <div class="wm-panel-head">
+                    <h2 id="agent-jobs">Jobs</h2>
+                    @if (Id is not null && _jobForm is null)
+                    {
+                        <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="NewJob">Add job</WmButton>
+                    }
+                </div>
+                <div class="wm-setup-body">
+                    <p class="wm-muted wm-setup-small">Regular work on a schedule: a cron expression in a time zone, or every so many minutes. A job never piles up: while its last task waits or runs, it skips that time. A time missed while Waymark was off runs once when it is back.</p>
+                    @if (Id is null)
+                    {
+                        <p class="wm-muted wm-setup-small wm-flush">Save the agent first, then add its jobs here.</p>
+                    }
+                    else
+                    {
+                        @if (_jobs.Count == 0 && _jobForm is null)
+                        {
+                            <p class="wm-muted wm-setup-small wm-flush">No jobs: it works only when someone gives it work.</p>
+                        }
+
+                        @foreach (var job in _jobs)
+                        {
+                            var current = job;
+                            <div class="wm-agent-job">
+                                <div class="wm-agent-job-main">
+                                    <strong>@current.Settings.Name</strong>
+                                    <span class="wm-muted">@AgentJobRules.Describe(current.Settings)@(current.Settings.Workspace is { } ws ? $" · {ws}" : string.Empty)</span>
+                                    <span class="wm-muted">Next: @AgentsView.NextRunText(current, Time.GetUtcNow())</span>
+                                    <span class="wm-agent-job-prompt">@AgentToolText.Short(current.Settings.Prompt, 160)</span>
+                                </div>
+                                <div class="wm-agent-job-actions">
+                                    <WmSwitch Value="current.Settings.Enabled" ValueChanged="on => SetJobEnabledAsync(current, on)" Label="@($"Job {current.Settings.Name} on")" Tooltip="@(current.Settings.Enabled ? "On: it queues work on its schedule" : "Off: it queues nothing")" />
+                                    <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="() => RunJobNowAsync(current)">Run now</WmButton>
+                                    <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="() => EditJob(current)">Edit</WmButton>
+                                    <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="() => DeleteJobAsync(current)">Delete</WmButton>
+                                </div>
+                            </div>
+                        }
+
+                        @if (_jobForm is { } jobForm)
+                        {
+                            var preview = JobPreview;
+                            <div class="wm-agent-job-editor" role="group" aria-label="@(jobForm.Id is null ? "New job" : $"Job {jobForm.Name}")">
+                                <h3>@(jobForm.Id is null ? "New job" : $"Edit {jobForm.Name}")</h3>
+                                @if (_jobErrors.Count > 0)
+                                {
+                                    <InlineAlert Severity="Severity.Error" Title="Fix these first">
+                                        <ul class="wm-flush">
+                                            @foreach (var error in _jobErrors)
+                                            {
+                                                <li>@error</li>
+                                            }
+                                        </ul>
+                                    </InlineAlert>
+                                }
+                                <div class="wm-setting-fields">
+                                    <WmTextField Label="Job name" @bind-Value="jobForm.Name" MaxLength="@AgentJobRules.MaxNameLength" Placeholder="nightly-memory-pass" Width="FieldWidth.Full" />
+                                    <WmSelect TValue="string" Label="Workspace" Options="JobWorkspaceOptions" @bind-Value="jobForm.Workspace" Width="FieldWidth.Full" />
+                                </div>
+                                <WmSegmented TValue="string" Label="Schedule" Options="JobKindOptions" Value="jobForm.Kind" ValueChanged="kind => jobForm.Kind = kind" />
+                                @if (jobForm.Kind == AgentJobForm.CronKind)
+                                {
+                                    <div class="wm-chips" aria-label="Common schedules">
+                                        @foreach (var (label, cron) in AgentJobRules.CronPresets)
+                                        {
+                                            var expression = cron;
+                                            <WmToggle Pressed="@(jobForm.Cron == expression)" OnClick="() => UseCronPreset(expression)" title="@expression">@label</WmToggle>
+                                        }
+                                    </div>
+                                    <div class="wm-setting-fields">
+                                        <WmTextField Label="Cron expression" @bind-Value="jobForm.Cron" MaxLength="@AgentJobRules.MaxCronLength" Placeholder="0 9 * * 1-5"
+                                                     HelperText="minute hour day-of-month month day-of-week" Width="FieldWidth.Full" />
+                                        <WmTextField Label="Time zone" @bind-Value="jobForm.TimeZone" Placeholder="@AgentJobRules.DefaultTimeZone"
+                                                     HelperText="@($"This computer: {AgentJobRules.DefaultTimeZone}")" Width="FieldWidth.Full" />
+                                    </div>
+                                    @if (jobForm.TimeZone != AgentJobRules.DefaultTimeZone)
+                                    {
+                                        <div class="wm-row"><WmButton Small="true" Kind="ButtonKind.Ghost" OnClick="UseLocalZone">Use this computer's time zone</WmButton></div>
+                                    }
+                                }
+                                else
+                                {
+                                    <div class="wm-setting-fields">
+                                        <WmTextField Label="Every (minutes)" @bind-Value="jobForm.EveryMinutes" HelperText="@($"{AgentJobRules.MinMinutes} minutes to a week; the first run is one interval from now")" Width="FieldWidth.Full" />
+                                    </div>
+                                }
+                                <p class="wm-muted wm-setup-small wm-flush" aria-live="polite">
+                                    @if (preview.Errors.Count > 0)
+                                    {
+                                        @preview.Errors[0]
+                                    }
+                                    else
+                                    {
+                                        @($"Next runs ({(jobForm.Kind == AgentJobForm.CronKind ? jobForm.TimeZone : "UTC")}): {string.Join(" · ", preview.Runs)}")
+                                    }
+                                </p>
+                                <WmTextField Label="Task" @bind-Value="jobForm.Prompt" Lines="4" MaxLength="@AgentRules.MaxPromptLength" Width="FieldWidth.Full"
+                                             HelperText="What to do each time, such as: Bring the flows and notes of this workspace up to date with what changed since the last run." />
+                                <WmSwitch Value="jobForm.Enabled" ValueChanged="on => jobForm.Enabled = on" Label="Job on" Tooltip="@(jobForm.Enabled ? "On: it queues work on its schedule" : "Off: saved, but it queues nothing")" />
+                                <div class="wm-row">
+                                    <WmButton Kind="ButtonKind.Primary" Small="true" Disabled="_busy" OnClick="SaveJobAsync">Save job</WmButton>
+                                    <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="CloseJob">Cancel</WmButton>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </section>
+        }
+    </ChildContent>
+</PageFrame>

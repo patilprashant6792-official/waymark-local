@@ -1,0 +1,205 @@
+using System.Text.Json;
+using Dapper;
+using Microsoft.Data.Sqlite;
+using Waymark.Core.Agents;
+using Waymark.Data.Sqlite;
+
+namespace Waymark.Data.Stores;
+
+public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue writes) : IAgentStore
+{
+    private const string Columns =
+        "id, name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, max_output_tokens, " +
+        "task_timeout_seconds, daily_token_budget, delegates_json, enabled, created_utc, updated_utc, changed_by";
+
+    public async Task<IReadOnlyList<AgentDefinition>> ListAsync(CancellationToken ct)
+    {
+        await using var connection = await connections.OpenAsync(ct);
+        var rows = await connection.QueryAsync<AgentRow>(new CommandDefinition($"SELECT {Columns} FROM agents ORDER BY name", cancellationToken: ct));
+        return [.. rows.Select(ToAgent)];
+    }
+
+    public async Task<AgentDefinition?> GetAsync(long id, CancellationToken ct)
+    {
+        await using var connection = await connections.OpenAsync(ct);
+        var row = await connection.QuerySingleOrDefaultAsync<AgentRow>(new CommandDefinition($"SELECT {Columns} FROM agents WHERE id = @id", new { id }, cancellationToken: ct));
+        return row is null ? null : ToAgent(row);
+    }
+
+    public async Task<AgentDefinition?> GetByNameAsync(string name, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        await using var connection = await connections.OpenAsync(ct);
+        var row = await connection.QuerySingleOrDefaultAsync<AgentRow>(new CommandDefinition($"SELECT {Columns} FROM agents WHERE name = @name", new { name }, cancellationToken: ct));
+        return row is null ? null : ToAgent(row);
+    }
+
+    public Task<AgentDefinition?> CreateAsync(AgentSettings settings, string changedBy, DateTimeOffset now, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentException.ThrowIfNullOrWhiteSpace(changedBy);
+        return writes.ExecuteAsync<AgentDefinition?>(async (connection, tx, k) =>
+        {
+            if (await NameTakenAsync(connection, tx, settings.Name, null, k))
+            {
+                return null;
+            }
+
+            var parameters = Parameters(settings, changedBy, now);
+            var id = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+                "INSERT INTO agents (name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
+                "max_output_tokens, task_timeout_seconds, daily_token_budget, delegates_json, enabled, created_utc, updated_utc, changed_by) " +
+                "VALUES (@name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @maxOutputTokens, @timeout, " +
+                "@budget, @delegates, @enabled, @now, @now, @changedBy) " +
+                "RETURNING id",
+                parameters,
+                tx,
+                cancellationToken: k));
+            return await ReadAsync(connection, tx, id, k);
+        }, ct);
+    }
+
+    public Task<AgentDefinition?> UpdateAsync(long id, AgentSettings settings, string changedBy, DateTimeOffset now, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentException.ThrowIfNullOrWhiteSpace(changedBy);
+        return writes.ExecuteAsync<AgentDefinition?>(async (connection, tx, k) =>
+        {
+            if (await NameTakenAsync(connection, tx, settings.Name, id, k))
+            {
+                return null;
+            }
+
+            var parameters = new DynamicParameters(Parameters(settings, changedBy, now));
+            parameters.Add("id", id);
+            var changed = await connection.ExecuteAsync(new CommandDefinition(
+                "UPDATE agents SET name = @name, description = @description, provider = @provider, model = @model, instructions = @instructions, " +
+                "tools_json = @tools, workspaces_json = @workspaces, approval_mode = @mode, max_turns = @maxTurns, max_output_tokens = @maxOutputTokens, " +
+                "task_timeout_seconds = @timeout, daily_token_budget = @budget, delegates_json = @delegates, enabled = @enabled, updated_utc = @now, " +
+                "changed_by = @changedBy WHERE id = @id",
+                parameters,
+                tx,
+                cancellationToken: k));
+            return changed == 0 ? null : await ReadAsync(connection, tx, id, k);
+        }, ct);
+    }
+
+    public Task<bool> SetEnabledAsync(long id, bool enabled, string changedBy, DateTimeOffset now, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(changedBy);
+        return writes.ExecuteAsync<bool>(async (connection, tx, k) =>
+            await connection.ExecuteAsync(new CommandDefinition(
+                "UPDATE agents SET enabled = @enabled, updated_utc = @now, changed_by = @changedBy WHERE id = @id",
+                new { id, enabled = enabled ? 1 : 0, now = Timestamp.Format(now), changedBy },
+                tx,
+                cancellationToken: k)) > 0,
+            ct);
+    }
+
+    public Task<bool> DeleteAsync(long id, CancellationToken ct) =>
+        writes.ExecuteAsync<bool>(async (connection, tx, k) =>
+            await connection.ExecuteAsync(new CommandDefinition("DELETE FROM agents WHERE id = @id", new { id }, tx, cancellationToken: k)) > 0,
+            ct);
+
+    private static async Task<bool> NameTakenAsync(SqliteConnection connection, SqliteTransaction tx, string name, long? exceptId, CancellationToken ct) =>
+        await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+            "SELECT COUNT(*) FROM agents WHERE name = @name AND (@exceptId IS NULL OR id <> @exceptId)",
+            new { name, exceptId },
+            tx,
+            cancellationToken: ct)) > 0;
+
+    private static async Task<AgentDefinition?> ReadAsync(SqliteConnection connection, SqliteTransaction tx, long id, CancellationToken ct)
+    {
+        var row = await connection.QuerySingleOrDefaultAsync<AgentRow>(new CommandDefinition($"SELECT {Columns} FROM agents WHERE id = @id", new { id }, tx, cancellationToken: ct));
+        return row is null ? null : ToAgent(row);
+    }
+
+    private static object Parameters(AgentSettings settings, string changedBy, DateTimeOffset now) => new
+    {
+        name = settings.Name,
+        description = settings.Description,
+        provider = settings.Provider,
+        model = settings.Model,
+        instructions = settings.Instructions,
+        tools = JsonSerializer.Serialize(settings.Tools),
+        workspaces = JsonSerializer.Serialize(settings.Workspaces),
+        mode = EnumText.ToDb(settings.ApprovalMode),
+        maxTurns = settings.Limits.MaxTurns,
+        maxOutputTokens = settings.Limits.MaxOutputTokens,
+        timeout = settings.Limits.TaskTimeoutSeconds,
+        budget = settings.Limits.DailyTokenBudget,
+        delegates = JsonSerializer.Serialize(settings.Delegates),
+        enabled = settings.Enabled ? 1 : 0,
+        now = Timestamp.Format(now),
+        changedBy,
+    };
+
+    private static AgentDefinition ToAgent(AgentRow row)
+    {
+        var settings = new AgentSettings(
+            row.Name,
+            row.Description,
+            row.Provider,
+            row.Model,
+            row.Instructions,
+            ReadList<string>(row.ToolsJson),
+            ReadList<string>(row.WorkspacesJson),
+            EnumText.FromDb<AgentApprovalMode>(row.ApprovalMode),
+            new AgentLimits((int)row.MaxTurns, (int)row.MaxOutputTokens, (int)row.TaskTimeoutSeconds, row.DailyTokenBudget),
+            ReadList<long>(row.DelegatesJson),
+            row.Enabled != 0);
+        return new AgentDefinition(row.Id, settings, Timestamp.Parse(row.CreatedUtc), Timestamp.Parse(row.UpdatedUtc), row.ChangedBy);
+    }
+
+    // A list that cannot be read is empty rather than an exception: the editor shows it and the owner saves it again.
+    private static IReadOnlyList<T> ReadList<T>(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<List<T>>(json) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    private sealed class AgentRow
+    {
+        public long Id { get; set; }
+
+        public string Name { get; set; } = string.Empty;
+
+        public string Description { get; set; } = string.Empty;
+
+        public string Provider { get; set; } = string.Empty;
+
+        public string Model { get; set; } = string.Empty;
+
+        public string Instructions { get; set; } = string.Empty;
+
+        public string ToolsJson { get; set; } = "[]";
+
+        public string WorkspacesJson { get; set; } = "[]";
+
+        public string ApprovalMode { get; set; } = "auto";
+
+        public long MaxTurns { get; set; }
+
+        public long MaxOutputTokens { get; set; }
+
+        public long TaskTimeoutSeconds { get; set; }
+
+        public long DailyTokenBudget { get; set; }
+
+        public string DelegatesJson { get; set; } = "[]";
+
+        public long Enabled { get; set; }
+
+        public string CreatedUtc { get; set; } = string.Empty;
+
+        public string UpdatedUtc { get; set; } = string.Empty;
+
+        public string ChangedBy { get; set; } = string.Empty;
+    }
+}

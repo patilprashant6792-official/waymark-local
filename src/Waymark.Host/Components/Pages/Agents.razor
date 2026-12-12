@@ -1,0 +1,197 @@
+@page "/agents"
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+<PageFrame Title="Agents" Wide="true" Lead="Background workers that use Waymark's tools on their own: give each a model, instructions, the tools and workspaces it may use, then queue work, give it jobs on a schedule, or let agents call each other.">
+    <Actions>
+        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Add" Href="agents/new">New agent</WmButton>
+    </Actions>
+    <ChildContent>
+        @if (_error is not null)
+        {
+            <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+        }
+
+        @if (Admin.Offline is { } offline)
+        {
+            <InlineAlert Severity="Severity.Warning">@offline</InlineAlert>
+        }
+        else if (!_hasKey)
+        {
+            <InlineAlert Severity="Severity.Info" Title="No provider key yet">Agents need a model provider key. Add and test one on the <a href="setup#setup-agents">Setup page</a>; until then queued tasks wait.</InlineAlert>
+        }
+
+        @if (_approvals.Count > 0)
+        {
+            <section class="wm-card" aria-labelledby="agents-approvals">
+                <h2 id="agents-approvals" class="wm-card-title">Waiting for you (@_approvals.Count)</h2>
+                <p class="wm-muted">These agents are set to ask before they change files. A call you leave undecided is refused after @((int)Admin.Options.ApprovalTimeout.TotalMinutes) minutes.</p>
+                @foreach (var pending in _approvals)
+                {
+                    var request = pending.Request;
+                    <div class="wm-agent-approval">
+                        <div class="wm-row">
+                            <strong>@request.AgentName</strong>
+                            <span class="wm-mono">@request.Tool</span>
+                            @if (request.Workspace is { } ws)
+                            {
+                                <WmTag Text="@ws" />
+                            }
+                            <span class="wm-muted wm-setup-small">task <a href="@($"agents/tasks/{request.TaskId}")">#@request.TaskId</a> · @DisplayFormat.Ago(pending.RequestedUtc, Time.GetUtcNow())</span>
+                        </div>
+                        <pre class="wm-code wm-prewrap">@request.Arguments</pre>
+                        <div class="wm-row">
+                            <WmButton Small="true" Kind="ButtonKind.Primary" OnClick="() => DecideAsync(pending, true)">Approve</WmButton>
+                            <WmButton Small="true" Kind="ButtonKind.Danger" OnClick="() => DecideAsync(pending, false)">Deny</WmButton>
+                        </div>
+                    </div>
+                }
+            </section>
+        }
+
+        @if (_runFor is { } runAgent)
+        {
+            <section class="wm-card" aria-labelledby="agents-run">
+                <h2 id="agents-run" class="wm-card-title">Give work to @runAgent.Name</h2>
+                <div class="wm-stack">
+                    <WmTextField Label="Task" @bind-Value="_runPrompt" Lines="4" Immediate="true" Width="FieldWidth.Full" MaxLength="@AgentRules.MaxPromptLength"
+                                 HelperText="What to do, in plain words: 'Refresh the flows touched by yesterday's changes in src/Orders'." />
+                    <div class="wm-row">
+                        <WmSelect TValue="string" Label="Workspace" Options="RunWorkspaceOptions(runAgent)" @bind-Value="_runWorkspace" Width="FieldWidth.Medium" />
+                        <WmButton Kind="ButtonKind.Primary" Disabled="@(_busy || string.IsNullOrWhiteSpace(_runPrompt))" OnClick="QueueAsync">Queue task</WmButton>
+                        <WmButton Kind="ButtonKind.Ghost" OnClick="CloseRun">Cancel</WmButton>
+                    </div>
+                </div>
+            </section>
+        }
+
+        <SectionHeader Title="Your agents" />
+        @if (_rows.Count == 0)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.SmartToy" Title="No agents yet" Text="Create one with New agent. The Memory preset gives it the code-reading and memory tools, which never need your approval." />
+        }
+        else
+        {
+            <div class="wm-table-wrap">
+                <table class="wm-table">
+                    <caption class="visually-hidden">Agents</caption>
+                    <thead>
+                        <tr><th scope="col">On</th><th scope="col">Agent</th><th scope="col">Model</th><th scope="col">Tools</th><th scope="col">Workspaces</th><th scope="col">Runs</th><th scope="col">State</th><th scope="col">Tokens today</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in _rows)
+                        {
+                            var agent = row.Agent;
+                            var settings = agent.Settings;
+                            var state = AgentsView.StateOf(row);
+                            <tr>
+                                <td><WmSwitch Value="settings.Enabled" ValueChanged="on => SetEnabledAsync(agent, on)" Disabled="_busy" Label="@($"Agent {agent.Name} on")" /></td>
+                                <th scope="row">
+                                    <a href="@($"agents/{agent.Id}")"><strong>@agent.Name</strong></a>
+                                    @if (settings.Description.Length > 0)
+                                    {
+                                        <div class="wm-muted wm-setup-small">@settings.Description</div>
+                                    }
+                                </th>
+                                <td class="wm-mono">@settings.Model</td>
+                                <td>@AgentsView.ToolsSummary(settings.Tools, Admin.Tools)@(settings.ApprovalMode == AgentApprovalMode.Ask ? " · asks" : string.Empty)</td>
+                                <td>@(settings.Workspaces.Count == 0 ? "All" : string.Join(", ", settings.Workspaces))</td>
+                                <td title="@string.Join("; ", JobsOf(agent.Id).Select(job => $"{job.Settings.Name}: {AgentJobRules.Describe(job.Settings)}"))">@AgentsView.JobsText(JobsOf(agent.Id))@(settings.Delegates.Count > 0 ? $" · calls {settings.Delegates.Count}" : string.Empty)</td>
+                                <td><WmStatus State="state.State" Text="@state.Text" Live="@(row.Summary.Running > 0)" Title="@row.Waiting" /></td>
+                                <td class="num">@AgentsView.Budget(row.Summary.TokensToday, settings.Limits.DailyTokenBudget)</td>
+                                <td class="num">
+                                    <div class="wm-actions">
+                                        <WmButton Small="true" Icon="@Icons.Material.Outlined.PlayArrow" Disabled="@(!settings.Enabled)" OnClick="() => OpenRun(agent)">Run</WmButton>
+                                        <WmIconButton Icon="@Icons.Material.Outlined.Edit" Label="@($"Edit {agent.Name}")" Href="@($"agents/{agent.Id}")" />
+                                        <WmIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Label="@($"Delete {agent.Name}")" Disabled="_busy" OnClick="() => DeleteAsync(agent)" />
+                                    </div>
+                                </td>
+                            </tr>
+                            @if (row.Waiting is { } waiting && (row.Summary.Queued > 0 || !settings.Enabled))
+                            {
+                                <tr class="wm-agent-note"><td></td><td colspan="8" class="wm-muted wm-setup-small">@waiting</td></tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        @if (_jobs.Count > 0)
+        {
+            <SectionHeader Title="Jobs" Lead="Every agent's scheduled work. Change a job on its agent's page." />
+            <div class="wm-table-wrap">
+                <table class="wm-table">
+                    <caption class="visually-hidden">Scheduled jobs</caption>
+                    <thead>
+                        <tr><th scope="col">Job</th><th scope="col">Agent</th><th scope="col">Schedule</th><th scope="col">Workspace</th><th scope="col">Next run</th><th scope="col">Last run</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var job in _jobs)
+                        {
+                            <tr>
+                                <th scope="row"><a href="@($"agents/{job.AgentId}#agent-jobs")">@job.Settings.Name</a></th>
+                                <td>@AgentName(job.AgentId)</td>
+                                <td>@AgentJobRules.Describe(job.Settings)</td>
+                                <td>@(job.Settings.Workspace ?? "-")</td>
+                                <td>@AgentsView.NextRunText(job, Time.GetUtcNow())</td>
+                                <td>@(job.LastRunUtc is { } last ? DisplayFormat.Ago(last, Time.GetUtcNow()) : "Never")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+
+        <SectionHeader Title="Tasks" Lead="The queue and the latest runs, highest priority first in line. Every tool call an agent makes is also in the Audit trail under agent:name." />
+        <div class="wm-row">
+            <WmSegmented TValue="string" Label="Show tasks" Options="FilterOptions" Value="_filter" ValueChanged="SetFilterAsync" />
+        </div>
+        @if (_tasks.Count == 0)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.Inbox" Title="No tasks" Text="Queued and finished tasks show here." />
+        }
+        else
+        {
+            <div class="wm-table-wrap">
+                <table class="wm-table">
+                    <caption class="visually-hidden">Agent tasks</caption>
+                    <thead>
+                        <tr><th scope="col">Task</th><th scope="col">Agent</th><th scope="col">From</th><th scope="col">Workspace</th><th scope="col">State</th><th scope="col">When</th><th scope="col">Took</th><th scope="col">Calls</th><th scope="col">Tokens</th><th scope="col">Result</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var task in _tasks)
+                        {
+                            var state = AgentsView.TaskState(task);
+                            <tr>
+                                <th scope="row"><a href="@($"agents/tasks/{task.Id}")">#@task.Id</a></th>
+                                <td>@task.AgentName</td>
+                                <td>
+                                    @AgentsView.AskedBy(task)
+                                    @if (task.ParentTaskId is { } parentId)
+                                    {
+                                        <span class="wm-muted"> from <a href="@($"agents/tasks/{parentId}")">#@parentId</a></span>
+                                    }
+                                </td>
+                                <td>@(task.Workspace ?? "-")</td>
+                                <td><WmStatus State="state.State" Text="@state.Text" Live="@(task.Status == AgentTaskStatus.Running)" /></td>
+                                <td>@DisplayFormat.Ago(task.FinishedUtc ?? task.StartedUtc ?? task.CreatedUtc, Time.GetUtcNow())</td>
+                                <td>@AgentsView.Duration(task, Time.GetUtcNow())</td>
+                                <td class="num">@task.ToolCalls</td>
+                                <td class="num">@AgentsView.Tokens(task.Usage.Total)</td>
+                                <td class="wm-agent-result @(task.Error is null ? null : "wm-err-text")" title="@(task.Error ?? task.Summary)">@Short(task.Error ?? task.Summary ?? task.Prompt)</td>
+                                <td class="num">
+                                    @if (!task.IsFinished)
+                                    {
+                                        <WmButton Small="true" Kind="ButtonKind.Danger" Disabled="_busy" OnClick="() => CancelTaskAsync(task)">Cancel</WmButton>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </ChildContent>
+</PageFrame>

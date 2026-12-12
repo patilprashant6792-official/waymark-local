@@ -20,14 +20,14 @@ public static class ToolGroupStyle
     {
         var css = new StringBuilder();
         css.Append(":root{");
-        Append(css, DesignSystem.Light.GroupCode, DesignSystem.Light.GroupMemory, DesignSystem.Light.GroupFiles, DesignSystem.Light.GroupPackages, DesignSystem.Light.GroupCommands);
+        Append(css, DesignSystem.Light.GroupCode, DesignSystem.Light.GroupMemory, DesignSystem.Light.GroupFiles, DesignSystem.Light.GroupPackages, DesignSystem.Light.GroupCommands, DesignSystem.Light.GroupAgents);
         css.Append("}:root[data-theme=\"dark\"]{");
-        Append(css, DesignSystem.Dark.GroupCode, DesignSystem.Dark.GroupMemory, DesignSystem.Dark.GroupFiles, DesignSystem.Dark.GroupPackages, DesignSystem.Dark.GroupCommands);
+        Append(css, DesignSystem.Dark.GroupCode, DesignSystem.Dark.GroupMemory, DesignSystem.Dark.GroupFiles, DesignSystem.Dark.GroupPackages, DesignSystem.Dark.GroupCommands, DesignSystem.Dark.GroupAgents);
         css.Append('}');
         return css.ToString();
     }
 
-    private static void Append(StringBuilder css, string code, string memory, string files, string packages, string commands)
+    private static void Append(StringBuilder css, string code, string memory, string files, string packages, string commands, string agents)
     {
         foreach (var group in ToolGroups.Ordered)
         {
@@ -38,6 +38,7 @@ public static class ToolGroupStyle
                 ToolGroup.Files => files,
                 ToolGroup.Packages => packages,
                 ToolGroup.Commands => commands,
+                ToolGroup.Agents => agents,
                 _ => "var(--wm-hint)",
             };
             css.Append(Variable(group)).Append(':').Append(colour).Append(';');

@@ -1,0 +1,322 @@
+using Waymark.Core.Agents;
+using Waymark.Core.Events;
+
+namespace Waymark.Host.Agents;
+
+/// <summary>Who calls the agents tool: the client id from the pipeline, and the agent grant when a background agent calls from its task.</summary>
+public sealed record AgentToolCaller(string ClientId, AgentGrant? Grant)
+{
+    public bool IsAgent => Grant is not null;
+}
+
+/// <summary>A rule refused the request (who may call whom, how deep, how much): the audit trail records the call as refused, not failed.</summary>
+public sealed class AgentRefusedException(string message) : InvalidOperationException(message);
+
+/// <summary>
+/// What the agents tool does: list the agents a caller may use, give one work, follow it (wait for it or look again later), list the caller's
+/// tasks and cancel one. Work goes through the one queue (<see cref="IAgentQueue"/>) with who asked recorded, so the pages show the chain.
+/// <para>
+/// The rules (<see cref="AgentDelegation"/>): an MCP client may use any agent that is on; an agent only the agents the owner listed for it, never
+/// itself or one above it in the chain, at most three levels deep. An agent sees and cancels only the tasks it asked for. A wait is bounded per call
+/// and refused when it could never end; while an agent waits, its place in the worker is free for the task it waits for.
+/// </para>
+/// </summary>
+public sealed class AgentDelegationService(
+    IAgentStore agents,
+    IAgentTaskStore tasks,
+    IAgentJobStore jobs,
+    IAgentQueue queue,
+    AgentRuns runs,
+    AgentWorkSignal signal,
+    IEventBus events,
+    TimeProvider time,
+    AgentOptions options)
+{
+    public const int DefaultPageSize = 20;
+    public const int MaxPageSize = 50;
+    public const int MaxTaskPages = 25;
+
+    // While waiting, the store is read again at least this often, in case an event was missed.
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+
+    public async Task<string> ListAsync(AgentToolCaller caller, string? query, int? page, int? pageSize, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var all = await agents.ListAsync(ct).ConfigureAwait(false);
+        var callerAgent = caller.Grant is { } grant ? all.FirstOrDefault(agent => agent.Id == grant.AgentId) ?? throw Gone() : null;
+        var wanted = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
+        var visible = all
+            .Where(agent => callerAgent is null || (agent.Id != callerAgent.Id && callerAgent.Settings.Delegates.Contains(agent.Id)))
+            .Where(agent => wanted is null
+                || agent.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase)
+                || agent.Settings.Description.Contains(wanted, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var size = Math.Clamp(pageSize ?? DefaultPageSize, 1, MaxPageSize);
+        var pages = Math.Max(1, (visible.Count + size - 1) / size);
+        var number = page ?? 1;
+        if (number < 1 || number > pages)
+        {
+            throw new ArgumentException($"There {(pages == 1 ? "is 1 page" : $"are {pages} pages")} of agents; ask for page 1 to {pages}.");
+        }
+
+        var shown = visible.Skip((number - 1) * size).Take(size).ToList();
+        var summaries = (await tasks.SummarizeAsync(AgentWorker.StartOfDay(time.GetUtcNow()), ct).ConfigureAwait(false)).ToDictionary(summary => summary.AgentId);
+        var allJobs = await jobs.ListAsync(null, ct).ConfigureAwait(false);
+        var items = shown
+            .Select(agent => new AgentListItem(agent, summaries.GetValueOrDefault(agent.Id), [.. allJobs.Where(job => job.AgentId == agent.Id)]))
+            .ToList();
+        return AgentToolText.List(items, number, pages, visible.Count, wanted, caller.IsAgent);
+    }
+
+    public async Task<string> RunAsync(
+        AgentToolCaller caller,
+        string? agentName,
+        string? prompt,
+        string? workspace,
+        string? priority,
+        int? waitSeconds,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        if (string.IsNullOrWhiteSpace(agentName))
+        {
+            throw new ArgumentException("Name the agent: agent='<name>'. agents(action='list') shows the ones you may use.");
+        }
+
+        if (AgentRules.PromptError(prompt) is { } promptError)
+        {
+            throw new ArgumentException(promptError + " Pass it as prompt.");
+        }
+
+        if (priority is not null && !string.Equals(priority.Trim(), "normal", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(priority.Trim(), "high", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("priority is 'normal' (the default) or 'high'.");
+        }
+
+        if (!options.CanRun)
+        {
+            throw new AgentRefusedException(options.McpAvailable
+                ? "Agents are switched off in this Waymark (Waymark:Agents:Enabled), so nothing would run the task."
+                : "Agents do not run while Waymark serves over --stdio, so nothing would run the task.");
+        }
+
+        var target = await agents.GetByNameAsync(agentName.Trim(), ct).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"There is no agent named '{agentName.Trim()}'. agents(action='list') shows the ones you may use.");
+        var (callerAgent, chain) = await ResolveAsync(caller, ct).ConfigureAwait(false);
+        var open = chain is null
+            ? await tasks.CountOpenAsync(caller.ClientId, null, ct).ConfigureAwait(false)
+            : await tasks.CountOpenAsync(null, chain.TaskId, ct).ConfigureAwait(false);
+        var names = (await agents.ListAsync(ct).ConfigureAwait(false)).ToDictionary(agent => agent.Id, agent => agent.Name);
+        if (AgentDelegation.RunRefusal(callerAgent, chain, target, open, id => names.GetValueOrDefault(id)) is { } refusal)
+        {
+            throw new AgentRefusedException(refusal);
+        }
+
+        var taskWorkspace = WorkspaceFor(caller, workspace);
+        var outcome = await queue.EnqueueAsync(
+            new NewAgentTask(
+                target.Id,
+                prompt!.Trim(),
+                taskWorkspace,
+                callerAgent is null ? AgentTaskSources.Api : AgentTaskSources.Agent,
+                Priority: AgentDelegation.PriorityOf(priority),
+                ParentTaskId: chain?.TaskId,
+                RequestedBy: caller.ClientId,
+                Depth: chain is null ? 0 : chain.Depth + 1),
+            ct).ConfigureAwait(false);
+        if (!outcome.Accepted || outcome.Task is null)
+        {
+            throw new InvalidOperationException(outcome.Message);
+        }
+
+        return await ReportAsync(chain, outcome.Task, AgentDelegation.WaitSecondsOf(waitSeconds), ct).ConfigureAwait(false);
+    }
+
+    public async Task<string> StatusAsync(AgentToolCaller caller, long? taskId, int? waitSeconds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var task = await VisibleTaskAsync(caller, taskId, ct).ConfigureAwait(false);
+        var (_, chain) = await ResolveAsync(caller, ct).ConfigureAwait(false);
+        return await ReportAsync(chain, task, AgentDelegation.WaitSecondsOf(waitSeconds), ct).ConfigureAwait(false);
+    }
+
+    public async Task<string> TasksAsync(AgentToolCaller caller, string? agentName, string? status, int? page, int? pageSize, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        AgentTaskStatus? wantedStatus = null;
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            wantedStatus = Enum.TryParse<AgentTaskStatus>(status.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
+                ? parsed
+                : throw new ArgumentException("status is one of: queued, running, succeeded, failed, cancelled.");
+        }
+
+        long? agentId = null;
+        if (!string.IsNullOrWhiteSpace(agentName))
+        {
+            agentId = (await agents.GetByNameAsync(agentName.Trim(), ct).ConfigureAwait(false))?.Id
+                ?? throw new KeyNotFoundException($"There is no agent named '{agentName.Trim()}'.");
+        }
+
+        var size = Math.Clamp(pageSize ?? DefaultPageSize, 1, MaxPageSize);
+        var number = page ?? 1;
+        if (number is < 1 or > MaxTaskPages)
+        {
+            throw new ArgumentException($"page is 1 to {MaxTaskPages}.");
+        }
+
+        // An agent sees only what it asked for; an MCP client sees what it asked for, or one agent's whole queue when it names the agent.
+        var requestedBy = caller.IsAgent || agentId is null ? caller.ClientId : null;
+        var found = await tasks.ListAsync(new AgentTaskQuery(agentId, wantedStatus, null, number * size + 1, requestedBy), ct).ConfigureAwait(false);
+        var shown = found.Skip((number - 1) * size).Take(size).ToList();
+        var scope = requestedBy is null ? $"every task of {agentName!.Trim()}" : "the ones you asked for" + (agentName is null ? string.Empty : $" from {agentName.Trim()}");
+        return AgentToolText.Tasks(shown, number, found.Count > number * size, scope + (wantedStatus is { } s ? ", " + s.ToString().ToLowerInvariant() : string.Empty));
+    }
+
+    public async Task<string> CancelAsync(AgentToolCaller caller, long? taskId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var task = await VisibleTaskAsync(caller, taskId, ct).ConfigureAwait(false);
+        if (!task.IsOpen)
+        {
+            return AgentToolText.Task(task, null, time.GetUtcNow(), "It had already ended, so nothing was cancelled.");
+        }
+
+        var cancelled = await queue.CancelAsync(task.Id, ct).ConfigureAwait(false);
+        var latest = await tasks.GetAsync(task.Id, ct).ConfigureAwait(false) ?? task;
+        return AgentToolText.Task(
+            latest,
+            null,
+            time.GetUtcNow(),
+            cancelled ? latest.IsOpen ? "Asked it to stop; it ends after its current step." : null : "It ended before it could be cancelled.");
+    }
+
+    /// <summary>The calling agent and its place in the chain, read from the store; nulls for an MCP client.</summary>
+    public async Task<(AgentDefinition? Agent, AgentCallChain? Chain)> ResolveAsync(AgentToolCaller caller, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        if (caller.Grant is not { } grant)
+        {
+            return (null, null);
+        }
+
+        var agent = await agents.GetAsync(grant.AgentId, ct).ConfigureAwait(false) ?? throw Gone();
+        var task = await tasks.GetAsync(grant.TaskId, ct).ConfigureAwait(false) ?? throw Gone();
+        var ancestors = new List<long>();
+        var parentId = task.ParentTaskId;
+        // Depth is bounded, so the walk is too; the extra steps only guard against a broken chain in the store.
+        for (var step = 0; parentId is { } id && step <= AgentDelegation.MaxDepth + 2; step++)
+        {
+            var parent = await tasks.GetAsync(id, ct).ConfigureAwait(false);
+            if (parent is null)
+            {
+                break;
+            }
+
+            ancestors.Add(parent.AgentId);
+            parentId = parent.ParentTaskId;
+        }
+
+        return (agent, new AgentCallChain(task.Id, agent.Id, task.Depth, ancestors));
+    }
+
+    private async Task<AgentTask> VisibleTaskAsync(AgentToolCaller caller, long? taskId, CancellationToken ct)
+    {
+        if (taskId is not { } id || id < 1)
+        {
+            throw new ArgumentException("Pass taskId: the number run or tasks gave you.");
+        }
+
+        var task = await tasks.GetAsync(id, ct).ConfigureAwait(false);
+        if (task is null || (caller.IsAgent && !string.Equals(task.RequestedBy, caller.ClientId, StringComparison.Ordinal)))
+        {
+            // An agent is not told whether a task it did not ask for exists.
+            throw new KeyNotFoundException($"There is no task #{id} that you asked for. agents(action='tasks') lists yours.");
+        }
+
+        return task;
+    }
+
+    private async Task<string> ReportAsync(AgentCallChain? chain, AgentTask task, int waitSeconds, CancellationToken ct)
+    {
+        string? note = null;
+        if (waitSeconds > 0 && task.IsOpen)
+        {
+            (task, note) = await WaitAsync(chain, task, TimeSpan.FromSeconds(waitSeconds), ct).ConfigureAwait(false);
+        }
+
+        var ahead = task.Status == AgentTaskStatus.Queued ? await tasks.AheadOfAsync(task.Id, ct).ConfigureAwait(false) : null;
+        return AgentToolText.Task(task, ahead, time.GetUtcNow(), note);
+    }
+
+    /// <summary>
+    /// Waits until the task ends or the time is up, whichever comes first, and returns it as it is then. An agent's wait is refused (with a note,
+    /// and no wait) when it could never end; while it waits, its run does not count against the worker's limit.
+    /// </summary>
+    private async Task<(AgentTask Task, string? Note)> WaitAsync(AgentCallChain? chain, AgentTask task, TimeSpan wait, CancellationToken ct)
+    {
+        IDisposable? waiting = null;
+        if (chain is not null)
+        {
+            waiting = runs.TryBeginWait(chain.TaskId, chain.AgentId, task.AgentId);
+            if (waiting is null)
+            {
+                return (task, $"Not waiting: {task.AgentName} is busy with work that waits for you, so the wait would never end. Go on without it, finish your task, and check later with status.");
+            }
+
+            // The worker may start more work now that this run waits.
+            signal.Notify();
+        }
+
+        using (waiting)
+        {
+            using var ended = new SemaphoreSlim(0);
+            using var subscription = events.Subscribe<AgentTaskChanged>(change =>
+            {
+                if (change.TaskId == task.Id)
+                {
+                    ended.Release();
+                }
+
+                return ValueTask.CompletedTask;
+            });
+
+            var started = time.GetTimestamp();
+            var latest = task;
+            while (true)
+            {
+                latest = await tasks.GetAsync(task.Id, ct).ConfigureAwait(false) ?? latest;
+                var left = wait - time.GetElapsedTime(started);
+                if (latest.IsFinished || left <= TimeSpan.Zero)
+                {
+                    return (latest, null);
+                }
+
+                await ended.WaitAsync(left < PollInterval ? left : PollInterval, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The workspace of delegated work. An agent limited to some workspaces passes on work only inside them: the pipeline already refused any other
+    /// it named, and when it names none, its one workspace is used, or it must choose among several. Others pass what they named (or nothing).
+    /// </summary>
+    public static string? WorkspaceFor(AgentToolCaller caller, string? workspace)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var named = string.IsNullOrWhiteSpace(workspace) ? null : workspace.Trim();
+        if (named is not null || caller.Grant?.Workspaces is not { Count: > 0 } limited)
+        {
+            return named;
+        }
+
+        return limited.Count == 1
+            ? limited.First()
+            : throw new ArgumentException($"Name the workspace for this work: one of yours, {string.Join(", ", limited.Order(StringComparer.OrdinalIgnoreCase))}.");
+    }
+
+    private static InvalidOperationException Gone() =>
+        new("Your agent or its task no longer exists in Waymark; finish without calling other agents.");
+}

@@ -1,0 +1,111 @@
+namespace Waymark.Core.Agents;
+
+/// <summary>The saved agents. Names are unique, ignoring case.</summary>
+public interface IAgentStore
+{
+    Task<IReadOnlyList<AgentDefinition>> ListAsync(CancellationToken ct);
+
+    Task<AgentDefinition?> GetAsync(long id, CancellationToken ct);
+
+    Task<AgentDefinition?> GetByNameAsync(string name, CancellationToken ct);
+
+    /// <summary>Null when the name is taken.</summary>
+    Task<AgentDefinition?> CreateAsync(AgentSettings settings, string changedBy, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Null when the agent does not exist or the new name belongs to another agent.</summary>
+    Task<AgentDefinition?> UpdateAsync(long id, AgentSettings settings, string changedBy, DateTimeOffset now, CancellationToken ct);
+
+    Task<bool> SetEnabledAsync(long id, bool enabled, string changedBy, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Deletes the agent and, with it, its tasks and their transcripts.</summary>
+    Task<bool> DeleteAsync(long id, CancellationToken ct);
+}
+
+/// <summary>The queue and history of agent tasks with their transcripts.</summary>
+public interface IAgentTaskStore
+{
+    /// <summary>Queues the task, or returns the waiting one with the same agent and dedupe key (Duplicate true).</summary>
+    Task<(AgentTask Task, bool Duplicate)> EnqueueAsync(NewAgentTask task, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>
+    /// Marks the next task running and returns it: highest priority, then oldest; only from an enabled agent that has no task running, and not
+    /// from the agents left out (a provider without a key, a budget spent). Null when there is nothing to start.
+    /// </summary>
+    Task<AgentTask?> ClaimNextAsync(IReadOnlyCollection<long> excludedAgentIds, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Writes how a running task ended. False when it was no longer running.</summary>
+    Task<bool> CompleteAsync(long taskId, AgentTaskOutcome outcome, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Puts a running task back in the queue (Waymark stops while it runs). False when it was not running.</summary>
+    Task<bool> RequeueAsync(long taskId, CancellationToken ct);
+
+    /// <summary>Cancels a task that is still queued. False when it already started or ended.</summary>
+    Task<bool> CancelQueuedAsync(long taskId, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>
+    /// After a crash: tasks left running are queued again when they have had fewer than maxAttempts starts, and failed otherwise. Returns how many
+    /// were found.
+    /// </summary>
+    Task<int> RecoverInterruptedAsync(int maxAttempts, DateTimeOffset now, CancellationToken ct);
+
+    Task UpdateProgressAsync(long taskId, AgentUsage usage, int turns, int toolCalls, CancellationToken ct);
+
+    Task<AgentTask?> GetAsync(long taskId, CancellationToken ct);
+
+    Task<IReadOnlyList<AgentTask>> ListAsync(AgentTaskQuery query, CancellationToken ct);
+
+    /// <summary>One row per agent with tasks: waiting and running counts, the last end, and the tokens of the tasks started since the given moment.</summary>
+    Task<IReadOnlyList<AgentTaskSummary>> SummarizeAsync(DateTimeOffset tokensSince, CancellationToken ct);
+
+    /// <summary>Tokens of the agent's tasks started at or after the moment.</summary>
+    Task<long> TokensSinceAsync(long agentId, DateTimeOffset since, CancellationToken ct);
+
+    Task AppendStepAsync(long taskId, AgentStep step, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>In order; at most the given number, the first ones.</summary>
+    Task<IReadOnlyList<StoredAgentStep>> ListStepsAsync(long taskId, int limit, CancellationToken ct);
+
+    /// <summary>Deletes ended tasks that ended before the moment, with their transcripts. Returns how many.</summary>
+    Task<int> PruneAsync(DateTimeOffset endedBefore, CancellationToken ct);
+
+    /// <summary>Queued or running tasks one client asked for (RequestedBy), or, with a parent, that one task asked for.</summary>
+    Task<int> CountOpenAsync(string? requestedBy, long? parentTaskId, CancellationToken ct);
+
+    /// <summary>
+    /// Where a queued task stands: how many queued tasks of the same agent start before it (higher priority, or the same and older). Null when the
+    /// task is not queued.
+    /// </summary>
+    Task<int?> AheadOfAsync(long taskId, CancellationToken ct);
+}
+
+/// <summary>The one way work reaches agents: from the Agents page, a job, an MCP client or another agent.</summary>
+public interface IAgentQueue
+{
+    Task<EnqueueOutcome> EnqueueAsync(NewAgentTask task, CancellationToken ct);
+
+    /// <summary>Cancels a queued task, or stops a running one. False when it had already ended.</summary>
+    Task<bool> CancelAsync(long taskId, CancellationToken ct);
+}
+
+/// <summary>The agents' jobs: their scheduled work, with when each ran last and runs next.</summary>
+public interface IAgentJobStore
+{
+    /// <summary>Every job, or one agent's, by agent then name.</summary>
+    Task<IReadOnlyList<AgentJob>> ListAsync(long? agentId, CancellationToken ct);
+
+    Task<AgentJob?> GetAsync(long id, CancellationToken ct);
+
+    /// <summary>Saves a new job with its first run. Null when the agent does not exist.</summary>
+    Task<AgentJob?> CreateAsync(long agentId, AgentJobSettings settings, DateTimeOffset? nextRunUtc, string changedBy, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Replaces a job's settings and next run. Null when the job does not exist.</summary>
+    Task<AgentJob?> UpdateAsync(long id, AgentJobSettings settings, DateTimeOffset? nextRunUtc, string changedBy, DateTimeOffset now, CancellationToken ct);
+
+    Task<bool> DeleteAsync(long id, CancellationToken ct);
+
+    /// <summary>Enabled jobs whose next run has come, oldest due first, at most the limit.</summary>
+    Task<IReadOnlyList<AgentJob>> ListDueAsync(DateTimeOffset now, int limit, CancellationToken ct);
+
+    /// <summary>Records that the job queued (or tried to queue) its task at <paramref name="ranUtc"/> and when it runs next.</summary>
+    Task<bool> MarkRunAsync(long id, DateTimeOffset ranUtc, DateTimeOffset? nextRunUtc, CancellationToken ct);
+}

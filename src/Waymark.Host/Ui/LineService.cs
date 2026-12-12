@@ -48,6 +48,7 @@ public enum LineFilter
     Notices,
     Guide,
     Files,
+    Agents,
 }
 
 /// <summary>
@@ -111,6 +112,7 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
         LineFilter.Files => ToolGroups.PrefixesOf(ToolGroup.Files),
         LineFilter.Packages => ToolGroups.PrefixesOf(ToolGroup.Packages),
         LineFilter.Commands => ToolGroups.PrefixesOf(ToolGroup.Commands),
+        LineFilter.Agents => ToolGroups.PrefixesOf(ToolGroup.Agents),
         _ => [],
     };
 

@@ -17,8 +17,9 @@ using Waymark.Host.Auth;
 namespace Waymark.Host.Mcp;
 
 /// <summary>
-/// Wraps every tool call: refuses it while Waymark is paused or the tool is switched off, applies the time and
-/// output limits, then writes one audit row and one live-log line. The list filter hides switched-off tools.
+/// Wraps every tool call: refuses it while Waymark is paused, the tool is switched off, or (for a background agent) the tool or workspace is not
+/// in the agent's grant; applies the time and output limits, then writes one audit row and one live-log line. The list filter hides switched-off
+/// tools, and for an agent every tool outside its grant.
 /// </summary>
 public sealed class ToolPipeline(
     IToolRegistry registry,
@@ -36,6 +37,8 @@ public sealed class ToolPipeline(
     Waymark.Host.Memory.MemoryRepairNotices repairNotices,
     TerminalNotices terminalNotices,
     IEventBus events,
+    Waymark.Host.Agents.AgentGrants agentGrants,
+    Waymark.Host.Agents.AgentCallerContext agentCallers,
     ILogger<ToolPipeline> logger)
 {
     private const string UnknownClient = "unknown";
@@ -51,6 +54,10 @@ public sealed class ToolPipeline(
         var result = await next(context, ct);
         var rows = await settings.ListAsync(ct);
         result.Tools = result.Tools.Where(tool => !registry.TryGet(tool.Name, out var d) || IsEnabled(d, rows)).ToList();
+
+        // A background agent sees only the tools the owner gave it. A grant that has ended sees none.
+        result.Tools = Waymark.Host.Agents.AgentToolAccess.Filter(agentGrants, context.User, result.Tools);
+
         foreach (var tool in result.Tools)
         {
             if (!registry.TryGet(tool.Name, out var descriptor))
@@ -112,7 +119,7 @@ public sealed class ToolPipeline(
 
         try
         {
-            var refusal = await RefusalReasonAsync(tool, context.Params?.Arguments, ct);
+            var refusal = await RefusalReasonAsync(tool, context.Params?.Arguments, context.User, ct);
             if (refusal is null && isOverviewTool && workspaceName is not null)
             {
                 refusal = await guideDelivery.WorkspaceRefusalAsync(workspaceName, ct);
@@ -129,7 +136,9 @@ public sealed class ToolPipeline(
             {
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 limit.CancelAfter(options.CallTimeout);
+                // The agent behind the call, when it is one: the agents tool needs its task to chain delegated work.
                 using (callers.Enter(client))
+                using (agentCallers.Enter(agentGrants.FromUser(context.User).Grant))
                 {
                     result = await next(context, limit.Token);
                 }
@@ -205,10 +214,11 @@ public sealed class ToolPipeline(
         var outputText = ReadOutput(result);
 
         // The guide is Waymark's own text and goes in after the secret check and the size limit, so neither can cut or alter it.
-        // A refused call gets neither guide nor notice.
+        // A refused call gets neither guide nor notice. A background agent gets group guides only: it never calls waymark_guide.
         if (!refused && guideModule is not null)
         {
-            var added = await guideDelivery.AttachAsync(result, guideModule, guideRequested, client, workspaceName, ct);
+            var isAgent = agentGrants.FromUser(context.User).Grant is not null;
+            var added = await guideDelivery.AttachAsync(result, guideModule, guideRequested, client, workspaceName, isAgent, ct);
             bytes += added.Bytes;
             tokens += added.Tokens;
         }
@@ -240,11 +250,17 @@ public sealed class ToolPipeline(
     private string? GuideModuleOf(string tool) =>
         registry.TryGet(tool, out var descriptor) && guideDelivery.IsGuided(descriptor.Module) ? descriptor.Module : null;
 
-    private async Task<string?> RefusalReasonAsync(string tool, IDictionary<string, JsonElement>? arguments, CancellationToken ct)
+    private async Task<string?> RefusalReasonAsync(string tool, IDictionary<string, JsonElement>? arguments, System.Security.Claims.ClaimsPrincipal? user, CancellationToken ct)
     {
         if (await IsPausedAsync(ct))
         {
             return "Waymark is paused. Resume it in the admin UI to use tools.";
+        }
+
+        // A background agent may call only the tools and name only the workspaces of its grant, whatever its prompt says.
+        if (Waymark.Host.Agents.AgentToolAccess.Refusal(agentGrants, user, tool, arguments) is { } agentRefusal)
+        {
+            return agentRefusal;
         }
 
         if (!registry.TryGet(tool, out var descriptor))

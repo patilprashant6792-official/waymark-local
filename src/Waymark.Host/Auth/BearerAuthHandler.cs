@@ -8,9 +8,9 @@ using Waymark.Host.Edge;
 namespace Waymark.Host.Auth;
 
 /// <summary>
-/// Accepts Waymark's own credentials on /mcp: an OAuth access value (sma_...) or an API key (smk_...). It is written by
-/// hand instead of using the MCP SDK's authentication handler because the challenge must name the metadata address
-/// that belongs to the request (the saved public address, or localhost), and the SDK takes one fixed address.
+/// Accepts Waymark's own credentials on /mcp: an OAuth access value (sma_...), an API key (smk_...), or a running agent task's grant (smg_..., in
+/// memory only and only on loopback). It is written by hand instead of using the MCP SDK's authentication handler because the challenge must name
+/// the metadata address that belongs to the request (the saved public address, or localhost), and the SDK takes one fixed address.
 /// </summary>
 public sealed class BearerAuthHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
@@ -21,6 +21,7 @@ public sealed class BearerAuthHandler(
     IOAuthClientStore clients,
     AuthCache cache,
     EdgeUrls urls,
+    Waymark.Host.Agents.AgentGrants agentGrants,
     TimeProvider time) : AuthenticationHandler<AuthenticationSchemeOptions>(options, loggerFactory, encoder)
 {
     public const string SchemeName = "Waymark";
@@ -77,6 +78,15 @@ public sealed class BearerAuthHandler(
         if (value.Length is < MinLength or > MaxLength)
         {
             return null;
+        }
+
+        // An agent's grant lives in memory and is never cached, so it ends the moment its task does. It is accepted only on a loopback request:
+        // agents run inside this Waymark, so a grant presented through the tunnel is not one of theirs.
+        if (value.StartsWith(Waymark.Host.Agents.AgentGrants.Prefix, StringComparison.Ordinal))
+        {
+            return Edge.LoopbackHosts.IsLoopback(Request.Host.Host) && agentGrants.Resolve(value) is { } grant
+                ? Waymark.Host.Agents.AgentGrants.ToPrincipal(grant)
+                : null;
         }
 
         var hash = Sha256Hasher.Hash(value);

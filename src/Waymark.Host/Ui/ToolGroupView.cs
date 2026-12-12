@@ -16,6 +16,7 @@ public static class ToolGroupView
         ToolGroup.Files => MudBlazor.Icons.Material.Outlined.EditNote,
         ToolGroup.Packages => MudBlazor.Icons.Material.Outlined.Inventory2,
         ToolGroup.Commands => MudBlazor.Icons.Material.Outlined.PlayCircle,
+        ToolGroup.Agents => MudBlazor.Icons.Material.Outlined.SmartToy,
         _ => MudBlazor.Icons.Material.Outlined.Extension,
     };
 
@@ -28,6 +29,7 @@ public static class ToolGroupView
         ToolGroup.Files => "Files: creating, editing, moving and deleting files",
         ToolGroup.Packages => "Packages: what a NuGet, PyPI, npm or Maven package exposes",
         ToolGroup.Commands => "Commands: builds, tests, git, scripts and terminals",
+        ToolGroup.Agents => "Agents: giving work to Waymark's background agents",
         _ => "Other",
     };
 
@@ -43,6 +45,7 @@ public static class ToolGroupView
         ToolGroup.Files => LineFilter.Files,
         ToolGroup.Packages => LineFilter.Packages,
         ToolGroup.Commands => LineFilter.Commands,
+        ToolGroup.Agents => LineFilter.Agents,
         _ => LineFilter.All,
     };
 

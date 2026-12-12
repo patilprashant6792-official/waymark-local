@@ -9,13 +9,15 @@ public sealed class ToolRegistryTests
     private static readonly ToolRegistry Registry = new([typeof(WaymarkTools).Assembly]);
 
     [Fact]
-    public void TheOverviewToolIsTheOnlyHostToolAndItIsInternal()
+    public void TheHostToolsAreTheInternalOverviewAndTheSwitchableAgentsTool()
     {
-        var host = Registry.Tools.Where(t => t.Module == ToolRegistry.HostModule).ToList();
+        var host = Registry.Tools.Where(t => t.Module == ToolRegistry.HostModule).OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
 
-        var only = Assert.Single(host);
-        Assert.Equal(GuideRules.OverviewTool, only.Name);
-        Assert.True(only.Internal);
+        Assert.Equal([AgentTools.ToolName, GuideRules.OverviewTool], host.Select(t => t.Name));
+        Assert.True(host.Single(t => t.Name == GuideRules.OverviewTool).Internal);
+        var agents = host.Single(t => t.Name == AgentTools.ToolName);
+        Assert.False(agents.Internal);
+        Assert.Equal(ToolGate.Read, agents.Gate);
     }
 
     [Theory]

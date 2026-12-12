@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Waymark.Core.Agents;
 using Waymark.Core.Approvals;
 using Waymark.Core.Audit;
 using Waymark.Core.Auth;
@@ -75,6 +76,9 @@ public static class DataServiceCollectionExtensions
         services.AddSingleton<IMemoryStatsStore, MemoryStatsStore>();
         services.AddSingleton<IWorkspaceBundleStore, WorkspaceBundleStore>();
         services.AddSingleton<IMemoryRepairStore, MemoryRepairStore>();
+        services.AddSingleton<IAgentStore, AgentStore>();
+        services.AddSingleton<IAgentTaskStore, AgentTaskStore>();
+        services.AddSingleton<IAgentJobStore, AgentJobStore>();
         return services;
     }
 }

@@ -22,7 +22,7 @@ import threading
 PROTOCOL = "2025-06-18"
 TIMEOUT_SECONDS = 90
 
-# The 34 tools Waymark serves, as its README lists them. A missing or an extra tool fails the run.
+# The 35 tools Waymark serves, as its README lists them. A missing or an extra tool fails the run.
 EXPECTED_TOOLS = {
     "waymark_guide",
     "code_skeleton", "code_search", "code_outline", "code_method", "code_read", "code_grep", "code_callers", "code_types",
@@ -31,6 +31,7 @@ EXPECTED_TOOLS = {
     "pkg_search", "pkg_find", "pkg_outline", "pkg_expand",
     "file_write", "file_edit_lines", "file_replace", "file_move", "file_delete", "folder_create", "folder_move", "folder_delete",
     "cmd_project", "cmd_git", "cmd_proc", "cmd_shell", "cmd_terminal", "cmd_wait", "cmd_output", "cmd_list", "cmd_stop",
+    "agents",
 }
 
 # Tools that only read must say so; the ones that change files or run commands must not.
@@ -123,7 +124,7 @@ def main() -> int:
                 a = tool.get("annotations") or {}
                 print(f"  {tool['name']:<20} {str(a.get('readOnlyHint', '-')):<9} {str(a.get('destructiveHint', '-')):<12} {a.get('idempotentHint', '-')}")
             print()
-            check("tools/list returns exactly 34 tools", len(tools) == 34, f"got {len(tools)}")
+check("tools/list returns exactly 35 tools", len(tools) == 35, f"got {len(tools)}")
             missing, extra = sorted(EXPECTED_TOOLS - names), sorted(names - EXPECTED_TOOLS)
             check("tools/list returns exactly the documented tools", not missing and not extra,
                   f"missing {missing}, extra {extra}" if missing or extra else "")

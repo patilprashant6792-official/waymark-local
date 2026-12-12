@@ -304,6 +304,7 @@ textarea.wm-input { border-radius: var(--wm-r-card); }
 .wm-g-files { --wm-group: var(--wm-g-files); }
 .wm-g-packages { --wm-group: var(--wm-g-packages); }
 .wm-g-commands { --wm-group: var(--wm-g-commands); }
+.wm-g-agents { --wm-group: var(--wm-g-agents); }
 .wm-g-other { --wm-group: var(--wm-g-other); }
 
 /* the family switch: pills with the family's icon in its colour; the chosen one is filled, like a segmented control */
