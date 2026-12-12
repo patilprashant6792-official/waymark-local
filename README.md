@@ -245,6 +245,7 @@ Waymark can run its own Claude agents on this computer, in the background. Each 
 - **Faster and cheaper than one long chat.** Agents read in their own context and hand back short answers, run in parallel (2 at once by default, up to 8), and can use a cheaper model, so Claude's own context stays on your task.
 - **Routine work runs itself:** keep flows and notes current every weekday morning, work through the memory repair queue every hour, review the day's changes in the evening. Jobs never pile up and run at the lowest priority.
 - **No more power than you give them.** An agent sees and calls only its tools and workspaces, through the same gates, approvals, secret hiding and audit trail as any client, with a credential that ends with its task. Every task keeps its transcript, tokens and answer, and every call shows under `agent:<name>`.
+- **A team that comes with Waymark.** Built-in agents (names starting with `wm-`) ship inside Waymark: `wm-cartographer` maps a newly indexed workspace into flows, and `wm-memory-steward` repairs flows and notes as soon as the code drifts from them. They start switched off; once a key is saved, **Start the team** on the Agents page switches them on. Waymark keeps their instructions and tools up to date; you choose their model, workspaces and budget. [More](docs/agents.md#built-in-agents).
 
 Scenarios, orchestration patterns and job ideas: [docs/agents.md](docs/agents.md).
 

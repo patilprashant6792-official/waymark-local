@@ -19,7 +19,10 @@ public sealed record AgentJobSettings(
     string? Workspace,
     bool Enabled);
 
-/// <summary>A saved job. NextRunUtc is when it queues its task next; null when it can never run again.</summary>
+/// <summary>
+/// A saved job. NextRunUtc is when it queues its task next; null when it can never run again. <paramref name="BuiltIn"/> marks a job that
+/// comes from a built-in agent's manifest: the owner may switch it on or off, but not change or delete it.
+/// </summary>
 public sealed record AgentJob(
     long Id,
     long AgentId,
@@ -28,7 +31,8 @@ public sealed record AgentJob(
     DateTimeOffset? NextRunUtc,
     DateTimeOffset CreatedUtc,
     DateTimeOffset UpdatedUtc,
-    string ChangedBy)
+    string ChangedBy,
+    bool BuiltIn = false)
 {
     /// <summary>A job's tasks share this key, so a job never queues a second run while its last one still waits or runs.</summary>
     public string DedupeKey => AgentJobRules.DedupeKeyOf(Id);

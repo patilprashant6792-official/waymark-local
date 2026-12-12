@@ -27,5 +27,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Guide.md" LogicalName="Waymark.Guides.host.md" />
+    <!-- The built-in agents' manifests (one per agent, plus team.json), read at start-up by BuiltInAgentCatalogProvider. -->
+    <EmbeddedResource Include="Agents\BuiltIn\Manifests\*.json" LogicalName="Waymark.Host.Agents.BuiltIn.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

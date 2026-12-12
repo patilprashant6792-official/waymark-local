@@ -42,5 +42,8 @@ public static class SettingKeys
     /// <summary>The <see cref="Waymark.Core.Code.CodeIndexFormat.Version"/> the stored code index was built with; a different number rebuilds it at start-up.</summary>
     public const string CodeIndexFormat = "code.index_format";
 
+    /// <summary>Whether the owner started the built-in agent team ("started") or declined it ("dismissed"); absent until either.</summary>
+    public const string AgentsBuiltInTeam = "agents.builtin_team";
+
     public static string MemoryKey(string provider) => MemoryKeyPrefix + provider;
 }

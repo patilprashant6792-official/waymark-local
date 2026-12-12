@@ -86,14 +86,24 @@ internal sealed class TestDatabase : IAsyncDisposable
 
     /// <summary>
     /// Takes the schema back to before migration 032 (agents' jobs, the agents they may call, who asked for a task), so a test can run it, or an
-    /// earlier one, again. The jobs table stays: the migration creates it only when it is missing.
+    /// earlier one, again. The jobs table stays: the migration creates it only when it is missing. Migration 033 is undone first.
     /// </summary>
-    public Task UndoAgentCallsMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync(
+    public async Task UndoAgentCallsMigrationAsync(CancellationToken ct)
+    {
+        await UndoBuiltInAgentsMigrationAsync(ct);
+        await ExecuteAsync(
             "DROP INDEX IF EXISTS ix_agent_tasks_parent; DROP INDEX IF EXISTS ix_agent_tasks_requested; " +
             "ALTER TABLE agents DROP COLUMN delegates_json; ALTER TABLE agent_tasks DROP COLUMN parent_task_id; " +
             "ALTER TABLE agent_tasks DROP COLUMN requested_by; ALTER TABLE agent_tasks DROP COLUMN depth; " +
             "ALTER TABLE agent_tasks DROP COLUMN job_id; PRAGMA user_version = 31;",
+            ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 033 (built-in agents), so a test can run it again as an existing database would.</summary>
+    public Task UndoBuiltInAgentsMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync(
+            "DROP INDEX IF EXISTS ux_agents_builtin; ALTER TABLE agents DROP COLUMN builtin_id; ALTER TABLE agents DROP COLUMN builtin_version; " +
+            "ALTER TABLE agents DROP COLUMN builtin_retired; ALTER TABLE agent_jobs DROP COLUMN builtin; PRAGMA user_version = 32;",
             ct);
 
     public async ValueTask DisposeAsync()

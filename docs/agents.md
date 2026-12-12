@@ -7,6 +7,7 @@ This page explains what an agent is, how work reaches one, how agents call each 
 - [Why use agents](#why-use-agents)
 - [What an agent is](#what-an-agent-is)
 - [Set up your first agent](#set-up-your-first-agent)
+- [Built-in agents](#built-in-agents)
 - [How work reaches an agent: one queue](#how-work-reaches-an-agent-one-queue)
 - [Claude in a chat calls your agents](#claude-in-a-chat-calls-your-agents)
 - [Agents that call agents](#agents-that-call-agents)
@@ -72,6 +73,28 @@ Agents never read Waymark's overview or workspace guides, and they don't get the
 4. **Save**, then press **Run** on its row and give it a task: *"Check that every flow in this workspace still matches the code."*
 5. Open the task from the **Tasks** list and watch the transcript fill in. When it ends, the **Summary** is its answer.
 
+## Built-in agents
+
+Some agents come with Waymark itself. Their names start with `wm-`, which is kept for them, and the Agents page marks them **Waymark**.
+
+| Agent | Wakes up when | What it does |
+|---|---|---|
+| `wm-cartographer` | a workspace finishes indexing and has no flows yet | finds the 5 to 8 features that matter most and saves each as a flow, from trigger to outcome |
+| `wm-memory-steward` | Waymark finds flows or notes that drifted from the code, and your repair mode is **automatic** | works through the repair queue: moves steps that moved, replaces or drops steps that are gone, confirms, edits or retires stale notes |
+
+Both run on Claude Haiku, read code and write Waymark's memory only (no file changes, no commands), and stop for the day at their token budget.
+
+**Starting them.** They are created switched off, so nothing runs until you say so. Once a provider key is saved, the Agents page shows a **Start the team** card with each agent and the most they can spend in a day. **Start the team** switches them on and gives them the work already waiting: a workspace indexed with no flows is mapped, and repairs waiting are fixed. **Not now** hides the card; you can still switch any of them on from its row.
+
+**What is yours and what is Waymark's.** Waymark owns what each built-in agent *is*: its name, description, instructions, tools, the agents it calls and its per-task limits. Each Waymark release can improve them, and the next start applies that, so you get better agents without doing anything. You own how it *runs*: on or off, its model, its workspaces, its approvals, its daily budget and its jobs' on/off switches. Those settings survive every update. The editor shows the rest but won't change it, and a built-in agent can't be deleted.
+
+**Making your own version.** Press **Duplicate** (on its row or its page). The copy is an ordinary agent named like the original without the prefix (`memory-steward-copy`), switched off, and yours to change. Updates never touch it.
+
+**When Waymark drops one.** If a release no longer ships a built-in agent, the next start switches it off and marks it **retired**. Its history stays; duplicate it to keep using it.
+
+**Triggers.** Besides jobs, a built-in agent can wake on Waymark's own events. A trigger queues one task per workspace at job priority, and not again within its cooldown (an hour for repairs, a day for mapping) or while the same task still waits or runs. Triggers only wake agents that are switched on, allowed in that workspace, and able to run.
+
+**For authors: testing a draft team.** Built-in agents are JSON manifests (one per agent plus `team.json`), checked at start-up with the same rules as the editor; any error keeps the whole team out and the Agents page lists why. To try a draft without rebuilding Waymark, set `Waymark:Agents:BuiltInFolder` to a folder of manifests and restart. The Agents page then says they come from that folder. Remove the setting to go back.
 ## How work reaches an agent: one queue
 
 Every piece of work, whoever asks, becomes a **task** in one queue. The queue starts the highest priority first, then the oldest:

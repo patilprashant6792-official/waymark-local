@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Waymark.Core.Agents;
 using Waymark.Host.Agents.Providers;
+using Waymark.Host.Agents.BuiltIn;
 
 namespace Waymark.Host.Agents;
 
@@ -43,6 +44,17 @@ public static class AgentServiceCollectionExtensions
         services.TryAddSingleton<AgentCallerContext>();
         services.TryAddSingleton<AgentDelegationService>();
         services.TryAddSingleton<AgentAdminService>();
+
+        // The built-in team: read the manifests, sync them into the saved agents before the worker starts (hosted services start in the
+        // order they are registered), then wake them on Waymark's events.
+        services.TryAddSingleton<BuiltInAgentCatalogProvider>();
+        services.TryAddSingleton<BuiltInAgentSync>();
+        services.TryAddSingleton<IBuiltInTriggerState, BuiltInTriggerState>();
+        services.TryAddSingleton<BuiltInAgentTriggers>();
+        services.TryAddSingleton<BuiltInTeamService>();
+        services.AddHostedService<BuiltInAgentStartup>();
+        services.AddHostedService(provider => provider.GetRequiredService<BuiltInAgentTriggers>());
+
         services.AddHostedService<AgentWorker>();
         return services;
     }

@@ -8,7 +8,7 @@ namespace Waymark.Data.Stores;
 public sealed class AgentJobStore(ISqliteConnectionFactory connections, IWriteQueue writes) : IAgentJobStore
 {
     private const string Columns =
-        "id, agent_id, name, cron, every_minutes, time_zone, prompt, workspace, enabled, last_run_utc, next_run_utc, created_utc, updated_utc, changed_by";
+        "id, agent_id, name, cron, every_minutes, time_zone, prompt, workspace, enabled, last_run_utc, next_run_utc, created_utc, updated_utc, changed_by, builtin";
 
     public async Task<IReadOnlyList<AgentJob>> ListAsync(long? agentId, CancellationToken ct)
     {
@@ -27,7 +27,13 @@ public sealed class AgentJobStore(ISqliteConnectionFactory connections, IWriteQu
         return row is null ? null : ToJob(row);
     }
 
-    public Task<AgentJob?> CreateAsync(long agentId, AgentJobSettings settings, DateTimeOffset? nextRunUtc, string changedBy, DateTimeOffset now, CancellationToken ct)
+    public Task<AgentJob?> CreateAsync(long agentId, AgentJobSettings settings, DateTimeOffset? nextRunUtc, string changedBy, DateTimeOffset now, CancellationToken ct) =>
+        InsertAsync(agentId, settings, nextRunUtc, changedBy, now, builtIn: false, ct);
+
+    public Task<AgentJob?> CreateBuiltInAsync(long agentId, AgentJobSettings settings, DateTimeOffset? nextRunUtc, string changedBy, DateTimeOffset now, CancellationToken ct) =>
+        InsertAsync(agentId, settings, nextRunUtc, changedBy, now, builtIn: true, ct);
+
+    private Task<AgentJob?> InsertAsync(long agentId, AgentJobSettings settings, DateTimeOffset? nextRunUtc, string changedBy, DateTimeOffset now, bool builtIn, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentException.ThrowIfNullOrWhiteSpace(changedBy);
@@ -41,9 +47,10 @@ public sealed class AgentJobStore(ISqliteConnectionFactory connections, IWriteQu
 
             var parameters = new DynamicParameters(Parameters(settings, nextRunUtc, changedBy, now));
             parameters.Add("agentId", agentId);
+            parameters.Add("builtin", builtIn ? 1 : 0);
             var id = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-                "INSERT INTO agent_jobs (agent_id, name, cron, every_minutes, time_zone, prompt, workspace, enabled, next_run_utc, created_utc, updated_utc, changed_by) " +
-                "VALUES (@agentId, @name, @cron, @every, @zone, @prompt, @workspace, @enabled, @next, @now, @now, @changedBy) RETURNING id",
+                "INSERT INTO agent_jobs (agent_id, name, cron, every_minutes, time_zone, prompt, workspace, enabled, next_run_utc, created_utc, updated_utc, changed_by, builtin) " +
+                "VALUES (@agentId, @name, @cron, @every, @zone, @prompt, @workspace, @enabled, @next, @now, @now, @changedBy, @builtin) RETURNING id",
                 parameters,
                 tx,
                 cancellationToken: k));
@@ -122,7 +129,8 @@ public sealed class AgentJobStore(ISqliteConnectionFactory connections, IWriteQu
         Timestamp.ParseNullable(row.NextRunUtc),
         Timestamp.Parse(row.CreatedUtc),
         Timestamp.Parse(row.UpdatedUtc),
-        row.ChangedBy);
+        row.ChangedBy,
+        row.Builtin != 0);
 
     private sealed class JobRow
     {
@@ -153,5 +161,7 @@ public sealed class AgentJobStore(ISqliteConnectionFactory connections, IWriteQu
         public string UpdatedUtc { get; set; } = string.Empty;
 
         public string ChangedBy { get; set; } = string.Empty;
+
+        public long Builtin { get; set; }
     }
 }

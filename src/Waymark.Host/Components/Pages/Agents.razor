@@ -22,6 +22,23 @@
             <InlineAlert Severity="Severity.Info" Title="No provider key yet">Agents need a model provider key. Add and test one on the <a href="setup#setup-agents">Setup page</a>; until then queued tasks wait.</InlineAlert>
         }
 
+        @if (_team is { } builtIns)
+        {
+            @if (builtIns.Problems.Count > 0)
+            {
+                <InlineAlert Severity="Severity.Warning" Title="Built-in agents">
+                    @foreach (var problem in builtIns.Problems)
+                    {
+                        <div>@problem</div>
+                    }
+                </InlineAlert>
+            }
+            @if (builtIns.FromFolder)
+            {
+                <InlineAlert Severity="Severity.Info" Title="Built-in agents from a folder">They are read from @builtIns.Source (Waymark:Agents:BuiltInFolder), not from this version of Waymark. Remove the setting to go back.</InlineAlert>
+            }
+        }
+
         @if (_approvals.Count > 0)
         {
             <section class="wm-card" aria-labelledby="agents-approvals">
@@ -66,6 +83,27 @@
             </section>
         }
 
+        @if (_team is { OfferStart: true } team)
+        {
+            <section class="wm-card" aria-labelledby="agents-team">
+                <h2 id="agents-team" class="wm-card-title">@(team.Name ?? "Waymark team")</h2>
+                @if (team.Description is { Length: > 0 } description)
+                {
+                    <p>@description</p>
+                }
+                <ul class="wm-stack">
+                    @foreach (var member in team.Agents)
+                    {
+                        <li><strong>@member.Name</strong> <span class="wm-muted">· @member.Settings.Model</span> - @member.Settings.Description</li>
+                    }
+                </ul>
+                <p class="wm-muted wm-setup-small">They read code and write Waymark's memory only: no file changes, no commands. Each stops for the day at its token budget (together at most @AgentsView.Tokens(team.Agents.Sum(member => member.Settings.Limits.DailyTokenBudget)) a day). Starting switches them on and gives them the work already waiting; you can switch any of them off or change its model and budget later.</p>
+                <div class="wm-row">
+                    <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.PlayArrow" Disabled="_busy" OnClick="StartTeamAsync">Start the team</WmButton>
+                    <WmButton Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="DismissTeamAsync">Not now</WmButton>
+                </div>
+            </section>
+        }
         <SectionHeader Title="Your agents" />
         @if (_rows.Count == 0)
         {
@@ -89,6 +127,10 @@
                                 <td><WmSwitch Value="settings.Enabled" ValueChanged="on => SetEnabledAsync(agent, on)" Disabled="_busy" Label="@($"Agent {agent.Name} on")" /></td>
                                 <th scope="row">
                                     <a href="@($"agents/{agent.Id}")"><strong>@agent.Name</strong></a>
+                                    @if (agent.BuiltIn is { } builtIn)
+                                    {
+                                        <WmTag Text="@(builtIn.Retired ? "retired" : "Waymark")" Tone="@(builtIn.Retired ? Tone.Warn : Tone.Info)" Title="@(builtIn.Retired ? "No longer shipped with Waymark: switched off for good. Duplicate it to keep it." : $"Built into Waymark (version {builtIn.Version}): Waymark keeps its instructions and tools up to date; you set the model, budget, workspaces and whether it runs.")" />
+                                    }
                                     @if (settings.Description.Length > 0)
                                     {
                                         <div class="wm-muted wm-setup-small">@settings.Description</div>
@@ -104,7 +146,14 @@
                                     <div class="wm-actions">
                                         <WmButton Small="true" Icon="@Icons.Material.Outlined.PlayArrow" Disabled="@(!settings.Enabled)" OnClick="() => OpenRun(agent)">Run</WmButton>
                                         <WmIconButton Icon="@Icons.Material.Outlined.Edit" Label="@($"Edit {agent.Name}")" Href="@($"agents/{agent.Id}")" />
-                                        <WmIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Label="@($"Delete {agent.Name}")" Disabled="_busy" OnClick="() => DeleteAsync(agent)" />
+                                        @if (agent.IsBuiltIn)
+                                        {
+                                            <WmIconButton Icon="@Icons.Material.Outlined.ContentCopy" Label="@($"Duplicate {agent.Name} as your own agent")" Disabled="_busy" OnClick="() => DuplicateAsync(agent)" />
+                                        }
+                                        else
+                                        {
+                                            <WmIconButton Icon="@Icons.Material.Outlined.DeleteOutline" Label="@($"Delete {agent.Name}")" Disabled="_busy" OnClick="() => DeleteAsync(agent)" />
+                                        }
                                     </div>
                                 </td>
                             </tr>

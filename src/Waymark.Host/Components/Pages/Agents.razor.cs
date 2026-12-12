@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using Waymark.Core.Agents;
 using Waymark.Host.Agents;
+using Waymark.Host.Agents.BuiltIn;
 using Waymark.Host.Components.Shared;
 using Waymark.Host.Components.Ui;
 using Waymark.Host.Ui;
@@ -32,6 +33,7 @@ public partial class Agents : LiveComponentBase
     private bool _busy;
     private string? _error;
     private IReadOnlyList<AgentJob> _jobs = [];
+    private BuiltInTeamView? _team;
 
     private IReadOnlyList<AgentJob> JobsOf(long agentId) => [.. _jobs.Where(job => job.AgentId == agentId)];
 
@@ -51,6 +53,12 @@ public partial class Agents : LiveComponentBase
 
     [Inject]
     private ILogger<Agents> Logger { get; set; } = default!;
+
+    [Inject]
+    private BuiltInTeamService Team { get; set; } = default!;
+
+    [Inject]
+    private NavigationManager Nav { get; set; } = default!;
 
     private static IReadOnlyList<WmOption<string>> FilterOptions { get; } =
     [
@@ -80,6 +88,7 @@ public partial class Agents : LiveComponentBase
             _jobs = await Admin.ListJobsAsync(null, Cancel);
             _tasks = await LoadTasksAsync();
             _approvals = Admin.PendingApprovals;
+            _team = await Team.GetAsync(Cancel);
             _hasKey = (await Admin.ProvidersAsync(Cancel)).Any(view => view.Key.Saved);
             if (_runFor is { } open)
             {
@@ -163,7 +172,7 @@ public partial class Agents : LiveComponentBase
         {
             if (!await Admin.SetEnabledAsync(agent.Id, enabled, Cancel))
             {
-                _error = "That agent no longer exists.";
+                _error = agent.BuiltIn is { Retired: true } ? $"{agent.Name} was retired by Waymark and stays off. Duplicate it to keep using it." : "That agent no longer exists.";
             }
         });
 
@@ -199,6 +208,33 @@ public partial class Agents : LiveComponentBase
             var cancelled = await Admin.CancelTaskAsync(task.Id, Cancel);
             Snackbar.Add(cancelled ? $"Task #{task.Id} is cancelled." : $"Task #{task.Id} had already ended.", cancelled ? Severity.Success : Severity.Info);
         });
+
+    private Task StartTeamAsync() =>
+        RunAsync(async () =>
+        {
+            var started = await Team.StartAsync(Cancel);
+            Snackbar.Add(started.Queued > 0 ? $"The team is on: {started.Queued} task{(started.Queued == 1 ? string.Empty : "s")} queued for work already waiting." : "The team is on. They start when there is work for them.", Severity.Success);
+        });
+
+    private Task DismissTeamAsync() => RunAsync(() => Team.DismissAsync(Cancel));
+
+    private async Task DuplicateAsync(AgentDefinition agent)
+    {
+        AgentSaveResult? result = null;
+        await RunAsync(async () =>
+        {
+            result = await Admin.DuplicateAsync(agent.Id, Cancel);
+            if (!result.Saved)
+            {
+                _error = string.Join(" ", result.Errors);
+            }
+        });
+
+        if (result is { Agent: { } copy })
+        {
+            Nav.NavigateTo($"agents/{copy.Id}");
+        }
+    }
 
     private Task DecideAsync(PendingAgentApproval pending, bool approve) =>
         RunAsync(async () =>

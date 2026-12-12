@@ -44,6 +44,10 @@ public partial class AgentEdit : LiveComponentBase
     private IReadOnlyList<string> _errors = [];
     private bool _notFound;
     private bool _busy;
+    private BuiltInAgentInfo? _builtIn;
+
+    /// <summary>A built-in agent: what its manifest owns is shown but not editable.</summary>
+    private bool IsBuiltIn => _builtIn is not null;
 
     [Parameter]
     public long? Id { get; set; }
@@ -112,6 +116,7 @@ public partial class AgentEdit : LiveComponentBase
     {
         _errors = [];
         _notFound = false;
+        _builtIn = null;
         try
         {
             _workspaces = [.. (await Admin.WorkspacesAsync(Cancel)).Select(workspace => workspace.Name)];
@@ -128,6 +133,7 @@ public partial class AgentEdit : LiveComponentBase
                 }
 
                 _originalName = agent.Name;
+                _builtIn = agent.BuiltIn;
                 _form = AgentForm.From(agent.Settings);
                 _agentWorkspaces = agent.Settings.Workspaces;
 
@@ -238,6 +244,42 @@ public partial class AgentEdit : LiveComponentBase
         {
             Logger.LogError(ex, "The agent could not be saved");
             _errors = ["The agent could not be saved. The Live page has the details."];
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>Saves the owner's own copy of this agent and opens it, so what Waymark keeps here can be changed there.</summary>
+    private async Task DuplicateAsync()
+    {
+        if (Id is not { } id)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var result = await Admin.DuplicateAsync(id, Cancel);
+            if (!result.Saved)
+            {
+                _errors = result.Errors;
+                return;
+            }
+
+            Snackbar.Add($"Saved {result.Agent!.Name}, switched off: change what you need, then switch it on.", Severity.Success);
+            Navigation.NavigateTo($"agents/{result.Agent.Id}");
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The agent could not be duplicated");
+            _errors = ["The agent could not be duplicated. The Live page has the details."];
         }
         finally
         {

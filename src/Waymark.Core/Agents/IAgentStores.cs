@@ -19,6 +19,12 @@ public interface IAgentStore
 
     /// <summary>Deletes the agent and, with it, its tasks and their transcripts.</summary>
     Task<bool> DeleteAsync(long id, CancellationToken ct);
+
+    /// <summary>
+    /// Creates (<paramref name="id"/> null) or replaces a built-in agent with its link to the manifest, in one write. Null when the name belongs to
+    /// another agent, or the agent to replace no longer exists.
+    /// </summary>
+    Task<AgentDefinition?> SaveBuiltInAsync(long? id, AgentSettings settings, BuiltInAgentInfo info, string changedBy, DateTimeOffset now, CancellationToken ct);
 }
 
 /// <summary>The queue and history of agent tasks with their transcripts.</summary>
@@ -98,6 +104,9 @@ public interface IAgentJobStore
     /// <summary>Saves a new job with its first run. Null when the agent does not exist.</summary>
     Task<AgentJob?> CreateAsync(long agentId, AgentJobSettings settings, DateTimeOffset? nextRunUtc, string changedBy, DateTimeOffset now, CancellationToken ct);
 
+
+    /// <summary>Saves a job that comes from a built-in agent's manifest (marked builtin). Null when the agent does not exist.</summary>
+    Task<AgentJob?> CreateBuiltInAsync(long agentId, AgentJobSettings settings, DateTimeOffset? nextRunUtc, string changedBy, DateTimeOffset now, CancellationToken ct);
     /// <summary>Replaces a job's settings and next run. Null when the job does not exist.</summary>
     Task<AgentJob?> UpdateAsync(long id, AgentJobSettings settings, DateTimeOffset? nextRunUtc, string changedBy, DateTimeOffset now, CancellationToken ct);
 

@@ -165,6 +165,8 @@ public sealed class AgentAdminService(
             errors.Add($"To call other agents it needs the {AgentPrompt.AgentToolName} tool: tick it under Tools, or pick the Orchestrator preset.");
         }
 
+        errors.AddRange(BuiltInErrors(id is { } savedId ? allAgents.GetValueOrDefault(savedId) : null, clean));
+
         if (errors.Count > 0)
         {
             return new AgentSaveResult(null, errors);
@@ -191,7 +193,7 @@ public sealed class AgentAdminService(
     public async Task<bool> SetEnabledAsync(long id, bool enabled, CancellationToken ct)
     {
         var agent = await agents.GetAsync(id, ct);
-        if (agent is null || !await agents.SetEnabledAsync(id, enabled, AuthDefaults.AdminActor, time.GetUtcNow(), ct))
+        if (agent is null || (enabled && agent.BuiltIn is { Retired: true }) || !await agents.SetEnabledAsync(id, enabled, AuthDefaults.AdminActor, time.GetUtcNow(), ct))
         {
             return false;
         }
@@ -205,8 +207,9 @@ public sealed class AgentAdminService(
     /// <summary>Stops its running task, then deletes the agent with its tasks and transcripts. Its audit rows stay.</summary>
     public async Task<bool> DeleteAsync(long id, CancellationToken ct)
     {
+        // A built-in agent stays: the owner switches it off or duplicates it; Waymark retires it when a release drops it.
         var agent = await agents.GetAsync(id, ct);
-        if (agent is null)
+        if (agent is null || agent.IsBuiltIn)
         {
             return false;
         }
@@ -320,6 +323,11 @@ public sealed class AgentAdminService(
             errors.Add("That job no longer exists.");
         }
 
+        if (jobId is { } builtInJobId && existingJobs.FirstOrDefault(job => job.Id == builtInJobId) is { BuiltIn: true })
+        {
+            errors.Add(BuiltInJobMessage);
+        }
+
         if (clean.Workspace is { } named)
         {
             var found = await workspaces.GetByNameAsync(named, ct);
@@ -376,8 +384,9 @@ public sealed class AgentAdminService(
 
     public async Task<bool> DeleteJobAsync(long jobId, CancellationToken ct)
     {
+        // A built-in agent's jobs come with it: the owner switches them on or off, the next update of Waymark changes them.
         var job = await jobs.GetAsync(jobId, ct);
-        if (job is null || !await jobs.DeleteAsync(jobId, ct))
+        if (job is null || job.BuiltIn || !await jobs.DeleteAsync(jobId, ct))
         {
             return false;
         }
@@ -438,6 +447,52 @@ public sealed class AgentAdminService(
         return budget > 0 && summary.TokensToday >= budget ? "Today's token budget is spent: tasks wait until midnight UTC." : null;
     }
 
+    public const string BuiltInJobMessage = "This job comes with a built-in agent: switch it on or off here; Waymark updates it. Add a job of your own for a different schedule.";
+
+    /// <summary>
+    /// Saves the owner's own copy of an agent (a built-in one, usually), switched off and named like it with -copy, so its instructions, tools and
+    /// limits can be changed. The copy is an ordinary agent: no update of Waymark touches it.
+    /// </summary>
+    public async Task<AgentSaveResult> DuplicateAsync(long id, CancellationToken ct)
+    {
+        var source = await agents.GetAsync(id, ct);
+        if (source is null)
+        {
+            return new AgentSaveResult(null, ["That agent no longer exists."]);
+        }
+
+        var names = (await agents.ListAsync(ct)).Select(agent => agent.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var name = BuiltInAgents.CopyName(source.Name, names.Contains);
+        return await SaveAsync(null, source.Settings with { Name = name, Enabled = false }, ct);
+    }
+
+    /// <summary>
+    /// What the owner may not do to a built-in agent (change what its manifest owns, switch a retired one on) and that the wm- prefix is Waymark's.
+    /// </summary>
+    internal static IEnumerable<string> BuiltInErrors(AgentDefinition? existing, AgentSettings requested)
+    {
+        if (existing?.BuiltIn is { } info)
+        {
+            var owned = BuiltInAgents.OwnedChanges(existing.Settings, requested);
+            if (owned.Count > 0)
+            {
+                yield return $"{existing.Name} is maintained by Waymark, so its {string.Join(", ", owned)} cannot be changed here. Duplicate it to make your own version.";
+            }
+
+            if (info.Retired && requested.Enabled)
+            {
+                yield return $"{existing.Name} was retired by Waymark and cannot be switched on. Duplicate it to keep using it.";
+            }
+
+            yield break;
+        }
+
+        var renamed = existing is null || !string.Equals(existing.Name, requested.Name, StringComparison.OrdinalIgnoreCase);
+        if (renamed && BuiltInAgents.IsReservedName(requested.Name))
+        {
+            yield return $"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark's built-in agents. Pick another name.";
+        }
+    }
     private async Task AuditAsync(string action, string? target, string? args, CancellationToken ct, AuditOutcome outcome = AuditOutcome.Ok)
     {
         try

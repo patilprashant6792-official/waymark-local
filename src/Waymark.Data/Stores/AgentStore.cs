@@ -10,7 +10,7 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
 {
     private const string Columns =
         "id, name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, max_output_tokens, " +
-        "task_timeout_seconds, daily_token_budget, delegates_json, enabled, created_utc, updated_utc, changed_by";
+        "task_timeout_seconds, daily_token_budget, delegates_json, enabled, created_utc, updated_utc, changed_by, builtin_id, builtin_version, builtin_retired";
 
     public async Task<IReadOnlyList<AgentDefinition>> ListAsync(CancellationToken ct)
     {
@@ -101,6 +101,59 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             await connection.ExecuteAsync(new CommandDefinition("DELETE FROM agents WHERE id = @id", new { id }, tx, cancellationToken: k)) > 0,
             ct);
 
+    public Task<AgentDefinition?> SaveBuiltInAsync(long? id, AgentSettings settings, BuiltInAgentInfo info, string changedBy, DateTimeOffset now, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentException.ThrowIfNullOrWhiteSpace(changedBy);
+        return writes.ExecuteAsync<AgentDefinition?>(async (connection, tx, k) =>
+        {
+            if (await NameTakenAsync(connection, tx, settings.Name, id, k))
+            {
+                return null;
+            }
+
+            var parameters = new DynamicParameters(Parameters(settings, changedBy, now));
+            parameters.Add("builtinId", info.Id);
+            parameters.Add("builtinVersion", info.Version);
+            parameters.Add("builtinRetired", info.Retired ? 1 : 0);
+            long target;
+            if (id is { } existing)
+            {
+                parameters.Add("id", existing);
+                var changed = await connection.ExecuteAsync(new CommandDefinition(
+                    "UPDATE agents SET name = @name, description = @description, provider = @provider, model = @model, instructions = @instructions, " +
+                    "tools_json = @tools, workspaces_json = @workspaces, approval_mode = @mode, max_turns = @maxTurns, max_output_tokens = @maxOutputTokens, " +
+                    "task_timeout_seconds = @timeout, daily_token_budget = @budget, delegates_json = @delegates, enabled = @enabled, updated_utc = @now, " +
+                    "changed_by = @changedBy, builtin_id = @builtinId, builtin_version = @builtinVersion, builtin_retired = @builtinRetired WHERE id = @id",
+                    parameters,
+                    tx,
+                    cancellationToken: k));
+                if (changed == 0)
+                {
+                    return null;
+                }
+
+                target = existing;
+            }
+            else
+            {
+                target = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+                    "INSERT INTO agents (name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
+                    "max_output_tokens, task_timeout_seconds, daily_token_budget, delegates_json, enabled, created_utc, updated_utc, changed_by, " +
+                    "builtin_id, builtin_version, builtin_retired) " +
+                    "VALUES (@name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @maxOutputTokens, @timeout, " +
+                    "@budget, @delegates, @enabled, @now, @now, @changedBy, @builtinId, @builtinVersion, @builtinRetired) " +
+                    "RETURNING id",
+                    parameters,
+                    tx,
+                    cancellationToken: k));
+            }
+
+            return await ReadAsync(connection, tx, target, k);
+        }, ct);
+    }
+
     private static async Task<bool> NameTakenAsync(SqliteConnection connection, SqliteTransaction tx, string name, long? exceptId, CancellationToken ct) =>
         await connection.ExecuteScalarAsync<long>(new CommandDefinition(
             "SELECT COUNT(*) FROM agents WHERE name = @name AND (@exceptId IS NULL OR id <> @exceptId)",
@@ -148,7 +201,8 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             new AgentLimits((int)row.MaxTurns, (int)row.MaxOutputTokens, (int)row.TaskTimeoutSeconds, row.DailyTokenBudget),
             ReadList<long>(row.DelegatesJson),
             row.Enabled != 0);
-        return new AgentDefinition(row.Id, settings, Timestamp.Parse(row.CreatedUtc), Timestamp.Parse(row.UpdatedUtc), row.ChangedBy);
+        var builtIn = row.BuiltinId is { Length: > 0 } builtInId ? new BuiltInAgentInfo(builtInId, (int)(row.BuiltinVersion ?? 0), row.BuiltinRetired != 0) : null;
+        return new AgentDefinition(row.Id, settings, Timestamp.Parse(row.CreatedUtc), Timestamp.Parse(row.UpdatedUtc), row.ChangedBy, builtIn);
     }
 
     // A list that cannot be read is empty rather than an exception: the editor shows it and the owner saves it again.
@@ -201,5 +255,11 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
         public string UpdatedUtc { get; set; } = string.Empty;
 
         public string ChangedBy { get; set; } = string.Empty;
+
+        public string? BuiltinId { get; set; }
+
+        public long? BuiltinVersion { get; set; }
+
+        public long BuiltinRetired { get; set; }
     }
 }

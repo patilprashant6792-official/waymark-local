@@ -28,18 +28,27 @@ public sealed record AgentSettings(
     IReadOnlyList<long> Delegates,
     bool Enabled);
 
-/// <summary>A saved agent.</summary>
+/// <summary>
+/// A built-in agent's link to the manifest it came from: the manifest id (also its name), the manifest version last applied, and whether Waymark
+/// stopped shipping it (then it is switched off and kept for its history).
+/// </summary>
+public sealed record BuiltInAgentInfo(string Id, int Version, bool Retired);
+
+/// <summary>A saved agent. <paramref name="BuiltIn"/> is set for an agent Waymark ships and maintains (see <see cref="BuiltInAgents"/>).</summary>
 public sealed record AgentDefinition(
     long Id,
     AgentSettings Settings,
     DateTimeOffset CreatedUtc,
     DateTimeOffset UpdatedUtc,
-    string ChangedBy)
+    string ChangedBy,
+    BuiltInAgentInfo? BuiltIn = null)
 {
     public string Name => Settings.Name;
 
     /// <summary>Who the agent is in the audit trail, on the Home line and as the author of the notes it writes.</summary>
     public string ClientId => AgentRules.ClientIdOf(Settings.Name);
+
+    public bool IsBuiltIn => BuiltIn is not null;
 }
 
 public enum AgentTaskStatus
