@@ -57,7 +57,7 @@ Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on yo
 
 - **Background agents that work together.** Waymark runs its own Claude agents on your computer, each with its own model, instructions, tools, workspaces and token budget. They take work from you, from Claude in a chat (the new `agents` tool), from a schedule, or **from each other**: an orchestrator splits a task, hands the parts to the agents it may call, waits for their answers and reports back, all set up with prompts. One priority queue, scheduled jobs (cron in your time zone, or every N minutes), live transcripts, and every call in the audit trail. See [docs/agents.md](docs/agents.md).
 - **Token-lean results.** `code_grep` and `code_callers` take `countOnly` for counts per file or member without the lines; `code_read` of a large code file returns its outline unless you ask for the whole file; command, terminal and output reports are shorter.
-- **The installer checks this computer first:** disk space, ports, NuGet sources, a Waymark already running, and Smart App Control on Windows. It fixes what it safely can (it adds nuget.org when it's missing and installs ngrok), and a failed build comes with a one-line hint for the usual causes. On Windows, a blocked start names the file and the policy that blocked it. The Windows checks are new and not yet tested on Windows; please report anything odd.
+- **The installer sets up NuGet and ngrok:** it makes sure nuget.org is an enabled NuGet package source (adding or enabling it when nuget.org answers, so a company mirror is left alone), and installs ngrok with winget or Homebrew when it's missing. An ngrok failure only warns.
 - **Claude Code setup in three steps** on **Setup**: an access key, `claude mcp add --scope user` with an `Authorization: Bearer` header, and `claude --tools ""` so every read, edit, build and test goes through Waymark.
 - **Export and import ask instead of refusing** when a bundle holds text that looks like a secret: a dialog names the kinds and counts found (never values), and a confirmed export is audited.
 
@@ -314,7 +314,7 @@ Platforms: Windows 10 and 11; macOS 14 (Sonoma) or later. Not yet: Linux, Poetry
 
 - Windows 10 or 11, or macOS 14 or later.
 - git, and an internet connection for the first build.
-- Nothing else for Waymark itself: the installer adds the .NET 10 SDK if it's missing (with `winget` on Windows; Microsoft's `dotnet-install.sh` into `~/.dotnet` on macOS, no admin rights), sets up nuget.org as a NuGet package source and installs ngrok if they're missing, and checks disk space, ports and (on Windows 11) Smart App Control before it builds anything.
+- Nothing else for Waymark itself: the installer adds the .NET 10 SDK if it's missing (with `winget` on Windows; Microsoft's `dotnet-install.sh` into `~/.dotnet` on macOS, no admin rights), sets up nuget.org as a NuGet package source and installs ngrok if they're missing.
 - Python (with uv), Node.js and a JDK only if you want the Python, Node and Java actions. Reading Java code needs no JDK; `packageId: "jdk"` reads the one you have.
 - Ports **47100** (admin) and **47101** (MCP) free; [docs/install.md](docs/install.md) shows how to change them.
 - For claude.ai: a free ngrok account.

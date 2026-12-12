@@ -40,7 +40,6 @@ $MenuShortcut = Join-Path $Programs 'Waymark.lnk'
 $StartupShortcut = Join-Path $Programs 'Startup\Waymark.lnk'
 $HiddenArguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File'
 $NuGetOrg = 'https://api.nuget.org/v3/index.json'
-$SmartAppControlFix = 'Turn it off in Windows Security > App & browser control > Smart App Control settings > Off, then run this again. Recent Windows 11 updates let you turn it back on later from the same page; on older builds that needs a Windows reset. Do not change it in the registry.'
 
 # Extra arguments for the build, set by the NuGet check when the clone cannot see nuget.org through its NuGet.Config files.
 $script:BuildSources = @()
@@ -175,8 +174,7 @@ function Remove-AppDir {
     }
 }
 
-# ---- Checks before anything is built or changed ----------------------------------------------------------------------
-# Each check says what it found, fixes what it safely can, and stops with the exact fix when it cannot. A warning does not stop.
+# ---- NuGet source and ngrok ------------------------------------------------------------------------------------------
 
 # Windows PowerShell turns a program's error output into a terminating error under $ErrorActionPreference = 'Stop'.
 # This runs a program with that relaxed, for this call only, and returns its output lines; $LASTEXITCODE is the program's.
@@ -184,82 +182,6 @@ function Invoke-Quiet([string] $Program, [string[]] $Arguments) {
     $ErrorActionPreference = 'Continue'
     $output = & $Program @Arguments 2>$null
     return @($output | Where-Object { $null -ne $_ } | ForEach-Object { [string] $_ })
-}
-
-# Installing stops Waymark. Started from a Waymark terminal or tool, this script would be stopped with it, halfway through.
-function Assert-NotInsideWaymark {
-    $id = $PID
-    for ($depth = 0; $depth -lt 32; $depth++) {
-        $self = Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $id) -ErrorAction SilentlyContinue
-        if ($null -eq $self -or $self.ParentProcessId -eq 0 -or $self.ParentProcessId -eq $id) { return }
-        $parent = Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId = ' + $self.ParentProcessId) -ErrorAction SilentlyContinue
-        if ($null -eq $parent) { return }
-        if ($parent.Name -ieq 'Waymark.Host.exe') {
-            throw 'This was started from inside Waymark (one of its terminals or tools). Installing stops Waymark, and this script would stop with it halfway. Run it from a normal Command Prompt or PowerShell window.'
-        }
-        $id = $parent.ProcessId
-    }
-}
-
-# update runs git pull --ff-only; these are the reasons it would refuse, found before anything else happens.
-function Assert-CanPull([string] $Repo) {
-    if ($null -eq (Get-Command git -ErrorAction SilentlyContinue)) {
-        throw 'git is needed to update. Install it from https://git-scm.com/download/win, open a new window and run this again.'
-    }
-    $branch = @(Invoke-Quiet 'git' @('-C', $Repo, 'rev-parse', '--abbrev-ref', 'HEAD')) | Select-Object -First 1
-    if ($LASTEXITCODE -ne 0 -or -not $branch) {
-        throw ($Repo + ' is not a git clone, so it cannot be updated. Clone the repository and run update.cmd from the clone.')
-    }
-    if ($branch -eq 'HEAD') {
-        throw ('The clone is not on a branch (detached HEAD), so there is nothing to pull. Run  git -C "' + $Repo + '" switch main  and run update again.')
-    }
-    $null = Invoke-Quiet 'git' @('-C', $Repo, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}')
-    if ($LASTEXITCODE -ne 0) {
-        throw ('The branch ' + $branch + ' has no remote branch to pull from. Switch to main ( git -C "' + $Repo + '" switch main ) or set one ( git -C "' + $Repo + '" branch --set-upstream-to=origin/' + $branch + ' ), then run update again.')
-    }
-    # git pull refuses only when the update changes the same files, so local changes are a warning here, not a stop.
-    $changed = @(Invoke-Quiet 'git' @('-C', $Repo, 'status', '--porcelain', '--untracked-files=no'))
-    if ($changed.Count -gt 0) {
-        Write-Note ('git: on ' + $branch + ', with ' + $changed.Count + ' changed file(s). If the update changes the same files, git refuses: then commit them, or put them aside with  git -C "' + $Repo + '" stash , and run update again.')
-        return
-    }
-    Write-Good ('git: on ' + $branch + ', nothing changed locally.')
-}
-
-# The build needs about 1 GB: NuGet packages in your profile and the build output next to the clone and the data folder.
-function Assert-DiskSpace([string] $Repo) {
-    $checked = @()
-    foreach ($path in @($DataDir, $Repo)) {
-        $root = [System.IO.Path]::GetPathRoot($path)
-        if (-not $root -or $checked -contains $root) { continue }
-        $checked += $root
-        try { $free = (New-Object System.IO.DriveInfo($root)).AvailableFreeSpace } catch { continue }
-        $gb = [math]::Round($free / 1GB, 1)
-        if ($free -lt 1GB) {
-            throw ('Only ' + $gb + ' GB is free on ' + $root + '. The build needs about 1 GB (packages and build output). Free some space and run this again.')
-        }
-        if ($free -lt 3GB) { Write-Note ('Only ' + $gb + ' GB is free on ' + $root + '; the build needs about 1 GB.') }
-        else { Write-Good ('Disk: ' + $gb + ' GB free on ' + $root + '.') }
-    }
-}
-
-# Smart App Control (Windows 11) lets only signed or widely known programs run: 0 off, 1 on, 2 evaluation.
-# Waymark is built on this computer and not signed, so with it on, Windows refuses to start it.
-function Get-SmartAppControlState {
-    try {
-        return [int] (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -Name 'VerifiedAndReputablePolicyState' -ErrorAction Stop).VerifiedAndReputablePolicyState
-    }
-    catch {
-        return 0
-    }
-}
-
-function Assert-SmartAppControlOff {
-    switch (Get-SmartAppControlState) {
-        1 { throw ('Smart App Control is On. It blocks programs that are not signed, and Waymark is built on this computer, so Windows would refuse to start it ("An Application Control policy has blocked this file"). ' + $SmartAppControlFix) }
-        2 { Write-Note 'Smart App Control is in evaluation mode: Windows may switch it On later, and then it blocks Waymark, which is built here and not signed. If Waymark stops starting, turn it off (docs\install.md, Troubleshooting).' }
-        default { Write-Good 'Smart App Control: off.' }
-    }
 }
 
 # What a build in the clone sees for nuget.org: 'enabled', 'disabled' or 'missing'. dotnet reads every NuGet.Config from the
@@ -392,17 +314,6 @@ function Install-Ngrok {
     else { Write-Note 'ngrok: winget could not install it. Only claude.ai needs it: install it from https://ngrok.com/downloads/windows (or the Microsoft Store) before you set up the tunnel.' }
 }
 
-# The build's own output can be hundreds of lines; these name the usual causes in one line each.
-function Write-BuildHints([string[]] $Lines) {
-    $text = $Lines -join "`n"
-    if ($text -match 'NU1301') { Write-Note 'NuGet could not reach its package source (NU1301): check the internet connection, VPN, proxy or firewall, then run this again.' }
-    if ($text -match 'NU110[0-2]') { Write-Note ('NuGet found no source with the packages (NU1100). In the clone, dotnet nuget list source must show ' + $NuGetOrg + ' as Enabled; dotnet nuget config paths lists the NuGet.Config files that decide it.') }
-    if ($text -match 'NETSDK1045') { Write-Note 'This .NET SDK is older than the project needs: install the latest .NET 10 SDK from https://dotnet.microsoft.com/download/dotnet/10.0.' }
-    if ($text -match 'MSB302[67]|being used by another process') { Write-Note 'A file of the build is in use by another program (Visual Studio, a copy of Waymark started from the clone, a virus scanner). Close it and run this again.' }
-    if ($text -match 'Application Control policy|0x800711C7') { Write-Note ('Windows blocked a program the build needs. ' + $SmartAppControlFix) }
-    if ($text -match 'error CS\d{4}') { Write-Note 'The code itself does not compile at this version. Update the clone (git pull) or report the error above.' }
-}
-
 # Builds into a side folder first, so a failed build leaves the working install exactly as it was.
 function Publish-Waymark([string] $Repo) {
     $project = Join-Path $Repo 'src\Waymark.Host\Waymark.Host.csproj'
@@ -414,10 +325,9 @@ function Publish-Waymark([string] $Repo) {
     Push-Location $Repo
     try {
         # Warnings are not errors here: a newer SDK may report warnings the project was not written against.
-        # Out-Host keeps dotnet's own output out of this function's return value, which must be the staging path only;
-        # Tee-Object keeps a copy so a failure can be explained in one line.
+        # Out-Host keeps dotnet's own output out of this function's return value, which must be the staging path only.
         $sources = $script:BuildSources
-        & dotnet publish $project -c Release -o $staging --nologo -v minimal -p:TreatWarningsAsErrors=false @sources | Tee-Object -Variable buildLines | Out-Host
+        & dotnet publish $project -c Release -o $staging --nologo -v minimal -p:TreatWarningsAsErrors=false @sources | Out-Host
         $exitCode = $LASTEXITCODE
     }
     finally {
@@ -426,7 +336,6 @@ function Publish-Waymark([string] $Repo) {
 
     if ($exitCode -ne 0) {
         Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
-        Write-BuildHints @($buildLines)
         throw 'The build failed. Nothing was changed: the installed version, if there is one, still works.'
     }
 
@@ -486,44 +395,20 @@ function Show-Log {
     }
 }
 
-# Why the program did not answer: its own log, then the files Windows refused to run (Code Integrity log) and what to do about them.
-function Show-StartProblem([datetime] $Since) {
-    Show-Log
-    $blocked = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegrity/Operational'; Id = 3033, 3077; StartTime = $Since } -ErrorAction SilentlyContinue |
-        ForEach-Object { ($_.Message -split "`r?`n")[0] } | Where-Object { $_ -match 'Waymark' } | Select-Object -Unique -First 5)
-    $errorLog = Join-Path $LogDir 'host.err.log'
-    $refused = (Test-Path $errorLog) -and ((Get-Content $errorLog -Raw) -match 'Application Control policy')
-    if ($blocked.Count -eq 0 -and -not $refused) { return }
-
-    foreach ($line in $blocked) { Write-Note ('Windows: ' + $line) }
-    if ((Get-SmartAppControlState) -eq 1) {
-        Write-Note ('Smart App Control blocked Waymark, which is built on this computer and not signed. ' + $SmartAppControlFix)
-    }
-    else {
-        Write-Note ('An App Control policy blocked Waymark. On a computer your company manages, ask IT to allow the programs in ' + $AppDir + '.')
-    }
-}
-
 function Invoke-Install([bool] $Pull) {
     Assert-Windows
-    $startedAt = Get-Date
     $repo = Find-Repo
 
-    Write-Step 'Checking this computer'
-    Assert-NotInsideWaymark
-    if ($Pull) { Assert-CanPull $repo }
-    Assert-DiskSpace $repo
-    Assert-PortsFree
-    Write-Good ('Ports ' + $AdminPort + ' and ' + $McpPort + ': free, or used by Waymark itself.')
-    Assert-SmartAppControlOff
+    Write-Step 'Checking the .NET 10 SDK, NuGet and ngrok'
     Install-Sdk
     Repair-NuGetSource $repo
     Install-Ngrok
 
     if ($Pull) {
         Write-Step 'Getting the latest version'
+        if ($null -eq (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is needed to update.' }
         & git -C $repo pull --ff-only
-        if ($LASTEXITCODE -ne 0) { throw 'git pull did not finish cleanly; the lines above say why. Fix that and run update again.' }
+        if ($LASTEXITCODE -ne 0) { throw 'git pull did not finish cleanly (local changes?). Fix that and run update again.' }
     }
 
     New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
@@ -551,7 +436,7 @@ function Invoke-Install([bool] $Pull) {
     Write-Step 'Starting Waymark'
     Start-Waymark
     if (-not (Wait-Up 90)) {
-        Show-StartProblem $startedAt
+        Show-Log
         throw ('Waymark did not answer at ' + $AdminUrl + ' within 90 seconds. The last lines of its log are above (folder: ' + $LogDir + ').')
     }
 
@@ -596,7 +481,7 @@ function Invoke-Open {
     if (-not (Test-Path $Exe)) { throw 'Waymark is not installed. Run install.cmd from the repository.' }
     Start-Waymark
     if (-not (Wait-Up 60)) {
-        Show-StartProblem ((Get-Date).AddMinutes(-2))
+        Show-Log
         throw ('Waymark did not answer at ' + $AdminUrl + ' within 60 seconds.')
     }
     Start-Process $AdminUrl
@@ -615,15 +500,7 @@ function Invoke-Run {
     [Environment]::SetEnvironmentVariable('Logging__LogLevel__Default', 'Warning', 'Process')
     [Environment]::SetEnvironmentVariable('Logging__LogLevel__Microsoft.Hosting.Lifetime', 'Information', 'Process')
 
-    try {
-        $process = Start-Process -FilePath $Exe -WorkingDirectory $AppDir -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-    }
-    catch {
-        # When Windows refuses to start the program (Smart App Control, App Control, an antivirus), the program writes nothing,
-        # so the reason goes into the log here, where install, start and open show it.
-        Add-Content -Path $err -Value ('Waymark.Host.exe could not be started: ' + $_.Exception.Message)
-        exit 1
-    }
+    $process = Start-Process -FilePath $Exe -WorkingDirectory $AppDir -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
     $null = $process.Handle
     $process.WaitForExit()
     exit $process.ExitCode
@@ -648,7 +525,7 @@ try {
         'start' {
             if (-not (Test-Path $Exe)) { throw 'Waymark is not installed. Run install.cmd from the repository.' }
             Start-Waymark
-            if (-not (Wait-Up 60)) { Show-StartProblem ((Get-Date).AddMinutes(-2)); throw 'Waymark did not answer within 60 seconds.' }
+            if (-not (Wait-Up 60)) { Show-Log; throw 'Waymark did not answer within 60 seconds.' }
             Write-Good ('Waymark is running at ' + $AdminUrl)
         }
         'stop' { Stop-Waymark; Write-Good 'Waymark was stopped.' }

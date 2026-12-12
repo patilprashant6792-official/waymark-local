@@ -13,19 +13,13 @@ The .NET 10 SDK is installed by the script when it is missing. No administrator 
 
 ## What `install.cmd` does
 
-1. Checks this computer before it builds or changes anything, fixes what it safely can, and otherwise stops with the exact fix:
-   - it was not started from inside Waymark (installing stops Waymark, and the script with it);
-   - for an update, git can pull: the clone is on a branch with an upstream (local changes only warn, because git refuses only when the update changes the same files);
-   - at least 1 GB of free disk space (a warning below 3 GB);
-   - ports 47100 and 47101 are free;
-   - Smart App Control is off (it blocks Waymark, which is built here and not signed; evaluation mode only warns);
-   - the .NET 10 SDK, installed with winget if it is missing;
-   - nuget.org is an enabled NuGet package source, as builds in the clone see it: added to `%APPDATA%\NuGet\NuGet.Config` if it is missing, enabled if it is disabled, and passed to the build directly if a `NuGet.Config` in or above the clone hides it. All of this only when nuget.org answers: on a network that blocks it, a company package mirror usually serves the packages, so the sources are left as they are and the script warns;
-   - ngrok, installed with winget if it is missing. A failure here only warns: only claude.ai needs ngrok.
-2. Builds `Waymark.Host` in Release mode into a side folder. Warnings are not treated as errors in this build, so a newer SDK cannot stop the install. If the build fails, the installed version (if any) is left exactly as it was.
-3. Stops a running copy, swaps the new build in, and copies `waymark.ps1` next to your data so the Start menu and the sign-in task do not depend on where you cloned the repository.
-4. Makes Waymark start when you sign in: a scheduled task named **Waymark** that runs as you, hidden, and restarts the program if it fails (up to 3 times, a minute apart). If Windows refuses to create the task, a shortcut in your Startup folder does the same without the restart.
-5. Adds the Start menu shortcut **Waymark**, starts the program, waits until the admin page answers, and opens it. If it does not answer, the script shows the start log and, when Windows blocked the program, which file it blocked and why.
+1. Looks for the .NET 10 SDK and installs it with winget if needed.
+2. Makes sure nuget.org is an enabled NuGet package source, as builds in the clone see it: adds it to `%APPDATA%\NuGet\NuGet.Config` if it is missing, enables it if it is disabled, and passes it to the build directly if a `NuGet.Config` in or above the clone hides it. All of this only when nuget.org answers: on a network that blocks it, a company package mirror usually serves the packages, so the sources are left as they are and the script warns.
+3. Installs ngrok with winget if it is missing. A failure here only warns: only claude.ai needs ngrok.
+4. Builds `Waymark.Host` in Release mode into a side folder. Warnings are not treated as errors in this build, so a newer SDK cannot stop the install. If the build fails, the installed version (if any) is left exactly as it was.
+5. Stops a running copy, swaps the new build in, and copies `waymark.ps1` next to your data so the Start menu and the sign-in task do not depend on where you cloned the repository.
+6. Makes Waymark start when you sign in: a scheduled task named **Waymark** that runs as you, hidden, and restarts the program if it fails (up to 3 times, a minute apart). If Windows refuses to create the task, a shortcut in your Startup folder does the same without the restart.
+7. Adds the Start menu shortcut **Waymark**, starts the program, waits until the admin page answers, and opens it.
 
 Running `install.cmd` again is safe: it is the same as an update without `git pull`.
 
@@ -68,11 +62,8 @@ For development you do not need any of this: `dotnet run --project src/Waymark.H
 |---|---|
 | "Port 47100 is already used by ..." | Another program (or a copy started from Visual Studio) holds the port. Close it, or set `Waymark__AdminPort` and `Waymark__McpPort` and install again. |
 | "The .NET 10 SDK was installed but is not visible yet" | Close the window, open a new one and run `install.cmd` again. |
-| The build fails | The script prints a one-line cause under the build output for the usual failures (a NuGet source that is missing or unreachable, an SDK that is too old, a locked file). Otherwise run `dotnet --version` (it must report 10.0.x); the message above the failure names the file. Nothing was changed, so the installed version still works. |
-| "Smart App Control is On" | Smart App Control blocks programs that are not signed, and Waymark is built on your computer. Turn it off in Windows Security > App & browser control > Smart App Control settings, then install again. Recent Windows 11 updates let you turn it back on from the same page; on older builds that needs a Windows reset. Do not change it in the registry. |
-| "An App Control policy blocked Waymark" | Your organization's App Control policy refuses unsigned programs. Ask IT to allow the programs in `%LOCALAPPDATA%\Waymark\app`. |
 | "NuGet found no source with the packages (NU1100)" | In the clone, `dotnet nuget list source` must show `https://api.nuget.org/v3/index.json` as Enabled. `dotnet nuget config paths` lists the `NuGet.Config` files that decide it; one with `<clear />` hides the others. |
-| "This was started from inside Waymark" | Installing stops Waymark, so run `install.cmd` or `update.cmd` from a normal Command Prompt or PowerShell window, not from a Waymark terminal or tool. |
+| The build fails | Run `dotnet --version` (it must report 10.0.x). The message above the failure names the file. Nothing was changed, so the installed version still works. |
 | The admin page does not open after sign-in | Run the `status` command (see "Starting and stopping"), then look at `logs\host.err.log`. |
 | "running scripts is disabled" | Use the `.cmd` files; they start PowerShell with the policy relaxed for that one run only. |
 
@@ -81,7 +72,7 @@ For development you do not need any of this: `dotnet run --project src/Waymark.H
 - Waymark listens on this computer only. Only the tool and sign-in port is ever forwarded by a tunnel; the admin page is never exposed.
 - It runs as your account, not as a Windows service or a macOS daemon, because its keys (protected by your Windows account or your login Keychain), your project folders and your git credentials belong to you.
 - Windows and macOS are supported. Linux is not.
-- There is no installer file and no signing: the program is built on your own computer, so neither Windows nor macOS shows a download warning. Windows 11's Smart App Control is the exception: it blocks unsigned programs, this one included, so the installer asks you to turn it off.
+- There is no installer file and no signing: the program is built on your own computer, so neither Windows nor macOS shows a download warning.
 
 ## macOS
 
@@ -95,7 +86,8 @@ For development you do not need any of this: `dotnet run --project src/Waymark.H
 
 ### What `install.sh` does
 
-1. Runs the same checks as on Windows (macOS has no Smart App Control): installs the .NET 10 SDK into `~/.dotnet` with Microsoft's `dotnet-install.sh` if it is missing (no administrator rights), adds nuget.org to `~/.nuget/NuGet/NuGet.Config` if it is missing, and installs ngrok with Homebrew if it is missing.
+1. Looks for the .NET 10 SDK and, if it is missing, installs it into `~/.dotnet` with Microsoft's `dotnet-install.sh` (no administrator rights).
+   It then checks nuget.org the same way as on Windows (adding it to `~/.nuget/NuGet/NuGet.Config` if it is missing) and installs ngrok with Homebrew if it is missing; an ngrok failure only warns.
 2. Builds `Waymark.Host` in Release mode into a side folder, exactly as on Windows: a failed build changes nothing.
 3. Stops a running copy (and the ngrok it started), swaps the new build in, and copies `waymark.sh` next to your data.
 4. Writes a LaunchAgent, `~/Library/LaunchAgents/com.waymark.host.plist`, that starts Waymark when you sign in and starts it again after a crash (at most once a minute). The LaunchAgent gets the PATH of your own login shell, so Waymark finds what your terminal finds (Homebrew, nvm, pyenv).

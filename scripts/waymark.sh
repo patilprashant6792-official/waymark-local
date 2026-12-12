@@ -203,76 +203,7 @@ stop_waymark() {
     stop_tunnel
 }
 
-# ---- Checks before anything is built or changed ----------------------------------------------------------------------
-# Each check says what it found, fixes what it safely can, and stops with the exact fix when it cannot. A warning does not stop.
-
-# Installing stops Waymark. Started from a Waymark terminal or tool, this script would be stopped with it, halfway through.
-assert_not_inside_waymark() {
-    local pid="$$" parent name depth=0
-    while [ "${depth}" -lt 32 ]; do
-        parent="$(ps -o ppid= -p "${pid}" 2>/dev/null | tr -d ' ' || true)"
-        case "${parent}" in
-            '' | *[!0-9]* | 0 | 1) return 0 ;;
-        esac
-        name="$(ps -o comm= -p "${parent}" 2>/dev/null || true)"
-        case "${name}" in
-            Waymark.Host | */Waymark.Host)
-                fail "This was started from inside Waymark (one of its terminals or tools). Installing stops Waymark, and this script would stop with it halfway. Run it from a normal terminal window."
-                ;;
-        esac
-        pid="${parent}"
-        depth=$(( depth + 1 ))
-    done
-}
-
-# update runs git pull --ff-only; these are the reasons it would refuse, found before anything else happens.
-assert_can_pull() {
-    local repo="$1" branch changed
-    command -v git >/dev/null 2>&1 || fail "git is needed to update. Run xcode-select --install (or install git with Homebrew) and run this again."
-    branch="$(git -C "${repo}" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-    if [ -z "${branch}" ]; then
-        fail "${repo} is not a git clone, so it cannot be updated. Clone the repository and run update.sh from the clone."
-    fi
-    if [ "${branch}" = "HEAD" ]; then
-        fail "The clone is not on a branch (detached HEAD), so there is nothing to pull. Run  git -C \"${repo}\" switch main  and run update again."
-    fi
-    if ! git -C "${repo}" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
-        fail "The branch ${branch} has no remote branch to pull from. Switch to main ( git -C \"${repo}\" switch main ) or set one ( git -C \"${repo}\" branch --set-upstream-to=origin/${branch} ), then run update again."
-    fi
-    # git pull refuses only when the update changes the same files, so local changes are a warning here, not a stop.
-    changed="$(git -C "${repo}" status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ' || true)"
-    if [ "${changed:-0}" -gt 0 ]; then
-        note "git: on ${branch}, with ${changed} changed file(s). If the update changes the same files, git refuses: then commit them, or put them aside with  git -C \"${repo}\" stash , and run update again."
-        return
-    fi
-    good "git: on ${branch}, nothing changed locally."
-}
-
-# The build needs about 1 GB: NuGet packages in your home folder and the build output next to the clone.
-assert_disk_space() {
-    local repo="$1" path line device free_kb gb checked=""
-    for path in "${HOME}" "${repo}"; do
-        line="$(df -Pk "${path}" 2>/dev/null | awk 'NR == 2 { print $1 " " $4 }' || true)"
-        device="${line%% *}"
-        free_kb="${line##* }"
-        case "${free_kb}" in
-            '' | *[!0-9]*) continue ;;
-        esac
-        case " ${checked} " in
-            *" ${device} "*) continue ;;
-        esac
-        checked="${checked} ${device}"
-        gb="$(awk -v k="${free_kb}" 'BEGIN { printf "%.1f", k / 1048576 }')"
-        if [ "${free_kb}" -lt 1048576 ]; then
-            fail "Only ${gb} GB is free on the disk of ${path}. The build needs about 1 GB (packages and build output). Free some space and run this again."
-        fi
-        if [ "${free_kb}" -lt 3145728 ]; then
-            note "Only ${gb} GB is free on the disk of ${path}; the build needs about 1 GB."
-        else
-            good "Disk: ${gb} GB free for ${path}."
-        fi
-    done
-}
+# ---- NuGet source and ngrok ------------------------------------------------------------------------------------------
 
 # What a build in the clone sees for nuget.org: enabled, disabled or missing. dotnet reads every NuGet.Config from the clone up,
 # then the user's. The short list ('E <address>' or 'D <address>') is not translated, so it is the one parsed.
@@ -393,43 +324,18 @@ install_ngrok() {
     fi
 }
 
-# The build's own output can be hundreds of lines; these name the usual causes in one line each.
-build_hints() {
-    local log="$1"
-    if grep -q 'NU1301' "${log}"; then
-        note "NuGet could not reach its package source (NU1301): check the internet connection, VPN, proxy or firewall, then run this again."
-    fi
-    if grep -qE 'NU110[0-2]' "${log}"; then
-        note "NuGet found no source with the packages (NU1100). In the clone, dotnet nuget list source must show ${NUGET_ORG} as Enabled; dotnet nuget config paths lists the NuGet.Config files that decide it."
-    fi
-    if grep -q 'NETSDK1045' "${log}"; then
-        note "This .NET SDK is older than the project needs: install the latest .NET 10 SDK (https://dotnet.microsoft.com/download/dotnet/10.0)."
-    fi
-    if grep -qE 'MSB302[67]|being used by another process' "${log}"; then
-        note "A file of the build is in use by another program (an IDE, a copy of Waymark started from the clone). Close it and run this again."
-    fi
-    if grep -qE 'error CS[0-9]{4}' "${log}"; then
-        note "The code itself does not compile at this version. Update the clone (git pull) or report the error above."
-    fi
-}
-
 # Builds into a side folder first, so a failed build leaves the working install exactly as it was.
 publish_waymark() {
-    local repo="$1" log
+    local repo="$1"
     rm -rf "${STAGING_DIR}"
     mkdir -p "${STAGING_DIR}"
 
     step "Building Waymark (the first time takes a minute or two)"
-    log="$(mktemp -t waymark-build)"
     # Warnings are not errors here: a newer SDK may report warnings the project was not written against.
-    # tee keeps a copy of the output so a failure can be explained in one line.
-    if ! (cd "${repo}" && dotnet publish "src/Waymark.Host/Waymark.Host.csproj" -c Release -o "${STAGING_DIR}" --nologo -v minimal -p:TreatWarningsAsErrors=false ${BUILD_SOURCE:+--source "${BUILD_SOURCE}"}) 2>&1 | tee "${log}"; then
+    if ! (cd "${repo}" && dotnet publish "src/Waymark.Host/Waymark.Host.csproj" -c Release -o "${STAGING_DIR}" --nologo -v minimal -p:TreatWarningsAsErrors=false ${BUILD_SOURCE:+--source "${BUILD_SOURCE}"}); then
         rm -rf "${STAGING_DIR}"
-        build_hints "${log}"
-        rm -f "${log}"
         fail "The build failed. Nothing was changed: the installed version, if there is one, still works."
     fi
-    rm -f "${log}"
 }
 
 # The LaunchAgent: started at sign-in as you, started again after a crash (not after a clean stop), at most once a minute.
@@ -518,36 +424,20 @@ show_log() {
     done
 }
 
-# Why the program did not answer: its own log, then how launchd saw its last start end.
-show_start_problem() {
-    local last
-    show_log
-    last="$(launchctl print "${SERVICE}" 2>/dev/null | awk -F'= ' '/last exit code/ { code = $2 } END { print code }' || true)"
-    case "${last}" in
-        [1-9]* | -*) note "launchd: the last start of Waymark ended with exit code ${last}." ;;
-    esac
-}
-
 invoke_install() {
     local pull="$1" repo version had_tunnel=0
     assert_macos
     repo="$(find_repo)"
 
-    step "Checking this computer"
-    assert_not_inside_waymark
-    if [ "${pull}" = "1" ]; then
-        assert_can_pull "${repo}"
-    fi
-    assert_disk_space "${repo}"
-    assert_ports_free
-    good "Ports ${ADMIN_PORT} and ${MCP_PORT}: free, or used by Waymark itself."
+    step "Checking the .NET 10 SDK, NuGet and ngrok"
     install_sdk
     repair_nuget_source "${repo}"
     install_ngrok
 
     if [ "${pull}" = "1" ]; then
         step "Getting the latest version"
-        git -C "${repo}" pull --ff-only || fail "git pull did not finish cleanly; the lines above say why. Fix that and run update again."
+        command -v git >/dev/null 2>&1 || fail "git is needed to update."
+        git -C "${repo}" pull --ff-only || fail "git pull did not finish cleanly (local changes?). Fix that and run update again."
     fi
 
     mkdir -p "${DATA_DIR}"
@@ -577,7 +467,7 @@ invoke_install() {
     step "Starting Waymark"
     start_waymark
     if ! wait_up 90; then
-        show_start_problem
+        show_log
         fail "Waymark did not answer at ${ADMIN_URL} within 90 seconds. The last lines of its log are above (folder: ${LOG_DIR})."
     fi
 
@@ -622,7 +512,7 @@ invoke_open() {
     [ -x "${EXE}" ] || fail "Waymark is not installed. Run install.sh from the repository."
     start_waymark
     if ! wait_up 60; then
-        show_start_problem
+        show_log
         fail "Waymark did not answer at ${ADMIN_URL} within 60 seconds."
     fi
     open "${ADMIN_URL}"
@@ -676,7 +566,7 @@ case "${COMMAND}" in
         [ -x "${EXE}" ] || fail "Waymark is not installed. Run install.sh from the repository."
         start_waymark
         if ! wait_up 60; then
-            show_start_problem
+            show_log
             fail "Waymark did not answer within 60 seconds."
         fi
         good "Waymark is running at ${ADMIN_URL}"
