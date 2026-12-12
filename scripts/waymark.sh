@@ -33,6 +33,9 @@ SERVICE="${DOMAIN}/${LABEL}"
 APP_BUNDLE="${HOME}/Applications/Waymark.app"
 KEYCHAIN_SERVICE="waymark-data-protection"
 KEYCHAIN_ACCOUNT="waymark"
+NUGET_ORG="https://api.nuget.org/v3/index.json"
+# Set by the NuGet check when the clone cannot see nuget.org through its NuGet.Config files; the build then names it directly.
+BUILD_SOURCE=""
 
 # The .NET SDK, Homebrew and a per-user SDK are often not on the PATH of a fresh terminal or of launchd.
 export PATH="${PATH}:${HOME}/.dotnet:/usr/local/share/dotnet:/opt/homebrew/bin:/usr/local/bin"
@@ -200,18 +203,233 @@ stop_waymark() {
     stop_tunnel
 }
 
+# ---- Checks before anything is built or changed ----------------------------------------------------------------------
+# Each check says what it found, fixes what it safely can, and stops with the exact fix when it cannot. A warning does not stop.
+
+# Installing stops Waymark. Started from a Waymark terminal or tool, this script would be stopped with it, halfway through.
+assert_not_inside_waymark() {
+    local pid="$$" parent name depth=0
+    while [ "${depth}" -lt 32 ]; do
+        parent="$(ps -o ppid= -p "${pid}" 2>/dev/null | tr -d ' ' || true)"
+        case "${parent}" in
+            '' | *[!0-9]* | 0 | 1) return 0 ;;
+        esac
+        name="$(ps -o comm= -p "${parent}" 2>/dev/null || true)"
+        case "${name}" in
+            Waymark.Host | */Waymark.Host)
+                fail "This was started from inside Waymark (one of its terminals or tools). Installing stops Waymark, and this script would stop with it halfway. Run it from a normal terminal window."
+                ;;
+        esac
+        pid="${parent}"
+        depth=$(( depth + 1 ))
+    done
+}
+
+# update runs git pull --ff-only; these are the reasons it would refuse, found before anything else happens.
+assert_can_pull() {
+    local repo="$1" branch changed
+    command -v git >/dev/null 2>&1 || fail "git is needed to update. Run xcode-select --install (or install git with Homebrew) and run this again."
+    branch="$(git -C "${repo}" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+    if [ -z "${branch}" ]; then
+        fail "${repo} is not a git clone, so it cannot be updated. Clone the repository and run update.sh from the clone."
+    fi
+    if [ "${branch}" = "HEAD" ]; then
+        fail "The clone is not on a branch (detached HEAD), so there is nothing to pull. Run  git -C \"${repo}\" switch main  and run update again."
+    fi
+    if ! git -C "${repo}" rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+        fail "The branch ${branch} has no remote branch to pull from. Switch to main ( git -C \"${repo}\" switch main ) or set one ( git -C \"${repo}\" branch --set-upstream-to=origin/${branch} ), then run update again."
+    fi
+    # git pull refuses only when the update changes the same files, so local changes are a warning here, not a stop.
+    changed="$(git -C "${repo}" status --porcelain --untracked-files=no 2>/dev/null | wc -l | tr -d ' ' || true)"
+    if [ "${changed:-0}" -gt 0 ]; then
+        note "git: on ${branch}, with ${changed} changed file(s). If the update changes the same files, git refuses: then commit them, or put them aside with  git -C \"${repo}\" stash , and run update again."
+        return
+    fi
+    good "git: on ${branch}, nothing changed locally."
+}
+
+# The build needs about 1 GB: NuGet packages in your home folder and the build output next to the clone.
+assert_disk_space() {
+    local repo="$1" path line device free_kb gb checked=""
+    for path in "${HOME}" "${repo}"; do
+        line="$(df -Pk "${path}" 2>/dev/null | awk 'NR == 2 { print $1 " " $4 }' || true)"
+        device="${line%% *}"
+        free_kb="${line##* }"
+        case "${free_kb}" in
+            '' | *[!0-9]*) continue ;;
+        esac
+        case " ${checked} " in
+            *" ${device} "*) continue ;;
+        esac
+        checked="${checked} ${device}"
+        gb="$(awk -v k="${free_kb}" 'BEGIN { printf "%.1f", k / 1048576 }')"
+        if [ "${free_kb}" -lt 1048576 ]; then
+            fail "Only ${gb} GB is free on the disk of ${path}. The build needs about 1 GB (packages and build output). Free some space and run this again."
+        fi
+        if [ "${free_kb}" -lt 3145728 ]; then
+            note "Only ${gb} GB is free on the disk of ${path}; the build needs about 1 GB."
+        else
+            good "Disk: ${gb} GB free for ${path}."
+        fi
+    done
+}
+
+# What a build in the clone sees for nuget.org: enabled, disabled or missing. dotnet reads every NuGet.Config from the clone up,
+# then the user's. The short list ('E <address>' or 'D <address>') is not translated, so it is the one parsed.
+nuget_org_state() {
+    (cd "$1" && dotnet nuget list source --format Short 2>/dev/null || true) | awk -v url="${NUGET_ORG}" '
+        NF >= 2 {
+            s = $2
+            sub(/\/$/, "", s)
+            if (tolower(s) == tolower(url)) {
+                if (substr($1, 1, 1) == "E") state = "enabled"
+                else if (state != "enabled") state = "disabled"
+            }
+        }
+        END { if (state == "") state = "missing"; print state }'
+}
+
+# The name a source is registered under, from the detailed list ('  1.  nuget.org [Disabled]' and its address below); enabling needs it.
+# awk reads to the end on purpose: stopping early would break the pipe while dotnet still writes.
+nuget_source_name() {
+    (cd "$1" && dotnet nuget list source --format Detailed 2>/dev/null || true) | awk -v url="$2" '
+        /^[[:space:]]*[0-9]+\.[[:space:]]/ {
+            name = $0
+            sub(/^[[:space:]]*[0-9]+\.[[:space:]]+/, "", name)
+            sub(/[[:space:]]+\[.*$/, "", name)
+            next
+        }
+        {
+            s = $0
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+            sub(/\/$/, "", s)
+            if (found == "" && name != "" && tolower(s) == tolower(url)) found = name
+        }
+        END { print found }'
+}
+
+# Adds nuget.org to the user's own NuGet.Config, creating the file on a computer that never had one.
+add_nuget_org() {
+    local config="${HOME}/.nuget/NuGet/NuGet.Config" name
+    if [ ! -f "${config}" ]; then
+        mkdir -p "$(dirname "${config}")"
+        printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<configuration>' '  <packageSources>' '  </packageSources>' '</configuration>' >"${config}"
+    fi
+    # The name nuget.org may already be taken by another address in that file.
+    for name in nuget.org nuget.org-v3; do
+        if dotnet nuget add source "${NUGET_ORG}" --name "${name}" --configfile "${config}" >/dev/null 2>&1; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Every package Waymark uses comes from nuget.org. A fresh computer, or a NuGet.Config that lists other sources only,
+# makes every package fail to restore (NU1100). nuget.org is only added or enabled when it answers: on a network that blocks it
+# a company mirror usually serves the packages, and a source that cannot be reached would make the build fail (NU1301).
+repair_nuget_source() {
+    local repo="$1" state name paths reachable=1
+    state="$(nuget_org_state "${repo}")"
+    curl -fsS -o /dev/null --max-time 15 "${NUGET_ORG}" 2>/dev/null || reachable=0
+    if [ "${state}" = "enabled" ]; then
+        if [ "${reachable}" = "1" ]; then
+            good "NuGet: nuget.org is set up."
+        else
+            note "NuGet: nuget.org is set up but did not answer. The build downloads its packages from there: check the internet connection, VPN, proxy or firewall if it fails."
+        fi
+        return
+    fi
+    if [ "${reachable}" = "0" ]; then
+        note "NuGet: nuget.org is ${state} and did not answer, so the package sources were left as they are. With a company package mirror that is fine; otherwise check the internet connection, VPN, proxy or firewall."
+        return
+    fi
+
+    if [ "${state}" = "disabled" ]; then
+        name="$(nuget_source_name "${repo}" "${NUGET_ORG}")"
+        if [ -n "${name}" ]; then
+            (cd "${repo}" && dotnet nuget enable source "${name}" >/dev/null 2>&1) || true
+        fi
+    else
+        add_nuget_org || true
+    fi
+
+    if [ "$(nuget_org_state "${repo}")" = "enabled" ]; then
+        if [ "${state}" = "disabled" ]; then
+            good "NuGet: nuget.org was disabled; it is enabled now."
+        else
+            good "NuGet: nuget.org was missing; it was added to ~/.nuget/NuGet/NuGet.Config."
+        fi
+        return
+    fi
+
+    # A NuGet.Config in the clone or a folder above it (one with <clear />, say) hides the user's. This install uses nuget.org directly.
+    BUILD_SOURCE="${NUGET_ORG}"
+    paths="$( (cd "${repo}" && dotnet nuget config paths 2>/dev/null || true) | tr '\n' ' ')"
+    note "NuGet: nuget.org stays hidden for builds in this folder; one of these files overrides it: ${paths}. This install uses nuget.org directly; other builds of the clone need nuget.org added to that file."
+}
+
+# claude.ai reaches Waymark through ngrok; Claude Code does not need it. It is installed the way the Setup page installs it
+# (Homebrew), and a failure only warns.
+install_ngrok() {
+    local found
+    found="$(command -v ngrok 2>/dev/null || true)"
+    if [ -n "${found}" ]; then
+        good "ngrok: found (${found})."
+        return
+    fi
+    if ! command -v brew >/dev/null 2>&1; then
+        note "ngrok: not installed, and Homebrew is not available to install it. Only claude.ai needs it: install it from https://ngrok.com/downloads/mac-os before you set up the tunnel."
+        return
+    fi
+
+    note "ngrok: not installed. Installing it with Homebrew (only claude.ai needs it)..."
+    if NONINTERACTIVE=1 HOMEBREW_NO_ENV_HINTS=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ngrok; then
+        found="$(command -v ngrok 2>/dev/null || true)"
+    fi
+    if [ -n "${found}" ]; then
+        good "ngrok: installed (${found})."
+    else
+        note "ngrok: Homebrew could not install it. Only claude.ai needs it: install it from https://ngrok.com/downloads/mac-os before you set up the tunnel."
+    fi
+}
+
+# The build's own output can be hundreds of lines; these name the usual causes in one line each.
+build_hints() {
+    local log="$1"
+    if grep -q 'NU1301' "${log}"; then
+        note "NuGet could not reach its package source (NU1301): check the internet connection, VPN, proxy or firewall, then run this again."
+    fi
+    if grep -qE 'NU110[0-2]' "${log}"; then
+        note "NuGet found no source with the packages (NU1100). In the clone, dotnet nuget list source must show ${NUGET_ORG} as Enabled; dotnet nuget config paths lists the NuGet.Config files that decide it."
+    fi
+    if grep -q 'NETSDK1045' "${log}"; then
+        note "This .NET SDK is older than the project needs: install the latest .NET 10 SDK (https://dotnet.microsoft.com/download/dotnet/10.0)."
+    fi
+    if grep -qE 'MSB302[67]|being used by another process' "${log}"; then
+        note "A file of the build is in use by another program (an IDE, a copy of Waymark started from the clone). Close it and run this again."
+    fi
+    if grep -qE 'error CS[0-9]{4}' "${log}"; then
+        note "The code itself does not compile at this version. Update the clone (git pull) or report the error above."
+    fi
+}
+
 # Builds into a side folder first, so a failed build leaves the working install exactly as it was.
 publish_waymark() {
-    local repo="$1"
+    local repo="$1" log
     rm -rf "${STAGING_DIR}"
     mkdir -p "${STAGING_DIR}"
 
     step "Building Waymark (the first time takes a minute or two)"
+    log="$(mktemp -t waymark-build)"
     # Warnings are not errors here: a newer SDK may report warnings the project was not written against.
-    if ! (cd "${repo}" && dotnet publish "src/Waymark.Host/Waymark.Host.csproj" -c Release -o "${STAGING_DIR}" --nologo -v minimal -p:TreatWarningsAsErrors=false); then
+    # tee keeps a copy of the output so a failure can be explained in one line.
+    if ! (cd "${repo}" && dotnet publish "src/Waymark.Host/Waymark.Host.csproj" -c Release -o "${STAGING_DIR}" --nologo -v minimal -p:TreatWarningsAsErrors=false ${BUILD_SOURCE:+--source "${BUILD_SOURCE}"}) 2>&1 | tee "${log}"; then
         rm -rf "${STAGING_DIR}"
+        build_hints "${log}"
+        rm -f "${log}"
         fail "The build failed. Nothing was changed: the installed version, if there is one, still works."
     fi
+    rm -f "${log}"
 }
 
 # The LaunchAgent: started at sign-in as you, started again after a crash (not after a clean stop), at most once a minute.
@@ -300,18 +518,36 @@ show_log() {
     done
 }
 
+# Why the program did not answer: its own log, then how launchd saw its last start end.
+show_start_problem() {
+    local last
+    show_log
+    last="$(launchctl print "${SERVICE}" 2>/dev/null | awk -F'= ' '/last exit code/ { code = $2 } END { print code }' || true)"
+    case "${last}" in
+        [1-9]* | -*) note "launchd: the last start of Waymark ended with exit code ${last}." ;;
+    esac
+}
+
 invoke_install() {
     local pull="$1" repo version had_tunnel=0
     assert_macos
     repo="$(find_repo)"
 
-    step "Checking the .NET 10 SDK"
+    step "Checking this computer"
+    assert_not_inside_waymark
+    if [ "${pull}" = "1" ]; then
+        assert_can_pull "${repo}"
+    fi
+    assert_disk_space "${repo}"
+    assert_ports_free
+    good "Ports ${ADMIN_PORT} and ${MCP_PORT}: free, or used by Waymark itself."
     install_sdk
+    repair_nuget_source "${repo}"
+    install_ngrok
 
     if [ "${pull}" = "1" ]; then
         step "Getting the latest version"
-        command -v git >/dev/null 2>&1 || fail "git is needed to update."
-        git -C "${repo}" pull --ff-only || fail "git pull did not finish cleanly (local changes?). Fix that and run update again."
+        git -C "${repo}" pull --ff-only || fail "git pull did not finish cleanly; the lines above say why. Fix that and run update again."
     fi
 
     mkdir -p "${DATA_DIR}"
@@ -341,7 +577,7 @@ invoke_install() {
     step "Starting Waymark"
     start_waymark
     if ! wait_up 90; then
-        show_log
+        show_start_problem
         fail "Waymark did not answer at ${ADMIN_URL} within 90 seconds. The last lines of its log are above (folder: ${LOG_DIR})."
     fi
 
@@ -386,7 +622,7 @@ invoke_open() {
     [ -x "${EXE}" ] || fail "Waymark is not installed. Run install.sh from the repository."
     start_waymark
     if ! wait_up 60; then
-        show_log
+        show_start_problem
         fail "Waymark did not answer at ${ADMIN_URL} within 60 seconds."
     fi
     open "${ADMIN_URL}"
@@ -440,7 +676,7 @@ case "${COMMAND}" in
         [ -x "${EXE}" ] || fail "Waymark is not installed. Run install.sh from the repository."
         start_waymark
         if ! wait_up 60; then
-            show_log
+            show_start_problem
             fail "Waymark did not answer within 60 seconds."
         fi
         good "Waymark is running at ${ADMIN_URL}"

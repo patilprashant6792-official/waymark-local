@@ -281,7 +281,7 @@ Platforms: Windows 10 and 11; macOS 14 (Sonoma) or later. Not yet: Linux, Poetry
 
 - Windows 10 or 11, or macOS 14 or later.
 - git, and an internet connection for the first build.
-- Nothing else for Waymark itself: the installer adds the .NET 10 SDK if it's missing (with `winget` on Windows; Microsoft's `dotnet-install.sh` into `~/.dotnet` on macOS, no admin rights).
+- Nothing else for Waymark itself: the installer adds the .NET 10 SDK if it's missing (with `winget` on Windows; Microsoft's `dotnet-install.sh` into `~/.dotnet` on macOS, no admin rights), sets up nuget.org as a NuGet package source and installs ngrok if they're missing, and checks disk space, ports and (on Windows 11) Smart App Control before it builds anything.
 - Python (with uv), Node.js and a JDK only if you want the Python, Node and Java actions. Reading Java code needs no JDK; `packageId: "jdk"` reads the one you have.
 - Ports **47100** (admin) and **47101** (MCP) free; [docs/install.md](docs/install.md) shows how to change them.
 - For claude.ai: a free ngrok account.
