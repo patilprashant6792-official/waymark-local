@@ -52,6 +52,7 @@ public sealed class BuiltInAgentTriggers(
     {
         _subscriptions.Add(events.Subscribe<MemoryRepairsChanged>(OnRepairsAsync));
         _subscriptions.Add(events.Subscribe<CodeIndexProgress>(OnIndexAsync));
+        _subscriptions.Add(events.Subscribe<WorkspaceChanged>(OnWorkspaceAsync));
         return Task.CompletedTask;
     }
 
@@ -72,23 +73,51 @@ public sealed class BuiltInAgentTriggers(
     }
 
     /// <summary>
-    /// Fires each trigger once for every enabled workspace whose state already calls for it, as if its event had just happened: used when the
-    /// owner starts the team, so a workspace indexed before then is mapped and its drift repaired at once. Returns how many tasks were queued.
+    /// Fires each trigger once for every workspace Waymark agents may work in whose state already calls for it, as if its event had just happened:
+    /// used when the owner starts the team, so a workspace indexed before then is mapped and its drift repaired at once. Returns how many tasks were queued.
     /// </summary>
     public async Task<int> FireForCurrentStateAsync(CancellationToken ct)
     {
         var queued = 0;
-        foreach (var workspace in (await workspaces.ListAsync(ct)).Where(workspace => workspace.Enabled))
+        foreach (var workspace in (await workspaces.ListAsync(ct)).Where(BuiltInAgents.WorksIn))
         {
-            if (workspace.LastIndexedUtc is not null && await state.FlowCountAsync(workspace.Id, ct) == 0)
-            {
-                queued += await FireAsync(BuiltInTriggerKinds.IndexCompleted, workspace.Name, ct);
-            }
-
-            queued += await FireRepairsAsync(workspace, ct);
+            queued += await FireForWorkspaceAsync(workspace, ct);
         }
 
         return queued;
+    }
+
+    // One workspace's current state: mapped if indexed with no flows yet, repaired if agents may fix its drift.
+    private async Task<int> FireForWorkspaceAsync(Workspace workspace, CancellationToken ct)
+    {
+        var queued = 0;
+        if (workspace.LastIndexedUtc is not null && await state.FlowCountAsync(workspace.Id, ct) == 0)
+        {
+            queued += await FireAsync(BuiltInTriggerKinds.IndexCompleted, workspace, ct);
+        }
+
+        return queued + await FireRepairsAsync(workspace, ct);
+    }
+
+    // The owner just allowed Waymark agents in a workspace: what it already calls for is done now, not at its next event.
+    private async ValueTask OnWorkspaceAsync(WorkspaceChanged change)
+    {
+        if (change.Kind != WorkspaceChangeKind.WaymarkAgentsOn)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await FindAsync(change.WorkspaceId, CancellationToken.None) is { } workspace)
+            {
+                await FireForWorkspaceAsync(workspace, CancellationToken.None);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Waymark agents could not start in workspace {Workspace}", change.Name);
+        }
     }
 
     private async ValueTask OnRepairsAsync(MemoryRepairsChanged change)
@@ -113,21 +142,22 @@ public sealed class BuiltInAgentTriggers(
         }
 
         var workspace = await FindAsync(progress.WorkspaceId, CancellationToken.None);
-        if (workspace is null || await state.FlowCountAsync(workspace.Id, CancellationToken.None) > 0)
+        if (workspace is null || !BuiltInAgents.WorksIn(workspace) || await state.FlowCountAsync(workspace.Id, CancellationToken.None) > 0)
         {
             return;
         }
 
-        await FireAsync(BuiltInTriggerKinds.IndexCompleted, workspace.Name, CancellationToken.None);
+        await FireAsync(BuiltInTriggerKinds.IndexCompleted, workspace, CancellationToken.None);
     }
 
     // Repairs are for agents only when the owner approved them (automatic mode) and some open items are not the owner's own.
     private async Task<int> FireRepairsAsync(Workspace workspace, CancellationToken ct) =>
-        await state.HasRepairsForAgentsAsync(workspace.Id, ct) ? await FireAsync(BuiltInTriggerKinds.MemoryRepairs, workspace.Name, ct) : 0;
+        BuiltInAgents.WorksIn(workspace) && await state.HasRepairsForAgentsAsync(workspace.Id, ct) ? await FireAsync(BuiltInTriggerKinds.MemoryRepairs, workspace, ct) : 0;
 
-    private async Task<int> FireAsync(string kind, string workspace, CancellationToken ct)
+    private async Task<int> FireAsync(string kind, Workspace workspace, CancellationToken ct)
     {
-        if (!options.CanRun)
+        // Only workspaces the owner opted in: a trigger elsewhere queues nothing, so no task is refused and no tokens are spent.
+        if (!options.CanRun || !BuiltInAgents.WorksIn(workspace))
         {
             return 0;
         }
@@ -153,22 +183,22 @@ public sealed class BuiltInAgentTriggers(
 
             var now = time.GetUtcNow();
             var queued = 0;
-            foreach (var task in BuiltInTriggerRules.Match(kind, workspace, targets, key => _lastQueued.TryGetValue(key, out var last) ? last : null, now))
+            foreach (var task in BuiltInTriggerRules.Match(kind, workspace.Name, targets, key => _lastQueued.TryGetValue(key, out var last) ? last : null, now))
             {
                 var outcome = await queue.EnqueueAsync(task, ct);
                 if (outcome.Accepted || outcome.Result == EnqueueResult.Duplicate)
                 {
-                    _lastQueued[BuiltInTriggerRules.CooldownKey(task.AgentId, kind, workspace)] = now;
+                    _lastQueued[BuiltInTriggerRules.CooldownKey(task.AgentId, kind, workspace.Name)] = now;
                 }
 
                 if (outcome.Accepted)
                 {
                     queued++;
-                    logger.LogInformation("Trigger {Kind} in {Workspace} queued task #{Task} for a built-in agent", kind, workspace, outcome.Task?.Id);
+                    logger.LogInformation("Trigger {Kind} in {Workspace} queued task #{Task} for a built-in agent", kind, workspace.Name, outcome.Task?.Id);
                 }
                 else if (outcome.Result != EnqueueResult.Duplicate)
                 {
-                    logger.LogWarning("Trigger {Kind} in {Workspace} could not queue a task: {Message}", kind, workspace, outcome.Message);
+                    logger.LogWarning("Trigger {Kind} in {Workspace} could not queue a task: {Message}", kind, workspace.Name, outcome.Message);
                 }
             }
 
@@ -176,7 +206,7 @@ public sealed class BuiltInAgentTriggers(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "Trigger {Kind} in {Workspace} failed", kind, workspace);
+            logger.LogError(ex, "Trigger {Kind} in {Workspace} failed", kind, workspace.Name);
             return 0;
         }
     }

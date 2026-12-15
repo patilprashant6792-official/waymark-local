@@ -1,0 +1,37 @@
+@using Waymark.Host.Agents
+
+@* What wakes an agent, as small chips: its jobs, Waymark events (built-in agents), the agents that may call it, and "on demand". *@
+@foreach (var wake in Wakes)
+{
+    <span class="wm-agents-wake @WakeClass(wake.Kind)" title="@wake.Title">
+        <MudIcon Icon="@WakeIcon(wake.Kind)" Size="Size.Small" />
+        @if (wake.AgentId is { } callerId)
+        {
+            <a href="@AgentSections.Overview.Href(callerId)">@wake.Label</a>
+        }
+        else
+        {
+            <span>@wake.Label</span>
+        }
+    </span>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentWake> Wakes { get; set; } = [];
+
+    private static string WakeIcon(AgentWakeKind kind) => kind switch
+    {
+        AgentWakeKind.Job => Icons.Material.Outlined.Schedule,
+        AgentWakeKind.Event => Icons.Material.Outlined.Bolt,
+        AgentWakeKind.Caller => Icons.Material.Outlined.SubdirectoryArrowRight,
+        _ => Icons.Material.Outlined.PlayArrow,
+    };
+
+    private static string WakeClass(AgentWakeKind kind) => kind switch
+    {
+        AgentWakeKind.Event => "event",
+        AgentWakeKind.OnDemand => "demand",
+        _ => string.Empty,
+    };
+}

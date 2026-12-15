@@ -61,4 +61,10 @@ public enum WorkspaceChangeKind
     Removed,
     Enabled,
     Disabled,
+
+    /// <summary>Waymark's built-in agents were allowed to work in the workspace.</summary>
+    WaymarkAgentsOn,
+
+    /// <summary>Waymark's built-in agents were stopped from working in the workspace.</summary>
+    WaymarkAgentsOff,
 }

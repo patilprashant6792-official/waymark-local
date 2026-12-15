@@ -1,5 +1,6 @@
 using MudBlazor;
 using Waymark.Core.Commands;
+using Waymark.Host.Agents;
 using Waymark.Host.Auth;
 
 namespace Waymark.Host.Ui;
@@ -12,6 +13,7 @@ namespace Waymark.Host.Ui;
 public sealed class DecisionActions(
     ICommandRuns runs,
     ApprovalService pairings,
+    AgentApprovals agentCalls,
     ApprovalTrayState tray,
     ShellStatus status,
     ISnackbar snackbar,
@@ -24,23 +26,21 @@ public sealed class DecisionActions(
     /// <param name="announce">True to say what happened in a snackbar; the bell's tray shows the outcome in place instead.</param>
     public async Task<bool> DecideAsync(DecisionRef request, string title, bool approve, bool announce)
     {
-        var isCommand = request.Kind == DecisionKind.Command;
         try
         {
             // The decision is the owner's and must not be lost because the page that made it was closed: no page token here.
-            var done = isCommand
-                ? await runs.DecideAsync(request.Id, approve, null, null, CancellationToken.None)
-                : await pairings.DecideAsync(request.Id, approve, CancellationToken.None);
+            var done = request.Kind switch
+            {
+                DecisionKind.Command => await runs.DecideAsync(request.Id, approve, null, null, CancellationToken.None),
+                DecisionKind.Agent => await agentCalls.DecideAsync(request.Id, approve, CancellationToken.None),
+                _ => await pairings.DecideAsync(request.Id, approve, CancellationToken.None),
+            };
             if (done)
             {
                 tray.RecordOutcome(new DecisionOutcome(request, title, approve, time.GetUtcNow()));
                 if (announce)
                 {
-                    snackbar.Add(
-                        isCommand
-                            ? $"{title} {(approve ? "approved: it runs now" : "denied: Claude was told")}."
-                            : $"App connection {(approve ? "approved" : "denied")}.",
-                        approve ? Severity.Success : Severity.Normal);
+                    snackbar.Add(OutcomeMessage(request.Kind, title, approve), approve ? Severity.Success : Severity.Normal);
                 }
             }
             else
@@ -59,4 +59,12 @@ public sealed class DecisionActions(
             return false;
         }
     }
+
+    /// <summary>What a decision did, in a sentence.</summary>
+    public static string OutcomeMessage(DecisionKind kind, string title, bool approved) => kind switch
+    {
+        DecisionKind.Command => $"{title} {(approved ? "approved: it runs now" : "denied: Claude was told")}.",
+        DecisionKind.Agent => $"{title} {(approved ? "approved: the agent goes on" : "denied: the agent was told")}.",
+        _ => $"App connection {(approved ? "approved" : "denied")}.",
+    };
 }

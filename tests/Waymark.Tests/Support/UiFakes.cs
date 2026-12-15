@@ -63,5 +63,7 @@ internal sealed class FakeWorkspaceService(params Workspace[] workspaces) : IWor
 
     public Task<bool> SetEnabledAsync(long id, bool enabled, CancellationToken ct) => throw new NotSupportedException();
 
+    public Task<bool> SetWaymarkAgentsAsync(long id, bool allowed, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<bool> RemoveAsync(long id, CancellationToken ct) => throw new NotSupportedException();
 }

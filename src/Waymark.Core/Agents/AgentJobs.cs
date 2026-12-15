@@ -186,6 +186,67 @@ public static partial class AgentJobRules
         return $"{preset ?? settings.Cron} ({settings.TimeZone})";
     }
 
+    /// <summary>
+    /// The schedule as a chip: "02:00 daily", "Weekdays 09:00", "Mon 08:00", "Every 15 min", "Hourly", "Every 4 h". A schedule that does not fit
+    /// one of these shapes falls back to <see cref="Describe"/>.
+    /// </summary>
+    public static string ShortDescribe(AgentJobSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.EveryMinutes is { } minutes)
+        {
+            return minutes switch
+            {
+                1440 => "Daily",
+                60 => "Hourly",
+                _ when minutes % 1440 == 0 => $"Every {minutes / 1440} d",
+                _ when minutes % 60 == 0 => $"Every {minutes / 60} h",
+                _ => $"Every {minutes} min",
+            };
+        }
+
+        var fields = (settings.Cron ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (fields.Length != 5 || fields[2] != "*" || fields[3] != "*")
+        {
+            return Describe(settings);
+        }
+
+        var (minute, hour, weekday) = (fields[0], fields[1], fields[4]);
+        if (hour == "*" && weekday == "*")
+        {
+            if (minute.StartsWith("*/", StringComparison.Ordinal) && int.TryParse(minute.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var everyMinutes))
+            {
+                return $"Every {everyMinutes} min";
+            }
+
+            return minute == "0" ? "Hourly" : Describe(settings);
+        }
+
+        if (minute == "0" && weekday == "*" && hour.StartsWith("*/", StringComparison.Ordinal)
+            && int.TryParse(hour.AsSpan(2), NumberStyles.None, CultureInfo.InvariantCulture, out var everyHours))
+        {
+            return $"Every {everyHours} h";
+        }
+
+        if (!int.TryParse(minute, NumberStyles.None, CultureInfo.InvariantCulture, out var m) || m > 59
+            || !int.TryParse(hour, NumberStyles.None, CultureInfo.InvariantCulture, out var h) || h > 23)
+        {
+            return Describe(settings);
+        }
+
+        var at = string.Create(CultureInfo.InvariantCulture, $"{h:00}:{m:00}");
+        return weekday switch
+        {
+            "*" => $"{at} daily",
+            "1-5" => $"Weekdays {at}",
+            "0,6" or "6,0" => $"Weekends {at}",
+            _ when int.TryParse(weekday, NumberStyles.None, CultureInfo.InvariantCulture, out var day) && day <= 7 => $"{DayNames[day % 7]} {at}",
+            _ => Describe(settings),
+        };
+    }
+
+    private static readonly string[] DayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
     private static IEnumerable<string> CronErrors(string cron, string zoneId, DateTimeOffset now)
     {
         if (cron.Length > MaxCronLength)

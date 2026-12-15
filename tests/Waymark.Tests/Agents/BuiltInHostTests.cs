@@ -50,8 +50,13 @@ internal sealed class BuiltInHarness : IAsyncDisposable
 
     public FakeTriggerState State { get; } = new();
 
-    public static async Task<BuiltInHarness> CreateAsync(CancellationToken ct, bool withKey = true) =>
-        new(await AgentHarness.CreateAsync(new ScriptedProvider(), ct, withKey));
+    /// <summary>The harness's workspace Shop lets Waymark's agents in, as the owner would before the team works there; a test that needs it off switches it.</summary>
+    public static async Task<BuiltInHarness> CreateAsync(CancellationToken ct, bool withKey = true, bool waymarkAgents = true)
+    {
+        var h = await AgentHarness.CreateAsync(new ScriptedProvider(), ct, withKey);
+        await h.Workspaces.SetWaymarkAgentsAsync(1, waymarkAgents, ct);
+        return new(h);
+    }
 
     /// <summary>A manifest that fits the harness: the fake provider and tools the fake registry has.</summary>
     public static BuiltInAgentManifest Manifest(
@@ -515,8 +520,8 @@ public sealed class BuiltInAgentTriggersTests
         var ct = TestContext.Current.CancellationToken;
         await using var b = await TeamAsync(ct);
         var indexed = new InMemoryWorkspaceStore(
-            new Workspace(1, "Shop", "/code/shop", true, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch),
-            new Workspace(2, "Old", "/code/old", false, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch));
+            new Workspace(1, "Shop", "/code/shop", true, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, WaymarkAgents: true),
+            new Workspace(2, "Old", "/code/old", false, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, WaymarkAgents: true));
         var triggers = b.Triggers(indexed);
 
         var queued = await triggers.FireForCurrentStateAsync(ct);

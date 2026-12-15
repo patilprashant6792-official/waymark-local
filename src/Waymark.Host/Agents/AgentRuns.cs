@@ -11,7 +11,10 @@ public enum AgentStopReason
     Owner,
     TimeLimit,
     Shutdown,
-    Paused
+    Paused,
+
+    /// <summary>The task that handed this one on was cancelled.</summary>
+    ParentCancelled
 }
 
 /// <summary>
@@ -41,15 +44,15 @@ public sealed class AgentRuns
         return run;
     }
 
-    /// <summary>Asks a running task to stop. False when it is not running here.</summary>
-    public bool Cancel(long taskId)
+    /// <summary>Asks a running task to stop, for the given reason (the owner, unless said otherwise). False when it is not running here.</summary>
+    public bool Cancel(long taskId, AgentStopReason reason = AgentStopReason.Owner)
     {
         if (!_runs.TryGetValue(taskId, out var run))
         {
             return false;
         }
 
-        run.Stop(AgentStopReason.Owner);
+        run.Stop(reason);
         return true;
     }
 

@@ -22,6 +22,28 @@ public sealed record AgentJobSaveResult(AgentJob? Job, IReadOnlyList<string> Err
     public bool Saved => Job is not null && Errors.Count == 0;
 }
 
+/// <param name="Job">The first job, when one was asked for.</param>
+public sealed record AgentCreateResult(AgentDefinition? Agent, AgentJob? Job, IReadOnlyList<string> Errors)
+{
+    public bool Created => Agent is not null && Errors.Count == 0;
+}
+
+/// <summary>What the name field says while the owner types.</summary>
+public enum AgentNameStatus
+{
+    Empty,
+    Invalid,
+    Reserved,
+    Taken,
+    Free
+}
+
+/// <param name="Above">The tasks above it, the first one handed on by nobody (a job, the owner or a client); empty when nobody handed it on.</param>
+/// <param name="Below">The tasks it handed on, oldest first.</param>
+/// <param name="MissingParent">The id of a parent that no longer exists (pruned), where the walk stopped.</param>
+/// <param name="JobName">The job that started the chain, when a job did and it still exists.</param>
+public sealed record AgentTaskChain(IReadOnlyList<AgentTask> Above, AgentTask Task, IReadOnlyList<AgentTask> Below, long? MissingParent, string? JobName);
+
 /// <summary>
 /// What the Setup and Agents pages do, in one place: the provider keys (save, test, remove), the agents (create, change, switch, delete), their
 /// jobs, work (run now, cancel) and the calls waiting for the owner. Every change is checked, audited and announced on the event bus.
@@ -236,17 +258,146 @@ public sealed class AgentAdminService(
         return outcome;
     }
 
-    public async Task<bool> CancelTaskAsync(long taskId, CancellationToken ct)
+    /// <summary>
+    /// Cancels a task and every open task it handed on (<see cref="IAgentQueue.CancelTreeAsync"/>). Cancelled is false when the task had already
+    /// ended or does not exist; HandedOn counts the tasks below it that went with it.
+    /// </summary>
+    public async Task<AgentCancelOutcome> CancelTaskAsync(long taskId, CancellationToken ct)
     {
         var task = await tasks.GetAsync(taskId, ct);
-        if (task is null || task.IsFinished || !await queue.CancelAsync(taskId, ct))
+        if (task is null || task.IsFinished)
         {
-            return false;
+            return new AgentCancelOutcome(false, 0);
         }
 
-        await AuditAsync("agent.task.cancelled", AgentRules.ClientIdOf(task.AgentName), $"#{task.Id}", ct);
-        return true;
+        var outcome = await queue.CancelTreeAsync(taskId, ct);
+        if (outcome.Cancelled || outcome.HandedOn > 0)
+        {
+            await AuditAsync("agent.task.cancelled", AgentRules.ClientIdOf(task.AgentName), outcome.HandedOn > 0 ? $"#{task.Id} and {outcome.HandedOn} handed on" : $"#{task.Id}", ct);
+        }
+
+        return outcome;
     }
+
+    /// <summary>
+    /// Creates an agent and, when given, its first job, as one step: both are checked before either is written, and if the job cannot be stored
+    /// the new agent is removed again, so the owner never finds half an agent.
+    /// </summary>
+    public async Task<AgentCreateResult> CreateAsync(AgentSettings settings, AgentJobSettings? firstJob, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (firstJob is not null)
+        {
+            var jobErrors = await FirstJobErrorsAsync(settings, firstJob, ct);
+            if (jobErrors.Count > 0)
+            {
+                return new AgentCreateResult(null, null, jobErrors);
+            }
+        }
+
+        var created = await SaveAsync(null, settings, ct);
+        if (!created.Saved || created.Agent is not { } agent)
+        {
+            return new AgentCreateResult(null, null, created.Errors);
+        }
+
+        if (firstJob is null)
+        {
+            return new AgentCreateResult(agent, null, []);
+        }
+
+        var job = await SaveJobAsync(agent.Id, null, firstJob, ct);
+        if (job.Saved)
+        {
+            return new AgentCreateResult(agent, job.Job, []);
+        }
+
+        logger.LogWarning("The first job of the new agent {Agent} could not be saved; the agent is removed again: {Errors}", agent.Name, string.Join(" ", job.Errors));
+        if (await agents.DeleteAsync(agent.Id, ct))
+        {
+            await AuditAsync("agent.deleted", agent.ClientId, "its first job could not be saved", ct);
+            await events.PublishAsync(new AgentsChanged(agent.Id));
+        }
+
+        return new AgentCreateResult(null, null, job.Errors);
+    }
+
+    /// <summary>Whether a name can be used for a new agent (or kept by the agent <paramref name="exceptId"/>), for the check under the name field.</summary>
+    public async Task<AgentNameStatus> NameStatusAsync(string? name, long? exceptId, CancellationToken ct)
+    {
+        var clean = (name ?? string.Empty).Trim().ToLowerInvariant();
+        if (clean.Length == 0)
+        {
+            return AgentNameStatus.Empty;
+        }
+
+        if (!AgentRules.IsValidName(clean))
+        {
+            return AgentNameStatus.Invalid;
+        }
+
+        var taken = await agents.GetByNameAsync(clean, ct);
+        if (taken is not null && taken.Id != exceptId)
+        {
+            return AgentNameStatus.Taken;
+        }
+
+        return BuiltInAgents.IsReservedName(clean) && taken is null ? AgentNameStatus.Reserved : AgentNameStatus.Free;
+    }
+
+    /// <summary>The last few tasks the owner gave this agent, newest first, to give again with one click.</summary>
+    public Task<IReadOnlyList<string>> RecentPromptsAsync(long agentId, CancellationToken ct) => tasks.RecentPromptsAsync(agentId, RecentPrompts, ct);
+
+    /// <summary>
+    /// Where a task sits: the tasks above it (oldest first, up to the one nobody handed on) and the tasks it handed on. A parent that was pruned
+    /// ends the walk: the task page then says it is gone.
+    /// </summary>
+    public async Task<AgentTaskChain?> ChainAsync(long taskId, CancellationToken ct)
+    {
+        var task = await tasks.GetAsync(taskId, ct);
+        if (task is null)
+        {
+            return null;
+        }
+
+        var above = new List<AgentTask>();
+        var seen = new HashSet<long> { task.Id };
+        var parentId = task.ParentTaskId;
+        long? missingParent = null;
+        while (parentId is { } id && above.Count < ChainWalk && seen.Add(id))
+        {
+            var parent = await tasks.GetAsync(id, ct);
+            if (parent is null)
+            {
+                missingParent = id;
+                break;
+            }
+
+            above.Insert(0, parent);
+            parentId = parent.ParentTaskId;
+        }
+
+        var jobName = (above.Count > 0 ? above[0] : task).JobId is { } jobId ? (await jobs.GetAsync(jobId, ct))?.Settings.Name : null;
+        return new AgentTaskChain(above, task, await ListChildTasksAsync(taskId, ct), missingParent, jobName);
+    }
+
+    private async Task<IReadOnlyList<string>> FirstJobErrorsAsync(AgentSettings settings, AgentJobSettings job, CancellationToken ct)
+    {
+        // The agent's own rules come later, from SaveAsync; here only what the job needs from it: its workspaces.
+        AgentRules.Normalize(settings, out var clean);
+        var errors = AgentJobRules.Normalize(job, clean.Workspaces, time.GetUtcNow(), out var cleanJob).ToList();
+        if (cleanJob.Workspace is { } named && await workspaces.GetByNameAsync(named, ct) is null)
+        {
+            errors.Add($"There is no workspace named '{named}'.");
+        }
+
+        return errors;
+    }
+
+    private const int RecentPrompts = 3;
+
+    /// <summary>Levels walked above a task: past the deepest chain agents may build.</summary>
+    private const int ChainWalk = 16;
 
     public Task<IReadOnlyList<AgentTask>> ListTasksAsync(AgentTaskQuery query, CancellationToken ct) => tasks.ListAsync(query, ct);
 

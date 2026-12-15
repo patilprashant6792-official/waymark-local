@@ -27,6 +27,7 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
     private int _lastAlert = -1;
     private bool _appsOpen;
     private IDisposable? _agentApprovalsSubscription;
+    private IDisposable? _agentTasksSubscription;
 
     [Inject]
     private ShellStatus Status { get; set; } = default!;
@@ -55,6 +56,9 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
     [Inject]
     private Waymark.Core.Events.IEventBus Events { get; set; } = default!;
 
+    [Inject]
+    private Waymark.Host.Agents.AgentRuns AgentRuns { get; set; } = default!;
+
     private string AppsText => Status.RunningTerminals == 1 ? "1 app live" : $"{Status.RunningTerminals} apps live";
 
     private string StartingText => $"{Status.StartingTerminals} starting";
@@ -79,15 +83,10 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
 
     private string CommandText => Status.PendingCommands == 1 ? "1 command waiting" : $"{Status.PendingCommands} commands waiting";
 
-    // Tool calls and commands in flight right now (the live log), not the apps in terminals, which have their own chip.
-    private string ActiveText => Status.ActiveNow switch
-    {
-        0 => "Idle",
-        1 => "1 call in progress",
-        var n => $"{n} calls in progress",
-    };
+    // Tool calls and commands in flight right now (the live log), and background agents at work; not the apps in terminals, which have their own chip.
+    private string ActiveText => Waymark.Host.Ui.AgentsView.ActiveText(Status.ActiveNow, AgentRuns.Count);
 
-    private StatusState ActiveState => Status.ActiveNow == 0 ? StatusState.Off : StatusState.Working;
+    private StatusState ActiveState => Status.ActiveNow == 0 && AgentRuns.Count == 0 ? StatusState.Off : StatusState.Working;
 
     private string ShellClass => (_navCollapsed ? " nav-collapsed" : string.Empty) + (_navAnimate ? " nav-anim" : string.Empty);
 
@@ -109,6 +108,12 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
         Navigation.LocationChanged += OnLocationChanged;
         // An agent call that asks first waits in memory, not in the stores the status reads, so its count comes from its own event.
         _agentApprovalsSubscription = Events.Subscribe<Waymark.Core.Agents.AgentApprovalsChanged>(_ =>
+        {
+            OnStatusChanged();
+            return ValueTask.CompletedTask;
+        });
+        // A task that starts or ends changes how many agents are at work.
+        _agentTasksSubscription = Events.Subscribe<Waymark.Core.Agents.AgentTaskChanged>(_ =>
         {
             OnStatusChanged();
             return ValueTask.CompletedTask;
@@ -296,6 +301,7 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
         Navigation.LocationChanged -= OnLocationChanged;
         Status.Changed -= OnStatusChanged;
         _agentApprovalsSubscription?.Dispose();
+        _agentTasksSubscription?.Dispose();
         _cancel.Cancel();
         _cancel.Dispose();
         GC.SuppressFinalize(this);

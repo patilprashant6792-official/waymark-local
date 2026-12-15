@@ -131,6 +131,7 @@ public sealed record AgentUsage(long InputTokens, long OutputTokens, long CacheR
 /// <param name="RequestedBy">The client that asked: an agent's client id (agent:name), an MCP client's id, or null for the owner and jobs.</param>
 /// <param name="Depth">0 for work nobody delegated; one more than the parent's for delegated work.</param>
 /// <param name="JobId">The job that queued it, when a job did.</param>
+/// <param name="EndReason">Why it ended, once it has; null while it is open, and for tasks that ended before reasons were recorded.</param>
 public sealed record AgentTask(
     long Id,
     long AgentId,
@@ -154,15 +155,16 @@ public sealed record AgentTask(
     long? ParentTaskId = null,
     string? RequestedBy = null,
     int Depth = 0,
-    long? JobId = null)
+    long? JobId = null,
+    AgentEndReason? EndReason = null)
 {
     public bool IsFinished => Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Cancelled;
 
     public bool IsOpen => Status is AgentTaskStatus.Queued or AgentTaskStatus.Running;
 }
 
-/// <summary>How a run ended, written once when it ends.</summary>
-public sealed record AgentTaskOutcome(AgentTaskStatus Status, string? Summary, string? Error, AgentUsage Usage, int Turns, int ToolCalls, string? Model);
+/// <summary>How a run ended, written once when it ends. EndReason says why, so the pages can offer the fix that matches.</summary>
+public sealed record AgentTaskOutcome(AgentTaskStatus Status, string? Summary, string? Error, AgentUsage Usage, int Turns, int ToolCalls, string? Model, AgentEndReason? EndReason = null);
 
 public enum AgentStepKind
 {
@@ -180,7 +182,8 @@ public sealed record StoredAgentStep(long Id, long TaskId, int Seq, AgentStep St
 
 /// <summary>
 /// Newest first; BeforeId pages towards older tasks. RequestedBy keeps the tasks one client asked for (an agent's client id or an MCP client's);
-/// ParentTaskId the tasks one running task asked for.
+/// ParentTaskId the tasks one running task asked for. Source keeps one kind of asker (<see cref="AgentTaskSources"/>); OpenOnly keeps the queued
+/// and running tasks; JobId the tasks one job queued.
 /// </summary>
 public sealed record AgentTaskQuery(
     long? AgentId = null,
@@ -188,7 +191,10 @@ public sealed record AgentTaskQuery(
     long? BeforeId = null,
     int Limit = 50,
     string? RequestedBy = null,
-    long? ParentTaskId = null);
+    long? ParentTaskId = null,
+    string? Source = null,
+    bool OpenOnly = false,
+    long? JobId = null);
 
 /// <summary>What the Agents page shows beside each agent.</summary>
 public sealed record AgentTaskSummary(long AgentId, int Queued, int Running, AgentTaskStatus? LastStatus, DateTimeOffset? LastFinishedUtc, long TokensToday);

@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Components;
+using Waymark.Core.Agents;
+using Waymark.Core.Events;
+using Waymark.Host.Agents;
 using Waymark.Host.Ui;
 using Waymark.Modules.Commands;
-
 namespace Waymark.Host.Components.Shared;
 
 /// <summary>
@@ -12,6 +14,7 @@ namespace Waymark.Host.Components.Shared;
 public abstract class ApprovalViewBase : ComponentBase, IDisposable
 {
     private readonly CancellationTokenSource _cancel = new();
+    private IDisposable? _agentCallsSubscription;
 
     [Inject]
     protected ShellStatus Status { get; set; } = default!;
@@ -24,6 +27,13 @@ public abstract class ApprovalViewBase : ComponentBase, IDisposable
 
     [Inject]
     protected TimeProvider Time { get; set; } = default!;
+
+    /// <summary>Background agents' calls that wait for the owner; they live in memory, so their changes come from the bus, not the status.</summary>
+    [Inject]
+    protected AgentApprovals AgentCalls { get; set; } = default!;
+
+    [Inject]
+    protected IEventBus Events { get; set; } = default!;
 
     /// <summary>Cancelled when the component goes away.</summary>
     protected CancellationToken Cancel => _cancel.Token;
@@ -42,6 +52,11 @@ public abstract class ApprovalViewBase : ComponentBase, IDisposable
         Snapshot();
         Status.Changed += OnChanged;
         Tray.Changed += OnChanged;
+        _agentCallsSubscription = Events.Subscribe<AgentApprovalsChanged>(_ =>
+        {
+            OnChanged();
+            return ValueTask.CompletedTask;
+        });
         _ = TickAsync();
     }
 
@@ -54,7 +69,7 @@ public abstract class ApprovalViewBase : ComponentBase, IDisposable
     protected void Snapshot()
     {
         Now = Time.GetUtcNow();
-        Items = PendingDecisionList.Build(Status.WaitingCommands, Status.WaitingPairings, CommandOptions.ApprovalTimeout, Now);
+        Items = PendingDecisionList.Build(Status.WaitingCommands, Status.WaitingPairings, CommandOptions.ApprovalTimeout, Now, AgentCalls.List());
         OnSnapshot();
     }
 
@@ -107,6 +122,7 @@ public abstract class ApprovalViewBase : ComponentBase, IDisposable
     {
         Status.Changed -= OnChanged;
         Tray.Changed -= OnChanged;
+        _agentCallsSubscription?.Dispose();
         _cancel.Cancel();
         _cancel.Dispose();
         GC.SuppressFinalize(this);

@@ -45,8 +45,8 @@ public interface IAgentTaskStore
     /// <summary>Puts a running task back in the queue (Waymark stops while it runs). False when it was not running.</summary>
     Task<bool> RequeueAsync(long taskId, CancellationToken ct);
 
-    /// <summary>Cancels a task that is still queued. False when it already started or ended.</summary>
-    Task<bool> CancelQueuedAsync(long taskId, DateTimeOffset now, CancellationToken ct);
+    /// <summary>Cancels a task that is still queued, recording why. False when it already started or ended.</summary>
+    Task<bool> CancelQueuedAsync(long taskId, DateTimeOffset now, CancellationToken ct, AgentEndReason reason = AgentEndReason.CancelledByOwner);
 
     /// <summary>
     /// After a crash: tasks left running are queued again when they have had fewer than maxAttempts starts, and failed otherwise. Returns how many
@@ -82,15 +82,34 @@ public interface IAgentTaskStore
     /// task is not queued.
     /// </summary>
     Task<int?> AheadOfAsync(long taskId, CancellationToken ct);
+
+    /// <summary>
+    /// The queued and running tasks below one task: the work it handed on, the work those handed on, and so on, nearest first. The walk stops at a
+    /// fixed depth, so a damaged parent link cannot make it loop.
+    /// </summary>
+    Task<IReadOnlyList<AgentTask>> ListOpenDescendantsAsync(long taskId, CancellationToken ct);
+
+    /// <summary>The newest distinct prompts the owner gave one agent with Run (source manual), at most <paramref name="count"/>.</summary>
+    Task<IReadOnlyList<string>> RecentPromptsAsync(long agentId, int count, CancellationToken ct);
 }
+
+/// <param name="Cancelled">True when the task itself was cancelled or asked to stop.</param>
+/// <param name="HandedOn">How many open tasks below it (work it had handed on) were cancelled with it.</param>
+public sealed record AgentCancelOutcome(bool Cancelled, int HandedOn);
 
 /// <summary>The one way work reaches agents: from the Agents page, a job, an MCP client or another agent.</summary>
 public interface IAgentQueue
 {
     Task<EnqueueOutcome> EnqueueAsync(NewAgentTask task, CancellationToken ct);
 
-    /// <summary>Cancels a queued task, or stops a running one. False when it had already ended.</summary>
+    /// <summary>
+    /// Cancels a queued task, or stops a running one, and with it every open task it handed on (they would only wait for an answer no one reads).
+    /// False when it had already ended.
+    /// </summary>
     Task<bool> CancelAsync(long taskId, CancellationToken ct);
+
+    /// <summary>Like <see cref="CancelAsync"/>, and says how many handed-on tasks went with it.</summary>
+    Task<AgentCancelOutcome> CancelTreeAsync(long taskId, CancellationToken ct);
 }
 
 /// <summary>The agents' jobs: their scheduled work, with when each ran last and runs next.</summary>

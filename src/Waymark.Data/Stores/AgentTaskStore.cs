@@ -17,8 +17,11 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
     private const string Select =
         "SELECT t.id, t.agent_id, a.name AS agent_name, t.prompt, t.workspace, t.source, t.dedupe_key, t.priority, t.status, t.attempts, " +
         "t.created_utc, t.started_utc, t.finished_utc, t.summary, t.error, t.input_tokens, t.output_tokens, t.cache_read_tokens, " +
-        "t.cache_write_tokens, t.turns, t.tool_calls, t.model, t.parent_task_id, t.requested_by, t.depth, t.job_id " +
+        "t.cache_write_tokens, t.turns, t.tool_calls, t.model, t.parent_task_id, t.requested_by, t.depth, t.job_id, t.end_reason " +
         "FROM agent_tasks t JOIN agents a ON a.id = t.agent_id";
+
+    /// <summary>How far the walk below a task goes: past the deepest chain agents may build, so a damaged parent link cannot loop.</summary>
+    private const int MaxDescendantDepth = 16;
 
     // What a daily budget counts: fresh input, output and cache writes. Cache reads cost about a tenth and would swamp the figure.
     private const string BudgetTokens = "input_tokens + output_tokens + cache_write_tokens";
@@ -106,7 +109,7 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
             await connection.ExecuteAsync(new CommandDefinition(
                 "UPDATE agent_tasks SET status = @status, finished_utc = @now, summary = @summary, error = @error, input_tokens = @input, " +
                 "output_tokens = @output, cache_read_tokens = @cacheRead, cache_write_tokens = @cacheWrite, turns = @turns, tool_calls = @toolCalls, " +
-                "model = @model WHERE id = @taskId AND status = 'running'",
+                "model = @model, end_reason = @endReason WHERE id = @taskId AND status = 'running'",
                 new
                 {
                     taskId,
@@ -121,6 +124,7 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
                     turns = outcome.Turns,
                     toolCalls = outcome.ToolCalls,
                     model = outcome.Model,
+                    endReason = outcome.EndReason is { } reason ? EnumText.ToDb(reason) : null,
                 },
                 tx,
                 cancellationToken: k)) > 0,
@@ -136,11 +140,17 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
                 cancellationToken: k)) > 0,
             ct);
 
-    public Task<bool> CancelQueuedAsync(long taskId, DateTimeOffset now, CancellationToken ct) =>
+    public Task<bool> CancelQueuedAsync(long taskId, DateTimeOffset now, CancellationToken ct, AgentEndReason reason = AgentEndReason.CancelledByOwner) =>
         writes.ExecuteAsync<bool>(async (connection, tx, k) =>
             await connection.ExecuteAsync(new CommandDefinition(
-                "UPDATE agent_tasks SET status = 'cancelled', finished_utc = @now, error = 'Cancelled before it started.' WHERE id = @taskId AND status = 'queued'",
-                new { taskId, now = Timestamp.Format(now) },
+                "UPDATE agent_tasks SET status = 'cancelled', finished_utc = @now, error = @error, end_reason = @reason WHERE id = @taskId AND status = 'queued'",
+                new
+                {
+                    taskId,
+                    now = Timestamp.Format(now),
+                    error = reason == AgentEndReason.CancelledWithParent ? "Cancelled with the task that handed it on, before it started." : "Cancelled before it started.",
+                    reason = EnumText.ToDb(reason),
+                },
                 tx,
                 cancellationToken: k)) > 0,
             ct);
@@ -156,9 +166,9 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
                 tx,
                 cancellationToken: k));
             var failed = await connection.ExecuteAsync(new CommandDefinition(
-                "UPDATE agent_tasks SET status = 'failed', finished_utc = @now, error = 'Waymark stopped while this task ran, more than once; it was not started again.' " +
-                "WHERE status = 'running'",
-                new { now = Timestamp.Format(now) },
+                "UPDATE agent_tasks SET status = 'failed', finished_utc = @now, error = 'Waymark stopped while this task ran, more than once; it was not started again.', " +
+                "end_reason = @reason WHERE status = 'running'",
+                new { now = Timestamp.Format(now), reason = EnumText.ToDb(AgentEndReason.Interrupted) },
                 tx,
                 cancellationToken: k));
             return requeued + failed;
@@ -194,6 +204,7 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
             Select +
             " WHERE (@agentId IS NULL OR t.agent_id = @agentId) AND (@status IS NULL OR t.status = @status) AND (@beforeId IS NULL OR t.id < @beforeId)" +
             " AND (@requestedBy IS NULL OR t.requested_by = @requestedBy) AND (@parentTaskId IS NULL OR t.parent_task_id = @parentTaskId)" +
+            " AND (@source IS NULL OR t.source = @source) AND (@openOnly = 0 OR t.status IN ('queued', 'running')) AND (@jobId IS NULL OR t.job_id = @jobId)" +
             " ORDER BY t.id DESC LIMIT @limit",
             new
             {
@@ -203,6 +214,9 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
                 limit,
                 requestedBy = query.RequestedBy,
                 parentTaskId = query.ParentTaskId,
+                source = query.Source,
+                openOnly = query.OpenOnly ? 1 : 0,
+                jobId = query.JobId,
             },
             cancellationToken: ct));
         return [.. rows.Select(ToTask)];
@@ -329,6 +343,30 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         return ahead is { } count ? (int)count : null;
     }
 
+    public async Task<IReadOnlyList<AgentTask>> ListOpenDescendantsAsync(long taskId, CancellationToken ct)
+    {
+        await using var connection = await connections.OpenAsync(ct);
+        var rows = await connection.QueryAsync<TaskRow>(new CommandDefinition(
+            "WITH RECURSIVE below(id, level) AS (" +
+            "SELECT id, 1 FROM agent_tasks WHERE parent_task_id = @taskId AND id <> @taskId " +
+            "UNION SELECT c.id, b.level + 1 FROM agent_tasks c JOIN below b ON c.parent_task_id = b.id WHERE b.level < @maxDepth AND c.id <> @taskId) " +
+            Select + " JOIN below ON below.id = t.id WHERE t.status IN ('queued', 'running') ORDER BY below.level, t.id",
+            new { taskId, maxDepth = MaxDescendantDepth },
+            cancellationToken: ct));
+        return [.. rows.DistinctBy(row => row.Id).Select(ToTask)];
+    }
+
+    public async Task<IReadOnlyList<string>> RecentPromptsAsync(long agentId, int count, CancellationToken ct)
+    {
+        var limit = Math.Clamp(count, 1, 20);
+        await using var connection = await connections.OpenAsync(ct);
+        var prompts = await connection.QueryAsync<string>(new CommandDefinition(
+            "SELECT prompt FROM agent_tasks WHERE agent_id = @agentId AND source = @source GROUP BY prompt ORDER BY MAX(id) DESC LIMIT @limit",
+            new { agentId, source = AgentTaskSources.Manual, limit },
+            cancellationToken: ct));
+        return [.. prompts];
+    }
+
     private static async Task<AgentTask?> ReadAsync(SqliteConnection connection, SqliteTransaction tx, long id, CancellationToken ct)
     {
         var row = await connection.QuerySingleOrDefaultAsync<TaskRow>(new CommandDefinition(Select + " WHERE t.id = @id", new { id }, tx, cancellationToken: ct));
@@ -360,7 +398,12 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         row.ParentTaskId,
         row.RequestedBy,
         (int)row.Depth,
-        row.JobId);
+        row.JobId,
+        ReasonOf(row.EndReason));
+
+    /// <summary>A reason this version does not know (written by a newer one) reads as none.</summary>
+    private static AgentEndReason? ReasonOf(string? text) =>
+        text is not null && Enum.TryParse<AgentEndReason>(text, ignoreCase: true, out var reason) && Enum.IsDefined(reason) ? reason : null;
 
     private sealed class TaskRow
     {
@@ -415,6 +458,8 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         public long Depth { get; set; }
 
         public long? JobId { get; set; }
+
+        public string? EndReason { get; set; }
     }
 
     private sealed class SummaryRow

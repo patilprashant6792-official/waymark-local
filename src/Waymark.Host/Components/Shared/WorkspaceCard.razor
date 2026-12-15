@@ -49,6 +49,13 @@
     <p class="wm-tile-sub">
         <a href="@WorkspaceSections.Flows.Href(Workspace.Id)">@MemoryText</a>
     </p>
+    <p class="wm-tile-sub wm-row">
+        <a href="@($"{WorkspaceSections.Overview.Href(Workspace.Id)}#ov-agents")" title="Agents that may work in this workspace">@(Agents.Count > 0 ? AgentsText : "No agents")</a>
+        @if (Workspace.WaymarkAgents)
+        {
+            <WmTag Tone="Tone.Info" Text="Waymark agents on" Title="Waymark's agents map and maintain this workspace's memory" />
+        }
+    </p>
     <footer class="wm-ws-foot">
         <span class="wm-muted">Indexed @DisplayFormat.Ago(Workspace.LastIndexedUtc, Now)</span>
         <WorkspaceActions Workspace="Workspace" />
@@ -99,4 +106,10 @@
     private string MemoryText => Memory is { } totals && (totals.Flows > 0 || totals.Notes > 0)
         ? $"{DisplayFormat.Count(totals.Flows)} {(totals.Flows == 1 ? "flow" : "flows")} · {DisplayFormat.Count(totals.Notes)} {(totals.Notes == 1 ? "note" : "notes")}"
         : "No memory yet";
+
+    /// <summary>The agents that may work in this workspace; empty hides the line.</summary>
+    [Parameter]
+    public IReadOnlyList<Waymark.Host.Agents.AgentOverviewRow> Agents { get; set; } = [];
+
+    private string AgentsText => AgentsView.WorkspaceAgentsText(Agents);
 }

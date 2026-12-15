@@ -58,6 +58,7 @@ public sealed record AgentRunPlan(
     int MaxOutputTokens);
 
 /// <param name="ProviderFailure">Set when the run ended because the provider refused or failed, so the worker can stop picking up work for it a while.</param>
+/// <param name="EndReason">Why the run ended, recorded with the task.</param>
 public sealed record AgentRunResult(
     AgentTaskStatus Status,
     string? Summary,
@@ -66,7 +67,8 @@ public sealed record AgentRunResult(
     int Turns,
     int ToolCalls,
     ModelFailure? ProviderFailure = null,
-    TimeSpan? RetryAfter = null);
+    TimeSpan? RetryAfter = null,
+    AgentEndReason? EndReason = null);
 
 /// <summary>Sizes that keep a long run inside the model's context and the transcript readable.</summary>
 /// <param name="MaxToolResultChars">A longer tool result is cut before the model sees it.</param>

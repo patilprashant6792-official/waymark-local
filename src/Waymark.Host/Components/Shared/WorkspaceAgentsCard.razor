@@ -1,0 +1,196 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Core.Events
+@using Waymark.Core.Workspaces
+@using Waymark.Host.Agents
+
+@* 
+    The agents that may work in this workspace: first the switch that lets Waymark's own agents (the cartographer, the memory steward) work
+    here, off until the owner opts in; then one line per agent with its state, today's tokens and Run with this workspace already picked.
+*@
+<section class="wm-card" aria-labelledby="ov-agents">
+    <div class="wm-agents-roster-head">
+        <h2 id="ov-agents" class="wm-card-title">Agents</h2>
+        <span class="wm-muted wm-agents-head-note">The agents that may work here.</span>
+        <a class="wm-setup-small" href="agents">All agents</a>
+    </div>
+
+    <div class="wm-agents-optin">
+        <WmSwitch Value="_allowed" ValueChanged="SetAllowedAsync" Disabled="@(_busy || !Workspace.Enabled)" Label="Waymark agents in this workspace"
+                  Tooltip="@(_allowed ? "On: Waymark's agents map and maintain this workspace's memory" : "Off: Waymark's agents never work here")" />
+        <div class="wm-agents-optin-text">
+            <strong>Waymark agents</strong>
+            <span class="wm-muted wm-setup-small">
+                @if (_allowed)
+                {
+                    @($"On: {TeamNames} may map this workspace into flows and repair its memory, each within its own budget.")
+                }
+                else
+                {
+                    @($"Off: {TeamNames} never wake, queue or work here. Switch on for workspaces whose memory you want kept.")
+                }
+            </span>
+        </div>
+    </div>
+
+    @if (_error is not null)
+    {
+        <InlineAlert Severity="Severity.Warning">@_error</InlineAlert>
+    }
+    else if (_rows.Count == 0)
+    {
+        <p class="wm-muted wm-flush">No agent of yours may work here. Pick this workspace on an agent's Tools tab, or <a href="agents/new">create one</a>.</p>
+    }
+    else
+    {
+        <ul class="wm-agents-lines" aria-label="Agents in this workspace">
+            @foreach (var row in _rows)
+            {
+                var current = row;
+                var agent = current.Agent;
+                var state = AgentsView.StateOf(current, 0);
+                <li class="wm-agents-line @(agent.Settings.Enabled ? null : "is-off")" @key="agent.Id">
+                    <a class="wm-agents-line-agent" href="@AgentSections.Overview.Href(agent.Id)"><strong>@agent.Name</strong></a>
+                    <span class="wm-agents-line-text wm-muted" title="@agent.Settings.Description">@agent.Settings.Description</span>
+                    <span class="wm-agents-line-from">
+                        @if (agent.IsBuiltIn)
+                        {
+                            <WmTag Tone="Tone.Info" Text="Waymark" Title="Managed by Waymark" />
+                        }
+                    </span>
+                    <span class="wm-agents-line-state"><WmStatus State="state.State" Text="@state.Text" Live="@(current.Summary.Running > 0)" /></span>
+                    <span class="wm-muted wm-agents-line-meta" title="Tokens today, all workspaces">@AgentsView.Budget(current.Summary.TokensToday, agent.Settings.Limits.DailyTokenBudget)</span>
+                    <span class="wm-agents-line-act">
+                        <WmButton Small="true" Icon="@Icons.Material.Outlined.PlayArrow" Disabled="@(_busy || !agent.Settings.Enabled)" OnClick="() => RunAsync(current.Agent)" aria-label="@($"Give {agent.Name} work in {Workspace.Name}")">Run</WmButton>
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private IReadOnlyList<AgentOverviewRow> _rows = [];
+    private IReadOnlyList<string> _team = [];
+    private bool _allowed;
+    private string? _error;
+    private bool _busy;
+
+    [Parameter, EditorRequired]
+    public Workspace Workspace { get; set; } = default!;
+
+    [Inject]
+    private AgentAdminService Admin { get; set; } = default!;
+
+    [Inject]
+    private IWorkspaceService Workspaces { get; set; } = default!;
+
+    [Inject]
+    private IDialogService Dialogs { get; set; } = default!;
+
+    [Inject]
+    private ISnackbar Snackbar { get; set; } = default!;
+
+    [Inject]
+    private NavigationManager Navigation { get; set; } = default!;
+
+    [Inject]
+    private ILogger<WorkspaceAgentsCard> Logger { get; set; } = default!;
+
+    private string TeamNames => _team.Count == 0 ? "Waymark's agents" : string.Join(" and ", _team);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _allowed = Workspace.WaymarkAgents;
+        await LoadAsync();
+        RefreshOn<AgentsChanged>(LoadAsync);
+        RefreshOn<AgentTaskChanged>(LoadAsync);
+        RefreshOn<WorkspaceChanged>(async change =>
+        {
+            if (change.WorkspaceId == Workspace.Id)
+            {
+                await LoadAsync();
+            }
+        });
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            // The switch follows the stored workspace, so a change made elsewhere (another tab) shows here too.
+            if ((await Workspaces.ListAsync(Cancel)).FirstOrDefault(workspace => workspace.Id == Workspace.Id) is { } current)
+            {
+                _allowed = current.WaymarkAgents;
+            }
+
+            var all = await Admin.OverviewAsync(Cancel);
+            _team = [.. all.Where(row => row.Agent.BuiltIn is { Retired: false }).Select(row => row.Agent.Name)];
+            _rows = AgentsView.AgentsIn(Workspace with { WaymarkAgents = _allowed }, all);
+            _error = null;
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The agents of workspace {Workspace} could not be loaded", Workspace.Name);
+            _error = "The agents could not be loaded.";
+        }
+    }
+
+    private async Task SetAllowedAsync(bool allowed)
+    {
+        _busy = true;
+        try
+        {
+            if (!await Workspaces.SetWaymarkAgentsAsync(Workspace.Id, allowed, Cancel))
+            {
+                Snackbar.Add("That workspace no longer exists.", Severity.Warning);
+                return;
+            }
+
+            _allowed = allowed;
+            Snackbar.Add(allowed
+                ? $"Waymark agents may work in {Workspace.Name}. If it needs mapping or repairs, they start now (when they are on)."
+                : $"Waymark agents stopped in {Workspace.Name}. Tasks already queued there will not start.", Severity.Success);
+            await LoadAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Waymark agents could not be switched in workspace {Workspace}", Workspace.Name);
+            Snackbar.Add("That did not work. The Live page has the details.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task RunAsync(AgentDefinition agent)
+    {
+        _busy = true;
+        try
+        {
+            await GiveWorkDialog.OpenAsync(Dialogs, Admin, Snackbar, Navigation, Cancel, agent.Id, Workspace.Name);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Work could not be given to agent {AgentId}", agent.Id);
+            Snackbar.Add("That did not work. The Live page has the details.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

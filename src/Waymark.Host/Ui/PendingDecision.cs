@@ -1,14 +1,18 @@
 using System.Globalization;
 using Waymark.Core.Approvals;
 using Waymark.Core.Commands;
+using Waymark.Host.Agents;
 
 namespace Waymark.Host.Ui;
 
-/// <summary>The two kinds of request that wait for the owner.</summary>
+/// <summary>The kinds of request that wait for the owner.</summary>
 public enum DecisionKind
 {
     Command,
-    Pairing
+    Pairing,
+
+    /// <summary>A background agent's call to a tool that changes files, from an agent set to ask first.</summary>
+    Agent
 }
 
 /// <summary>Points at one waiting request. Command runs and pairings are numbered apart, so the kind is part of the key.</summary>
@@ -30,7 +34,8 @@ public sealed record PendingDecision(
     DateTimeOffset RequestedUtc,
     DateTimeOffset ExpiresUtc,
     CommandRun? Run,
-    Approval? Pairing)
+    Approval? Pairing,
+    PendingAgentApproval? AgentCall = null)
 {
     public TimeSpan Left(DateTimeOffset now) => ExpiresUtc > now ? ExpiresUtc - now : TimeSpan.Zero;
 
@@ -55,28 +60,61 @@ public static class PendingDecisionList
     /// <summary>Below this the bell and the countdown turn red.</summary>
     public static readonly TimeSpan UrgentBelow = TimeSpan.FromMinutes(1);
 
-    /// <summary>Commands first (they hold up the agent that is working now), each kind oldest first; expired requests are left out.</summary>
+    /// <summary>
+    /// Commands first (they hold up the client that is working now), then agents' calls, then pairings; each kind oldest first; expired requests
+    /// are left out.
+    /// </summary>
     public static IReadOnlyList<PendingDecision> Build(
         IReadOnlyList<CommandRun> commands,
         IReadOnlyList<Approval> pairings,
         TimeSpan commandTimeout,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        IReadOnlyList<PendingAgentApproval>? agentCalls = null)
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(pairings);
+        var calls = agentCalls ?? [];
 
-        var list = new List<PendingDecision>(commands.Count + pairings.Count);
+        var list = new List<PendingDecision>(commands.Count + pairings.Count + calls.Count);
         list.AddRange(commands
             .Where(run => run.Status == CommandRunStatus.WaitingApproval)
             .OrderBy(run => run.RequestedUtc)
             .ThenBy(run => run.Id)
             .Select(run => FromRun(run, commandTimeout)));
+        list.AddRange(calls
+            .OrderBy(call => call.RequestedUtc)
+            .ThenBy(call => call.Id)
+            .Select(FromAgentCall));
         list.AddRange(pairings
             .Where(approval => approval.Status == ApprovalStatus.Pending)
             .OrderBy(approval => approval.RequestedUtc)
             .ThenBy(approval => approval.Id)
             .Select(FromPairing));
         return list.Where(decision => !decision.IsExpired(now)).ToList();
+    }
+
+    /// <summary>
+    /// An agent's waiting call: the tool as the title, the agent and workspace as where, the task it belongs to as purpose. It is decided from the
+    /// row: the arguments are short (cut for display) and the task's page has the rest.
+    /// </summary>
+    public static PendingDecision FromAgentCall(PendingAgentApproval call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        var request = call.Request;
+        return new PendingDecision(
+            new DecisionRef(DecisionKind.Agent, call.Id),
+            request.Tool,
+            request.Workspace is { Length: > 0 } workspace ? $"{request.AgentName} · {workspace}" : request.AgentName,
+            $"Task #{request.TaskId.ToString(CultureInfo.InvariantCulture)} of agent {request.AgentName}",
+            CommandLineDisplay.Compact(request.Arguments, PreviewChars),
+            null,
+            "Changes files",
+            false,
+            call.RequestedUtc,
+            call.ExpiresUtc,
+            null,
+            null,
+            call);
     }
 
     public static PendingDecision FromRun(CommandRun run, TimeSpan commandTimeout)

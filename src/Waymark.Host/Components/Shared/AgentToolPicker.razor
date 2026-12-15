@@ -1,0 +1,70 @@
+@using Waymark.Core.Agents
+@using Waymark.Core.Tools
+@using Waymark.Host.Agents
+
+@* The tools an agent may call: a preset, or a pick by family. Waymark enforces the list on its side. *@
+<WmSegmented TValue="string" Label="Tool preset" Options="PresetOptions" Value="Preset" ValueChanged="ApplyPreset" Disabled="Disabled" />
+<p class="wm-muted wm-setup-small">@PresetDescription</p>
+@foreach (var (group, tools) in AgentsView.Families(Tools))
+{
+    <div class="wm-agent-family">
+        <h4>@ToolGroups.Title(group)</h4>
+        <div class="wm-chips">
+            @foreach (var tool in tools)
+            {
+                var name = tool.Name;
+                <WmToggle Pressed="@Form.Tools.Contains(name)" OnClick="() => Toggle(name)" Disabled="Disabled" title="@(tool.Gate == ToolGate.Confirm ? "Changes files or runs commands" : "Only reads")">@name@(tool.Gate == ToolGate.Confirm ? " ✎" : string.Empty)</WmToggle>
+            }
+        </div>
+    </div>
+}
+<p class="wm-muted wm-setup-small">✎ marks tools that change files or run commands. Command gates you set on the Commands page still apply to agents, and a tool you switch off on the Tools page is off for agents too.</p>
+
+@code {
+    private const string CustomPreset = "custom";
+
+    [Parameter, EditorRequired]
+    public AgentForm Form { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ToolDescriptor> Tools { get; set; } = [];
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>Raised after the pick changed, so a page can redraw what depends on it (the sentence, the approvals line).</summary>
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private static IReadOnlyList<WmOption<string>> PresetOptions { get; } =
+    [
+        .. AgentToolProfiles.All.Select(profile => new WmOption<string>(profile.Id, profile.Title, Title: profile.Description)),
+        new(CustomPreset, "Custom", Title: "Pick the tools one by one"),
+    ];
+
+    private string Preset => AgentToolProfiles.Match(Form.Tools, Tools) ?? CustomPreset;
+
+    private string PresetDescription => AgentToolProfiles.All.FirstOrDefault(profile => profile.Id == Preset)?.Description ?? "Your own pick of tools.";
+
+    private async Task ApplyPreset(string preset)
+    {
+        if (preset == CustomPreset)
+        {
+            return;
+        }
+
+        Form.Tools.Clear();
+        Form.Tools.UnionWith(AgentToolProfiles.Resolve(preset, Tools));
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task Toggle(string name)
+    {
+        if (!Form.Tools.Remove(name))
+        {
+            Form.Tools.Add(name);
+        }
+
+        await OnChanged.InvokeAsync();
+    }
+}

@@ -38,6 +38,8 @@ internal sealed class InMemoryWorkspaceStore : IWorkspaceStore
     public Task<bool> SetEnabledAsync(long id, bool enabled, CancellationToken ct) =>
         Task.FromResult(Replace(id, item => item with { Enabled = enabled }));
 
+    public Task<bool> SetWaymarkAgentsAsync(long id, bool allowed, CancellationToken ct) =>
+        Task.FromResult(Replace(id, item => item with { WaymarkAgents = allowed }));
     public Task<bool> MarkIndexedAsync(long id, DateTimeOffset at, CancellationToken ct) =>
         Task.FromResult(Replace(id, item => item with { LastIndexedUtc = at }));
 

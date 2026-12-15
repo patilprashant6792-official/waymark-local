@@ -1,0 +1,21 @@
+@using MudBlazor
+
+@* The overflow menu of a row (the three dots): actions that are rarer or riskier than the row's own button. Its items are WmMenuItem. *@
+<MudMenu Icon="@Icons.Material.Outlined.MoreHoriz" AriaLabel="@Label" Size="Size.Small" Dense="true" Disabled="@Disabled" UserAttributes="@Attributes">
+    @ChildContent
+</MudMenu>
+
+@code {
+    /// <summary>What the menu holds, for screen readers ("More actions for planner"). Required: the button is an icon only.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)]
+    public Dictionary<string, object> Attributes { get; set; } = new();
+}

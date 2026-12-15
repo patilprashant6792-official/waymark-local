@@ -2,6 +2,7 @@ using ModelContextProtocol;
 using Waymark.Core.Agents;
 using Waymark.Core.Events;
 using Waymark.Core.Tools;
+using Waymark.Core.Workspaces;
 
 namespace Waymark.Host.Agents;
 
@@ -25,6 +26,7 @@ public sealed class AgentTaskExecutor(
     IEventBus events,
     TimeProvider time,
     AgentOptions options,
+    IWorkspaceStore workspaces,
     ILogger<AgentTaskExecutor> logger)
 {
     /// <summary>A grant outlives the run's time limit by this much, so a slow last call is not refused while the run winds down.</summary>
@@ -40,22 +42,33 @@ public sealed class AgentTaskExecutor(
             var agent = await agents.GetAsync(task.AgentId, shutdown).ConfigureAwait(false);
             if (agent is null)
             {
-                await EndAsync(task, observer, AgentTaskStatus.Failed, null, "The agent was deleted before the task started.", model).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Failed, null, "The agent was deleted before the task started.", model, AgentEndReason.AgentDeleted).ConfigureAwait(false);
                 return;
             }
 
+            // Waymark agents may have been switched off in the task's workspace while it waited: it does not start there.
+            if (agent.IsBuiltIn)
+            {
+                var place = task.Workspace is { } named ? await workspaces.GetByNameAsync(named, shutdown).ConfigureAwait(false) : null;
+                if (!BuiltInAgents.WorksIn(place))
+                {
+                    var why = task.Workspace is { } name ? BuiltInAgents.NotAllowedMessage(agent.Name, name) : BuiltInAgents.NoWorkspaceMessage(agent.Name);
+                    await EndAsync(task, observer, AgentTaskStatus.Failed, null, why, agent.Settings.Model, AgentEndReason.WorkspaceOff).ConfigureAwait(false);
+                    return;
+                }
+            }
             model = agent.Settings.Model;
             var provider = providers.Find(agent.Settings.Provider);
             if (provider is null)
             {
-                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"The provider '{agent.Settings.Provider}' is not available in this Waymark.", model).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"The provider '{agent.Settings.Provider}' is not available in this Waymark.", model, AgentEndReason.ProviderMissing).ConfigureAwait(false);
                 return;
             }
 
             var apiKey = await keys.GetAsync(provider.Id, shutdown).ConfigureAwait(false);
             if (apiKey is null)
             {
-                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"No {provider.DisplayName} key is saved. Add one on the Setup page.", model).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"No {provider.DisplayName} key is saved. Add one on the Setup page.", model, AgentEndReason.NoKey).ConfigureAwait(false);
                 return;
             }
 
@@ -100,7 +113,7 @@ public sealed class AgentTaskExecutor(
                 catch (Exception ex) when (ex is HttpRequestException or McpException)
                 {
                     logger.LogWarning(ex, "Agent task {TaskId} could not reach Waymark's MCP endpoint", task.Id);
-                    await EndAsync(task, observer, AgentTaskStatus.Failed, null, "The agent could not connect to Waymark's MCP endpoint: " + ex.Message, model).ConfigureAwait(false);
+                    await EndAsync(task, observer, AgentTaskStatus.Failed, null, "The agent could not connect to Waymark's MCP endpoint: " + ex.Message, model, AgentEndReason.ConnectFailed).ConfigureAwait(false);
                     return;
                 }
 
@@ -113,7 +126,7 @@ public sealed class AgentTaskExecutor(
                     health.ReportOk(provider.Id);
                 }
 
-                await EndAsync(task, observer, result.Status, result.Summary, result.Error, model, result).ConfigureAwait(false);
+                await EndAsync(task, observer, result.Status, result.Summary, result.Error, model, result.EndReason ?? (result.Status == AgentTaskStatus.Succeeded ? AgentEndReason.Done : AgentEndReason.Unexpected), result).ConfigureAwait(false);
             }
             finally
             {
@@ -128,7 +141,7 @@ public sealed class AgentTaskExecutor(
         {
             var reference = Guid.NewGuid().ToString("N")[..8];
             logger.LogError(ex, "Agent task {TaskId} failed unexpectedly (reference {Reference})", task.Id, reference);
-            await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"Unexpected failure, reference {reference}. The Live page has the details.", model).ConfigureAwait(false);
+            await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"Unexpected failure, reference {reference}. The Live page has the details.", model, AgentEndReason.Unexpected).ConfigureAwait(false);
         }
         finally
         {
@@ -144,13 +157,16 @@ public sealed class AgentTaskExecutor(
                 await RequeueAsync(task).ConfigureAwait(false);
                 break;
             case AgentStopReason.Paused:
-                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Stopped because Waymark was paused. Queue it again after you resume.", model).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Stopped because Waymark was paused. Queue it again after you resume.", model, AgentEndReason.Paused).ConfigureAwait(false);
                 break;
             case AgentStopReason.TimeLimit:
-                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"Stopped at the time limit of {timeLimit.TotalMinutes:0.#} minutes. Raise the agent's time limit or split the task.", model).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"Stopped at the time limit of {timeLimit.TotalMinutes:0.#} minutes. Raise the agent's time limit or split the task.", model, AgentEndReason.TimeLimit).ConfigureAwait(false);
+                break;
+            case AgentStopReason.ParentCancelled:
+                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled with the task that handed it on.", model, AgentEndReason.CancelledWithParent).ConfigureAwait(false);
                 break;
             default:
-                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled by the owner.", model).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled by the owner.", model, AgentEndReason.CancelledByOwner).ConfigureAwait(false);
                 break;
         }
     }
@@ -171,7 +187,7 @@ public sealed class AgentTaskExecutor(
         }
     }
 
-    private async Task EndAsync(AgentTask task, StoreObserver observer, AgentTaskStatus status, string? summary, string? error, string? model, AgentRunResult? result = null)
+    private async Task EndAsync(AgentTask task, StoreObserver observer, AgentTaskStatus status, string? summary, string? error, string? model, AgentEndReason reason, AgentRunResult? result = null)
     {
         var outcome = new AgentTaskOutcome(
             status,
@@ -180,7 +196,8 @@ public sealed class AgentTaskExecutor(
             result?.Usage ?? observer.Usage,
             result?.Turns ?? observer.Turns,
             result?.ToolCalls ?? observer.ToolCalls,
-            model);
+            model,
+            reason);
         try
         {
             // The runner writes the error line itself only when the provider failed; every other failure gets it here.

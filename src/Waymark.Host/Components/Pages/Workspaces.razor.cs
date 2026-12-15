@@ -5,6 +5,8 @@ using Waymark.Core.Commands;
 using Waymark.Core.Events;
 using Waymark.Core.Memory;
 using Waymark.Core.Workspaces;
+using Waymark.Core.Agents;
+using Waymark.Host.Agents;
 using Waymark.Host.Components.Shared;
 using Waymark.Host.Ui;
 
@@ -21,6 +23,7 @@ public partial class Workspaces : LiveComponentBase
     private string? _pathRoot;
     private bool _loaded;
     private IReadOnlyList<TerminalInfo> _terminals = [];
+    private IReadOnlyList<AgentOverviewRow> _agents = [];
 
     [Inject]
     private IWorkspaceService Service { get; set; } = default!;
@@ -43,19 +46,42 @@ public partial class Workspaces : LiveComponentBase
     [Inject]
     private ITerminals Terminals { get; set; } = default!;
 
+    [Inject]
+    private AgentAdminService AgentAdmin { get; set; } = default!;
+
     protected override async Task OnInitializedAsync()
     {
         await LoadAsync();
         await LoadTerminalsAsync();
+        await LoadAgentsAsync();
         RefreshOn<WorkspaceChanged>(LoadAsync);
         RefreshOn<CodeIndexProgress>(OnProgressAsync);
         RefreshOn<FeatureMapsChanged>(LoadMemoryAsync);
         RefreshOn<NoteChanged>(LoadMemoryAsync);
         RefreshOn<TerminalChanged>(LoadTerminalsAsync);
+        RefreshOn<AgentsChanged>(LoadAgentsAsync);
+        RefreshOn<AgentTaskChanged>(LoadAgentsAsync);
     }
 
     private IReadOnlyList<TerminalInfo> TerminalsOf(long workspaceId) =>
         _terminals.Where(t => t.Terminal.WorkspaceId == workspaceId).OrderBy(t => t.Terminal.Name, StringComparer.Ordinal).ToList();
+
+    // Every agent once, with today's tokens; each card picks the agents its workspace allows.
+    private async Task LoadAgentsAsync()
+    {
+        try
+        {
+            _agents = await AgentAdmin.OverviewAsync(Cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The agents of the workspaces could not be loaded");
+        }
+    }
 
     private async Task LoadTerminalsAsync()
     {

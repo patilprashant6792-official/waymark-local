@@ -29,13 +29,34 @@ public partial class ApprovalRow
     [Inject]
     private DecisionActions Decisions { get; set; } = default!;
 
-    private bool IsCommand => Item.Ref.Kind == DecisionKind.Command;
+    private bool IsAgent => Item.Ref.Kind == DecisionKind.Agent;
 
     private string ReviewLabel => Item.Run?.Tier == CommandTier.Shell ? "Review script" : "Review";
 
-    private string AriaLabel => IsCommand ? $"Claude wants to run {Item.Title}" : "An app wants to connect";
+    private string AriaLabel => Item.Ref.Kind switch
+    {
+        DecisionKind.Command => $"Claude wants to run {Item.Title}",
+        DecisionKind.Agent => $"Agent {Item.AgentCall?.Request.AgentName} wants to call {Item.Title}",
+        _ => "An app wants to connect",
+    };
+
+    private string ToastHead => Item.Ref.Kind switch
+    {
+        DecisionKind.Command => "Claude wants to run",
+        DecisionKind.Agent => "An agent wants to change files",
+        _ => "An app wants to connect",
+    };
+
+    private string KindIcon => Item.Ref.Kind switch
+    {
+        DecisionKind.Command => MudBlazor.Icons.Material.Outlined.Terminal,
+        DecisionKind.Agent => MudBlazor.Icons.Material.Outlined.SmartToy,
+        _ => MudBlazor.Icons.Material.Outlined.Link,
+    };
 
     private void OpenDetails() => Tray.OpenDetails(Item.Ref);
+
+    private void CloseTray() => Tray.CloseTray();
 
     private async Task DecideAsync(bool approve)
     {

@@ -31,6 +31,19 @@ public static class BuiltInAgents
     public static bool IsReservedName(string? name) =>
         name is not null && name.TrimStart().StartsWith(NamePrefix, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Whether Waymark's built-in agents may work in a workspace: it is switched on and the owner opted it in. The one rule the queue, the
+    /// triggers and the task's grant all apply, so a built-in never works, wakes or reaches into a workspace the owner did not choose.
+    /// </summary>
+    public static bool WorksIn(Workspaces.Workspace? workspace) => workspace is { Enabled: true, WaymarkAgents: true };
+
+    /// <summary>Why a built-in agent may not work in a workspace, as the queue and the task page say it.</summary>
+    public static string NotAllowedMessage(string agentName, string workspace) =>
+        $"Waymark agents are off in '{workspace}', so {agentName} does not work there. Allow them on the workspace's page.";
+
+    /// <summary>A built-in agent's task must name the workspace it works in, so the workspace's opt-in can be checked.</summary>
+    public static string NoWorkspaceMessage(string agentName) =>
+        $"{agentName} is one of Waymark's agents and works in one workspace at a time: name a workspace where Waymark agents are on.";
     /// <summary>The dials a new built-in starts with: switched off, the manifest's model and budget, every workspace, the manifest's approvals.</summary>
     public static BuiltInDials DefaultDials(BuiltInAgentManifest manifest)
     {

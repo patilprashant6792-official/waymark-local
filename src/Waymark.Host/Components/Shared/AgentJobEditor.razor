@@ -1,0 +1,140 @@
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@{
+    var preview = Preview;
+}
+@* One job's schedule and task, with its next runs as the owner types. Used on the New agent page and on an agent's Automation tab. *@
+<div class="wm-agent-job-editor" role="group" aria-label="@(Form.Id is null ? "New job" : $"Job {Form.Name}")">
+    @if (Heading)
+    {
+        <h3>@(Form.Id is null ? "New job" : $"Edit {Form.Name}")</h3>
+    }
+    @if (Errors.Count > 0)
+    {
+        <InlineAlert Severity="Severity.Error" Title="Fix these first">
+            <ul class="wm-flush">
+                @foreach (var error in Errors)
+                {
+                    <li>@error</li>
+                }
+            </ul>
+        </InlineAlert>
+    }
+    <div class="wm-setting-fields">
+        <WmTextField Label="Job name" @bind-Value="Form.Name" MaxLength="@AgentJobRules.MaxNameLength" Placeholder="nightly-memory-pass" Width="FieldWidth.Full" />
+        <WmSelect TValue="string" Label="Workspace" Options="WorkspaceOptions" @bind-Value="Form.Workspace" Width="FieldWidth.Full" />
+    </div>
+    <WmSegmented TValue="string" Label="Schedule" Options="KindOptions" Value="Form.Kind" ValueChanged="kind => Form.Kind = kind" />
+    @if (Form.Kind == AgentJobForm.CronKind)
+    {
+        <div class="wm-chips" aria-label="Common schedules">
+            @foreach (var (label, cron) in AgentJobRules.CronPresets)
+            {
+                var expression = cron;
+                <WmToggle Pressed="@(Form.Cron == expression)" OnClick="() => UseCron(expression)" title="@expression">@label</WmToggle>
+            }
+        </div>
+        <div class="wm-setting-fields">
+            <WmTextField Label="Cron expression" @bind-Value="Form.Cron" MaxLength="@AgentJobRules.MaxCronLength" Placeholder="0 9 * * 1-5"
+                         HelperText="minute hour day-of-month month day-of-week" Width="FieldWidth.Full" />
+            <WmTextField Label="Time zone" @bind-Value="Form.TimeZone" Placeholder="@AgentJobRules.DefaultTimeZone"
+                         HelperText="@($"This computer: {AgentJobRules.DefaultTimeZone}")" Width="FieldWidth.Full" />
+        </div>
+        @if (Form.TimeZone != AgentJobRules.DefaultTimeZone)
+        {
+            <div class="wm-row"><WmButton Small="true" Kind="ButtonKind.Ghost" OnClick="() => Form.TimeZone = AgentJobRules.DefaultTimeZone">Use this computer's time zone</WmButton></div>
+        }
+    }
+    else
+    {
+        <div class="wm-setting-fields">
+            <WmTextField Label="Every (minutes)" @bind-Value="Form.EveryMinutes" HelperText="@($"{AgentJobRules.MinMinutes} minutes to a week; the first run is one interval from now")" Width="FieldWidth.Full" />
+        </div>
+    }
+    <p class="wm-muted wm-setup-small wm-flush" aria-live="polite">
+        @if (preview.Errors.Count > 0)
+        {
+            @preview.Errors[0]
+        }
+        else
+        {
+            @($"Next runs ({(Form.Kind == AgentJobForm.CronKind ? Form.TimeZone : "UTC")}): {string.Join(" · ", preview.Runs)}")
+        }
+    </p>
+    <WmTextField Label="Task" @bind-Value="Form.Prompt" Lines="4" MaxLength="@AgentRules.MaxPromptLength" Width="FieldWidth.Full"
+                 HelperText="What to do each time, such as: Bring the flows and notes of this workspace up to date with what changed since the last run." />
+    <WmSwitch Value="Form.Enabled" ValueChanged="on => Form.Enabled = on" Label="Job on" Tooltip="@(Form.Enabled ? "On: it queues work on its schedule" : "Off: saved, but it queues nothing")" />
+    @if (OnSave.HasDelegate)
+    {
+        <div class="wm-row">
+            <WmButton Kind="ButtonKind.Primary" Small="true" Disabled="Busy" OnClick="() => OnSave.InvokeAsync(false)">Save job</WmButton>
+            @if (Form.Id is null)
+            {
+                <WmButton Small="true" Disabled="Busy" OnClick="() => OnSave.InvokeAsync(true)" title="Saves the job, then queues its task once now, so you see what it does">Save and run once now</WmButton>
+            }
+            <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="() => OnCancel.InvokeAsync()">Cancel</WmButton>
+        </div>
+    }
+</div>
+
+@code {
+    private const int PreviewRuns = 3;
+
+    [Parameter, EditorRequired]
+    public AgentJobForm Form { get; set; } = default!;
+
+    [Parameter]
+    public IReadOnlyList<string> Errors { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<WmOption<string>> WorkspaceOptions { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public DateTimeOffset Now { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    /// <summary>Shows "New job" or "Edit name" above the fields; the New agent page has its own heading.</summary>
+    [Parameter]
+    public bool Heading { get; set; } = true;
+
+    /// <summary>Save (false) or save and run once now (true). Without it the editor has no buttons: the page saves it with the agent.</summary>
+    [Parameter]
+    public EventCallback<bool> OnSave { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private static IReadOnlyList<WmOption<string>> KindOptions { get; } =
+    [
+        new(AgentJobForm.CronKind, "Cron", Title: "A cron expression in a time zone"),
+        new(AgentJobForm.EveryKind, "Every N minutes", Title: "The same gap every time"),
+    ];
+
+    private void UseCron(string cron)
+    {
+        Form.Kind = AgentJobForm.CronKind;
+        Form.Cron = cron;
+    }
+
+    /// <summary>The next runs, or why there are none; only the schedule is checked here, the task and workspace on save.</summary>
+    private (IReadOnlyList<string> Runs, IReadOnlyList<string> Errors) Preview
+    {
+        get
+        {
+            var (settings, formErrors) = Form.ToSettings();
+            if (settings is null)
+            {
+                return ([], formErrors);
+            }
+
+            var schedule = settings with { Prompt = "preview", Workspace = null, Enabled = true, Name = "preview" };
+            var errors = AgentJobRules.Normalize(schedule, [], Now, out var clean);
+            return errors.Count > 0
+                ? ([], errors)
+                : ([.. AgentJobRules.Upcoming(clean, Now, PreviewRuns).Select(run => AgentsView.InZone(run, clean.Cron is null ? "UTC" : clean.TimeZone))], []);
+        }
+    }
+}

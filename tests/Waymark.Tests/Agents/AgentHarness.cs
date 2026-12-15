@@ -31,7 +31,7 @@ internal sealed class AgentHarness : IAsyncDisposable
         Queue = new AgentQueueService(Agents, Tasks, Workspaces, Runs, Signal, Events, TimeProvider.System);
         Executor = new AgentTaskExecutor(
             Agents, Tasks, Providers, Keys, Health, Grants, Factory, Approvals, new FakeToolRegistry(AgentSamples.Registry), Runs, Signal, Events, TimeProvider.System, options,
-            NullLogger<AgentTaskExecutor>.Instance);
+            Workspaces, NullLogger<AgentTaskExecutor>.Instance);
     }
 
     public TestDatabase Db { get; }

@@ -1,0 +1,79 @@
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* One dialog to give an agent work, wherever the owner starts from: an agent's Run, an agent's page, a workspace, or Ctrl K (agents?give=<id>). *@
+<MudDialog>
+    <DialogContent>
+        <div class="wm-stack wm-give">
+            @if (_error is not null)
+            {
+                <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+            }
+
+            <div class="wm-give-field">
+                <span class="wm-give-label" id="give-to">To</span>
+                @if (Agents.Count == 0)
+                {
+                    <p class="wm-muted wm-flush">No agent is on. Switch one on, or create one, first.</p>
+                }
+                else
+                {
+                    <div class="wm-chips" role="group" aria-labelledby="give-to">
+                        @foreach (var agent in Agents)
+                        {
+                            var id = agent.Id;
+                            <WmToggle Pressed="@(_agent?.Id == id)" OnClick="() => PickAsync(id)" title="@agent.Settings.Description">@agent.Name</WmToggle>
+                        }
+                    </div>
+                    @if (_agent is { } chosen)
+                    {
+                        <span class="wm-muted wm-setup-small">@AgentsView.DoesText(chosen.Settings.Tools) · <span class="wm-mono">@chosen.Settings.Model</span>@BudgetLeftText</span>
+                    }
+                }
+            </div>
+
+            <WmTextField Label="Task" @bind-Value="_prompt" Lines="4" Immediate="true" Width="FieldWidth.Full" MaxLength="@AgentRules.MaxPromptLength"
+                         HelperText="What to do, in plain words. The agent sees only this and its own instructions." />
+            @if (_recent.Count > 0)
+            {
+                <div class="wm-row wm-give-again">
+                    <span class="wm-muted wm-setup-small">Again:</span>
+                    @foreach (var prompt in _recent)
+                    {
+                        var text = prompt;
+                        <WmToggle Pressed="@(_prompt == text)" OnClick="() => _prompt = text" title="@text">@AgentToolText.Short(text, 48)</WmToggle>
+                    }
+                </div>
+            }
+
+            <div class="wm-give-field">
+                <span class="wm-give-label" id="give-where">In workspace</span>
+                <div class="wm-chips" role="group" aria-labelledby="give-where">
+                    @if (OffersAny)
+                    {
+                        <WmToggle Pressed="@(_workspace.Length == 0)" OnClick="() => _workspace = string.Empty">@AnyLabel</WmToggle>
+                    }
+                    @foreach (var name in WorkspaceChoices)
+                    {
+                        var choice = name;
+                        <WmToggle Pressed="@string.Equals(_workspace, choice, StringComparison.OrdinalIgnoreCase)" OnClick="() => _workspace = choice">@choice</WmToggle>
+                    }
+                </div>
+                @if (_agent is { IsBuiltIn: true } && !WorkspaceChoices.Any())
+                {
+                    <span class="wm-muted wm-setup-small">Waymark agents are off in every workspace. Allow them on a workspace's page first.</span>
+                }
+                else
+                {
+                    <span class="wm-muted wm-setup-small">@(_agent is { IsBuiltIn: true } ? "Waymark's agents work only in workspaces that allow them." : "Only the switched-on workspaces this agent may use are offered.")</span>
+                }
+            </div>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <span class="wm-muted wm-setup-small wm-give-note">Your tasks go ahead of scheduled jobs.</span>
+        <WmButton OnClick="Cancel">Cancel</WmButton>
+        <WmButton Disabled="@(!CanQueue)" Busy="_busy" OnClick="() => QueueAsync(false)">Queue</WmButton>
+        <WmButton Kind="ButtonKind.Primary" Disabled="@(!CanQueue)" Busy="_busy" OnClick="() => QueueAsync(true)">Queue and watch</WmButton>
+    </DialogActions>
+</MudDialog>

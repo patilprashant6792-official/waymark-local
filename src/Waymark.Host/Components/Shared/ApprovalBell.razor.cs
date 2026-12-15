@@ -116,6 +116,8 @@ public partial class ApprovalBell
     {
         (DecisionKind.Command, true) => $"✓ {outcome.Title} approved · it runs now",
         (DecisionKind.Command, false) => $"{outcome.Title} denied · Claude was told",
+        (DecisionKind.Agent, true) => $"✓ {outcome.Title} approved · the agent goes on",
+        (DecisionKind.Agent, false) => $"{outcome.Title} denied · the agent was told",
         (DecisionKind.Pairing, true) => "✓ App connection approved",
         _ => "App connection denied"
     };

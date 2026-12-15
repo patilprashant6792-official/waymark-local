@@ -83,6 +83,19 @@ public sealed class WorkspaceService(
         return true;
     }
 
+    public async Task<bool> SetWaymarkAgentsAsync(long id, bool allowed, CancellationToken ct)
+    {
+        var existing = await FindAsync(id, ct).ConfigureAwait(false);
+        if (existing is null || !await store.SetWaymarkAgentsAsync(id, allowed, ct).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        logger.LogInformation("Waymark agents {State} in workspace {Name}", allowed ? "allowed" : "stopped", existing.Name);
+        await events.PublishAsync(new WorkspaceChanged(id, existing.Name, allowed ? WorkspaceChangeKind.WaymarkAgentsOn : WorkspaceChangeKind.WaymarkAgentsOff)).ConfigureAwait(false);
+        return true;
+    }
+
     public async Task<bool> RemoveAsync(long id, CancellationToken ct)
     {
         var existing = await FindAsync(id, ct).ConfigureAwait(false);

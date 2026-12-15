@@ -37,6 +37,26 @@
                 {
                     <PairingApprovalCard @key="open" Approval="pairing" Embedded="true" OnDecision="approved => OnDecidedAsync(pairingRequest, approved)" />
                 }
+                else if (current is { AgentCall: { } call } agentRequest)
+                {
+                    <div class="wm-stack" @key="open">
+                        <div class="wm-row">
+                            <MudIcon Icon="@Icons.Material.Outlined.SmartToy" Size="Size.Small" />
+                            <strong>@call.Request.AgentName</strong>
+                            <span>wants to call</span>
+                            <span class="wm-mono">@call.Request.Tool</span>
+                            @if (call.Request.Workspace is { } ws)
+                            {
+                                <WmTag Text="@ws" />
+                            }
+                        </div>
+                        <pre class="wm-code wm-prewrap">@call.Request.Arguments</pre>
+                        <div class="wm-row">
+                            <WmButton Kind="ButtonKind.Danger" Disabled="_deciding" OnClick="() => DecideAgentCallAsync(agentRequest, false)">Deny</WmButton>
+                            <WmButton Kind="ButtonKind.Primary" Disabled="_deciding" OnClick="() => DecideAgentCallAsync(agentRequest, true)">Approve</WmButton>
+                        </div>
+                    </div>
+                }
                 else
                 {
                     <div class="wm-appr-gone">
@@ -51,6 +71,10 @@
                 @if (open.Kind == DecisionKind.Command)
                 {
                     <a href="@($"console/{open.Id}")" @onclick="Tray.CloseDetails">Open in Console</a>
+                }
+                else if (current?.AgentCall is { } openCall)
+                {
+                    <a href="@($"agents/tasks/{openCall.Request.TaskId}")" @onclick="Tray.CloseDetails">Open the task</a>
                 }
                 else
                 {

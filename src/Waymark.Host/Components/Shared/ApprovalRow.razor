@@ -5,13 +5,13 @@
     @if (Toast)
     {
         <div class="wm-appr-toast-head">
-            <span>New · @(IsCommand ? "Claude wants to run" : "An app wants to connect")</span>
+            <span>New · @ToastHead</span>
             <WmIconButton Icon="@Icons.Material.Outlined.Close" Label="Hide this; it stays in the approvals bell" OnClick="OnDismiss" />
         </div>
     }
 
     <div class="wm-appr-row-top">
-        <MudIcon Class="wm-appr-kind" Icon="@(IsCommand ? Icons.Material.Outlined.Terminal : Icons.Material.Outlined.Link)" Size="Size.Small" />
+        <MudIcon Class="wm-appr-kind" Icon="@KindIcon" Size="Size.Small" />
         <span class="wm-appr-title">@Item.Title</span>
         <span class="wm-appr-where" title="@Item.Where">· @Item.Where</span>
         <span class="wm-appr-left@(Item.IsUrgent(Now) ? " urgent" : string.Empty)" title="Time left to decide">@PendingDecisionList.LeftText(Item.Left(Now))</span>
@@ -19,7 +19,16 @@
 
     @if (Item.Purpose.Length > 0)
     {
-        <p class="wm-appr-why">@Item.Purpose</p>
+        <p class="wm-appr-why">
+            @if (Item.AgentCall is { } call)
+            {
+                <a href="@($"agents/tasks/{call.Request.TaskId}")" @onclick="CloseTray">@Item.Purpose</a>
+            }
+            else
+            {
+                @Item.Purpose
+            }
+        </p>
     }
 
     @if (Item.Preview is { } preview)
@@ -47,7 +56,7 @@
         }
         else
         {
-            @if (!Item.NeedsReview)
+            @if (!Item.NeedsReview && !IsAgent)
             {
                 <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="OpenDetails">Details</WmButton>
             }

@@ -44,6 +44,11 @@ public sealed class AgentQueueService(
         }
 
         var workspace = string.IsNullOrWhiteSpace(task.Workspace) ? null : task.Workspace.Trim();
+        if (workspace is null && agent.IsBuiltIn)
+        {
+            return new EnqueueOutcome(EnqueueResult.WorkspaceNotAllowed, null, BuiltInAgents.NoWorkspaceMessage(agent.Name));
+        }
+
         if (workspace is not null)
         {
             if (!AgentRules.AllowsWorkspace(agent.Settings.Workspaces, workspace))
@@ -55,6 +60,12 @@ public sealed class AgentQueueService(
             if (found is null || !found.Enabled)
             {
                 return new EnqueueOutcome(EnqueueResult.Invalid, null, $"There is no workspace named '{workspace}' that is switched on.");
+            }
+
+            // The workspace's owner decides whether Waymark's own agents work there; an agent of the owner's is not affected.
+            if (agent.IsBuiltIn && !BuiltInAgents.WorksIn(found))
+            {
+                return new EnqueueOutcome(EnqueueResult.WorkspaceNotAllowed, null, BuiltInAgents.NotAllowedMessage(agent.Name, found.Name));
             }
 
             workspace = found.Name;
@@ -78,9 +89,31 @@ public sealed class AgentQueueService(
         return new EnqueueOutcome(EnqueueResult.Queued, stored, $"Task #{stored.Id} queued for '{agent.Name}'.");
     }
 
-    public async Task<bool> CancelAsync(long taskId, CancellationToken ct)
+    public async Task<bool> CancelAsync(long taskId, CancellationToken ct) =>
+        (await CancelTreeAsync(taskId, ct).ConfigureAwait(false)).Cancelled;
+
+    /// <summary>
+    /// Cancels the task (queued: at once; running: its run is asked to stop), then every open task below it: work it handed on, and work those handed
+    /// on. Each changed task is announced. The tasks below go even when the task itself had already ended, so nothing is left waiting for an answer.
+    /// </summary>
+    public async Task<AgentCancelOutcome> CancelTreeAsync(long taskId, CancellationToken ct)
     {
-        if (await tasks.CancelQueuedAsync(taskId, time.GetUtcNow(), ct).ConfigureAwait(false))
+        var cancelled = await CancelOneAsync(taskId, AgentEndReason.CancelledByOwner, AgentStopReason.Owner, ct).ConfigureAwait(false);
+        var handedOn = 0;
+        foreach (var below in await tasks.ListOpenDescendantsAsync(taskId, ct).ConfigureAwait(false))
+        {
+            if (await CancelOneAsync(below.Id, AgentEndReason.CancelledWithParent, AgentStopReason.ParentCancelled, ct).ConfigureAwait(false))
+            {
+                handedOn++;
+            }
+        }
+
+        return new AgentCancelOutcome(cancelled, handedOn);
+    }
+
+    private async Task<bool> CancelOneAsync(long taskId, AgentEndReason reason, AgentStopReason stop, CancellationToken ct)
+    {
+        if (await tasks.CancelQueuedAsync(taskId, time.GetUtcNow(), ct, reason).ConfigureAwait(false))
         {
             var task = await tasks.GetAsync(taskId, ct).ConfigureAwait(false);
             if (task is not null)
@@ -91,6 +124,7 @@ public sealed class AgentQueueService(
             return true;
         }
 
-        return runs.Cancel(taskId);
+        // A running task records its own ending (with the reason) when its run stops; the executor announces it.
+        return runs.Cancel(taskId, stop);
     }
 }

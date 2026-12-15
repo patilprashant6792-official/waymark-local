@@ -99,12 +99,26 @@ internal sealed class TestDatabase : IAsyncDisposable
             ct);
     }
 
-    /// <summary>Takes the schema back to before migration 033 (built-in agents), so a test can run it again as an existing database would.</summary>
-    public Task UndoBuiltInAgentsMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync(
+    /// <summary>Takes the schema back to before migration 033 (built-in agents), so a test can run it again as an existing database would. Migration 034 is undone first.</summary>
+    public async Task UndoBuiltInAgentsMigrationAsync(CancellationToken ct)
+    {
+        await UndoEndReasonMigrationAsync(ct);
+        await ExecuteAsync(
             "DROP INDEX IF EXISTS ux_agents_builtin; ALTER TABLE agents DROP COLUMN builtin_id; ALTER TABLE agents DROP COLUMN builtin_version; " +
             "ALTER TABLE agents DROP COLUMN builtin_retired; ALTER TABLE agent_jobs DROP COLUMN builtin; PRAGMA user_version = 32;",
             ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 034 (why a task ended), so a test can run it again as an existing database would. Migration 035 is undone first.</summary>
+    public async Task UndoEndReasonMigrationAsync(CancellationToken ct)
+    {
+        await UndoWaymarkAgentsMigrationAsync(ct);
+        await ExecuteAsync("ALTER TABLE agent_tasks DROP COLUMN end_reason; PRAGMA user_version = 33;", ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 035 (a workspace's opt-in for Waymark's agents), so a test can run it again.</summary>
+    public Task UndoWaymarkAgentsMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync("ALTER TABLE workspaces DROP COLUMN waymark_agents; PRAGMA user_version = 34;", ct);
 
     public async ValueTask DisposeAsync()
     {

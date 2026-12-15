@@ -12,6 +12,7 @@ public partial class ApprovalOverlays
 {
     private ElementReference _dialog;
     private DecisionRef? _shownDetails;
+    private bool _deciding;
 
     [Inject]
     private NavigationManager Navigation { get; set; } = default!;
@@ -78,13 +79,40 @@ public partial class ApprovalOverlays
         // The order as it was before the decision, so the next request takes the decided one's place.
         var order = Order;
         Tray.RecordOutcome(new DecisionOutcome(decided.Ref, decided.Title, approved, Time.GetUtcNow()));
-        Snackbar.Add(
-            decided.Ref.Kind == DecisionKind.Command
-                ? $"{decided.Title} {(approved ? "approved: it runs now" : "denied: Claude was told")}."
-                : $"App connection {(approved ? "approved" : "denied")}.",
-            approved ? Severity.Success : Severity.Normal);
+        Snackbar.Add(DecisionActions.OutcomeMessage(decided.Ref.Kind, decided.Title, approved), approved ? Severity.Success : Severity.Normal);
         Tray.AdvanceAfterDecision(order, decided.Ref);
         await Status.RefreshAsync(CancellationToken.None);
+    }
+
+    // An agent's call has no card of its own: it is decided here, in the agent approvals, and reported like the others.
+    private async Task DecideAgentCallAsync(PendingDecision decided, bool approved)
+    {
+        if (_deciding)
+        {
+            return;
+        }
+
+        _deciding = true;
+        try
+        {
+            if (await AgentCalls.DecideAsync(decided.Ref.Id, approved, CancellationToken.None))
+            {
+                await OnDecidedAsync(decided, approved);
+            }
+            else
+            {
+                Snackbar.Add("That call no longer waits: it was decided, timed out, or its task ended.", Severity.Info);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogError(ex, "The decision on agent call {Id} could not be recorded", decided.Ref.Id);
+            Snackbar.Add("Your decision could not be recorded. Try again.", Severity.Error);
+        }
+        finally
+        {
+            _deciding = false;
+        }
     }
 
     private string PositionText(DecisionRef open)
@@ -100,6 +128,7 @@ public partial class ApprovalOverlays
     {
         null => "Request details",
         { Ref.Kind: DecisionKind.Command } => $"Claude wants to run {current.Title}",
+        { Ref.Kind: DecisionKind.Agent } => $"An agent wants to call {current.Title}",
         _ => "An app wants to connect"
     };
 

@@ -28,7 +28,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
         {
             // The caller writes the error line of every failed run, so it is not written here.
             const string none = "No tools are available to this agent: its tools are switched off in Waymark or not allowed for it.";
-            return new AgentRunResult(AgentTaskStatus.Failed, null, none, AgentUsage.Zero, 0, 0);
+            return new AgentRunResult(AgentTaskStatus.Failed, null, none, AgentUsage.Zero, 0, 0, EndReason: AgentEndReason.NoTools);
         }
 
         var known = specs.Select(spec => spec.Name).ToHashSet(StringComparer.Ordinal);
@@ -59,7 +59,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             catch (ModelProviderException ex)
             {
                 await observer.StepAsync(new AgentStep(AgentStepKind.Error, ex.Message), ct).ConfigureAwait(false);
-                return new AgentRunResult(AgentTaskStatus.Failed, lastText, ex.Message, usage, turns, toolCalls, ex.Failure, ex.RetryAfter);
+                return new AgentRunResult(AgentTaskStatus.Failed, lastText, ex.Message, usage, turns, toolCalls, ex.Failure, ex.RetryAfter, AgentEndReason.ProviderFailed);
             }
 
             usage = usage.Add(turn.Usage);
@@ -81,25 +81,25 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             switch (turn.Stop)
             {
                 case ModelStop.MaxTokens:
-                    return Failed($"A reply hit the limit of {plan.MaxOutputTokens:N0} output tokens before it was complete. Raise 'Max output tokens' for this agent.");
+                    return Failed($"A reply hit the limit of {plan.MaxOutputTokens:N0} output tokens before it was complete. Raise 'Max output tokens' for this agent.", AgentEndReason.OutputLimit);
                 case ModelStop.Refusal:
-                    return Failed("The model declined to continue this task.");
+                    return Failed("The model declined to continue this task.", AgentEndReason.ModelRefused);
                 case ModelStop.ContextExceeded:
-                    return Failed("The conversation outgrew the model's context window. Split the task into smaller ones.");
+                    return Failed("The conversation outgrew the model's context window. Split the task into smaller ones.", AgentEndReason.ContextFull);
                 case ModelStop.Paused:
                     continue;
                 case ModelStop.ToolUse:
                 case ModelStop.EndTurn when calls.Count > 0:
                     break;
                 case ModelStop.EndTurn:
-                    return new AgentRunResult(AgentTaskStatus.Succeeded, lastText ?? "Finished without a summary.", null, usage, turns, toolCalls);
+                    return new AgentRunResult(AgentTaskStatus.Succeeded, lastText ?? "Finished without a summary.", null, usage, turns, toolCalls, EndReason: AgentEndReason.Done);
                 default:
-                    return Failed($"The model stopped unexpectedly ({turn.RawStop ?? turn.Stop.ToString()}).");
+                    return Failed($"The model stopped unexpectedly ({turn.RawStop ?? turn.Stop.ToString()}).", AgentEndReason.ModelError);
             }
 
             if (calls.Count == 0)
             {
-                return Failed("The model said it would use a tool but asked for none.");
+                return Failed("The model said it would use a tool but asked for none.", AgentEndReason.ModelError);
             }
 
             var results = new List<ModelPart>(calls.Count);
@@ -118,9 +118,9 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             await observer.ProgressAsync(usage, turns, toolCalls, ct).ConfigureAwait(false);
         }
 
-        return Failed($"Reached the limit of {plan.MaxTurns} turns before finishing. Raise 'Max turns' or split the task.");
+        return Failed($"Reached the limit of {plan.MaxTurns} turns before finishing. Raise 'Max turns' or split the task.", AgentEndReason.TurnLimit);
 
-        AgentRunResult Failed(string error) => new(AgentTaskStatus.Failed, lastText, error, usage, turns, toolCalls);
+        AgentRunResult Failed(string error, AgentEndReason reason) => new(AgentTaskStatus.Failed, lastText, error, usage, turns, toolCalls, EndReason: reason);
     }
 
     private static async Task<AgentToolOutput> ExecuteAsync(

@@ -1,0 +1,48 @@
+@using Waymark.Host.Agents
+
+@* The calls that wait for the owner, one line each, in amber: they hold up an agent until decided. The same band shows on a task's page. *@
+<div class="wm-agents-band" role="region" aria-label="Agent calls waiting for your decision">
+    @foreach (var pending in Approvals)
+    {
+        var request = pending.Request;
+        var item = pending;
+        <div class="wm-agents-band-row" @key="pending.Id">
+            <WmStatus State="StatusState.Attention" Text="Waiting for you" />
+            <span class="wm-agents-band-what">
+                <a href="@AgentSections.Overview.Href(request.AgentId)"><strong>@request.AgentName</strong></a>
+                wants <span class="wm-mono">@request.Tool</span>
+                @if (request.Workspace is { } ws)
+                {
+                    <span>in <strong>@ws</strong></span>
+                }
+                <span class="wm-muted">· task <a href="@($"agents/tasks/{request.TaskId}")">#@request.TaskId</a> · refused if undecided in @PendingDecisionList.LeftText(pending.ExpiresUtc > Now ? pending.ExpiresUtc - Now : TimeSpan.Zero)</span>
+            </span>
+            @if (ShowArguments)
+            {
+                <pre class="wm-code wm-prewrap wm-agents-band-args">@request.Arguments</pre>
+            }
+            <span class="wm-agents-band-actions">
+                <WmButton Small="true" Kind="ButtonKind.Danger" Disabled="Busy" OnClick="() => OnDecide.InvokeAsync((item, false))">Deny</WmButton>
+                <WmButton Small="true" Kind="ButtonKind.Primary" Disabled="Busy" OnClick="() => OnDecide.InvokeAsync((item, true))">Approve</WmButton>
+            </span>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<PendingAgentApproval> Approvals { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public DateTimeOffset Now { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    /// <summary>Shows each call's arguments under it, as the task's page does.</summary>
+    [Parameter]
+    public bool ShowArguments { get; set; }
+
+    [Parameter]
+    public EventCallback<(PendingAgentApproval Pending, bool Approve)> OnDecide { get; set; }
+}

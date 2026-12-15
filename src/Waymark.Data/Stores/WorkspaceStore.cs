@@ -6,7 +6,7 @@ namespace Waymark.Data.Stores;
 
 public sealed class WorkspaceStore(ISqliteConnectionFactory connections, IWriteQueue writes) : IWorkspaceStore
 {
-    private const string Columns = "id, name, path, enabled, added_utc, last_indexed_utc";
+    private const string Columns = "id, name, path, enabled, added_utc, last_indexed_utc, waymark_agents";
 
     public Task<Workspace?> AddAsync(string name, string path, DateTimeOffset now, CancellationToken ct)
     {
@@ -61,6 +61,14 @@ public sealed class WorkspaceStore(ISqliteConnectionFactory connections, IWriteQ
                 cancellationToken: k)) > 0,
             ct);
 
+    public Task<bool> SetWaymarkAgentsAsync(long id, bool allowed, CancellationToken ct) =>
+        writes.ExecuteAsync<bool>(async (connection, tx, k) =>
+            await connection.ExecuteAsync(new CommandDefinition(
+                "UPDATE workspaces SET waymark_agents = @allowed WHERE id = @id",
+                new { allowed = allowed ? 1 : 0, id },
+                tx,
+                cancellationToken: k)) > 0,
+            ct);
     public Task<bool> MarkIndexedAsync(long id, DateTimeOffset at, CancellationToken ct) =>
         writes.ExecuteAsync<bool>(async (connection, tx, k) =>
             await connection.ExecuteAsync(new CommandDefinition(
@@ -86,7 +94,8 @@ public sealed class WorkspaceStore(ISqliteConnectionFactory connections, IWriteQ
             row.Path,
             row.Enabled != 0,
             Timestamp.Parse(row.AddedUtc),
-            Timestamp.ParseNullable(row.LastIndexedUtc));
+            Timestamp.ParseNullable(row.LastIndexedUtc),
+            row.WaymarkAgents != 0);
 
     private sealed class WorkspaceRow
     {
@@ -101,5 +110,7 @@ public sealed class WorkspaceStore(ISqliteConnectionFactory connections, IWriteQ
         public string AddedUtc { get; set; } = string.Empty;
 
         public string? LastIndexedUtc { get; set; }
+
+        public long WaymarkAgents { get; set; }
     }
 }

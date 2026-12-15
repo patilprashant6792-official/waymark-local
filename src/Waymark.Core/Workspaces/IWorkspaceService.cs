@@ -14,6 +14,8 @@ public interface IWorkspaceService
     /// <summary>False when the workspace does not exist.</summary>
     Task<bool> SetEnabledAsync(long id, bool enabled, CancellationToken ct);
 
+    /// <summary>Lets Waymark's built-in agents work in the workspace, or stops them, and publishes WorkspaceChanged. False when the workspace does not exist.</summary>
+    Task<bool> SetWaymarkAgentsAsync(long id, bool allowed, CancellationToken ct);
     /// <summary>False when the workspace does not exist.</summary>
     Task<bool> RemoveAsync(long id, CancellationToken ct);
 }

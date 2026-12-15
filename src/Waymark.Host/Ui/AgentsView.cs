@@ -189,7 +189,7 @@ public sealed class AgentJobForm
 }
 
 /// <summary>How the Agents pages say things: states, tool summaries, jobs, who asked and token counts. Pure, so it is tested on its own.</summary>
-public static class AgentsView
+public static partial class AgentsView
 {
     public static (StatusState State, string Text) StateOf(AgentOverviewRow row)
     {

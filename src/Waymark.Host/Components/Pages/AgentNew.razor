@@ -1,0 +1,194 @@
+@page "/agents/new"
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+<PageFrame Title="New agent" Back="@(new PageFrame.PageBack("agents", "Agents"))"
+           Lead="Three choices make an agent: what it starts from, what it is, and where and how far it may go. The sentence below says what you are about to create.">
+    <Actions>
+        <WmButton Kind="ButtonKind.Ghost" Href="agents">Cancel</WmButton>
+        <WmButton Disabled="@(_busy || _form is null)" OnClick="() => CreateAsync(false)">Create</WmButton>
+        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Send" Disabled="@(_busy || _form is null || _form?.Enabled != true)" OnClick="() => CreateAsync(true)"
+                  title="Creates it, then opens Give work for it">Create and give it work</WmButton>
+    </Actions>
+    <ChildContent>
+        @if (_errors.Count > 0)
+        {
+            <InlineAlert Severity="Severity.Error" Title="Fix these first">
+                <ul class="wm-flush">
+                    @foreach (var error in _errors)
+                    {
+                        <li>@error</li>
+                    }
+                </ul>
+            </InlineAlert>
+        }
+
+        @if (_form is { } form)
+        {
+            <p class="wm-agents-sentence" aria-live="polite">
+                @foreach (var part in Sentence)
+                {
+                    @if (part.Strong)
+                    {
+                        <strong>@part.Text</strong>
+                    }
+                    else
+                    {
+                        @part.Text
+                    }
+                }
+            </p>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="new-start">
+                <div class="wm-panel-head"><h2 id="new-start"><span class="wm-agents-stepno">1</span> Start from</h2></div>
+                <div class="wm-setup-body">
+                    <div class="wm-agents-template-grid" role="radiogroup" aria-label="Start from">
+                        @foreach (var template in AgentTemplates.All)
+                        {
+                            var current = template;
+                            <button type="button" class="wm-agents-template-card @(_template.Id == current.Id ? "on" : null)" role="radio" aria-checked="@(_template.Id == current.Id ? "true" : "false")" @onclick="() => UseTemplate(current)">
+                                <strong>@current.Title</strong>
+                                <span class="wm-muted">@current.Line</span>
+                            </button>
+                        }
+                    </div>
+                </div>
+            </section>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="new-what">
+                <div class="wm-panel-head"><h2 id="new-what"><span class="wm-agents-stepno">2</span> Say what it is</h2></div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Name</h3><p>@AgentsView.NameStatusText(_nameStatus, form.Name)</p></div>
+                    <div class="wm-setting-body wm-setting-fields">
+                        <WmTextField Label="Name" Value="@form.Name" ValueChanged="NameChangedAsync" Immediate="true" MaxLength="@AgentRules.MaxNameLength" Placeholder="@_template.ExampleName" Width="FieldWidth.Full" />
+                        <WmTextField Label="Description" @bind-Value="form.Description" MaxLength="@AgentRules.MaxDescriptionLength" Placeholder="@_template.ExampleDescription" HelperText="One line: what it is for. Other agents read it to choose whom to hand work to." Width="FieldWidth.Full" />
+                    </div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Model</h3><p>A cheaper model suits steady background work. Save and test a key on the <a href="setup#setup-agents">Setup page</a> to list every model your key can use.</p></div>
+                    <div class="wm-setting-body">
+                        @if (Admin.Providers.Count > 1)
+                        {
+                            <WmSelect TValue="string" Label="Provider" Options="ProviderOptions" Value="form.Provider" ValueChanged="ChangeProvider" Width="FieldWidth.Full" />
+                        }
+                        <div class="wm-chips" aria-label="Models">
+                            @foreach (var model in Admin.ModelsFor(form.Provider))
+                            {
+                                var id = model;
+                                <WmToggle Pressed="@(form.Model == id)" OnClick="() => form.Model = id">@id</WmToggle>
+                            }
+                        </div>
+                        <WmTextField Label="Model id" @bind-Value="form.Model" MaxLength="@AgentRules.MaxModelLength" Width="FieldWidth.Full" />
+                    </div>
+                </div>
+                <div class="wm-setup-body">
+                    <WmTextField Label="Instructions" @bind-Value="form.Instructions" Lines="10" MaxLength="@AgentRules.MaxInstructionsLength" Width="FieldWidth.Full"
+                                 HelperText="@($"How it should work and use its tools; agents never read Waymark's guides, so teach it here. {form.Instructions.Length:N0} of {AgentRules.MaxInstructionsLength:N0} characters.")" />
+                    <div class="wm-row">
+                        <WmButton Small="true" Kind="ButtonKind.Ghost" Icon="@(_showTools ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" OnClick="() => _showTools = !_showTools" aria-expanded="@(_showTools ? "true" : "false")">
+                            Adjust tools (@form.Tools.Count)
+                        </WmButton>
+                        <span class="wm-muted wm-setup-small">It @AgentsView.DoesText(form.Tools).</span>
+                    </div>
+                    @if (_showTools)
+                    {
+                        <AgentToolPicker Form="form" Tools="Admin.Tools" OnChanged="StateHasChanged" />
+                    }
+                </div>
+            </section>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="new-where">
+                <div class="wm-panel-head"><h2 id="new-where"><span class="wm-agents-stepno">3</span> Where and how far</h2></div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Workspaces</h3><p>None picked: any workspace. Otherwise it can name only these, and a task can narrow it to one.</p></div>
+                    <div class="wm-setting-body">
+                        <div class="wm-chips" aria-label="Workspaces">
+                            @foreach (var workspace in _workspaces)
+                            {
+                                var name = workspace;
+                                <WmToggle Pressed="@form.Workspaces.Contains(name)" OnClick="() => Toggle(form.Workspaces, name)">@name</WmToggle>
+                            }
+                        </div>
+                    </div>
+                </div>
+                @if (ChangesFiles)
+                {
+                    <div class="wm-setting">
+                        <div class="wm-setting-label"><h3>File changes</h3><p>Reading tools and memory never ask.</p></div>
+                        <div class="wm-setting-body">
+                            <WmSegmented TValue="AgentApprovalMode" Label="Approvals" Options="ApprovalOptions" Value="form.ApprovalMode" ValueChanged="mode => form.ApprovalMode = mode" />
+                            <p class="wm-muted wm-setup-small wm-flush">@(form.ApprovalMode == AgentApprovalMode.Ask ? "Each file-changing call waits in the bell and on the Agents page until you decide." : "File-changing calls run at once, like the reading ones.")</p>
+                        </div>
+                    </div>
+                }
+                @if (form.Tools.Contains(AgentPrompt.AgentToolName) || form.Delegates.Count > 0)
+                {
+                    <div class="wm-setting">
+                        <div class="wm-setting-label"><h3>May hand work to</h3><p>The agents it may give work to and wait for, at most @AgentDelegation.MaxDepth levels deep.</p></div>
+                        <div class="wm-setting-body">
+                            @if (_agents.Count == 0)
+                            {
+                                <p class="wm-muted wm-setup-small wm-flush">There are no other agents yet.</p>
+                            }
+                            else
+                            {
+                                <div class="wm-chips" aria-label="Agents it may call">
+                                    @foreach (var other in _agents)
+                                    {
+                                        var otherId = other.Id;
+                                        <WmToggle Pressed="@form.Delegates.Contains(otherId)" OnClick="() => Toggle(form.Delegates, otherId)" title="@other.Settings.Description">@other.Name</WmToggle>
+                                    }
+                                </div>
+                            }
+                            @if (form.Delegates.Count > 0 && !form.Tools.Contains(AgentPrompt.AgentToolName))
+                            {
+                                <InlineAlert Severity="Severity.Warning" Title="It needs the agents tool">Tick @AgentPrompt.AgentToolName under Adjust tools so it can call them.</InlineAlert>
+                            }
+                        </div>
+                    </div>
+                }
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Daily budget</h3><p>Input and output tokens per UTC day. At the budget it stops for the day; its queued tasks wait.</p></div>
+                    <div class="wm-setting-body">
+                        <div class="wm-chips" aria-label="Daily token budget">
+                            @foreach (var budget in AgentTemplates.Budgets)
+                            {
+                                var value = budget.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                <WmToggle Pressed="@(BudgetValue == budget)" OnClick="() => form.DailyTokenBudget = value">@(budget == 0 ? "No budget" : AgentsView.Tokens(budget))</WmToggle>
+                            }
+                        </div>
+                        <div class="wm-row">
+                            <WmButton Small="true" Kind="ButtonKind.Ghost" Icon="@(_showLimits ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" OnClick="() => _showLimits = !_showLimits" aria-expanded="@(_showLimits ? "true" : "false")">More limits</WmButton>
+                        </div>
+                        @if (_showLimits)
+                        {
+                            <div class="wm-setting-fields">
+                                <WmTextField Label="Daily token budget" @bind-Value="form.DailyTokenBudget" HelperText="0 = none" Width="FieldWidth.Full" />
+                                <WmTextField Label="Max turns" @bind-Value="form.MaxTurns" HelperText="@($"Model replies per task, {AgentRules.MinTurns} to {AgentRules.MaxTurns}")" Width="FieldWidth.Full" />
+                                <WmTextField Label="Max output tokens" @bind-Value="form.MaxOutputTokens" HelperText="Per reply" Width="FieldWidth.Full" />
+                                <WmTextField Label="Time limit (minutes)" @bind-Value="form.TimeLimitMinutes" HelperText="Per task" Width="FieldWidth.Full" />
+                            </div>
+                        }
+                    </div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>When it works</h3><p>Anyone can give it work at any time: you, Claude Code or another agent. A schedule adds regular work.</p></div>
+                    <div class="wm-setting-body">
+                        <WmSegmented TValue="bool" Label="When it works" Options="WhenOptions" Value="_scheduled" ValueChanged="SetScheduled" />
+                        @if (_jobForm is { } jobForm)
+                        {
+                            <AgentJobEditor Form="jobForm" Heading="false" Errors="_jobErrors" WorkspaceOptions="JobWorkspaceOptions" Now="Time.GetUtcNow()" />
+                        }
+                    </div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>On</h3><p>Off: it is saved but takes no work until you switch it on.</p></div>
+                    <div class="wm-setting-body">
+                        <WmSwitch Value="form.Enabled" ValueChanged="on => form.Enabled = on" Label="Agent on" Tooltip="@(form.Enabled ? "On: it takes work" : "Off: it takes no work")" />
+                    </div>
+                </div>
+            </section>
+        }
+    </ChildContent>
+</PageFrame>
