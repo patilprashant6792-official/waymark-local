@@ -1,0 +1,73 @@
+@using Waymark.Host.Ui
+
+@* An agent's reply drawn as text: paragraphs, lists, bold and code from the little Markdown models write. Never raw HTML. *@
+<div class="wm-prose @Class">
+    @foreach (var block in AgentProse.Parse(Text))
+    {
+        switch (block.Kind)
+        {
+            case ProseBlockKind.Bullets:
+                <ul>
+                    @foreach (var item in block.Lines)
+                    {
+                        <li>@Spans(item)</li>
+                    }
+                </ul>
+                break;
+            case ProseBlockKind.Numbered:
+                <ol start="@block.Start">
+                    @foreach (var item in block.Lines)
+                    {
+                        <li>@Spans(item)</li>
+                    }
+                </ol>
+                break;
+            default:
+                <p>
+                    @for (var i = 0; i < block.Lines.Count; i++)
+                    {
+                        @if (i > 0)
+                        {
+                            <br />
+                        }
+                        @Spans(block.Lines[i])
+                    }
+                </p>
+                break;
+        }
+    }
+</div>
+
+@code {
+    [Parameter]
+    public string? Text { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    private static RenderFragment Spans(IReadOnlyList<ProseSpan> spans) => builder =>
+    {
+        var seq = 0;
+        foreach (var span in spans)
+        {
+            if (span.Code)
+            {
+                builder.OpenElement(seq++, span.Bold ? "strong" : "span");
+                builder.OpenElement(seq++, "code");
+                builder.AddContent(seq++, span.Text);
+                builder.CloseElement();
+                builder.CloseElement();
+            }
+            else if (span.Bold)
+            {
+                builder.OpenElement(seq++, "strong");
+                builder.AddContent(seq++, span.Text);
+                builder.CloseElement();
+            }
+            else
+            {
+                builder.AddContent(seq++, span.Text);
+            }
+        }
+    };
+}

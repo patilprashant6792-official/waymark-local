@@ -167,6 +167,35 @@ public static partial class AgentJobRules
         return agentEnabled && job.Settings.Enabled && job.NextRunUtc is { } next && next <= now;
     }
 
+    /// <summary>
+    /// The tasks a due job queues. A job that names its workspace, or any job of the owner's own agent, queues one task as it is. A job of one of
+    /// Waymark's agents that names none (as the manifests ship them) queues one task per workspace that lets Waymark's agents in and that the
+    /// agent's own list allows, with {workspace} in the prompt replaced, each with its own dedupe key so the workspaces never wait on each other's
+    /// last run.
+    /// </summary>
+    public static IReadOnlyList<NewAgentTask> TasksOf(AgentJob job, AgentDefinition agent, IReadOnlyList<Workspaces.Workspace> workspaces)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        ArgumentNullException.ThrowIfNull(agent);
+        ArgumentNullException.ThrowIfNull(workspaces);
+        if (!agent.IsBuiltIn || job.Settings.Workspace is not null)
+        {
+            return [new NewAgentTask(agent.Id, job.Settings.Prompt, job.Settings.Workspace, AgentTaskSources.Schedule, job.DedupeKey, AgentPriorities.Job, JobId: job.Id)];
+        }
+
+        return [.. workspaces
+            .Where(workspace => BuiltInAgents.WorksIn(workspace) && AgentRules.AllowsWorkspace(agent.Settings.Workspaces, workspace.Name))
+            .OrderBy(workspace => workspace.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(workspace => new NewAgentTask(
+                agent.Id,
+                job.Settings.Prompt.Replace(BuiltInAgents.WorkspacePlaceholder, workspace.Name, StringComparison.Ordinal),
+                workspace.Name,
+                AgentTaskSources.Schedule,
+                job.DedupeKey + ":" + workspace.Name.ToLowerInvariant(),
+                AgentPriorities.Job,
+                JobId: job.Id))];
+    }
+
     /// <summary>The schedule in a few words: "Every 2 hours", "0 9 * * 1-5 (Asia/Calcutta)".</summary>
     public static string Describe(AgentJobSettings settings)
     {

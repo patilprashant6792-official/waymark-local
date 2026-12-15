@@ -158,6 +158,18 @@ public sealed class AgentsViewTests
     }
 
     [Fact]
+    public void AClientWaymarkRegisteredReadsAsMcpClientNotItsOpaqueId()
+    {
+        Assert.Equal("MCP client", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Api, requestedBy: "wm_6xaio8qpuqPabc12")));
+        Assert.Equal("MCP client", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Api, requestedBy: "")));
+        // Only clients: an agent's name that happens to start the same way is still its name.
+        Assert.Equal("wm_helper", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Agent, requestedBy: "wm_helper")));
+        // Who asked is kept only for clients and agents.
+        Assert.Equal("Run now", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Manual, requestedBy: "claude-code")));
+        Assert.Throws<ArgumentNullException>(() => AgentsView.AskedBy(null!));
+    }
+
+    [Fact]
     public void JobsAreCountedWithHowManyAreOn()
     {
         Assert.Equal("On demand", AgentsView.JobsText([]));
@@ -184,6 +196,20 @@ public sealed class AgentsViewTests
         var job = Job(1, AgentSamples.Job(cron: null, every: 30, timeZone: "Asia/Kolkata"), next: now.AddMinutes(5));
 
         Assert.Equal("Mon 01:05 UTC · in 5 min", AgentsView.NextRunText(job, now));
+    }
+
+    [Fact]
+    public void TheNextRunFromNowIsShortForTheFigureStrip()
+    {
+        var now = new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero);
+        var job = Job(1, AgentSamples.Job(cron: null, every: 30), next: now.AddMinutes(25));
+
+        Assert.Equal("in 25 min", AgentsView.NextRunIn(job, now));
+        Assert.Equal("due now", AgentsView.NextRunIn(job, now.AddMinutes(25)));
+        Assert.Equal("due now", AgentsView.NextRunIn(job, now.AddHours(1)));
+        Assert.Equal("Off", AgentsView.NextRunIn(job with { Settings = job.Settings with { Enabled = false } }, now));
+        Assert.Equal("Never again", AgentsView.NextRunIn(job with { NextRunUtc = null }, now));
+        Assert.Throws<ArgumentNullException>(() => AgentsView.NextRunIn(null!, now));
     }
 
     [Fact]

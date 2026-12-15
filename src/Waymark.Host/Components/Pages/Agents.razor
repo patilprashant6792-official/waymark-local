@@ -59,20 +59,24 @@
                     </div>
                     <div>
                         <dt>Tokens today</dt>
-                        <dd>
-                            @AgentsView.Tokens(pulse.TokensToday)
-                            @if (pulse.BudgetToday > 0)
-                            {
-                                <span class="wm-muted" title="Tokens of the agents that are on and have a budget, against their summed budgets">· @AgentsView.Tokens(pulse.BudgetUsedToday) of @AgentsView.Tokens(pulse.BudgetToday) budget</span>
-                                <progress class="wm-progress @(AgentsView.Percent(pulse.BudgetUsedToday, pulse.BudgetToday) >= 80 ? "high" : null)" max="100" value="@AgentsView.Percent(pulse.BudgetUsedToday, pulse.BudgetToday)" aria-label="Share of today's budgets used"></progress>
-                            }
-                        </dd>
+                        @if (pulse.BudgetToday > 0)
+                        {
+                            var percent = AgentsView.Percent(pulse.BudgetUsedToday, pulse.BudgetToday);
+                            <dd title="@($"{AgentsView.Tokens(pulse.TokensToday)} tokens today in all; {AgentsView.Tokens(pulse.BudgetUsedToday)} of them count against the {AgentsView.Tokens(pulse.BudgetToday)} the agents that are on may spend")">
+                                @AgentsView.Tokens(pulse.TokensToday) <span class="wm-muted">of @AgentsView.Tokens(pulse.BudgetToday)</span>
+                                <progress class="wm-progress @(percent >= 80 ? "high" : null)" max="100" value="@percent" aria-label="@($"{percent}% of today's budgets used")"></progress>
+                            </dd>
+                        }
+                        else
+                        {
+                            <dd>@AgentsView.Tokens(pulse.TokensToday) <span class="wm-muted">no budget</span></dd>
+                        }
                     </div>
                     <div>
                         <dt>Next scheduled run</dt>
                         @if (pulse.NextJob is { } next)
                         {
-                            <dd title="@($"{next.Job.Settings.Name} of {next.AgentName}")"><a href="@AgentSections.Automation.Href(next.Job.AgentId)">@next.Job.Settings.Name</a> <span class="wm-muted">@AgentsView.NextRunText(next.Job, Time.GetUtcNow())</span></dd>
+                            <dd title="@($"{next.Job.Settings.Name} of {next.AgentName}: {AgentsView.NextRunText(next.Job, Time.GetUtcNow())}")"><a href="@AgentSections.Automation.Href(next.Job.AgentId)">@next.Job.Settings.Name</a> <span class="wm-muted">@AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span></dd>
                         }
                         else
                         {

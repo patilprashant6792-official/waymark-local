@@ -91,7 +91,7 @@ internal sealed class BuiltInHarness : IAsyncDisposable
         (await H.Agents.ListAsync(ct)).Single(agent => agent.BuiltIn?.Id == id);
 
     public BuiltInAgentTriggers Triggers(IWorkspaceStore? workspaces = null, AgentOptions? options = null) => new(
-        H.Events, H.Agents, H.Queue, workspaces ?? H.Workspaces, State, Catalog, options ?? H.Options, TimeProvider.System, NullLogger<BuiltInAgentTriggers>.Instance);
+        H.Events, H.Agents, H.Queue, workspaces ?? H.Workspaces, State, Catalog, options ?? H.Options, H.Runs, TimeProvider.System, NullLogger<BuiltInAgentTriggers>.Instance);
 
     public BuiltInTeamService Team(BuiltInAgentTriggers? triggers = null) => new(
         Catalog, Sync, triggers ?? Triggers(), H.Agents, H.Providers, H.Keys, H.Config, H.Audit, H.Events, H.Signal, TimeProvider.System, NullLogger<BuiltInTeamService>.Instance);
@@ -126,8 +126,14 @@ public sealed class BuiltInCatalogProviderTests
         Assert.Equal(["wm-cartographer", "wm-memory-steward"], catalog.Agents.Select(agent => agent.Id));
         Assert.Contains("team.json", files.Select(file => file.FileName));
         Assert.Equal(BuiltInTriggerKinds.IndexCompleted, Assert.Single(catalog.Find("wm-cartographer")!.Triggers!).On);
-        Assert.Equal(BuiltInTriggerKinds.MemoryRepairs, Assert.Single(catalog.Find("wm-memory-steward")!.Triggers!).On);
+        Assert.Equal([BuiltInTriggerKinds.MemoryRepairs, BuiltInTriggerKinds.MemorySaved], catalog.Find("wm-memory-steward")!.Triggers!.Select(trigger => trigger.On));
         Assert.All(catalog.Agents, agent => Assert.DoesNotContain(agent.Tools!, tool => tool.StartsWith("file_", StringComparison.Ordinal) || tool.StartsWith("cmd_", StringComparison.Ordinal)));
+
+        // Both work on a schedule in every workspace that lets them in: the cartographer every 30 minutes, the steward every hour.
+        Assert.Equal(30, Assert.Single(catalog.Find("wm-cartographer")!.Jobs!).EveryMinutes);
+        Assert.Equal(60, Assert.Single(catalog.Find("wm-memory-steward")!.Jobs!).EveryMinutes);
+        Assert.All(catalog.Agents, agent => Assert.All(agent.Jobs!, job => Assert.Contains(BuiltInAgents.WorkspacePlaceholder, job.Prompt, StringComparison.Ordinal)));
+        Assert.All(catalog.Agents, agent => Assert.Equal(1200, agent.Limits!.TaskTimeoutSeconds));
     }
 
     [Fact]

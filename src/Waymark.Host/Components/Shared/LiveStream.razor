@@ -38,7 +38,7 @@
 
 <WmTabs Label="Streams" Tabs="TabList" Selected="@_tab" SelectedChanged="SelectTab" />
 
-<p class="wm-help">Kept in memory only: the last @MaxKept lines, gone after a restart.</p>
+<p class="wm-help">Newest at the top. Kept in memory only: the last @MaxKept lines, gone after a restart.</p>
 
 <div class="wm-live-bar">
     <input id="wm-live-search" class="wm-input wm-live-search" type="search" placeholder="Filter this tab" aria-label="Filter this tab" @bind="_text" @bind:event="oninput" @bind:after="Refresh" />
@@ -65,11 +65,13 @@
         <div class="wm-live-empty">Waiting for activity. Tool calls, file changes, sign-ins and commands show up here.</div>
     }
 
-    @{ var shownWhy = new HashSet<long>(); }
-    @foreach (var entry in _rows)
+    @* The "why" of a run is shown once, on its oldest line, so it is worked out oldest first and drawn newest first. *@
+    @{ var whyShown = LiveLineFormat.LinesShowingWhy(_rows); }
+    @for (var i = _rows.Count - 1; i >= 0; i--)
     {
+        var entry = _rows[i];
         var (text, why) = ActivityLogging.SplitWhy(entry.Message);
-        if (LiveLineFormat.RunIdOf(entry) is { } runId && !shownWhy.Add(runId))
+        if (!whyShown.Contains(entry.Id))
         {
             why = string.Empty;
         }

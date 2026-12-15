@@ -143,6 +143,13 @@ public partial class AgentTaskDetail : LiveComponentBase
         }
     }
 
+    /// <summary>Another filter numbers the rows again, so what was open closes.</summary>
+    private void SetShow(TranscriptFilter show)
+    {
+        _show = show;
+        _open.Clear();
+    }
+
     private async Task CancelAsync()
     {
         var below = _chain?.Below.Count(task => task.IsOpen) ?? 0;

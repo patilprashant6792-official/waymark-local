@@ -415,11 +415,11 @@
                         <div class="wm-panel-head"><h2 id="agent-how">How it gets and gives work</h2></div>
                         <dl class="wm-agents-facts">
                             <dt>Gets work from</dt>
-                            <dd><AgentWakeChips Wakes="_wakes" /> <a class="wm-setup-small" href="@AgentSections.Automation.Href(agent.Id)">Jobs and chain</a></dd>
+                            <dd><AgentWakeChips Wakes="_wakes" /> <a class="wm-agents-facts-link" href="@AgentSections.Automation.Href(agent.Id)">Automation <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" /></a></dd>
                             <dt>Does</dt>
-                            <dd>It @AgentsView.DoesText(agent.Settings.Tools) in @(agent.Settings.Workspaces.Count == 0 ? "any workspace" : string.Join(", ", agent.Settings.Workspaces)). <a class="wm-setup-small" href="@AgentSections.Tools.Href(agent.Id)">@agent.Settings.Tools.Count tools</a></dd>
+                            <dd>It @AgentsView.DoesText(agent.Settings.Tools) in @(agent.Settings.Workspaces.Count == 0 ? "any workspace" : string.Join(", ", agent.Settings.Workspaces)). <a class="wm-agents-facts-link" href="@AgentSections.Tools.Href(agent.Id)">@agent.Settings.Tools.Count tools <MudIcon Icon="@Icons.Material.Outlined.ChevronRight" Size="Size.Small" /></a></dd>
                             <dt>File changes</dt>
-                            <dd>@(agent.Settings.ApprovalMode == AgentApprovalMode.Ask ? "Waits for your approval" : "Run at once")</dd>
+                            <dd>@(agent.Settings.ApprovalMode == AgentApprovalMode.Ask ? "Wait for your approval" : "Made at once, no approval")</dd>
                             <dt>Limits</dt>
                             <dd>@agent.Settings.Limits.MaxTurns turns, @(agent.Settings.Limits.TaskTimeoutSeconds / 60) min a task, @(agent.Settings.Limits.DailyTokenBudget > 0 ? $"{AgentsView.Tokens(agent.Settings.Limits.DailyTokenBudget)} tokens a day" : "no daily budget")</dd>
                             <dt>Hands work to</dt>

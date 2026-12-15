@@ -95,7 +95,7 @@
                     {
                         <div class="wm-agents-outcome-body">
                             <div class="wm-agents-cap">@(task.Status == AgentTaskStatus.Succeeded ? "Summary" : "Last words")</div>
-                            <p class="wm-prewrap wm-flush">@summary</p>
+                            <AgentProseView Text="@summary" />
                         </div>
                     }
                 </section>
@@ -184,8 +184,8 @@
                     {
                         <WmStatus State="StatusState.Working" Live="true" Text="Live" />
                     }
-                    <WmSegmented TValue="TranscriptFilter" Label="Show" Options="TranscriptOptions" Value="_show" ValueChanged="show => _show = show" />
-                    <span class="wm-muted wm-agents-head-note">Shortened; the full input and output of every call are in the Audit trail.</span>
+                    <WmSegmented TValue="TranscriptFilter" Label="Show" Options="TranscriptOptions" Value="_show" ValueChanged="SetShow" />
+                    <span class="wm-muted wm-agents-head-note">Newest first. Shortened; the full input and output of every call are in the Audit trail.</span>
                 </div>
                 @{
                     var shown = AgentsView.Filter(_rows, _show);
@@ -198,34 +198,44 @@
                 }
                 else
                 {
-                    <ol class="wm-agents-steps">
-                        @for (var i = 0; i < shown.Count; i++)
+                    @* Newest at the top. Rows are numbered in the order they happened, so a row keeps its number (and stays open) while new ones arrive above it. *@
+                    <ol class="wm-agents-steps" reversed>
+                        @for (var i = shown.Count - 1; i >= 0; i--)
                         {
                             var row = shown[i];
                             var index = i;
-                            <li class="wm-agents-step @StepClass(row)">
+                            var open = _open.Contains(index);
+                            <li class="wm-agents-step @StepClass(row)" @key="index">
                                 <span class="wm-mono wm-muted wm-agents-step-at">@DisplayFormat.Clock(row.At)</span>
-                                <span class="wm-agents-step-kind">@StepLabel(row)</span>
+                                <span class="wm-agents-step-kind" title="@StepLabel(row)">@StepLabel(row)</span>
                                 <div class="wm-agents-step-body">
                                     @if (row.Kind == TranscriptKind.Call)
                                     {
                                         <div class="wm-agents-step-call">
                                             <code class="wm-agents-step-args" title="@row.Text">@AgentToolText.Short(row.Text, 160)</code>
-                                            <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="() => Toggle(index)" aria-expanded="@(_open.Contains(index) ? "true" : "false")">@(_open.Contains(index) ? "Fold" : "Unfold")</WmButton>
+                                            @if (row.Result is not null)
+                                            {
+                                                <WmIconButton Icon="@(open ? Icons.Material.Outlined.UnfoldLess : Icons.Material.Outlined.UnfoldMore)" Label="@(open ? "Fold the call" : "Show the whole call and its result")"
+                                                              OnClick="() => Toggle(index)" aria-expanded="@(open ? "true" : "false")" />
+                                            }
                                         </div>
                                         @if (row.Result is null)
                                         {
-                                            <span class="wm-muted">Waiting for the result</span>
+                                            <WmStatus State="StatusState.Working" Live="true" Text="Waiting for the result" />
                                         }
-                                        else if (_open.Contains(index))
+                                        else if (open)
                                         {
                                             <pre class="wm-code wm-prewrap">@row.Text</pre>
                                             <pre class="wm-code wm-prewrap @(row.IsError ? "wm-err-text" : null)">@row.Result</pre>
                                         }
                                         else
                                         {
-                                            <span class="@(row.IsError ? "wm-err-text" : "wm-muted")">→ @AgentToolText.Short(row.Result.ReplaceLineEndings(" "), 160)</span>
+                                            <span class="wm-agents-step-result @(row.IsError ? "wm-err-text" : "wm-muted")">→ @AgentToolText.Short(row.Result.ReplaceLineEndings(" "), 160)</span>
                                         }
+                                    }
+                                    else if (row.Kind == TranscriptKind.Said)
+                                    {
+                                        <AgentProseView Text="@row.Text" />
                                     }
                                     else
                                     {

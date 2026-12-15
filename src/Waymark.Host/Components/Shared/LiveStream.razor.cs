@@ -35,7 +35,7 @@ public partial class LiveStream : LiveComponentBase
     private string _text = string.Empty;
     private int _problemCount;
     private bool _paused;
-    private bool _forceFollow;
+    private bool _toTop;
     private volatile bool _dirty;
 
     [Inject]
@@ -68,17 +68,23 @@ public partial class LiveStream : LiveComponentBase
         _ = RenderLoopAsync();
     }
 
+    // Newest lines are at the top, so a reader at the top sees each new line and one who scrolled down to read keeps their place (the browser
+    // anchors the scroll). Only a new tab starts again from the top.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        var force = firstRender || _forceFollow;
-        _forceFollow = false;
+        if (!_toTop)
+        {
+            return;
+        }
+
+        _toTop = false;
         try
         {
-            await Js.InvokeVoidAsync("wmConsole.follow", Cancel, TerminalId, force);
+            await Js.InvokeVoidAsync("wmConsole.top", Cancel, TerminalId);
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
         {
-            // The circuit ended or the page is not interactive yet; the next draw follows again.
+            // The circuit ended or the page is not interactive yet: nothing to scroll.
         }
     }
 
@@ -173,7 +179,7 @@ public partial class LiveStream : LiveComponentBase
     private void SelectTab(string id)
     {
         _tab = id;
-        _forceFollow = true;
+        _toTop = true;
         _open.Clear();
         Refresh();
     }

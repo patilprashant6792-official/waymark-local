@@ -8,6 +8,9 @@ namespace Waymark.Host.Auth;
 /// <summary>Dynamic Client Registration (RFC 7591) for public clients, limited to the redirect allowlist.</summary>
 public static class RegistrationEndpoint
 {
+    /// <summary>The start of every client id Waymark hands out at registration: an opaque id, not a name to show.</summary>
+    public const string ClientIdPrefix = "wm_";
+
     private const int MaxRedirectUris = 5;
     private const int MaxNameLength = 100;
     private static readonly string[] SupportedGrants = ["authorization_code", "refresh_token"];
@@ -55,7 +58,7 @@ public static class RegistrationEndpoint
 
         var now = time.GetUtcNow();
         var name = CleanName(request.ClientName);
-        var client = new OAuthClient(RandomValues.WithPrefix("wm_", 16), name, uris, now, null, null);
+        var client = new OAuthClient(RandomValues.WithPrefix(ClientIdPrefix, 16), name, uris, now, null, null);
         await clients.AddAsync(client, ct);
 
         await audit.AppendAsync(

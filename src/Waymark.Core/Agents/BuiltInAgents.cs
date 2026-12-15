@@ -139,7 +139,13 @@ public static class BuiltInTriggerKinds
     /// <summary>A workspace finished indexing and has no flows yet: a new workspace, ready to be mapped.</summary>
     public const string IndexCompleted = "index.completed";
 
-    public static IReadOnlyList<string> All { get; } = [MemoryRepairs, IndexCompleted];
+    /// <summary>
+    /// Flows or notes were saved, changed or removed in a workspace, by anyone (the owner, Claude, another agent): new knowledge to place and
+    /// spread. An agent is not woken by this while it is running, so its own saves never wake it again.
+    /// </summary>
+    public const string MemorySaved = "memory.saved";
+
+    public static IReadOnlyList<string> All { get; } = [MemoryRepairs, IndexCompleted, MemorySaved];
 }
 
 /// <summary>What the owner of this computer may change on a built-in agent.</summary>

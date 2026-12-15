@@ -88,6 +88,13 @@ window.wmConsole = {
             state.stuck = true;
         }
     },
+    // A list drawn newest first (the Audit page's Live tab) starts from its top again, for example after another tab was chosen.
+    top: function (id) {
+        const element = document.getElementById(id);
+        if (element) {
+            element.scrollTop = 0;
+        }
+    },
     // Marks the lines of the output that match and moves to the next or previous one. mode is 'text' (the query) or 'error'
     // (a heuristic: error-like words or red text). step is 1, -1, or 0 to only refresh the marks. Returns how many lines matched.
     find: function (id, query, mode, step, reset) {

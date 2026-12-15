@@ -41,6 +41,26 @@ public static class LiveLineFormat
                 : null;
     }
 
+    /// <summary>
+    /// The ids of the lines that show their reason: every line that is not about a run, and the oldest line of each run (the lines of one run
+    /// share one reason). Lines are given oldest first, whichever way the list then draws them.
+    /// </summary>
+    public static IReadOnlySet<long> LinesShowingWhy(IReadOnlyList<LogEntry> oldestFirst)
+    {
+        ArgumentNullException.ThrowIfNull(oldestFirst);
+        var runs = new HashSet<long>();
+        var lines = new HashSet<long>();
+        foreach (var entry in oldestFirst)
+        {
+            if (RunIdOf(entry) is not { } runId || runs.Add(runId))
+            {
+                lines.Add(entry.Id);
+            }
+        }
+
+        return lines;
+    }
+
     /// <summary>The run a command line is about, from the number after #; null for any other line. The lines of one run share one reason, so the lists show it once.</summary>
     public static long? RunIdOf(LogEntry entry)
     {

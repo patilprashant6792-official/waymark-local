@@ -3,7 +3,7 @@
 
 @{
     var state = AgentsView.TaskState(Task);
-    var text = Task.Error ?? Task.Summary ?? Task.Prompt;
+    var text = Task.Error ?? AgentProse.Plain(Task.Summary ?? Task.Prompt);
     var failed = Task.Status == AgentTaskStatus.Failed;
 }
 @* One task on one line, indented under the task that handed it on: id, agent, what it is or how it ended, who asked, where, state and cost. *@
@@ -14,7 +14,7 @@
         <a class="wm-agents-line-agent" href="@AgentSections.Overview.Href(Task.AgentId)"><strong>@Task.AgentName</strong></a>
     }
     <span class="wm-agents-line-text @(failed ? "wm-err-text" : null)" title="@text">@AgentToolText.Short(text.ReplaceLineEndings(" "), 140)</span>
-    <span class="wm-agents-line-from"><WmTag Text="@From" Title="@($"Who asked: {From}")" /></span>
+    <span class="wm-agents-line-from"><WmTag Text="@From" Title="@($"Who asked: {Task.RequestedBy ?? From}")" /></span>
     <span class="wm-mono wm-muted wm-agents-line-ws">@(Task.Workspace ?? "any")</span>
     <span class="wm-agents-line-state"><WmStatus State="state.State" Text="@state.Text" Live="@(Task.Status == AgentTaskStatus.Running)" /></span>
     <span class="wm-muted wm-agents-line-meta">@Meta</span>

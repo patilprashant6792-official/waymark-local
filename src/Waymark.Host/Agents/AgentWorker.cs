@@ -26,6 +26,7 @@ public sealed class AgentWorker(
     IEventBus events,
     TimeProvider time,
     AgentOptions options,
+    Waymark.Core.Workspaces.IWorkspaceStore workspaces,
     ILogger<AgentWorker> logger) : BackgroundService
 {
     /// <summary>At most this many times MaxConcurrent runs at once, waiting ones included: waits free a place, but not without bound.</summary>
@@ -173,21 +174,25 @@ public sealed class AgentWorker(
         }
 
         var byId = (await agents.ListAsync(ct).ConfigureAwait(false)).ToDictionary(agent => agent.Id);
+        IReadOnlyList<Waymark.Core.Workspaces.Workspace>? open = null;
         foreach (var job in due)
         {
             var agent = byId.GetValueOrDefault(job.AgentId);
             if (agent is not null && AgentJobRules.IsDue(job, agent.Settings.Enabled, now))
             {
-                var outcome = await queue.EnqueueAsync(
-                    new NewAgentTask(agent.Id, job.Settings.Prompt, job.Settings.Workspace, AgentTaskSources.Schedule, job.DedupeKey, AgentPriorities.Job, JobId: job.Id),
-                    ct).ConfigureAwait(false);
-                if (outcome.Accepted)
+                // A Waymark agent's shipped job runs in every workspace that lets it in: the workspaces are read once per pass, when first needed.
+                open ??= agent.IsBuiltIn && job.Settings.Workspace is null ? await workspaces.ListAsync(ct).ConfigureAwait(false) : null;
+                foreach (var task in AgentJobRules.TasksOf(job, agent, open ?? []))
                 {
-                    queued++;
-                }
-                else if (outcome.Result != EnqueueResult.Duplicate)
-                {
-                    logger.LogWarning("The job {Job} of agent {Agent} could not queue its task: {Message}", job.Settings.Name, agent.Name, outcome.Message);
+                    var outcome = await queue.EnqueueAsync(task, ct).ConfigureAwait(false);
+                    if (outcome.Accepted)
+                    {
+                        queued++;
+                    }
+                    else if (outcome.Result != EnqueueResult.Duplicate)
+                    {
+                        logger.LogWarning("The job {Job} of agent {Agent} could not queue its task in {Workspace}: {Message}", job.Settings.Name, agent.Name, task.Workspace ?? "any workspace", outcome.Message);
+                    }
                 }
             }
 

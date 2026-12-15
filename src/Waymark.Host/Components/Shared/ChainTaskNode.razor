@@ -7,7 +7,7 @@
 @* One task in a chain: its id, its agent, its state, and why it waits, if it does. The task the page is about is outlined. *@
 <li class="wm-agents-node @(Current ? "current" : null)" aria-current="@(Current ? "page" : null)">
     <span class="wm-agents-cap">@(Task.Depth == 0 ? "Level 0" : $"Level {Task.Depth}")@(Current ? " · this task" : string.Empty)</span>
-    <span>
+    <span class="wm-agents-node-who">
         @if (Current)
         {
             <span class="wm-mono">#@Task.Id</span>

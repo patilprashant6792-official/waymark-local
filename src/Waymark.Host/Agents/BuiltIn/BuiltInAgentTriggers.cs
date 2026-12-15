@@ -30,9 +30,11 @@ public sealed class BuiltInTriggerState(IFeatureMapStore flows, IMemoryRepairSto
 /// <list type="bullet">
 /// <item><c>memory.repairs</c>: a workspace's repair queue has items agents may fix, and the owner's repair mode is automatic.</item>
 /// <item><c>index.completed</c>: a workspace finished indexing and has no flows yet.</item>
+/// <item><c>memory.saved</c>: flows or notes changed in a workspace; an agent that is running is not woken, so its own saves never wake it.</item>
 /// </list>
 /// Each queues a task at job priority, once per agent and workspace within the trigger's cooldown (kept in memory, so a restart may fire one
-/// early), and never while the same task still waits or runs. Nothing is queued when agents cannot run.
+/// early), and never while the same task still waits or runs. Nothing is queued when agents cannot run, or in a workspace that does not let
+/// Waymark's agents in.
 /// </summary>
 public sealed class BuiltInAgentTriggers(
     IEventBus events,
@@ -42,6 +44,7 @@ public sealed class BuiltInAgentTriggers(
     IBuiltInTriggerState state,
     BuiltInAgentCatalogProvider catalogs,
     AgentOptions options,
+    AgentRuns runs,
     TimeProvider time,
     ILogger<BuiltInAgentTriggers> logger) : IHostedService, IDisposable
 {
@@ -53,7 +56,25 @@ public sealed class BuiltInAgentTriggers(
         _subscriptions.Add(events.Subscribe<MemoryRepairsChanged>(OnRepairsAsync));
         _subscriptions.Add(events.Subscribe<CodeIndexProgress>(OnIndexAsync));
         _subscriptions.Add(events.Subscribe<WorkspaceChanged>(OnWorkspaceAsync));
+        _subscriptions.Add(events.Subscribe<FeatureMapsChanged>(change => OnMemorySavedAsync(change.WorkspaceId)));
+        _subscriptions.Add(events.Subscribe<NoteChanged>(change => OnMemorySavedAsync(change.WorkspaceId)));
         return Task.CompletedTask;
+    }
+
+    // New or changed knowledge in a workspace: whoever saved it, the agents that place and spread knowledge get to look at it.
+    private async ValueTask OnMemorySavedAsync(long workspaceId)
+    {
+        try
+        {
+            if (await FindAsync(workspaceId, CancellationToken.None) is { } workspace)
+            {
+                await FireAsync(BuiltInTriggerKinds.MemorySaved, workspace, CancellationToken.None);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "The memory.saved trigger failed for workspace {WorkspaceId}", workspaceId);
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
@@ -178,7 +199,7 @@ public sealed class BuiltInAgentTriggers(
                     continue;
                 }
 
-                targets.AddRange((manifest.Triggers ?? []).Select(trigger => new BuiltInTriggerTarget(agent.Id, agent.Name, agent.Settings.Enabled, agent.Settings.Workspaces, trigger)));
+                targets.AddRange((manifest.Triggers ?? []).Select(trigger => new BuiltInTriggerTarget(agent.Id, agent.Name, agent.Settings.Enabled && !(kind == BuiltInTriggerKinds.MemorySaved && runs.RunningTaskOf(agent.Id) is not null), agent.Settings.Workspaces, trigger)));
             }
 
             var now = time.GetUtcNow();

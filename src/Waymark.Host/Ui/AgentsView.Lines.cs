@@ -75,6 +75,7 @@ public static partial class AgentsView
     {
         BuiltInTriggerKinds.MemoryRepairs => "Memory drift",
         BuiltInTriggerKinds.IndexCompleted => "Workspace indexed",
+        BuiltInTriggerKinds.MemorySaved => "Memory saved",
         _ => on,
     };
 
@@ -85,6 +86,7 @@ public static partial class AgentsView
         {
             BuiltInTriggerKinds.MemoryRepairs => "A workspace's repair queue has items agents may fix",
             BuiltInTriggerKinds.IndexCompleted => "A workspace finished indexing and has no flows yet",
+            BuiltInTriggerKinds.MemorySaved => "Flows or notes changed in a workspace (not by this agent itself)",
             _ => trigger.On,
         };
         return $"{what}; at most once every {CooldownText(trigger.CooldownMinutes)} per workspace. Set by Waymark.";

@@ -289,13 +289,21 @@ public static partial class AgentsView
         _ => source,
     };
 
-    /// <summary>Who asked for a task, in a few words: "Run now", "Job", or the client or agent that asked (agent:planner).</summary>
+    /// <summary>
+    /// Who asked for a task, in a few words: "Run now", "Job", or the client or agent that asked (agent:planner). A client Waymark registered
+    /// carries only an opaque id, so it reads "MCP client".
+    /// </summary>
     public static string AskedBy(AgentTask task)
     {
         ArgumentNullException.ThrowIfNull(task);
-        return task.RequestedBy is { Length: > 0 } requestedBy && task.Source is AgentTaskSources.Api or AgentTaskSources.Agent
-            ? requestedBy
-            : SourceText(task.Source);
+        if (task.RequestedBy is not { Length: > 0 } requestedBy || task.Source is not (AgentTaskSources.Api or AgentTaskSources.Agent))
+        {
+            return SourceText(task.Source);
+        }
+
+        return task.Source == AgentTaskSources.Api && requestedBy.StartsWith(Waymark.Host.Auth.RegistrationEndpoint.ClientIdPrefix, StringComparison.Ordinal)
+            ? SourceText(AgentTaskSources.Api)
+            : requestedBy;
     }
 
     /// <summary>"On demand" without jobs; otherwise how many jobs, and how many of them are on.</summary>
@@ -333,6 +341,23 @@ public static partial class AgentsView
         var local = TimeZoneInfo.ConvertTime(next, zone);
         var when = local.ToString("ddd HH:mm", CultureInfo.InvariantCulture) + " " + (zone.BaseUtcOffset == TimeSpan.Zero && !zone.SupportsDaylightSavingTime ? "UTC" : zone.Id);
         return next <= now ? $"{when} · due now" : $"{when} · in {AgentToolText.Duration(next - now).Replace(" 0 s", string.Empty, StringComparison.Ordinal)}";
+    }
+
+    /// <summary>When a job runs next, from now only, for a narrow figure: "in 12 min", "due now", "Off", "Never again".</summary>
+    public static string NextRunIn(AgentJob job, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        if (!job.Settings.Enabled)
+        {
+            return "Off";
+        }
+
+        if (job.NextRunUtc is not { } next)
+        {
+            return "Never again";
+        }
+
+        return next <= now ? "due now" : $"in {AgentToolText.Duration(next - now).Replace(" 0 s", string.Empty, StringComparison.Ordinal)}";
     }
 
     /// <summary>A time in a job's zone for the editor's preview: "Mon 13 Dec 09:00".</summary>

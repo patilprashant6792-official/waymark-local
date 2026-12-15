@@ -85,7 +85,7 @@ internal sealed class AgentHarness : IAsyncDisposable
     }
 
     public AgentWorker Worker() => new(
-        Agents, Tasks, Jobs, Queue, Providers, Keys, Health, Executor, Runs, Signal, Config, Events, TimeProvider.System, Options, NullLogger<AgentWorker>.Instance);
+        Agents, Tasks, Jobs, Queue, Providers, Keys, Health, Executor, Runs, Signal, Config, Events, TimeProvider.System, Options, Workspaces, NullLogger<AgentWorker>.Instance);
 
     public AgentDelegationService Delegation(AgentOptions? options = null) =>
         new(Agents, Tasks, Jobs, Queue, Runs, Signal, Events, TimeProvider.System, options ?? Options);
