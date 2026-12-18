@@ -4,7 +4,7 @@ namespace Waymark.Tests.Security;
 
 public sealed class WorkspaceAccessRulesTests
 {
-    private const string SecretsReason = "This file type holds configuration secrets, keys or databases.";
+    private const string SecretsReason = "This file type holds configuration secrets, keys or databases. If this one is yours to open, unblock it under Workspaces, Access rules.";
 
     private static AccessRule Rule(AccessRuleKind kind, string pattern, bool enabled = true) =>
         new(1, 1, kind, pattern, enabled, string.Empty, DateTimeOffset.UnixEpoch);

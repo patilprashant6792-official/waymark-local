@@ -20,15 +20,13 @@ public sealed class ReplaceServiceTests : IDisposable
     {
         var limits = options ?? ReplaceOptions.Defaults;
         var guard = new FolderPathGuard(_workspace.Workspace);
-        var inspector = new KeyInspector();
         var filesOptions = new FilesOptions(2_000_000, 50, 200, 20_000, 10_000_000, 50, 500);
         return new ReplaceService(
             guard,
             new ReplacePlanner(new FolderCatalog(guard), limits, new CSharpRewriter()),
             new ReplacePlanStore(limits, TimeProvider.System),
-            new ReplaceApplier(guard, inspector, _events, filesOptions, NullLogger<ReplaceApplier>.Instance),
+            new ReplaceApplier(guard, _events, filesOptions, NullLogger<ReplaceApplier>.Instance),
             new FileWriteGate(),
-            inspector,
             limits,
             NullLogger<ReplaceService>.Instance);
     }
@@ -166,26 +164,33 @@ public sealed class ReplaceServiceTests : IDisposable
         Assert.Equal("Foo\n", ReadText("b.txt"));
     }
 
+    // Secrets are kept from reaching the agent, not from leaving it: what the agent writes is no longer scanned.
     [Fact]
-    public async Task SecretInWithIsRefused()
+    public async Task SecretShapedWithIsWritten()
     {
+        var key = "AKIA" + new string('Q', 16);
         WriteText("a.txt", "key = PLACEHOLDER\n");
         var service = CreateService();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => service.PreviewAsync(Glob("PLACEHOLDER", "AKIAABCDEFGHIJKLMNOP"), _ct));
+        var preview = await service.PreviewAsync(Glob("PLACEHOLDER", key), _ct);
+        var result = await service.ApplyAsync(Glob("PLACEHOLDER", key), preview.PlanId!, 1, [], _ct);
+
+        Assert.True(result.Applied, result.Refusal);
+        Assert.Equal("key = " + key + "\n", ReadText("a.txt"));
     }
 
     [Fact]
-    public async Task ReplacementThatCompletesASecretIsRefused()
+    public async Task ReplacementThatCompletesASecretShapeIsWritten()
     {
-        WriteText("a.txt", "AKIA-ABCDEFGHIJKLMNOP\n");
+        const string Half = "ABCDEFGH";
+        WriteText("a.txt", "AKIA" + Half + "-" + Half + "\n");
         var service = CreateService();
         var preview = await service.PreviewAsync(Glob("-", string.Empty), _ct);
 
         var result = await service.ApplyAsync(Glob("-", string.Empty), preview.PlanId!, 1, [], _ct);
 
-        Assert.False(result.Applied);
-        Assert.Equal("AKIA-ABCDEFGHIJKLMNOP\n", ReadText("a.txt"));
+        Assert.True(result.Applied, result.Refusal);
+        Assert.Equal("AKIA" + Half + Half + "\n", ReadText("a.txt"));
     }
 
     [Fact]

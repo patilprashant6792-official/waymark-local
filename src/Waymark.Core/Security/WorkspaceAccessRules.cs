@@ -12,7 +12,9 @@ public sealed class WorkspaceAccessRules
     private readonly string[] _fileNames;
     private readonly string[] _keywords;
     private readonly string[] _unblockedFolders;
+    private readonly string[][] _unblockedPaths;
     private readonly string[][] _outputFolders;
+    private readonly List<AccessRule> _active;
 
     private static readonly HashSet<string> OpenOutputFolders = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -28,10 +30,15 @@ public sealed class WorkspaceAccessRules
     {
         ArgumentNullException.ThrowIfNull(rules);
         var active = rules.Where(rule => rule.Enabled).ToList();
+        _active = active;
         _folders = Patterns(active, AccessRuleKind.BlockFolder);
         _fileNames = Patterns(active, AccessRuleKind.BlockFileName);
         _keywords = Patterns(active, AccessRuleKind.BlockKeyword);
         _unblockedFolders = Patterns(active, AccessRuleKind.UnblockFolder);
+        _unblockedPaths = Patterns(active, AccessRuleKind.UnblockPath)
+            .Select(path => path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            .Where(segments => segments.Length > 0)
+            .ToArray();
         OutputFolders = (outputFolders ?? [])
             .Select(folder => folder.Replace('\\', '/').Trim('/'))
             .Where(folder => folder.Length > 0)
@@ -39,10 +46,12 @@ public sealed class WorkspaceAccessRules
             .ToList();
         _outputFolders = OutputFolders.Select(folder => folder.Split('/', StringSplitOptions.RemoveEmptyEntries)).ToArray();
         AllowedExtensions = new HashSet<string>(Patterns(active, AccessRuleKind.AllowExtension), StringComparer.OrdinalIgnoreCase);
-        UnblocksOnly = active.TrueForAll(rule => rule.Kind == AccessRuleKind.UnblockFolder)
+        UnblocksOnly = active.TrueForAll(rule => IsUnblock(rule.Kind))
             ? this
-            : new WorkspaceAccessRules(active.Where(rule => rule.Kind == AccessRuleKind.UnblockFolder), OutputFolders);
+            : new WorkspaceAccessRules(active.Where(rule => IsUnblock(rule.Kind)), OutputFolders);
     }
+
+    private static bool IsUnblock(AccessRuleKind kind) => kind is AccessRuleKind.UnblockFolder or AccessRuleKind.UnblockPath;
 
     public static WorkspaceAccessRules Empty { get; } = new([]);
 
@@ -53,9 +62,9 @@ public sealed class WorkspaceAccessRules
     public IReadOnlyList<string> OutputFolders { get; }
 
     /// <summary>
-    /// Only the UnblockFolder rules of this workspace, with its build-output folders. The code index judges files by the built-in policy alone (the
-    /// owner's block rules are applied when a tool opens a file); it still has to enter the folders the owner unblocked, or their code would never be
-    /// found, and it must keep out of build output like every tool.
+    /// Only the UnblockFolder and UnblockPath rules of this workspace, with its build-output folders. The code index judges files by the built-in policy
+    /// alone (the owner's block rules are applied when a tool opens a file); it still has to enter what the owner unblocked, or that code would never
+    /// be found, and it must keep out of build output like every tool.
     /// </summary>
     public WorkspaceAccessRules UnblocksOnly { get; }
 
@@ -94,7 +103,7 @@ public sealed class WorkspaceAccessRules
             }
 
             var path = string.Join('/', output);
-            return $"'{path}' is build output ({MarkerText(output[^1])} beside it marks it). If it holds code you need, add an UnblockFolder rule for '{path}' under Workspaces, Access rules.";
+            return $"'{path}' is build output ({MarkerText(output[^1])} beside it marks it). If it holds code you need, unblock '{path}' under Workspaces, Access rules.";
         }
 
         return null;
@@ -158,6 +167,49 @@ public sealed class WorkspaceAccessRules
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// True when an UnblockPath rule names <paramref name="segments"/> or a folder above it: every built-in block on the path is lifted
+    /// (but never .git or .ssh, which no rule can name). <paramref name="segments"/> are the path parts without '.' entries.
+    /// </summary>
+    public bool UnblocksPath(IReadOnlyList<string> segments)
+    {
+        ArgumentNullException.ThrowIfNull(segments);
+        foreach (var path in _unblockedPaths)
+        {
+            if (path.Length <= segments.Count && IsPrefix(path, segments))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// True when an UnblockPath rule names something below the folder <paramref name="folderSegments"/>. A folder walker (the code index, code_grep,
+    /// the skeleton) may then enter the folder to reach it; every other file and folder inside is still judged on its own.
+    /// </summary>
+    public bool LeadsToUnblockedPath(IReadOnlyList<string> folderSegments)
+    {
+        ArgumentNullException.ThrowIfNull(folderSegments);
+        foreach (var path in _unblockedPaths)
+        {
+            if (path.Length > folderSegments.Count && IsPrefix([.. folderSegments], path))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>These rules plus one enabled UnblockPath rule for <paramref name="path"/>: what an Unblock button would make of them.</summary>
+    public WorkspaceAccessRules WithUnblockedPath(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return new WorkspaceAccessRules([.. _active, new AccessRule(0, 0, AccessRuleKind.UnblockPath, path, true, string.Empty, DateTimeOffset.MinValue)], OutputFolders);
     }
 
     /// <summary>Null when no block rule matches, otherwise the reason. <paramref name="segments"/> are the path parts without '.' entries.</summary>

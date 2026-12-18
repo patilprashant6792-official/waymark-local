@@ -6,9 +6,12 @@ namespace Waymark.Host.Security;
 
 /// <summary>
 /// One file or folder as the admin UI shows it. For a folder, Allowed says whether files inside it can be opened.
-/// CanUnblock marks a folder that is blocked only because the built-in policy blocks its name, so an UnblockFolder rule for its path would open it.
+/// UnblockWith is the rule an Unblock button would add to open a blocked entry (null when none can: .git, .ssh, or the owner's own block rule).
 /// </summary>
-public sealed record AccessEntry(string RelativePath, string Name, bool IsFolder, bool Allowed, string? Reason, bool CanUnblock = false);
+public sealed record AccessEntry(string RelativePath, string Name, bool IsFolder, bool Allowed, string? Reason, AccessRuleKind? UnblockWith = null)
+{
+    public bool CanUnblock => UnblockWith is not null;
+}
 
 public sealed record AccessListing(IReadOnlyList<AccessEntry> Entries, bool Truncated);
 
@@ -174,7 +177,7 @@ public sealed class AccessBrowser(IWorkspaceStore workspaces, IAccessRuleCache c
             ? FileSystemName.MatchesSimpleExpression(query, name, ignoreCase: true)
             : name.Contains(query, StringComparison.OrdinalIgnoreCase);
 
-    // Built-in folders (node_modules, bin...) can be huge, so search skips them unless the owner unblocked this very folder.
+    // Built-in folders (node_modules, bin...) can be huge, so search skips them unless the owner unblocked this folder, or something under it.
     private static bool IsSearchable(string root, FileSystemInfo folder, WorkspaceAccessRules rules)
     {
         if (!FileAccessPolicy.BaselineFolders.Contains(folder.Name, StringComparer.OrdinalIgnoreCase))
@@ -182,13 +185,13 @@ public sealed class AccessBrowser(IWorkspaceStore workspaces, IAccessRuleCache c
             return true;
         }
 
-        if (!FileAccessPolicy.IsUnblockableFolder(folder.Name))
+        if (FileAccessPolicy.LockedFolders.Contains(folder.Name, StringComparer.OrdinalIgnoreCase))
         {
             return false;
         }
 
         var segments = Path.GetRelativePath(root, folder.FullName).Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return rules.UnblocksFolder(segments, segments.Length - 1);
+        return rules.UnblocksFolder(segments, segments.Length - 1) || rules.UnblocksPath(segments) || rules.LeadsToUnblockedPath(segments);
     }
 
     // A folder is judged as a place to open files in: its own name is not run through the file-type check ('net10.0' is no file type).
@@ -196,18 +199,35 @@ public sealed class AccessBrowser(IWorkspaceStore workspaces, IAccessRuleCache c
     {
         var isFolder = info is DirectoryInfo;
         var relative = Path.GetRelativePath(root, info.FullName).Replace('\\', '/');
-        var reason = policy.Evaluate(isFolder ? relative + "/_" : relative, rules);
-        return new AccessEntry(relative, info.Name, isFolder, reason is null, reason, reason is not null && isFolder && CanUnblock(relative, info.Name, rules));
+        var reason = policy.Evaluate(Probe(relative, isFolder), rules);
+        return new AccessEntry(relative, info.Name, isFolder, reason is null, reason, reason is null ? null : UnblockWith(relative, info.Name, isFolder, rules));
     }
 
-    // Offered only where the folder's own built-in name is what blocks it: its parent must be open, or unblocking it would change nothing.
-    private bool CanUnblock(string relative, string name, WorkspaceAccessRules rules)
+    private static string Probe(string relative, bool isFolder) => isFolder ? relative + "/_" : relative;
+
+    /// <summary>
+    /// The rule an Unblock button adds, or null when none would open the entry (.git, .ssh, or the owner's own block rule). A folder blocked only by its
+    /// built-in name (packages, logs) keeps the narrower UnblockFolder rule, under which secret files inside stay protected; anything else gets an
+    /// UnblockPath rule for exactly this file or folder.
+    /// </summary>
+    internal AccessRuleKind? UnblockWith(string relative, string name, bool isFolder, WorkspaceAccessRules rules)
     {
-        if (!FileAccessPolicy.IsUnblockableFolder(name))
+        if (isFolder && FileAccessPolicy.IsUnblockableFolder(name) && ParentIsOpen(relative, rules))
         {
-            return false;
+            return AccessRuleKind.UnblockFolder;
         }
 
+        if (!AccessRuleRules.TryNormalize(AccessRuleKind.UnblockPath, relative, out var path, out _))
+        {
+            return null;
+        }
+
+        return policy.Evaluate(Probe(path, isFolder), rules.WithUnblockedPath(path)) is null ? AccessRuleKind.UnblockPath : null;
+    }
+
+    // Unblocking a folder by its name changes nothing while its parent is blocked for another reason.
+    private bool ParentIsOpen(string relative, WorkspaceAccessRules rules)
+    {
         var slash = relative.LastIndexOf('/');
         var parentProbe = slash < 0 ? "_" : relative[..slash] + "/_";
         return policy.Evaluate(parentProbe, rules) is null;

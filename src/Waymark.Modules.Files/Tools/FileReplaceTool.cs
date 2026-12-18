@@ -28,7 +28,7 @@ public sealed class FileReplaceTool(IReplaceService replacer, ToolPipelineOption
         "never in strings, text blocks or comments, so same-named members of other types change too: drop those with excludeJson. " +
         "The scope is exactly one of pathGlob or pathsJson (such as the files code_grep found). excludeJson lowers the count, so confirmCount is the preview's count minus the excluded matches. An empty with deletes the matches.\n" +
         "BEHAVIOR: changes files on the owner's disk with no backup. Apply writes every planned file or, if one write fails, restores them all; only the matched characters change, and encoding, byte order mark and line endings stay. " +
-        "Left out and counted: files the access rules block, vendored, minified, binary and files over 1 MB. Refused: a with that holds a secret, and a file that would grow past 2 MB. " +
+        "Left out and counted: files the access rules block, vendored, minified, binary and files over 1 MB. Refused: a file that would grow past 2 MB. " +
         "A plan lives in memory for 10 minutes, is used once, and a restart forgets it. A wrong confirmCount or changed arguments are refused and the plan stays usable; " +
         "a planned file that changed after the preview (another editor, git, an agent) is refused and uses the plan up: preview again. An unsaved editor buffer saved later overwrites the change, so ask the user to save open files first. " +
         "A scan past 200 files, 5,000 matches or 20 seconds is partial: counts per file and no planId, so narrow the scope.\n" +

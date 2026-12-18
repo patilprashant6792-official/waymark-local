@@ -5,7 +5,7 @@ namespace Waymark.Tests.Security;
 
 public sealed class FileAccessPolicyTests
 {
-    private const string SecretsReason = "This file type holds configuration secrets, keys or databases.";
+    private const string SecretsReason = "This file type holds configuration secrets, keys or databases. If this one is yours to open, unblock it under Workspaces, Access rules.";
 
     private static readonly FileAccessPolicy Policy = new();
 
@@ -94,7 +94,7 @@ public sealed class FileAccessPolicyTests
     [InlineData("src/MySecretToken.cs", "secret")]
     [InlineData("a/SECRET/b.cs", "secret")]
     public void SensitiveWordsAnywhereInThePathAreRefused(string path, string keyword) =>
-        Assert.Equal($"The path contains '{keyword}', which marks sensitive content.", Policy.Evaluate(path));
+        Assert.Equal($"The path contains '{keyword}', which marks sensitive content. If it is your code, unblock it under Workspaces, Access rules.", Policy.Evaluate(path));
 
     [Theory]
     [InlineData("logo.png", ".png")]
@@ -318,14 +318,14 @@ public sealed class FileAccessPolicyTests
     [InlineData("src/main/java/com/acme/auth/token/keys.txt", "token")]
     [InlineData("src/main/java/com/acme/auth/token/Reader.kt", "token")]
     public void OtherFilesInTheSameFoldersStillHitTheWordRule(string path, string keyword) =>
-        Assert.Equal($"The path contains '{keyword}', which marks sensitive content.", Policy.Evaluate(path));
+        Assert.Equal($"The path contains '{keyword}', which marks sensitive content. If it is your code, unblock it under Workspaces, Access rules.", Policy.Evaluate(path));
 
     [Fact]
     public void AnEmptyExemptionListRestoresTheWordRuleForJava()
     {
         var strict = new FileAccessPolicy(null, []);
 
-        Assert.Equal("The path contains 'token', which marks sensitive content.", strict.Evaluate("src/auth/token/JwtTokenProvider.java"));
+        Assert.Equal("The path contains 'token', which marks sensitive content. If it is your code, unblock it under Workspaces, Access rules.", strict.Evaluate("src/auth/token/JwtTokenProvider.java"));
         Assert.Empty(strict.KeywordExemptExtensions);
         Assert.Equal([".java"], Policy.KeywordExemptExtensions);
     }
@@ -364,7 +364,7 @@ public sealed class FileAccessPolicyTests
     {
         var strict = new FileAccessPolicy(null, []);
 
-        Assert.Equal("The path contains 'token', which marks sensitive content.", strict.EvaluateWalkFolder("src/auth/token", WorkspaceAccessRules.Empty));
+        Assert.Equal("The path contains 'token', which marks sensitive content. If it is your code, unblock it under Workspaces, Access rules.", strict.EvaluateWalkFolder("src/auth/token", WorkspaceAccessRules.Empty));
         Assert.Null(Policy.EvaluateWalkFolder(string.Empty, WorkspaceAccessRules.Empty));
         Assert.Null(Policy.EvaluateWalkFolder(null, WorkspaceAccessRules.Empty));
     }

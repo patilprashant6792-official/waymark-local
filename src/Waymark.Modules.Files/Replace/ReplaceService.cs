@@ -11,7 +11,6 @@ internal sealed class ReplaceService(
     ReplacePlanStore store,
     ReplaceApplier applier,
     FileWriteGate gate,
-    IContentInspector inspector,
     ReplaceOptions options,
     ILogger<ReplaceService> logger) : IReplaceService
 {
@@ -20,7 +19,6 @@ internal sealed class ReplaceService(
         var validated = ReplaceRequestValidator.Validate(request, options);
         planner.ValidateNames(validated);
         var workspace = await guard.GetWorkspaceAsync(request.Workspace, ct).ConfigureAwait(false);
-        await RejectSecretAsync(validated.With, ct).ConfigureAwait(false);
 
         var scan = await planner.ScanAsync(workspace, validated, ct).ConfigureAwait(false);
         var matchCount = scan.Files.Sum(file => file.Spans.Count);
@@ -148,19 +146,5 @@ internal sealed class ReplaceService(
         }
 
         return blockers;
-    }
-
-    private async Task RejectSecretAsync(string with, CancellationToken ct)
-    {
-        if (with.Length == 0)
-        {
-            return;
-        }
-
-        var findings = await inspector.InspectAsync(with, ct).ConfigureAwait(false);
-        if (findings.Count > 0)
-        {
-            throw new ArgumentException($"with contains {SensitiveDataScanner.Summarize(findings)}. Waymark does not write secrets into files.");
-        }
     }
 }

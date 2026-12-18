@@ -356,6 +356,12 @@ public partial class ImportBundleDialog : LiveComponentBase
         return $"{Count(plan.RulesUnblockingFolders, "rule opens a folder", "rules open folders")} that are blocked by default ({folders}). .git and .ssh stay blocked, and secret files inside stay protected. Import only if you made these rules.";
     }
 
+    private static string UnblockPathText(WorkspaceMergePlan plan)
+    {
+        var paths = string.Join(", ", plan.RulesToAdd.Where(rule => rule is { Kind: Waymark.Core.Security.AccessRuleKind.UnblockPath, Enabled: true }).Select(rule => rule.Pattern));
+        return $"{Count(plan.RulesUnblockingPaths, "rule opens a file or folder", "rules open files or folders")} past every built-in block ({paths}), including secret file types and sensitive words. Only .git and .ssh stay blocked. Import only if you made these rules.";
+    }
+
     private static string ReportLine(WorkspaceImported item)
     {
         var applied = item.Applied;

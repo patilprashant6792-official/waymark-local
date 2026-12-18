@@ -75,7 +75,7 @@ public sealed class MemoryTools(IFeatureMemoryService memory, ICallerContext cal
         "BEHAVIOR: writes Waymark's memory on this computer, not the repository, and no code file is touched. Each save is checked against the code on disk: every new step must exist and every new link must be a call the code makes, or nothing is saved. " +
         "A stale expectedVersion saves nothing and returns the current flow to merge with. delete_feature_map is permanent; the flow's notes stay, detached. " +
         "edit_note keeps the old text as a revision; retire_note takes a note out of lists and search but keeps it in its history. A save that makes a flow or note match the code closes its open repairs. " +
-        "Every AI client writes as one author, Agent: an agent may edit, retire or confirm an agent's note, never the owner's. Text that looks like a secret is refused.\n" +
+        "Every AI client writes as one author, Agent: an agent may edit, retire or confirm an agent's note, never the owner's. Text that carries a [redacted:...] marker is refused.\n" +
         "RETURNS: what was saved with its ids and versions (and, for add_note, similar notes on the same anchor to merge with), or the refusal listing what to fix.")]
     public Task<string> Memorise(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]

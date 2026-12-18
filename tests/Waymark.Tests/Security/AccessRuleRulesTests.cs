@@ -78,6 +78,7 @@ public sealed class AccessRuleRulesTests
     [InlineData(AccessRuleKind.BlockKeyword)]
     [InlineData(AccessRuleKind.AllowExtension)]
     [InlineData(AccessRuleKind.UnblockFolder)]
+    [InlineData(AccessRuleKind.UnblockPath)]
     public void MissingPatternIsRefused(AccessRuleKind kind)
     {
         var accepted = AccessRuleRules.TryNormalize(kind, null, out var normalized, out var error);

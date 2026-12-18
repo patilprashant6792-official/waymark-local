@@ -6,7 +6,7 @@ using Waymark.Core.Workspaces;
 namespace Waymark.Modules.Code.Memory;
 
 /// <summary>
-/// The one write path for notes (memory_save for Claude, the admin UI for the owner). It checks the text (one line, the cap, no secrets), the anchor
+/// The one write path for notes (memory_save for Claude, the admin UI for the owner). It checks the text (one line, the cap, no redaction marker), the anchor
 /// (the flow exists; a step is one of its steps, as memory_recall shows it; about is a file or member), the writer rules, takes the code fingerprint of the anchor,
 /// stores, and publishes <see cref="NoteChanged"/>. Expected refusals are ArgumentException, KeyNotFoundException or InvalidOperationException with a fix in the message.
 /// </summary>
@@ -14,7 +14,6 @@ internal sealed class NoteService(
     INoteStore notes,
     IFeatureMapStore maps,
     NoteAnchors anchors,
-    IContentInspector contentInspector,
     IMemorySearch search,
     IEventBus events,
     TimeProvider time,
@@ -42,7 +41,7 @@ internal sealed class NoteService(
             throw new ArgumentException("about is for workspace notes (no name). A note on a flow or a step is anchored by name and step instead.");
         }
 
-        await RefuseSecretsAsync(cleanTitle + "\n" + text + "\n" + (cleanAbout ?? string.Empty), ct).ConfigureAwait(false);
+        MemoryMarkers.Refuse(cleanTitle + "\n" + text + "\n" + (cleanAbout ?? string.Empty), "note");
 
         FeatureMap? map = null;
         string? stepSpec = null;
@@ -81,7 +80,7 @@ internal sealed class NoteService(
             : throw new ArgumentException($"note #{id} has no title yet: pass title (a few words, at most {NoteRules.MaxTitleChars} characters) with this edit.");
         var text = body is null ? current.Body : NoteRules.Clean(body);
         var noteKind = kind is null ? current.Kind : KindOf(kind);
-        await RefuseSecretsAsync(cleanTitle + "\n" + text, ct).ConfigureAwait(false);
+        MemoryMarkers.Refuse(cleanTitle + "\n" + text, "note");
         var (codeHash, flowVersion) = await BaselineAsync(workspace, current, ct).ConfigureAwait(false);
         var result = await notes.ReviseAsync(workspace.Id, id, author, cleanTitle, text, noteKind, codeHash, flowVersion, time.GetUtcNow(), ct).ConfigureAwait(false);
         var saved = Outcome(result, current, "edit");
@@ -220,15 +219,6 @@ internal sealed class NoteService(
         NoteKinds.TryParse(kind, out var parsed)
             ? parsed
             : throw new ArgumentException($"kind is one of: {string.Join(", ", NoteKinds.All.Select(NoteKinds.ToText))}.");
-
-    private async Task RefuseSecretsAsync(string text, CancellationToken ct)
-    {
-        var findings = await contentInspector.InspectAsync(text, ct).ConfigureAwait(false);
-        if (findings.Count > 0)
-        {
-            throw new ArgumentException("The note looks like it holds a secret or a redaction marker, so nothing was saved. Take it out and call again; refer to a secret by name, never by value.");
-        }
-    }
 
     private async Task<Note> FindAsync(Workspace workspace, long id, CancellationToken ct)
     {

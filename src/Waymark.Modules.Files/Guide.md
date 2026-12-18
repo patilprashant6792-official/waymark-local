@@ -74,7 +74,7 @@ Rules that prevent known failures:
 1. A plan lasts 10 minutes and is used once. A wrong `confirmCount` or different arguments are refused and the plan stays usable: correct the call and send it again. A planned file that changed or was deleted after the preview is refused too, nothing is written, and that plan is used up: preview again.
 2. A preview without a `planId` cannot be applied: the scan was partial (too slow, too many files, over 200 changed files or 5,000 matches), a named path was refused, or nothing matched. Narrow the scope.
 3. Ask the user to save files open in an editor first: an unsaved buffer saved later would overwrite the change.
-4. A replacement that would add a secret is refused. `find` and `with` are one line each.
+4. `find` and `with` are one line each. A `with` that carries a `[redacted:...]` marker is refused.
 5. Build or test afterwards. For a rename, `code_search` the old name (`matchIn='Names'`) to confirm nothing is left, then build: a clean build is the proof.
 6. Undo is git: the result lists the paths for `cmd_git` restore.
 
@@ -103,7 +103,7 @@ Order of transforms: `replace`, `csharp`, `indent`. Line numbers in `from` are t
 
 Rules that prevent known failures:
 
-1. A copy that holds a secret (vault value or a recognisable key, token, password) is refused; copy a range without it. You never see the secret, so do not retype it.
+1. The server copies text from disk to disk without showing it to you, so a copy of lines that hold a secret is allowed: copy them rather than retyping what you saw as `[redacted:...]`.
 2. A new file made with `from` keeps the encoding and line endings of its source. Use `mode: create` so nothing is overwritten.
 3. Binary files, files over the copy limit and files the access rules block are refused. Cutting from a file in another workspace needs that workspace to be enabled.
 4. `dryRun: true` runs every check and transform and shows the line, match and rename counts without writing. Use it first when a rename or replace is involved.
@@ -115,7 +115,7 @@ An entry of `file_write` with only `fromFolder` copies a folder tree: `{"fromFol
 
 1. Run it with `dryRun: true`: it lists every file with its target and gives the count. Show the user the plan for anything over 5 files.
 2. Run it again without `dryRun` and pass the count as `confirmCount`. If the tree changed in between, the call is refused.
-3. At most 500 files per call. A file that fails (binary, secret, target exists) fails alone and the others are copied; keep the result as the migration record, since git cannot follow a copy between repositories.
+3. At most 500 files per call. A file that fails (binary, blocked, target exists) fails alone and the others are copied; keep the result as the migration record, since git cannot follow a copy between repositories.
 4. Blocked folders, links and files the access rules refuse are left out.
 
 ### Migrating a codebase
@@ -138,7 +138,7 @@ Limits (owner settings under `Waymark:Files:`): files up to 2 MB are written (`M
 | `folder_delete` | `pathsJson` | Recursive, deepest first; missing folders are skipped; a folder that contains a link is refused. |
 | `folder_create` | `pathsJson` | Idempotent. |
 
-Blocked by design (do not look for a way around): .git, .ssh, and files that hold secrets, keys, index credentials (.npmrc, .pypirc, pip.conf) or databases. Blocked by default: bin, obj, .vs, node_modules, .venv, venv, __pycache__, site-packages, backups, logs, packages and similar build, dependency and log folders. Only the owner can unblock one of these (Workspaces, Access rules); when one holds code you need, tell the user, do not look for a way around.
+Always blocked: .git and .ssh. Blocked by default: files that hold secrets, keys, index credentials (.npmrc, .pypirc, pip.conf) or databases, paths with a sensitive word (secret, password, credential, token, private, apikey), and bin, obj, .vs, node_modules, .venv, venv, __pycache__, site-packages, backups, logs, packages and similar build, dependency and log folders. Only the owner can unblock one of these, one file or folder at a time (Workspaces, Access rules, Unblock); when one holds code you need, tell the user which path and why, and do not look for a way around.
 
 Before a move or delete, check the impact (`code_callers`, `code_types`, `code_search`, and `code_grep` for text in non-C# files; code guide).
 

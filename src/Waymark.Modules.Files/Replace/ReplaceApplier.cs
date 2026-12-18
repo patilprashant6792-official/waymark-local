@@ -11,11 +11,11 @@ namespace Waymark.Modules.Files.Replace;
 /// The writing half of file_replace. Every planned file is read again and must have the hash the preview saw; the new bytes of every file are
 /// built and checked in memory; then all files are written together, or none. The caller holds the file write gate.
 /// </summary>
-internal sealed class ReplaceApplier(IPathGuard guard, IContentInspector inspector, IEventBus events, FilesOptions filesOptions, ILogger<ReplaceApplier> logger)
+internal sealed class ReplaceApplier(IPathGuard guard, IEventBus events, FilesOptions filesOptions, ILogger<ReplaceApplier> logger)
 {
     private sealed record LoadedFile(FilePlan Plan, GuardedPath Path, byte[] Bytes);
 
-    /// <exception cref="ReplaceRefusedException">A file changed since the preview, cannot be read, would add a secret or grow past the size limit, or the write failed (every file was restored).</exception>
+    /// <exception cref="ReplaceRefusedException">A file changed since the preview, cannot be read, would grow past the size limit, or the write failed (every file was restored).</exception>
     public async Task<IReadOnlyList<AppliedFile>> ApplyAsync(Workspace workspace, IReadOnlyList<FilePlan> files, string replacement, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -40,7 +40,6 @@ internal sealed class ReplaceApplier(IPathGuard guard, IContentInspector inspect
 
             var ranges = file.Plan.Spans.Select(span => new TextRange(span.Start, span.Length)).ToList();
             var updated = SpanApplier.Apply(text, ranges, replacement);
-            await RejectNewSecretsAsync(text, file.Plan, replacement, ct).ConfigureAwait(false);
 
             var bytes = format.EncodeExact(updated);
             if (bytes.Length > filesOptions.MaxWriteBytes)
@@ -122,33 +121,5 @@ internal sealed class ReplaceApplier(IPathGuard guard, IContentInspector inspect
         }
 
         return loaded;
-    }
-
-    // Each changed line is checked before and after; only a secret the replacement adds is refused, so a line that already held one
-    // (a test fixture, say) can still be renamed.
-    private async Task RejectNewSecretsAsync(string text, FilePlan plan, string replacement, CancellationToken ct)
-    {
-        var map = new LineMap(text);
-        foreach (var group in plan.Spans.GroupBy(span => span.Line))
-        {
-            var start = map.StartOf(group.Key);
-            var before = map.LineText(group.Key);
-            var local = group.Select(span => new TextRange(span.Start - start, span.Length)).ToList();
-            var after = SpanApplier.Apply(before, local, replacement);
-            var found = await inspector.InspectAsync(after, ct).ConfigureAwait(false);
-            if (found.Count == 0)
-            {
-                continue;
-            }
-
-            var existing = await inspector.InspectAsync(before, ct).ConfigureAwait(false);
-            var added = found.Where(finding => finding.Count > existing.Where(e => e.Kind == finding.Kind).Sum(e => e.Count)).ToList();
-            if (added.Count > 0)
-            {
-                throw new ReplaceRefusedException(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"{plan.RelativePath} line {group.Key}: the replacement would add {SensitiveDataScanner.Summarize(added)}. Waymark does not write secrets. Nothing was written."));
-            }
-        }
     }
 }
