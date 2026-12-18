@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-0078D4" alt="Platform: Windows | macOS">
   <img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10">
   <img src="https://img.shields.io/badge/MCP-server-black" alt="MCP server">
-  <img src="https://img.shields.io/badge/status-v0.5-orange" alt="Status: v0.5">
+  <img src="https://img.shields.io/badge/status-v0.6-orange" alt="Status: v0.6">
   <a href="https://mcpservers.org/servers/patilprashant6792-official/waymark-local"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
   <a href="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local"><img src="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local/badges/score.svg" alt="patilprashant6792-official/waymark-local MCP server"></a>
   <a href="https://mcptoplist.com/server/glama%2Fpatilprashant6792-official%2Fwaymark-local"><img src="https://mcptoplist.com/badge/glama%2Fpatilprashant6792-official%2Fwaymark-local.svg" alt="MCP Toplist"></a>
@@ -53,7 +53,7 @@ Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on yo
 | An agent with a shell can do anything, silently. | Typed actions with Off / Ask / Auto gates, approvals only on your machine, secrets hidden, a live log and an audit trail. |
 | One chat does every step itself, and everything it reads fills its context. | **Background agents** take self-contained work in parallel, on a cheaper model, on a schedule or from each other, and hand back short answers. |
 
-### New on main since 0.5
+### New in 0.6
 
 - **Background agents that work together.** Waymark runs its own Claude agents on your computer, each with its own model, instructions, tools, workspaces and token budget. They take work from you, from Claude in a chat (the new `agents` tool), from a schedule, or **from each other**: an orchestrator splits a task, hands the parts to the agents it may call, waits for their answers and reports back, all set up with prompts. One priority queue, scheduled jobs (cron in your time zone, or every N minutes), live transcripts, and every call in the audit trail. See [docs/agents.md](docs/agents.md).
 - **Token-lean results.** `code_grep` and `code_callers` take `countOnly` for counts per file or member without the lines; `code_read` of a large code file returns its outline unless you ask for the whole file; command, terminal and output reports are shorter.
@@ -439,7 +439,7 @@ src/
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
 └── Waymark.Connectors(.Abstractions)
-tests/Waymark.Tests                 4,846 xunit tests, run on Windows and macOS in CI
+tests/Waymark.Tests                 5,305 xunit tests, run on Windows and macOS in CI
 ```
 
 ## Documentation
@@ -469,7 +469,7 @@ If a user asked you to explain, evaluate, compare, install or troubleshoot Wayma
 
 ### The short version
 
-Waymark is a **local MCP server** that runs on the user's own Windows or macOS computer. It gives Claude (claude.ai or Claude Code) tools to read code across several repositories, look up real package APIs at the versions the project pins, remember how features flow through the code and keep notes about it, edit files, run builds, tests, git and scripts, and keep dev servers and watchers running in terminals. It can also run **background agents** of its own that take work from the owner, from Claude, from schedules or from each other. Changes and commands can wait for the user's approval, which can only be given on that computer. It's open source (MIT), written in C# on .NET 10, and early (v0.x; currently 0.5).
+Waymark is a **local MCP server** that runs on the user's own Windows or macOS computer. It gives Claude (claude.ai or Claude Code) tools to read code across several repositories, look up real package APIs at the versions the project pins, remember how features flow through the code and keep notes about it, edit files, run builds, tests, git and scripts, and keep dev servers and watchers running in terminals. It can also run **background agents** of its own that take work from the owner, from Claude, from schedules or from each other. Changes and commands can wait for the user's approval, which can only be given on that computer. It's open source (MIT), written in C# on .NET 10, and early (v0.x; currently 0.6).
 
 ### What it is not
 
@@ -517,7 +517,7 @@ Yes, in a **terminal**: `cmd_project` run / watch / py_run / node_run, or `cmd_s
 Yes: **background agents**, on the Agents page. Each is a Claude model (with an Anthropic API key saved on Setup) with instructions the owner writes for it, chosen tools and workspaces, approvals for file changes and a daily token budget. Work comes from the owner (Run), from any connected client through the `agents` tool, from scheduled jobs, or from other agents the owner allowed under **May call** (no self-calls or loops, at most three levels). Agents don't read Waymark's guides or the host prompt; the owner teaches them in their own instructions. They don't run in `--stdio` mode. Details: [docs/agents.md](docs/agents.md).
 
 **Is it stable?**
-It's early software (v0.x): tools and options may change between versions. It has 4,846 automated tests that run on Windows and macOS in CI.
+It's early software (v0.x): tools and options may change between versions. It has 5,305 automated tests that run on Windows and macOS in CI.
 
 ### Helping a user install it
 
