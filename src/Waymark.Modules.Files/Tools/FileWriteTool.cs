@@ -31,7 +31,7 @@ public sealed class FileWriteTool(IFileEditor editor, ToolPipelineOptions pipeli
         "BULK: an entry {fromFolder: {folder, toFolder, workspace, glob (below folder), pathRename: [{find, with}] (literal, on the path below folder), replace / csharp / indent as above, mode (default create), confirmCount}} copies a folder tree, at most 500 files per call. " +
         "Run it with dryRun first: it lists every file and the count; then repeat without dryRun with that count as confirmCount (a tree that changed meanwhile is refused).\n" +
         "BEHAVIOR: each entry succeeds or fails on its own, so a retry needs only the failed ones. An existing file keeps its encoding and line endings; a new file is UTF-8, a copied one keeps its source's. " +
-        "Copied text that holds a secret is refused; in a bulk copy, blocked folders, links and refused files (binary, a secret, an existing target) are left out and the rest are copied. Build after a copy: the build is the proof.\n" +
+        "In a bulk copy, blocked folders, links and refused files (binary, a file the access rules block, an existing target) are left out and the rest are copied. Build after a copy: the build is the proof.\n" +
         "RETURNS: per file success or error, line count, size in bytes, last-modified time and, for copies, where the text came from; keep a bulk result as the migration record.")]
     public async Task<string> WriteFiles(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]

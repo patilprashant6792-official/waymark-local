@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Waymark.Core.Events;
 using Waymark.Core.Security;
 using Waymark.Core.Text;
@@ -113,20 +112,6 @@ internal sealed class FolderCatalog(IPathGuard guard) : ITextFileCatalog
     }
 
     public bool LooksMinified(long sizeBytes, int lineCount) => false;
-}
-
-/// <summary>Finds AWS-style access key ids (AKIA followed by 16 capitals or digits), like the real inspector's credential shapes.</summary>
-internal sealed partial class KeyInspector : IContentInspector
-{
-    public Task<IReadOnlyList<RedactionFinding>> InspectAsync(string text, CancellationToken ct)
-    {
-        var count = AccessKey().Matches(text).Count;
-        IReadOnlyList<RedactionFinding> findings = count == 0 ? [] : [new RedactionFinding("aws-key", count)];
-        return Task.FromResult(findings);
-    }
-
-    [GeneratedRegex("AKIA[A-Z0-9]{16}")]
-    private static partial Regex AccessKey();
 }
 
 internal sealed class RecordingEventBus : IEventBus

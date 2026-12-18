@@ -35,7 +35,7 @@ public sealed class FileEditLinesTool(IFileEditor editor, ToolPipelineOptions pi
         "  indent: shift every line (negative removes leading spaces or tabs)\n" +
         "BEHAVIOR: changes the file on the owner's disk with no backup; undo is git (cmd_git). The new text is written beside the file and moved over it, so a failure never leaves it half-written; encoding, line endings and file permissions stay. " +
         "Edits run one at a time. Line numbers are not checked against your read: read again after any other change to the file, or copy with from and expect lines, which are checked. " +
-        "Refused without writing: a missing file, a folder, a link, a file that is not valid text, a result over 2 MB, and copied text that holds a secret. Saved flows and notes on the file are re-checked after the change.\n" +
+        "Refused without writing: a missing file, a folder, a link, a file that is not valid text and a result over 2 MB. Saved flows and notes on the file are re-checked after the change.\n" +
         "RETURNS: final line count, size in bytes, last-modified time, lines affected and, for copies, where the text came from; a failure gives the reason; a 🧭 line when the edit broke a step of a saved flow.")]
     public async Task<string> EditLines(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]

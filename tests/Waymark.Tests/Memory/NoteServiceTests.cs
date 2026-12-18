@@ -1,5 +1,6 @@
 using Waymark.Core.Events;
 using Waymark.Core.Memory;
+using Waymark.Core.Security;
 using Waymark.Core.Workspaces;
 using Waymark.Data.Stores;
 using Waymark.Modules.Code;
@@ -34,15 +35,67 @@ public sealed class NoteServiceTests
     }
 
     [Fact]
-    public async Task TextThatLooksLikeAKeyIsRefused()
+    public async Task SecretShapedTextIsSaved()
+    {
+        await using var kit = await Kit.CreateAsync(_ct);
+        var key = "AKIA" + new string('Q', 16);
+
+        var saved = await kit.Service.AddAsync(kit.Workspace, Claude, null, null, null, null, "Bucket key", "use " + key + " for the bucket", _ct);
+
+        Assert.Equal("use " + key + " for the bucket", saved.Note.Body);
+        Assert.Equal(1, await kit.Db.CountAsync("notes", _ct));
+    }
+
+    [Fact]
+    public async Task SecretShapedTextIsSavedOnEdit()
+    {
+        await using var kit = await Kit.CreateAsync(_ct);
+        var first = (await kit.Service.AddAsync(kit.Workspace, Claude, null, null, null, null, "Bucket", "a bucket", _ct)).Note;
+        var key = "AKIA" + new string('Q', 16);
+
+        var edited = await kit.Service.EditAsync(kit.Workspace, Claude, first.Id, null, "key " + key, null, _ct);
+
+        Assert.Equal("key " + key, edited.Body);
+    }
+
+    [Fact]
+    public async Task ARedactionMarkerIsRefused()
     {
         await using var kit = await Kit.CreateAsync(_ct);
 
         var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
-            kit.Service.AddAsync(kit.Workspace, Claude, null, null, null, null, "Bucket key", "use AKIAABCDEFGHIJKLMNOP for the bucket", _ct));
+            kit.Service.AddAsync(kit.Workspace, Claude, null, null, null, null, "Bucket key", "use " + SensitiveDataScanner.Marker("aws-access-key") + " for the bucket", _ct));
 
-        Assert.Contains("secret", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("marker", ex.Message, StringComparison.Ordinal);
         Assert.Equal(0, await kit.Db.CountAsync("notes", _ct));
+    }
+
+    [Fact]
+    public async Task ARedactionMarkerInTheTitleOrAboutIsRefused()
+    {
+        await using var kit = await Kit.CreateAsync(_ct);
+        var marker = SensitiveDataScanner.Marker("json-secret");
+
+        var inTitle = await Assert.ThrowsAsync<ArgumentException>(() => kit.Service.AddAsync(kit.Workspace, Claude, null, null, null, null, "Key " + marker, "body", _ct));
+        var inAbout = await Assert.ThrowsAsync<ArgumentException>(() => kit.Service.AddAsync(kit.Workspace, Claude, null, null, "src/" + marker + ".cs", null, "Title", "body", _ct));
+
+        Assert.Contains("marker", inTitle.Message, StringComparison.Ordinal);
+        Assert.Contains("marker", inAbout.Message, StringComparison.Ordinal);
+        Assert.Equal(0, await kit.Db.CountAsync("notes", _ct));
+    }
+
+    [Fact]
+    public async Task ARedactionMarkerIsRefusedOnEditAndTheNoteStays()
+    {
+        await using var kit = await Kit.CreateAsync(_ct);
+        var first = (await kit.Service.AddAsync(kit.Workspace, Claude, null, null, null, null, "Bucket", "a bucket", _ct)).Note;
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            kit.Service.EditAsync(kit.Workspace, Claude, first.Id, null, "key " + SensitiveDataScanner.Marker("aws-access-key"), null, _ct));
+
+        var current = (await kit.Notes.GetAsync(kit.Workspace.Id, [first.Id], _ct))[0];
+        Assert.True(current.IsActive);
+        Assert.Equal("a bucket", current.Body);
     }
 
     [Fact]
@@ -224,7 +277,7 @@ public sealed class NoteServiceTests
             Maps = new FeatureMapStore(db.Connections, db.Writes);
             var languages = new LanguageIndexers([new CSharpIndexer(CodeIndexOptions.FromConfiguration(new TestConfiguration()))]);
             var reader = new FlowStepReader(new FolderPathGuard(temp.Workspace), languages, CodeReadOptions.FromConfiguration(new TestConfiguration()));
-            Service = new NoteService(Notes, Maps, new NoteAnchors(reader), new KeyInspector(), new EmptyMemorySearch(), Events, new ManualTimeProvider(Now));
+            Service = new NoteService(Notes, Maps, new NoteAnchors(reader), new EmptyMemorySearch(), Events, new ManualTimeProvider(Now));
         }
 
         public TestDatabase Db { get; }

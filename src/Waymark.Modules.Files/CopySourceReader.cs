@@ -8,9 +8,9 @@ namespace Waymark.Modules.Files;
 
 /// <summary>
 /// Turns a <see cref="CopySource"/> into text: finds the source file through the path guard (any enabled workspace), checks that the lines are still the ones the caller saw,
-/// applies the transforms, and refuses text that holds a secret. Nothing is written here.
+/// and applies the transforms. Nothing is written here. Copied text is not scanned for secrets: it moves from disk to disk and never reaches the agent.
 /// </summary>
-internal sealed class CopySourceReader(IPathGuard guard, IContentInspector inspector, FilesOptions options, ICSharpRewriter? rewriter = null)
+internal sealed class CopySourceReader(IPathGuard guard, FilesOptions options, ICSharpRewriter? rewriter = null)
 {
     private const int ShownCharacters = 100;
 
@@ -18,7 +18,7 @@ internal sealed class CopySourceReader(IPathGuard guard, IContentInspector inspe
     public static void Seed(CopySession session, Workspace workspace, GuardedPath path, byte[] bytes, TextFileFormat format, string text, bool isNotebookView = false) =>
         session.Snapshots[path.AbsolutePath] = new SourceSnapshot(workspace, path, bytes, format, text, isNotebookView);
 
-    /// <exception cref="PatchValidationException">The source is missing, unreadable, binary, stale, over a limit, or holds a secret.</exception>
+    /// <exception cref="PatchValidationException">The source is missing, unreadable, binary, stale or over a limit.</exception>
     /// <exception cref="FileAccessDeniedException">The path guard refuses the source.</exception>
     public async Task<CopyPiece> ReadAsync(CopySession session, Workspace callWorkspace, string? defaultFile, CopySource source, bool keepWholeFileExact, CancellationToken ct)
     {
@@ -51,11 +51,6 @@ internal sealed class CopySourceReader(IPathGuard guard, IContentInspector inspe
             : LinesToText(document.Lines.GetRange(start - 1, end - start + 1));
         var notes = new List<string>();
         text = Transform(text, source, snapshot.Path.RelativePath, notes);
-        // A whole notebook carries its outputs: base64 images would read as random tokens, so they are left out of the scan (text outputs are scanned).
-        var scanned = whole && keepWholeFileExact && EmbeddedFormats.IsNotebook(snapshot.Path.RelativePath)
-            ? Waymark.Core.Code.Notebooks.NotebookView.WithoutBinaryPayloads(text)
-            : text;
-        await RejectSecretsAsync(scanned, display, ct).ConfigureAwait(false);
 
         var lineCount = CountLines(text);
         var summary = new StringBuilder()
@@ -242,16 +237,6 @@ internal sealed class CopySourceReader(IPathGuard guard, IContentInspector inspe
         catch (ArgumentException ex)
         {
             throw new PatchValidationException($"csharp: {ex.Message}");
-        }
-    }
-
-    private async Task RejectSecretsAsync(string text, string display, CancellationToken ct)
-    {
-        var findings = await inspector.InspectAsync(text, ct).ConfigureAwait(false);
-        if (findings.Count > 0)
-        {
-            throw new PatchValidationException(
-                $"The text copied from {display} contains {SensitiveDataScanner.Summarize(findings)}. Waymark does not copy secrets. Copy a range without them. Nothing was copied.");
         }
     }
 

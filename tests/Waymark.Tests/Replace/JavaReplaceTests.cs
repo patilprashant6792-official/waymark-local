@@ -121,15 +121,13 @@ public sealed class JavaReplaceTests : IDisposable
     {
         var limits = ReplaceOptions.Defaults;
         var guard = new FolderPathGuard(_workspace.Workspace);
-        var inspector = new KeyInspector();
         var filesOptions = new FilesOptions(2_000_000, 50, 200, 20_000, 10_000_000, 50, 500);
         return new ReplaceService(
             guard,
             new ReplacePlanner(new FolderCatalog(guard), limits, new CSharpRewriter(), new JavaRewriter()),
             new ReplacePlanStore(limits, TimeProvider.System),
-            new ReplaceApplier(guard, inspector, _events, filesOptions, NullLogger<ReplaceApplier>.Instance),
+            new ReplaceApplier(guard, _events, filesOptions, NullLogger<ReplaceApplier>.Instance),
             new FileWriteGate(),
-            inspector,
             limits,
             NullLogger<ReplaceService>.Instance);
     }

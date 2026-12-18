@@ -18,7 +18,6 @@ internal sealed class FlowSaveService(
     IPathGuard guard,
     IFeatureMapStore store,
     FlowInspector inspector,
-    IContentInspector contentInspector,
     IEventBus events,
     IMemoryUsage usage,
     TimeProvider time)
@@ -38,11 +37,7 @@ internal sealed class FlowSaveService(
         }
 
         var everything = string.Join("\n", cleanName, cleanNewName ?? string.Empty, cleanSummary ?? string.Empty, reason, steps ?? string.Empty);
-        var findings = await contentInspector.InspectAsync(everything, ct).ConfigureAwait(false);
-        if (findings.Count > 0)
-        {
-            throw new ArgumentException("The text looks like it holds a secret or a redaction marker, so nothing was saved. Take it out and call again.");
-        }
+        MemoryMarkers.Refuse(everything, "flow");
 
         var stored = await store.GetByNameAsync(found.Id, cleanName, ct).ConfigureAwait(false);
         return expectedVersion is null

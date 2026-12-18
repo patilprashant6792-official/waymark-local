@@ -4,7 +4,7 @@ namespace Waymark.Modules.Files.Replace;
 public interface IReplaceService
 {
     /// <summary>Reads and matches; writes nothing. The result carries a plan id only when the scan was complete and within the limits.</summary>
-    /// <exception cref="ArgumentException">An argument is invalid, or <paramref name="request"/>.With holds a secret.</exception>
+    /// <exception cref="ArgumentException">An argument is invalid.</exception>
     /// <exception cref="KeyNotFoundException">The workspace does not exist.</exception>
     /// <exception cref="InvalidOperationException">The workspace is disabled or its folder is missing, or files cannot be listed.</exception>
     Task<ReplacePreview> PreviewAsync(ReplaceRequest request, CancellationToken ct);
