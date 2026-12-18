@@ -83,10 +83,14 @@ public sealed class CodeSearchTools(ICodeSearchService search, ICodeCallersServi
         "Shows a type's whole inheritance tree in one call: every type that implements or derives from it, directly or through others, and every base type and interface it builds on, each with kind, file and line.\n" +
         "USE: before changing an interface, base class or virtual member (every implementer and subclass is affected), or to answer 'who implements IFoo' or 'what does this class inherit'. " +
         "Not for call sites (→ code_callers); when you do not know the exact name, code_search first.\n" +
-        "PARAMS: typeName: the simple name in its exact letter case; direction: 'derived' when only implementers matter, 'bases' when only what it builds on matters; " +
-        "memberName: marks each listed type that declares that member, which finds the implementations and overrides of a method; includeTests: false to leave out test doubles.\n" +
-        "BEHAVIOR: built from the base lists in the syntax index, with no symbol resolution. Types that share the name are merged and named in a note; a base type from a library shows as not in the index; very deep or wide trees stop at a limit and say so.\n" +
-        "RETURNS: the tree with kind, file and line per type, plus notes; a name that is not in the index is an error.")]
+        "PARAMS: typeName must match letter case exactly; a namespace prefix or type arguments are stripped, so 'App.Repo' and 'Repo<T>' both mean Repo. " +
+        "memberName turns the tree into an override finder: each listed type that declares it is marked with its line and a note counts them, so one call replaces a code_method per class. " +
+        "direction only shortens the answer when one side matters (a deep hierarchy can otherwise reach the output limit); it never changes what is found on the side it keeps.\n" +
+        "BEHAVIOR: read-only. Built from the base lists in the syntax index and matched by simple name, without the compiler, so a subclass made by reflection or generated code can be missing: the build stays the proof. " +
+        "Types that share the name are merged and named in a note; a base from a library shows as 'not in the index'; a workspace still on its first index says the result may be incomplete. " +
+        "Each level is sorted by name; the walk stops at 2,000 types or 12 levels and says so; derived types in test folders that includeTests=false leaves out are counted, not dropped silently.\n" +
+        "RETURNS: a header with where the type is defined and how many types are on each side, then '## Derived and implementing' and '## Bases' as indented trees (one line per type: name, kind, file:line, plus '[declares M :line]' with memberName), then the notes. " +
+        "A name not in the index is an error that points to code_search.")]
     public Task<string> Types(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,

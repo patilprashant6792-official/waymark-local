@@ -41,8 +41,8 @@ public sealed class CommandService(
     private const int MaxPurposeChars = 300;
     private const int DefaultShellTimeoutSeconds = 300;
     private const int MaxShellTimeoutSeconds = 3600;
-    private const int MaxListed = 30;
-    private const int MaxInputChars = 4_000;
+    internal const int MaxListed = 30;
+    internal const int MaxInputChars = 4_000;
     private static readonly TimeSpan PlainStopWait = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan MaxStopWait = TimeSpan.FromSeconds(40);
     private static readonly TimeSpan AfterInput = TimeSpan.FromMilliseconds(1500);

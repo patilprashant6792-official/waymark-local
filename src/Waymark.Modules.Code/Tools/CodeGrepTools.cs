@@ -13,12 +13,14 @@ public sealed class CodeGrepTools(ITextSearchService grep)
     [Description(
         "Finds literal text in any readable file of a workspace: config keys, routes, log messages, SQL, JSON, YAML, Razor, scripts, Markdown and code. Unlike code_search it matches raw text, not symbol names.\n" +
         "USE: the text is not a type or member name, across many files. Not for names (→ code_search), a word in one known file (→ code_read with query, a shorter answer) or a whole file (→ code_read).\n" +
-        "PARAMS: workspace: one name, or '*' to search every enabled workspace at once; query: one line of plain text, no regex; pathGlob: narrow to a folder or file type before paging through a broad match; " +
-        "caseSensitive: true only when letter case tells matches apart; countOnly: true when the question is how many or which files (usages to count, the size of a rename), not what the lines say; page/pageSize: continue a long result.\n" +
-        "BEHAVIOR: files are read from disk on every call, so results are never stale and line numbers are real (valid for code_read and file_edit_lines until the file changes). " +
-        "Not searched: files the access policy blocks, vendored folders (wwwroot/lib, dist, vendor), *.min.* and minified files, binary files and files over about 1 MB. A search too broad to finish says its results are partial: narrow it.\n" +
-        "RETURNS: matching lines grouped by file in path order, with line numbers and the match counts, a long line cut to a window around the match; with countOnly one 'path: N' line per file and the same totals, no line text; " +
-        "the page count when there is more than one page; the files left out when they could hide a match; no match returns 'No matches.'.")]
+        "PARAMS: narrow, then page: pathGlob cuts the files scanned (and the time), while page only walks a result already found. " +
+        "countOnly changes the unit of pageSize from lines to files and drops the line text: size a change with it, then ask for lines only in the files you will open. " +
+        "workspace '*' searches every enabled workspace in name order and prefixes each path with its workspace. Matching ignores letter case unless caseSensitive is true.\n" +
+        "BEHAVIOR: read-only. Files are read from disk on every call, in path order, so results are never stale, pages stay stable between calls, and line numbers are valid for code_read and file_edit_lines until the file changes. " +
+        "Not searched: files the access policy blocks, vendored folders (wwwroot/lib, dist, vendor), minified, binary and files over 1 MB. " +
+        "By default a search stops after 20 seconds, at 1,000 matching files or past 50,000 files in a workspace, then says its results are partial and how many files went unread: narrow with pathGlob or one workspace rather than paging.\n" +
+        "RETURNS: matching lines grouped by file with line numbers, at most 20 per file plus a count of the rest, a long line cut to a window around the match; with countOnly one 'path: N' line per file; " +
+        "then the page count and the next page to ask for, the files left out when they could hide a match, or 'No matches.'.")]
     public Task<string> Grep(
         [Description("Workspace name as shown in Waymark, or '*' for ALL enabled workspaces")]
         string workspace,

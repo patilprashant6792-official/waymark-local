@@ -38,11 +38,14 @@ public sealed class FileOperationTools(IFileManager manager, ToolPipelineOptions
     [Description(
         "Moves or renames one or more files inside one workspace: a destination in the same folder renames, one in another folder moves.\n" +
         "USE: renaming or reorganising files. Not for a whole folder (→ folder_move) or a copy (→ file_write with a copy entry).\n" +
-        "PARAMS: movesJson: 'to' is the full new file path, and the folder it names is created when missing.\n" +
-        "BEHAVIOR: all or nothing: every entry is checked first (source exists and is a file, destination free, no two entries to the same place, access rules); if one fails, nothing moves and each problem is listed. " +
-        "An existing destination is never overwritten: delete it first with file_delete if it must be replaced. At most 50 entries per call. " +
-        "Contents are not changed: C# namespaces, imports and references to the old path stay as they were, so fix them afterwards (file_replace) and build. Saved flows whose steps lived in a moved file are named in the reply, to update with memory_save.\n" +
-        "RETURNS: one line per file with its new path, or the reasons nothing was moved.")]
+        "PARAMS: movesJson takes up to 50 moves; each 'to' is the full new file path, never just a folder, and a missing folder on the way is created. No two entries may share a destination. " +
+        "guide: true once, on your first files call, puts the files guide first; it changes nothing else.\n" +
+        "BEHAVIOR: changes the owner's disk; undo is moving back or git (cmd_git). Every entry is checked before anything moves: the source exists and is a file, the destination is free, and both paths pass the access rules " +
+        "(.git, .ssh, secret files and blocked folders such as bin, obj and node_modules are refused). If any check fails, nothing moves and each problem is listed. " +
+        "An existing destination is never overwritten: delete it first with file_delete if it must be replaced. File changes run one call at a time. " +
+        "If the operating system refuses a move after the checks passed (a file open elsewhere), the moves before it stay done and the reply gives each file's result. " +
+        "Contents are not changed: C# namespaces, imports and references to the old path stay as they were, so fix them afterwards (file_replace) and build. The code index follows the move, and saved flows whose steps lived in a moved file are named in the reply, to update with memory_save.\n" +
+        "RETURNS: one line per file with its new path or its error, or the reasons nothing was moved; a 🧭 line for the flows to update.")]
     public async Task<string> MoveFile(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,

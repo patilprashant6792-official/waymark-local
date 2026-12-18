@@ -18,21 +18,20 @@ public sealed class AgentTools(AgentDelegationService delegation, ICallerContext
 
     [McpServerTool(Name = ToolName, ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description(
-        "Gives work to the owner's background agents in Waymark and follows it. Each agent has its own model (often a cheaper one), instructions, tools and workspaces; some also run jobs on a schedule. " +
-        "Work goes into one queue: an agent runs one task at a time, the highest priority first, and work asked for here goes ahead of scheduled jobs.\n" +
+        "Gives work to the owner's background agents in Waymark and follows it. Each agent has its own model (often a cheaper one), instructions, tools and workspaces; some also run jobs on a schedule.\n" +
         "USE: for self-contained work an agent's description fits (keep a workspace's flows and notes current, review a change, research a question), so your own context stays on the user's task. " +
         "Not for a quick read you can do yourself with the code tools.\n" +
-        "ACTIONS:\n" +
-        "  list: the agents you may use, with their purpose, model, workspaces, state and jobs; query filters by name or description; page/pageSize page through them\n" +
-        "  run: queue a task: agent, prompt (precise and self-contained: the agent sees nothing of this conversation), workspace (optional), priority ('normal' or 'high'), " +
-        "waitSeconds (0, the default: go on at once; up to 45: wait for the answer)\n" +
-        "  status: where one task stands (queued with its place in line, running, or done with the agent's final answer); waitSeconds waits for it to end\n" +
-        "  tasks: the tasks you asked for, newest first; agent narrows to one agent (an MCP client then sees that agent's whole queue), status to one state\n" +
-        "  cancel: stop a task you asked for, queued or running\n" +
-        "BEHAVIOR: a wait ends when the task ends or the time is up, whichever comes first; the task keeps running either way, so call status again to wait longer. " +
-        "A background agent may call only the agents the owner listed for it, never itself or an agent already above it in the chain, at most three levels deep, " +
-        "and it sees only the tasks it asked for; a wait that could never end (the other agent is busy with work that waits for you) is refused with a note.\n" +
-        "RETURNS: plain text with task ids, and for a finished task the agent's answer or why it did not finish.")]
+        "ACTIONS: list (the agents you may use: purpose, model, workspaces, state, jobs) → run (queue a task, get its id) → status (follow it) or cancel; tasks lists the tasks you asked for, newest first.\n" +
+        "PARAMS: each parameter's text names the actions that read it; others ignore it. prompt must stand on its own: the agent sees nothing of this conversation, so name the files, the goal and what to return. " +
+        "waitSeconds is clamped to 0-45; 0 returns the task id at once, the right choice for long work: call status later. " +
+        "workspace keeps the task to one workspace; left out, the agent uses its own, and an agent passing work on from several workspaces must name one. " +
+        "priority 'high' goes ahead of normal requests, and every request goes ahead of scheduled jobs. With agent set, tasks shows an MCP client that agent's whole queue, not only its own tasks.\n" +
+        "BEHAVIOR: run spends tokens on the agent's model, billed to the owner's provider account, and the agent then acts with its own tools, workspaces and approvals, which can change files: the owner sets what it may do, not you. " +
+        "One queue: each agent runs one task at a time, highest priority first. A wait ends when the task ends or the time is up; the task keeps running either way. " +
+        "cancel stops a queued task at once and a running one after its current step; an ended task is left as it was. " +
+        "Refused, with the reason: an agent that is switched off, agents switched off in this Waymark or served over --stdio, a 51st open task of one client (11th of one agent task); " +
+        "for a calling agent also an agent the owner did not list for it, itself, one above it in the chain, a fourth level, and a wait that could never end.\n" +
+        "RETURNS: plain text: run and status give the task id and its state (queued with its place in line, running, or done with the agent's final answer or why it did not finish); list and tasks give a page of rows and the next page to ask for.")]
     public Task<string> Agents(
         [Description("'list', 'run', 'status', 'tasks' or 'cancel'")]
         string action,

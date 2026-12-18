@@ -21,21 +21,22 @@ public sealed class FileEditLinesTool(IFileEditor editor, ToolPipelineOptions pi
     [McpServerTool(Name = "file_edit_lines", ReadOnly = false, Destructive = true, Idempotent = false)]
     [ToolGate(ToolGate.Confirm)]
     [Description(
-        "Applies one or more line edits to a single file in one atomic operation: every patch is checked first, then all are applied, or none.\n" +
+        "Applies one or more line edits to a single existing text file in one atomic operation: every patch is checked first, then all are applied, or none.\n" +
         "USE: changes at known lines of one file. Not for whole files or new ones (→ file_write) or the same change across many files (→ file_replace).\n" +
         "ACTIONS (per patch; lines 1-based, inclusive):\n" +
         "  patch: replace startLine..endLine with content; insert: content after startLine (0 prepends); delete: remove startLine..endLine; append: content at the end, lines ignored\n" +
-        "PARAMS: patchesJson: every change to this file in one call, with the original line numbers from your last read. They are applied bottom-up, so they stay correct; " +
-        "a second call would use numbers the first one shifted and land on the wrong lines. Ranges must not overlap. Content is lines separated by line breaks; one final line break adds no empty line. " +
-        "dryRun: true runs every check and copy and reports without writing.\n" +
+        "PARAMS: patchesJson holds every change to this file, up to 200, numbered against the file as you last read it: they are applied bottom-up so one patch never shifts another, while a second call would land on shifted lines. " +
+        "Ranges must not overlap. content is lines joined by line breaks; a final line break adds no empty line. dryRun: true runs every check and copy and reports the result without writing, worth it before a cut or a large copy.\n" +
         "COPY, DO NOT RETYPE: patch, insert and append may carry \"from\" instead of content, and the server copies the lines (this file, another file or another workspace). Use it for more than about 10 lines that stay mostly the same; take line numbers from code_outline or code_method. Keys of from:\n" +
         "  file (default this file), workspace (default this one), startLine + endLine (the source as it is now; both out = the whole file)\n" +
         "  expectFirstLine, expectLastLine: compared trimmed; the copy is refused if the lines moved\n" +
         "  remove: true cuts the lines from their file too (needs both expect lines); a cut changes both files or neither\n" +
         "  replace: [{find, with, count}] literal, the match count must equal count; csharp: {namespaces: {old: new}, identifiers: {old: new}}, C# only, by syntax, strings and comments untouched\n" +
         "  indent: shift every line (negative removes leading spaces or tabs)\n" +
-        "BEHAVIOR: the file keeps its encoding and line endings. Copied text that holds a secret is refused.\n" +
-        "RETURNS: final line count, size in bytes, last-modified time, lines affected and, for copies, where the text came from; a 🧭 line when the edit broke a step of a saved flow.")]
+        "BEHAVIOR: changes the file on the owner's disk with no backup; undo is git (cmd_git). The new text is written beside the file and moved over it, so a failure never leaves it half-written; encoding, line endings and file permissions stay. " +
+        "Edits run one at a time. Line numbers are not checked against your read: read again after any other change to the file, or copy with from and expect lines, which are checked. " +
+        "Refused without writing: a missing file, a folder, a link, a file that is not valid text, a result over 2 MB, and copied text that holds a secret. Saved flows and notes on the file are re-checked after the change.\n" +
+        "RETURNS: final line count, size in bytes, last-modified time, lines affected and, for copies, where the text came from; a failure gives the reason; a 🧭 line when the edit broke a step of a saved flow.")]
     public async Task<string> EditLines(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,

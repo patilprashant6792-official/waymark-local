@@ -24,13 +24,15 @@ public sealed class FileReplaceTool(IReplaceService replacer, ToolPipelineOption
         "Finds and replaces text, or renames a C# or Java identifier, across the files of one workspace, in two calls: a preview that writes nothing, then an apply that writes exactly the previewed matches in every file, or nothing.\n" +
         "USE: the same text or identifier changes in many places or files. Not for edits at known lines of one file (→ file_edit_lines) or whole files (→ file_write).\n" +
         "STEPS: 1. preview without planId: every match with its line, the count and a planId. 2. apply: the same arguments plus planId and confirmCount, the count after exclusions.\n" +
-        "PARAMS: mode: 'literal' matches find as plain text on one line (caseSensitive and wholeWord apply only here); 'csharp' renames every identifier token named find in .cs files by syntax, and 'java' every identifier named find in .java files, never in strings, text blocks or comments, " +
-        "so same-named members of other types change too: drop wrong lines with excludeJson; pathGlob or pathsJson, exactly one: a glob such as '**/*.cs', or the exact files code_grep found; " +
-        "with: an empty string deletes the matches.\n" +
-        "BEHAVIOR: only the matched characters change; encoding, byte order mark and line endings stay. The access rules apply; vendored, minified, binary and files over 1 MB are left out and counted. " +
-        "A plan lasts 10 minutes and is used once. A wrong confirmCount or changed arguments are refused and the plan stays usable; a planned file that changed after the preview (another editor, git, an agent) is refused and uses the plan up: preview again. " +
-        "A partial scan (too many files, too slow, over the limits) shows only counts per file and no planId: narrow the scope.\n" +
-        "RETURNS: the preview's marked lines per file and its planId, or the apply's replacements per file and the paths to restore with cmd_git if it must be undone.")]
+        "PARAMS: mode decides what find means. 'literal' matches it as plain text on one line, and only there do caseSensitive and wholeWord apply. 'csharp' and 'java' rename every identifier token named find in .cs or .java files by syntax, " +
+        "never in strings, text blocks or comments, so same-named members of other types change too: drop those with excludeJson. " +
+        "The scope is exactly one of pathGlob or pathsJson (such as the files code_grep found). excludeJson lowers the count, so confirmCount is the preview's count minus the excluded matches. An empty with deletes the matches.\n" +
+        "BEHAVIOR: changes files on the owner's disk with no backup. Apply writes every planned file or, if one write fails, restores them all; only the matched characters change, and encoding, byte order mark and line endings stay. " +
+        "Left out and counted: files the access rules block, vendored, minified, binary and files over 1 MB. Refused: a with that holds a secret, and a file that would grow past 2 MB. " +
+        "A plan lives in memory for 10 minutes, is used once, and a restart forgets it. A wrong confirmCount or changed arguments are refused and the plan stays usable; " +
+        "a planned file that changed after the preview (another editor, git, an agent) is refused and uses the plan up: preview again. An unsaved editor buffer saved later overwrites the change, so ask the user to save open files first. " +
+        "A scan past 200 files, 5,000 matches or 20 seconds is partial: counts per file and no planId, so narrow the scope.\n" +
+        "RETURNS: the preview's marked lines (up to 20 per file), the total and the planId; or the apply's replacements per file and the paths to restore with cmd_git if it must be undone; a 🧭 line when a change broke a step of a saved flow.")]
     public async Task<string> Replace(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,

@@ -80,12 +80,14 @@ public sealed class PackageTools(INuGetSymbolService symbols, IPackagePins pins,
 
     [McpServerTool(Name = "pkg_find", ReadOnly = true, Destructive = false, Idempotent = true)]
     [Description(
-        "Finds types, classes, functions and methods inside one package by name or by describing what you need ('chat completion', 'retry policy'), ranked by relevance and by how prominent each symbol is in the package.\n" +
+        "Finds types, classes, functions and methods inside one package by name or by describing what you need ('chat completion', 'retry policy'), ranked by relevance and then by how prominent each symbol is in the package.\n" +
         "USE: the usual first call for a known package. Before it, pkg_search only when the id is unknown and pkg_outline only for a completely unfamiliar package; next, pkg_expand with up to 5 of the ids for exact signatures. Not for code in the workspace (→ code_search).\n" +
-        "PARAMS: query: a name, camel-case or snake_case words, or a description; empty lists the most prominent symbols; kind, namespace (exact; for PyPI and npm the module) and declaringType (all methods of one type, or for PyPI and npm all functions of a module) narrow it; " +
-        "limit: raise it when the total shows more you need; version, or workspace (+ project) for PyPI, npm and Maven so the lock file or build decides, and targetFramework for NuGet: pin what the project uses; " +
-        "additionalPackageIds: only after an error that names a missing assembly; ecosystem: nuget unless the package is PyPI, npm or Maven.\n" +
-        "BEHAVIOR: the first call for a package version downloads and indexes it (a few seconds); later calls are instant. Nothing matched gives hints, not an error; a package that cannot be resolved is an error that names it and points to pkg_search.\n" +
+        "PARAMS: pin the version, or the answer describes the latest stable release, which may not be what the project compiles against. For PyPI, npm and Maven give workspace (+ project) and leave version out, so the lock file or build decides; " +
+        "an explicit version wins. NuGet reads no lock file: pass the version and targetFramework that code_skeleton shows. " +
+        "kind, namespace and declaringType narrow any query; with an empty query, declaringType lists one type's methods (or a module's functions) and nothing at all lists the most prominent symbols. " +
+        "Raise limit only when the total shows more you need. additionalPackageIds only after an error that names a missing assembly.\n" +
+        "BEHAVIOR: read-only for the workspace, and the package's code is never run. The first call for a package version downloads it from its registry and indexes it (a few seconds); the index is kept, so later calls for that version are instant. " +
+        "Nothing matched gives hints, not an error. A package or version that cannot be resolved is an error that names it and points to pkg_search; a package with no public API of its own (a starter or meta-package) says to look up the packages it depends on.\n" +
         "RETURNS: symbol ids, each with a one-line card (a type: kind, full name, member counts and summary; a method: parameter and return types), then the total and the next call.")]
     public Task<string> Find(
         [Description("Package id (NuGet, e.g. 'Polly'), project name (PyPI, e.g. 'requests') package name (npm, e.g. 'zod' or '@tanstack/react-query') or group:artifact (Maven, e.g. 'org.springframework:spring-core')")]

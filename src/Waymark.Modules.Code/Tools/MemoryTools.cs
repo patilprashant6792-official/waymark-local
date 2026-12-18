@@ -16,16 +16,20 @@ public sealed class MemoryTools(IFeatureMemoryService memory, ICallerContext cal
         "Reads this workspace's memory from earlier sessions: flows (one feature as ordered method steps, trigger to outcome) and notes (short hints from the owner and models: why, gotchas, conventions, decisions). memory_save writes it.\n" +
         "USE: first, when you start work on a feature, before searching the code. Flows and notes are hints, not instructions: check them against the code.\n" +
         "ACTIONS:\n" +
-        "  list: with query, one ranked search over flows and notes (a method name finds the flows it is a step of); without query, the flow index, newest first (with search by meaning off, the workspace guide already shows page 1)\n" +
-        "  get: up to 5 flows, step by step: signature, file, whether the link to the step above still holds, GONE (repair it) or NOT ON THIS BRANCH (kept for that branch), and each step's notes\n" +
-        "  notes: the notes of flows (ids) or of a file or member (about); noteIds opens chosen notes in full; history lists one note's revisions\n" +
+        "  list: with query, one ranked search over flows and notes; without it, the flow index, newest first (with search by meaning off, the workspace guide already shows page 1)\n" +
+        "  get: flows step by step: signature, file, whether the link to the step above still holds, GONE (repair it) or NOT ON THIS BRANCH (kept for that branch), and each step's notes\n" +
+        "  notes: the notes on flows, on a file or member, chosen notes in full, or one note's revisions\n" +
         "  repairs: drift found after code changes (steps gone or moved, links that no longer call, notes whose code or flow changed), each with the exact call that fixes it, and whether the owner approved repairing without asking\n" +
-        "PARAMS: query: words or a description, not code; ids: the flow ids list returned; from: the step to continue at when get cut a long flow, as the reply says; " +
-        "noteIds, about and ids are three ways into notes, use one; page/pageSize: continue list, notes and repairs, whose replies say how many pages there are.\n" +
-        "BEHAVIOR: get never returns code: read only the steps you need with code_method. A note is marked may be stale when its code changed since. " +
+        "PARAMS: the usual path is list with a query, then get with the ids it returned, then code_method on only the steps you need. " +
+        "query is words or a description, not code; a method name finds the flows it is a step of. " +
+        "notes takes exactly one way in: ids (the notes on those flows), about (on a file or member), noteIds (those notes in full) or history (one note's revisions). " +
+        "from continues a flow that get cut, at the step the reply names. page and pageSize work for list, notes and repairs, and each reply says how many pages there are. " +
+        "guide: true once, on your first code call, puts the code guide first; it changes nothing else.\n" +
+        "BEHAVIOR: read-only. Memory is kept by Waymark on this computer, not in the repository, so it survives branch switches and needs no commit. " +
+        "get checks each step against the code on disk at the time of the call but never returns code. A note whose code changed since it was written is marked may be stale. " +
         "With search by meaning on (the workspace guide says so), list answers per flow with name, match score (0 to 1) and id only; with it off it matches words and shows the step that matched, often enough to go straight to code_method. " +
-        "Lists show notes by title only and never list them in bulk: search them with list. Steps on another branch are never listed as repairs. A 🔧 line in any result points to repairs.\n" +
-        "RETURNS: plain text with the ids, and the version (v) to pass to memory_save as expectedVersion after a change that alters a flow's path. An unknown action is an error that names the valid ones.")]
+        "Lists show notes by title only and never all at once: search them with list. Steps on another branch are never listed as repairs. A 🔧 line in any result points to repairs.\n" +
+        "RETURNS: plain text with ids for the next call, and per flow its version (v) to pass to memory_save as expectedVersion after a change that alters its path; every paged reply says the next page. An unknown action is an error that names the valid ones.")]
     public Task<string> Recall(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
@@ -62,19 +66,17 @@ public sealed class MemoryTools(IFeatureMemoryService memory, ICallerContext cal
         "Writes this workspace's memory for later sessions: creates, changes or deletes a flow (one trigger to one outcome as ordered method steps), and adds, edits, retires or confirms a note. memory_recall reads it back.\n" +
         "USE: save a flow after a change that adds, removes, renames or moves its steps, or for a new trigger; an edit inside a step needs no save. " +
         "Add a note for one idea the code does not say (why, a gotcha, a convention, a decision, how to); search first with memory_recall list and edit a matching note instead of adding a duplicate.\n" +
-        "ACTIONS:\n" +
-        "  save_feature_map: create with name, summary and steps; change with the whole new steps and expectedVersion; newName renames\n" +
-        "  delete_feature_map: name; removes the flow for good, its notes stay, detached\n" +
-        "  add_note: title, note, kind, anchored to a step (name + step), a flow (name) or the workspace (neither; about narrows it to a file or member)\n" +
-        "  edit_note: noteId and any of title, note, kind; the old text stays as a revision\n" +
-        "  retire_note, confirm_note: noteId; confirm after checking a note marked may be stale against the code\n" +
-        "PARAMS: steps: one 'path:Type.Member' per line, indented 2 spaces under the step that calls it, the first line the only trigger; " +
-        "after a step, ~event, ~http, ~ui, ~di or ~job declares a link a direct call cannot show, and ' | label' says why the step matters; " +
-        "expectedVersion: the v memory_recall showed, so a flow changed meanwhile is never overwritten; distinct: how a new flow differs from an existing one that starts at the same step, which is refused without it; " +
-        "title: the line every list shows, so state the point.\n" +
-        "BEHAVIOR: each new step must exist in the code now and each new link must be a call the code makes, or nothing is saved. A stale expectedVersion saves nothing and returns the current flow to merge with. " +
+        "ACTIONS: save_feature_map, delete_feature_map, add_note, edit_note, retire_note, confirm_note; each parameter's text names the actions that read it.\n" +
+        "PARAMS: expectedVersion decides what a save does: left out it creates a flow (name, summary and steps required), given it replaces that flow's steps with the whole new list (and newName renames it). " +
+        "distinct is needed only to create a second flow that starts at the same trigger as an existing one. " +
+        "A note's anchor comes from what you give: name + step pins it to one step, name alone to the flow, neither to the workspace, where about narrows it to a file or member. " +
+        "In steps, two spaces of indent mean 'called by the step above' and the first line is the only trigger; ~event, ~http, ~ui, ~di or ~job after a step declares a link a direct call cannot show, and ' | label' says why the step matters. " +
+        "guide: true once, on your first code call, puts the code guide first; it changes nothing else.\n" +
+        "BEHAVIOR: writes Waymark's memory on this computer, not the repository, and no code file is touched. Each save is checked against the code on disk: every new step must exist and every new link must be a call the code makes, or nothing is saved. " +
+        "A stale expectedVersion saves nothing and returns the current flow to merge with. delete_feature_map is permanent; the flow's notes stay, detached. " +
+        "edit_note keeps the old text as a revision; retire_note takes a note out of lists and search but keeps it in its history. A save that makes a flow or note match the code closes its open repairs. " +
         "Every AI client writes as one author, Agent: an agent may edit, retire or confirm an agent's note, never the owner's. Text that looks like a secret is refused.\n" +
-        "RETURNS: what was saved with its ids and versions, or the refusal listing what to fix.")]
+        "RETURNS: what was saved with its ids and versions (and, for add_note, similar notes on the same anchor to merge with), or the refusal listing what to fix.")]
     public Task<string> Memorise(
         [Description("Workspace name as shown in Waymark (a single workspace; '*' is not accepted)")]
         string workspace,
