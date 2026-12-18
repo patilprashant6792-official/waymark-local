@@ -2,8 +2,8 @@ namespace Waymark.Core.Security;
 
 /// <summary>
 /// What a workspace rule does. Most rules add to the built-in policy: they block more, or allow one more file type.
-/// UnblockFolder is the one exception: it lifts the built-in block of one folder the owner chose, because a folder can carry a blocked name
-/// (packages, logs, bin) and still hold source code.
+/// UnblockFolder and UnblockPath are the exceptions: they lift built-in blocks on what the owner chose, because a blocked name, word or type
+/// (packages, credential_manager.py) can still be the owner's own code.
 /// </summary>
 public enum AccessRuleKind
 {
@@ -25,6 +25,13 @@ public enum AccessRuleKind
     /// (secret file names, sensitive words, file types) and the owner's own block rules still apply inside it.
     /// </summary>
     UnblockFolder,
+
+    /// <summary>
+    /// One file or folder, by its exact path from the workspace root, that the owner opens although a built-in block covers it (a sensitive word such as
+    /// credential in its path, a secret file type, a blocked folder name, build output, a file type off the list). It lifts every built-in block on that
+    /// path and everything under it, except .git and .ssh. The owner's own block rules still apply. Values tools return are still redacted.
+    /// </summary>
+    UnblockPath,
 }
 
 /// <summary>One rule the owner saved for a workspace in the admin UI.</summary>

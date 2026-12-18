@@ -19,7 +19,7 @@
     }
     else
     {
-        <SectionHeader Title="Access rules" Lead="Decide which files and folders Claude cannot open in this workspace. Your rules are added to the built-in protection and take effect at once. If a folder with a blocked name such as packages or logs holds your code, you can unblock it; secret files, keys, databases and version control stay protected.">
+        <SectionHeader Title="Access rules" Lead="Decide which files and folders Claude cannot open in this workspace. Your rules are added to the built-in protection and take effect at once. If something the built-in protection blocks is yours to open, such as a credential_manager file that holds no secrets, unblock that one file or folder; .git and .ssh always stay blocked, and secret values are still hidden in what Claude sees.">
             <Actions>
                 <BundleToolbar WorkspaceId="WorkspaceId" Content="BundleContent.AccessRules" ExportLabel="Export access rules" Hint="Keep your rules when you move to another computer." />
             </Actions>
@@ -32,7 +32,7 @@
 
         <section class="wm-card" aria-labelledby="ar-explore">
             <h2 id="ar-explore" class="wm-card-title">Explore this workspace</h2>
-            <p class="wm-muted">See what Claude can and cannot open. Open folders to browse, or search by name; use * and ? for patterns such as *.sql. Block anything that is still allowed with one click.</p>
+            <p class="wm-muted">See what Claude can and cannot open. Open folders to browse, or search by name; use * and ? for patterns such as *.sql. Block anything that is still allowed with one click, or unblock a file or folder that a built-in rule blocks.</p>
             <div class="wm-row">
                 <WmTextField Label="Search by name" @bind-Value="_query" Immediate="true" Width="FieldWidth.Large" HelperText="For example Legacy or *.sql" MaxLength="AccessBrowser.MaxQueryLength" OnKeyUp="OnSearchKey" />
                 <WmButton OnClick="SearchAsync" Disabled="@(_exploring || string.IsNullOrWhiteSpace(_query))">Search</WmButton>
@@ -118,7 +118,7 @@
             <h2 id="ar-add" class="wm-card-title">Add a rule</h2>
             <div class="wm-row">
                 <WmSelect TValue="AccessRuleKind" Label="Rule" @bind-Value="_kind" Options="KindOptions" />
-                <WmTextField Label="Pattern" @bind-Value="_pattern" HelperText="@AccessRulesText.Help(_kind)" MaxLength="AccessRuleRules.MaxPatternLength" />
+                <WmTextField Label="Pattern" @bind-Value="_pattern" HelperText="@AccessRulesText.Help(_kind)" MaxLength="AccessRuleRules.MaxLength(_kind)" />
                 <WmTextField Label="Note (optional)" @bind-Value="_note" HelperText="Why this rule exists" MaxLength="AccessRuleRules.MaxNoteLength" />
                 <WmButton Kind="ButtonKind.Primary" OnClick="AddAsync" Disabled="@(_busy || string.IsNullOrWhiteSpace(_pattern))">Add rule</WmButton>
             </div>
@@ -160,9 +160,9 @@
                 <dd class="wm-mono">@string.Join(", ", FileAccessPolicy.UnblockableFolders.Order())</dd>
                 <dt>Folders always blocked</dt>
                 <dd class="wm-mono">@string.Join(", ", FileAccessPolicy.LockedFolders.Order())</dd>
-                <dt>Files always blocked</dt>
+                <dt>Files blocked by default (Unblock in the list above opens one file or folder)</dt>
                 <dd class="wm-mono">@string.Join(", ", FileAccessPolicy.BaselineFileNames.Order())</dd>
-                <dt>Words in a path, always blocked</dt>
+                <dt>Words in a path, blocked by default (Unblock in the list above opens one file or folder)</dt>
                 <dd class="wm-mono">@string.Join(", ", FileAccessPolicy.BaselineKeywords.Order())</dd>
                 <dt>File types allowed</dt>
                 <dd class="wm-mono">@string.Join(" ", Policy.AllowedExtensions.Order())</dd>

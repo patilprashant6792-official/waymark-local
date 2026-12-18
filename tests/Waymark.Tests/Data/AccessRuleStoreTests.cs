@@ -177,4 +177,20 @@ public sealed class AccessRuleStoreTests
         await Assert.ThrowsAsync<ArgumentNullException>(
             () => rules.AddAsync(workspaceId, AccessRuleKind.BlockFolder, "legacy", null!, Now, _ct));
     }
+
+    // Migration 036 widened the kind CHECK constraint; a database that only knew UnblockFolder would refuse this row.
+    [Fact]
+    public async Task AnUnblockPathRuleIsStoredAndReadBack()
+    {
+        var (db, _, rules, workspaceId) = await CreateAsync();
+        await using var _db = db;
+
+        var added = await rules.AddAsync(workspaceId, AccessRuleKind.UnblockPath, "src/auth/credential_manager.py", "vault client, no secrets", Now, _ct);
+
+        Assert.NotNull(added);
+        var stored = Assert.Single(await rules.ListAsync(workspaceId, _ct));
+        Assert.Equal(AccessRuleKind.UnblockPath, stored.Kind);
+        Assert.Equal("src/auth/credential_manager.py", stored.Pattern);
+        Assert.Null(await rules.AddAsync(workspaceId, AccessRuleKind.UnblockPath, "SRC/Auth/Credential_Manager.py", string.Empty, Now, _ct));
+    }
 }

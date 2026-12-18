@@ -85,6 +85,11 @@
                                     {
                                         <InlineAlert Severity="Severity.Warning">@UnblockText(plan)</InlineAlert>
                                     }
+
+                                    @if (plan.RulesUnblockingPaths > 0)
+                                    {
+                                        <InlineAlert Severity="Severity.Warning">@UnblockPathText(plan)</InlineAlert>
+                                    }
                                 }
                             </div>
                         }

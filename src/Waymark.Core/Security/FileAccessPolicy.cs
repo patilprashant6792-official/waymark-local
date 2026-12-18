@@ -6,7 +6,7 @@ namespace Waymark.Core.Security;
 /// <summary>
 /// Decides which workspace-relative paths tools may read or change. Pure: no file system access.
 /// Order of checks: restricted folders (the owner may unblock all but .git and .ssh), restricted file names, sensitive keywords anywhere in the path,
-/// the owner's block rules, extension allow-list.
+/// the owner's block rules, extension allow-list. A path the owner unblocked (UnblockPath) skips every built-in check but the .git and .ssh lock.
 /// </summary>
 public sealed class FileAccessPolicy
 {
@@ -137,8 +137,9 @@ public sealed class FileAccessPolicy
     public string? Evaluate(string? relativePath) => Evaluate(relativePath, WorkspaceAccessRules.Empty);
 
     /// <summary>
-    /// Like <see cref="Evaluate(string?)"/> with one workspace's rules. The built-in blocks are checked first; only a built-in folder block
-    /// can be lifted (by an UnblockFolder rule, never for .git or .ssh). The rules then block more, or allow one more file type.
+    /// Like <see cref="Evaluate(string?)"/> with one workspace's rules. The built-in blocks are checked first. An UnblockFolder rule lifts a built-in
+    /// folder-name block; an UnblockPath rule lifts every built-in block on its path and below it. Neither ever opens .git or .ssh. The owner's block
+    /// rules then block more, or AllowExtension rules allow one more file type.
     /// </summary>
     public string? Evaluate(string? relativePath, WorkspaceAccessRules rules) => Evaluate(relativePath, rules, keysView: false);
 
@@ -160,12 +161,27 @@ public sealed class FileAccessPolicy
     /// Null when a folder walker (the index, code_grep, the skeleton) may enter <paramref name="relativeFolder"/>. Like the probe every walker uses,
     /// except that a sensitive word in the folder path does not stop the walk while some source extension is exempt from that rule
     /// (<c>com/acme/auth/token/</c> holds Java packages): each file inside is still judged on its own, so <c>token/notes.txt</c> stays hidden.
+    /// A folder above a path the owner unblocked may be entered too, so that path is found; everything else inside is still judged on its own.
     /// Folder operations that change files (delete, move) keep using <see cref="Evaluate(string?, WorkspaceAccessRules)"/>.
     /// </summary>
     public string? EvaluateWalkFolder(string? relativeFolder, WorkspaceAccessRules rules)
     {
+        ArgumentNullException.ThrowIfNull(rules);
         var folder = (relativeFolder ?? string.Empty).Replace('\\', '/').TrimEnd('/');
-        return folder.Length == 0 ? null : Evaluate($"{folder}/{FolderProbeName}", rules, keysView: false, walkFolder: true);
+        if (folder.Length == 0)
+        {
+            return null;
+        }
+
+        var reason = Evaluate($"{folder}/{FolderProbeName}", rules, keysView: false, walkFolder: true);
+        if (reason is null)
+        {
+            return null;
+        }
+
+        // .git and .ssh are never on the way to an unblocked path: no rule can name a path through them.
+        var segments = folder.Split('/', StringSplitOptions.RemoveEmptyEntries).Where(segment => segment != ".").ToArray();
+        return rules.LeadsToUnblockedPath(segments) && !segments.Any(LockedDirectories.Contains) ? null : reason;
     }
 
     // keysView: the blocked-name check and the extension list are skipped for a settings file whose keys alone will be shown.
@@ -182,6 +198,8 @@ public sealed class FileAccessPolicy
             return null;
         }
 
+        // An UnblockPath rule on this path or a folder above it lifts every built-in block below, except .git and .ssh; the owner's own block rules still apply.
+        var unblocked = rules.UnblocksPath(segments);
         for (var index = 0; index < segments.Length; index++)
         {
             var segment = segments[index];
@@ -195,27 +213,27 @@ public sealed class FileAccessPolicy
                 return $"'{segment}' is a restricted folder (version control or private keys) and cannot be unblocked.";
             }
 
-            if (!rules.UnblocksFolder(segments, index))
+            if (!unblocked && !rules.UnblocksFolder(segments, index))
             {
                 return $"'{segment}' is a restricted folder (build output, dependencies or logs). If it holds your code, unblock it under Workspaces, Access rules.";
             }
         }
 
         // Build output is blocked by where it is (target beside a pom.xml ...), which only the workspace's scan knows; the rules carry it.
-        var outputReason = rules.EvaluateOutput(segments);
+        var outputReason = unblocked ? null : rules.EvaluateOutput(segments);
         if (outputReason is not null)
         {
             return outputReason;
         }
 
         var fileName = segments[^1];
-        if (!keysView && (BlockedFileNames.Contains(fileName) || BlockedNameGlobs.Any(glob => FileSystemName.MatchesSimpleExpression(glob, fileName, ignoreCase: true))))
+        if (!keysView && !unblocked && (BlockedFileNames.Contains(fileName) || BlockedNameGlobs.Any(glob => FileSystemName.MatchesSimpleExpression(glob, fileName, ignoreCase: true))))
         {
-            return "This file type holds configuration secrets, keys or databases.";
+            return "This file type holds configuration secrets, keys or databases. If this one is yours to open, unblock it under Workspaces, Access rules.";
         }
 
         var extension = Path.GetExtension(fileName);
-        var keywordExempt = _keywordExemptExtensions.Contains(extension) || (walkFolder && _keywordExemptExtensions.Count > 0);
+        var keywordExempt = unblocked || _keywordExemptExtensions.Contains(extension) || (walkFolder && _keywordExemptExtensions.Count > 0);
         if (!keywordExempt)
         {
             var joined = string.Join('/', segments);
@@ -223,7 +241,7 @@ public sealed class FileAccessPolicy
             {
                 if (joined.Contains(keyword, StringComparison.OrdinalIgnoreCase))
                 {
-                    return $"The path contains '{keyword}', which marks sensitive content.";
+                    return $"The path contains '{keyword}', which marks sensitive content. If it is your code, unblock it under Workspaces, Access rules.";
                 }
             }
         }
@@ -234,7 +252,7 @@ public sealed class FileAccessPolicy
             return ruleReason;
         }
 
-        if (!keysView && extension.Length > 0 && !IsServiceFile(segments) && !_allowedExtensions.Contains(extension) && !rules.AllowedExtensions.Contains(extension))
+        if (!keysView && !unblocked && extension.Length > 0 && !IsServiceFile(segments) && !_allowedExtensions.Contains(extension) && !rules.AllowedExtensions.Contains(extension))
         {
             return $"The extension '{extension}' is not on the allowed list.";
         }

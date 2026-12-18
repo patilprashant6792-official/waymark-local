@@ -115,6 +115,20 @@ public sealed class BundleMergePlannerTests
     }
 
     [Fact]
+    public void OnlyEnabledPathUnblocksCountAsOpeningPaths()
+    {
+        var plan = Plan(Workspace(
+        [
+            Incoming(AccessRuleKind.UnblockPath, "src/auth/credential_manager.py"),
+            Incoming(AccessRuleKind.UnblockPath, "config/appsettings.json", enabled: false),
+            Incoming(AccessRuleKind.UnblockFolder, "packages"),
+        ]));
+
+        Assert.Equal(1, plan.RulesUnblockingPaths);
+        Assert.Equal(1, plan.RulesUnblockingFolders);
+    }
+
+    [Fact]
     public void RulesBeyondTheLimitAreCountedAndLeftOut()
     {
         var almostFull = Enumerable.Range(0, AccessRuleRules.MaxRulesPerWorkspace - 1)

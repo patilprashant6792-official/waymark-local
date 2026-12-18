@@ -18,7 +18,8 @@ public partial class AccessRules : LiveComponentBase
         new(AccessRuleKind.BlockFileName, "Block a file name"),
         new(AccessRuleKind.BlockKeyword, "Block a word in the path"),
         new(AccessRuleKind.AllowExtension, "Allow a file type"),
-        new(AccessRuleKind.UnblockFolder, "Unblock a built-in folder")
+        new(AccessRuleKind.UnblockFolder, "Unblock a built-in folder"),
+        new(AccessRuleKind.UnblockPath, "Unblock a file or folder")
     ];
     private IReadOnlyList<AccessRule> _rules = [];
     private Workspace? _workspace;
@@ -222,13 +223,18 @@ public partial class AccessRules : LiveComponentBase
         }
     }
 
-    // Unblocks this one folder by its path, not every folder of that name, and only after the owner confirms what it opens.
+    // Unblocks this one file or folder by its path, not every one of that name, and only after the owner confirms what it opens.
     private async Task UnblockAsync(AccessEntry entry)
     {
+        if (entry.UnblockWith is not { } kind)
+        {
+            return;
+        }
+
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
             $"Unblock '{entry.RelativePath}'?",
-            $"'{entry.Name}' is blocked by default because folders with that name usually hold build output, downloaded dependencies or logs. Unblock it only if it holds your own code. Claude can then read and change the files in it, and the code index includes it. Secret files, keys, databases and folders such as .git inside it stay blocked. You can switch the rule off or remove it at any time.",
+            AccessRulesText.UnblockQuestion(entry, kind),
             "Unblock",
             destructive: false);
         if (!confirmed)
@@ -240,7 +246,7 @@ public partial class AccessRules : LiveComponentBase
         _busy = true;
         try
         {
-            await Service.AddAsync(WorkspaceId, AccessRuleKind.UnblockFolder, entry.RelativePath, string.Empty, Cancel);
+            await Service.AddAsync(WorkspaceId, kind, entry.RelativePath, string.Empty, Cancel);
             Snackbar.Add($"'{entry.Name}' is unblocked.", Severity.Success);
             await LoadAsync();
         }
@@ -317,7 +323,7 @@ public partial class AccessRules : LiveComponentBase
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
             "Remove this rule?",
-            $"'{rule.Pattern}' is removed from this workspace. A block rule stops blocking at once; an unblock rule makes the folder blocked again.",
+            $"'{rule.Pattern}' is removed from this workspace. A block rule stops blocking at once; an unblock rule makes the file or folder blocked again.",
             "Remove",
             destructive: true);
         if (!confirmed)
@@ -352,6 +358,7 @@ internal static class AccessRulesText
         AccessRuleKind.BlockKeyword => "Block word",
         AccessRuleKind.AllowExtension => "Allow file type",
         AccessRuleKind.UnblockFolder => "Unblock built-in folder",
+        AccessRuleKind.UnblockPath => "Unblock file or folder",
         _ => kind.ToString(),
     };
 
@@ -362,6 +369,19 @@ internal static class AccessRulesText
         AccessRuleKind.BlockKeyword => "A word such as internal; any path containing it is blocked",
         AccessRuleKind.AllowExtension => "A file type such as .proto. Built-in blocks still apply.",
         AccessRuleKind.UnblockFolder => "A folder blocked by default, such as packages (everywhere) or src/packages (that folder only). .git and .ssh stay blocked; secret files inside stay protected.",
+        AccessRuleKind.UnblockPath => "The path of one file or folder from the workspace root, such as src/auth/credential_manager.py. Every built-in block on it is lifted; .git and .ssh stay blocked.",
         _ => string.Empty,
     };
+
+    /// <summary>What the owner is asked before an Unblock button adds <paramref name="kind"/> for <paramref name="entry"/>.</summary>
+    public static string UnblockQuestion(AccessEntry entry, AccessRuleKind kind)
+    {
+        if (kind == AccessRuleKind.UnblockFolder)
+        {
+            return $"'{entry.Name}' is blocked by default because folders with that name usually hold build output, downloaded dependencies or logs. Unblock it only if it holds your own code. Claude can then read and change the files in it, and the code index includes it. Secret files, keys, databases and folders such as .git inside it stay blocked. You can switch the rule off or remove it at any time.";
+        }
+
+        var what = entry.IsFolder ? "this folder and everything in it" : "this file";
+        return $"Blocked because: {entry.Reason} Unblock it only if you know what {what} holds. Claude can then read, search and change {what}, and the code index includes it, even where a name or word usually marks secrets. Values Waymark recognises as secrets are still hidden in what Claude sees. .git and .ssh stay blocked, and your own block rules still apply. You can switch the rule off or remove it at any time.";
+    }
 }

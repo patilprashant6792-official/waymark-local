@@ -42,6 +42,9 @@ public sealed record WorkspaceMergePlan(
 
     /// <summary>Rules that lift a built-in folder block. They widen what Claude can read too, so the owner is told before they are added.</summary>
     public int RulesUnblockingFolders => RulesToAdd.Count(rule => rule is { Kind: AccessRuleKind.UnblockFolder, Enabled: true });
+
+    /// <summary>Rules that open one file or folder past every built-in block but .git and .ssh. The owner is told before they are added.</summary>
+    public int RulesUnblockingPaths => RulesToAdd.Count(rule => rule is { Kind: AccessRuleKind.UnblockPath, Enabled: true });
     public bool HasChanges => RulesToAdd.Count > 0 || Maps.Count > 0 || InstructionsToSet is not null || NotesNew > 0;
 }
 
