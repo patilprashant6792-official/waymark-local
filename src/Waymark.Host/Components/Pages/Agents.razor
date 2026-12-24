@@ -3,10 +3,27 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-<PageFrame Title="Agents" Wide="true" Lead="Background workers on this computer. Each reads as one line: something wakes it, it works with the tools you allow, and it may hand work on.">
+<PageFrame Title="Agents" Wide="true">
+    <LeadContent>
+        @if (_loaded && _rows.Count > 0)
+        {
+            var pulse = Pulse;
+            <p class="wm-lead">
+                @pulse.On of @pulse.Total on · @pulse.Running working@(pulse.Queued > 0 ? $" · {pulse.Queued} queued" : string.Empty) ·
+                <span title="@(pulse.BudgetToday > 0 ? $"The agents that are on used {AgentsView.Tokens(pulse.BudgetUsedToday)} of the {AgentsView.Tokens(pulse.BudgetToday)} they may spend today" : null)">@AgentsView.Tokens(pulse.TokensToday) tokens today</span>
+                @if (pulse.NextJob is { } next)
+                {
+                    <span title="@AgentsView.NextRunText(next.Job, Time.GetUtcNow())">· next job <a href="@AgentSections.JobsHref(next.Job.AgentId)">@next.Job.Settings.Name</a> @AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span>
+                }
+            </p>
+        }
+    </LeadContent>
     <Actions>
-        <WmButton Icon="@Icons.Material.Outlined.Send" Disabled="@(_busy || _rows.All(row => !row.Agent.Settings.Enabled))" OnClick="() => GiveWorkAsync(null, null)">Give work</WmButton>
-        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Add" Href="agents/new">New agent</WmButton>
+        @if (_failed.Count > 0)
+        {
+            <WmToggle Pressed="_showFailed" OnClick="() => _showFailed = !_showFailed" title="The tasks that failed today">Failed today (@_failed.Count)</WmToggle>
+        }
+        <input class="wm-input wm-agents-search" type="search" placeholder="Search agents and their work" aria-label="Search agents and their work" maxlength="@MaxQuery" value="@_query" @oninput="SearchAsync" />
     </Actions>
     <ChildContent>
         @if (_error is not null)
@@ -44,57 +61,6 @@
             }
         }
 
-        @if (_loaded && _rows.Count > 0)
-        {
-            var pulse = Pulse;
-            <section class="wm-panel wm-agents-pulse" aria-label="Agents at a glance">
-                <dl class="wm-strip">
-                    <div>
-                        <dt>Agents on</dt>
-                        <dd>@pulse.On <span class="wm-muted">of @pulse.Total@(pulse.BuiltIn > 0 ? $" · {pulse.BuiltIn} from Waymark" : string.Empty)</span></dd>
-                    </div>
-                    <div>
-                        <dt>Working now</dt>
-                        <dd>@pulse.Running <span class="wm-muted">running · @pulse.Queued queued</span></dd>
-                    </div>
-                    <div>
-                        <dt>Tokens today</dt>
-                        @if (pulse.BudgetToday > 0)
-                        {
-                            var percent = AgentsView.Percent(pulse.BudgetUsedToday, pulse.BudgetToday);
-                            <dd title="@($"{AgentsView.Tokens(pulse.TokensToday)} tokens today in all; {AgentsView.Tokens(pulse.BudgetUsedToday)} of them count against the {AgentsView.Tokens(pulse.BudgetToday)} the agents that are on may spend")">
-                                @AgentsView.Tokens(pulse.TokensToday) <span class="wm-muted">of @AgentsView.Tokens(pulse.BudgetToday)</span>
-                                <progress class="wm-progress @(percent >= 80 ? "high" : null)" max="100" value="@percent" aria-label="@($"{percent}% of today's budgets used")"></progress>
-                            </dd>
-                        }
-                        else
-                        {
-                            <dd>@AgentsView.Tokens(pulse.TokensToday) <span class="wm-muted">no budget</span></dd>
-                        }
-                    </div>
-                    <div>
-                        <dt>Next scheduled run</dt>
-                        @if (pulse.NextJob is { } next)
-                        {
-                            <dd title="@($"{next.Job.Settings.Name} of {next.AgentName}: {AgentsView.NextRunText(next.Job, Time.GetUtcNow())}")"><a href="@AgentSections.Automation.Href(next.Job.AgentId)">@next.Job.Settings.Name</a> <span class="wm-muted">@AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span></dd>
-                        }
-                        else
-                        {
-                            <dd><span class="wm-muted">No job is on</span></dd>
-                        }
-                    </div>
-                    <div>
-                        <dt>Waiting for you</dt>
-                        <dd class="@(pulse.WaitingForYou > 0 ? "warn" : null)">@pulse.WaitingForYou <span class="wm-muted">@(pulse.WaitingForYou == 1 ? "call" : "calls")</span></dd>
-                    </div>
-                </dl>
-                @if (_approvals.Count > 0)
-                {
-                    <AgentApprovalBand Approvals="_approvals" Now="Time.GetUtcNow()" Busy="_busy" OnDecide="DecideAsync" />
-                }
-            </section>
-        }
-
         @if (_team is { OfferStart: true } team)
         {
             <section class="wm-card" aria-labelledby="agents-team-start">
@@ -121,97 +87,78 @@
         {
             <p class="wm-lead" aria-live="polite">Loading...</p>
         }
+        else if (_showFailed && _failed.Count > 0)
+        {
+            <section class="wm-agents-group" aria-labelledby="agents-failed">
+                <div class="wm-agents-group-head"><h2 id="agents-failed">Failed today</h2></div>
+                <AgentHits Hits="AgentChatView.Hits(_failed, null)" Label="Tasks that failed today" Now="Time.GetUtcNow()" />
+            </section>
+        }
         else
         {
-            var builtInRows = _rows.Where(row => row.Agent.IsBuiltIn).ToList();
-            var ownRows = _rows.Where(row => !row.Agent.IsBuiltIn).ToList();
+            var shown = Shown;
+            var builtInRows = shown.Where(row => row.Agent.IsBuiltIn).ToList();
+            var ownRows = shown.Where(row => !row.Agent.IsBuiltIn).ToList();
 
             @if (builtInRows.Count > 0)
             {
-                <section class="wm-panel wm-agents-roster" aria-labelledby="agents-team">
-                    <div class="wm-agents-roster-head">
-                        <h2 id="agents-team">@(_team?.Name ?? "Waymark team")</h2>
-                        <WmTag Tone="Tone.Info" Text="Managed by Waymark" Title="Shipped and kept up to date with Waymark" />
-                        <span class="wm-muted">Waymark keeps their instructions and tools; you decide whether each runs, its model, budget and approvals. They work only in workspaces that let them in: @(_waymarkWorkspaces.Count == 0 ? "none yet" : string.Join(", ", _waymarkWorkspaces)). They cannot be deleted.</span>
-                    </div>
-                    <div role="table" aria-labelledby="agents-team">
-                        <RosterHead />
+                <section class="wm-agents-group" aria-labelledby="agents-team">
+                    <div class="wm-agents-group-head"><h2 id="agents-team">From Waymark</h2><span class="wm-muted">Kept up to date for you</span></div>
+                    <div class="wm-agents-cards">
                         @foreach (var row in builtInRows)
                         {
-                            var current = row;
-                            <AgentRosterRow @key="current.Agent.Id" Row="current" Wakes="WakesOf(current.Agent)" CallsWaiting="CallsOf(current.Agent.Id)" Busy="_busy"
-                                            OnEnabled="on => SetEnabledAsync(current.Agent, on)" OnRun="() => GiveWorkAsync(current.Agent.Id, null)"
-                                            OnDuplicate="() => DuplicateAsync(current.Agent)" OnDelete="() => DeleteAsync(current.Agent)" />
+                            @CardOf(row)
                         }
                     </div>
                 </section>
             }
 
-            <section class="wm-panel wm-agents-roster" aria-labelledby="agents-own">
-                <div class="wm-agents-roster-head">
-                    <h2 id="agents-own">Your agents</h2>
-                    <span class="wm-muted">@ownRows.Count</span>
-                </div>
-                @if (ownRows.Count == 0)
-                {
-                    <div class="wm-agents-empty">
-                        <EmptyState Icon="@Icons.Material.Outlined.SmartToy" Title="No agents of your own yet" Text="Start from one of the shapes below: each sets the tools, with an example of instructions you can change." />
-                    </div>
-                }
-                else
-                {
-                    <div role="table" aria-labelledby="agents-own">
-                        <RosterHead />
+            @if (ownRows.Count > 0 || !Searching)
+            {
+                <section class="wm-agents-group" aria-labelledby="agents-own">
+                    <div class="wm-agents-group-head"><h2 id="agents-own">Yours</h2><span class="wm-muted">You decide what they do</span></div>
+                    <div class="wm-agents-cards">
                         @foreach (var row in ownRows)
                         {
-                            var current = row;
-                            <AgentRosterRow @key="current.Agent.Id" Row="current" Wakes="WakesOf(current.Agent)" CallsWaiting="CallsOf(current.Agent.Id)" Busy="_busy"
-                                            OnEnabled="on => SetEnabledAsync(current.Agent, on)" OnRun="() => GiveWorkAsync(current.Agent.Id, null)"
-                                            OnDuplicate="() => DuplicateAsync(current.Agent)" OnDelete="() => DeleteAsync(current.Agent)" />
+                            @CardOf(row)
                         }
-                    </div>
-                }
-                <div class="wm-agents-templates">
-                    <span class="wm-muted">Start a new one from</span>
-                    @foreach (var template in AgentTemplates.All)
-                    {
-                        <a class="wm-agents-template" href="@($"agents/new?from={template.Id}")" title="@template.Line">@template.Title</a>
-                    }
-                </div>
-            </section>
-
-            <section class="wm-panel wm-agents-activity" aria-labelledby="agents-activity">
-                <div class="wm-agents-roster-head">
-                    <h2 id="agents-activity">Activity</h2>
-                    <WmSegmented TValue="string" Label="Show tasks" Options="FilterOptions" Value="_filter" ValueChanged="SetFilterAsync" />
-                    <span class="wm-muted wm-agents-head-note">Work a task handed to another agent sits under it. Every tool call is also in the <a href="audit">Audit trail</a> under agent:name.</span>
-                </div>
-                @if (_tasks.Count == 0)
-                {
-                    <div class="wm-agents-empty">
-                        <EmptyState Icon="@Icons.Material.Outlined.Inbox" Title="@(_beforeId is null ? "No tasks" : "No earlier tasks")" Text="@EmptyText" />
-                    </div>
-                }
-                else
-                {
-                    <ul class="wm-agents-lines" aria-label="Agent tasks">
-                        @foreach (var line in AgentsView.ActivityRows(_tasks))
+                        @if (!Searching)
                         {
-                            <AgentTaskLine @key="line.Task.Id" Task="line.Task" Level="line.Level" Now="Time.GetUtcNow()" Busy="_busy" OnCancel="() => CancelTaskAsync(line.Task)" />
+                            <div class="wm-agents-card new">
+                                <WmButton Kind="ButtonKind.Primary" Small="true" Icon="@Icons.Material.Outlined.Add" Href="agents/new">New agent</WmButton>
+                                <span class="wm-muted wm-setup-small">or start from</span>
+                                <div class="wm-chips">
+                                    @foreach (var template in AgentTemplates.All)
+                                    {
+                                        <a class="wm-agents-template" href="@($"agents/new?from={template.Id}")" title="@template.Line">@template.Title</a>
+                                    }
+                                </div>
+                            </div>
                         }
-                    </ul>
-                }
-                <div class="wm-agents-pager">
-                    @if (_beforeId is not null)
-                    {
-                        <WmButton Kind="ButtonKind.Ghost" Small="true" Icon="@Icons.Material.Outlined.FirstPage" OnClick="NewestAsync">Newest</WmButton>
-                    }
-                    @if (_tasks.Count >= TaskLimit)
-                    {
-                        <WmButton Kind="ButtonKind.Ghost" Small="true" Icon="@Icons.Material.Outlined.ChevronRight" OnClick="EarlierAsync">Earlier</WmButton>
-                    }
-                </div>
-            </section>
+                    </div>
+                </section>
+            }
+
+            @if (Searching && _hits is { Count: > 0 } hits)
+            {
+                <section class="wm-agents-group" aria-labelledby="agents-found">
+                    <div class="wm-agents-group-head"><h2 id="agents-found">In their work</h2></div>
+                    <AgentHits Hits="hits" Label="Work that matches" Now="Time.GetUtcNow()" />
+                </section>
+            }
+
+            @if (Searching && shown.Count == 0 && _hits is { Count: 0 })
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.SearchOff" Title="@($"No agent and no work matches “{_query.Trim()}”.")">
+                    <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="ClearSearch">Clear search</WmButton>
+                </EmptyState>
+            }
         }
     </ChildContent>
 </PageFrame>
+
+@code {
+    private RenderFragment CardOf(AgentOverviewRow row) =>
+        @<AgentCard @key="row.Agent.Id" Row="row" Line="LineOf(row)" Busy="_busy" OnEnabled="on => SetEnabledAsync(row.Agent, on)"
+                    OnDuplicate="() => DuplicateAsync(row.Agent)" OnDelete="() => DeleteAsync(row.Agent)" />;
+}

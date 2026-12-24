@@ -30,7 +30,12 @@ public interface IAgentStore
 /// <summary>The queue and history of agent tasks with their transcripts.</summary>
 public interface IAgentTaskStore
 {
-    /// <summary>Queues the task, or returns the waiting one with the same agent and dedupe key (Duplicate true).</summary>
+    /// <summary>
+    /// Queues the task, or returns the waiting one with the same agent and dedupe key (Duplicate true). A task that opens a conversation creates it;
+    /// one that continues a conversation becomes its next turn, or returns the turn still waiting or running (Duplicate true), so a conversation
+    /// has one open turn at most.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The conversation to continue is gone.</exception>
     Task<(AgentTask Task, bool Duplicate)> EnqueueAsync(NewAgentTask task, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>
@@ -39,7 +44,10 @@ public interface IAgentTaskStore
     /// </summary>
     Task<AgentTask?> ClaimNextAsync(IReadOnlyCollection<long> excludedAgentIds, DateTimeOffset now, CancellationToken ct);
 
-    /// <summary>Writes how a running task ended. False when it was no longer running.</summary>
+    /// <summary>
+    /// Writes how a running task ended and, in the same write, the conversation it leaves (<see cref="AgentTaskOutcome.Thread"/>). False when it was
+    /// no longer running; nothing is written then.
+    /// </summary>
     Task<bool> CompleteAsync(long taskId, AgentTaskOutcome outcome, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>Puts a running task back in the queue (Waymark stops while it runs). False when it was not running.</summary>
@@ -71,7 +79,7 @@ public interface IAgentTaskStore
     /// <summary>In order; at most the given number, the first ones.</summary>
     Task<IReadOnlyList<StoredAgentStep>> ListStepsAsync(long taskId, int limit, CancellationToken ct);
 
-    /// <summary>Deletes ended tasks that ended before the moment, with their transcripts. Returns how many.</summary>
+    /// <summary>Deletes ended tasks that ended before the moment, with their transcripts, but no turn of a conversation that is still kept. Returns how many.</summary>
     Task<int> PruneAsync(DateTimeOffset endedBefore, CancellationToken ct);
 
     /// <summary>Queued or running tasks one client asked for (RequestedBy), or, with a parent, that one task asked for.</summary>
@@ -91,6 +99,24 @@ public interface IAgentTaskStore
 
     /// <summary>The newest distinct prompts the owner gave one agent with Run (source manual), at most <paramref name="count"/>.</summary>
     Task<IReadOnlyList<string>> RecentPromptsAsync(long agentId, int count, CancellationToken ct);
+
+    /// <summary>An agent's conversations, the one used last first, at most <paramref name="limit"/>; also those of which only the turns are left.</summary>
+    Task<IReadOnlyList<AgentConversationSummary>> ListConversationsAsync(long agentId, int limit, CancellationToken ct);
+
+    /// <summary>What an agent did on its own (jobs and events), the newest first, with how often since the given moment.</summary>
+    Task<IReadOnlyList<AgentRoutine>> ListRoutinesAsync(long agentId, DateTimeOffset since, CancellationToken ct);
+
+    /// <summary>Every running task with its newest call.</summary>
+    Task<IReadOnlyList<AgentNow>> ListNowAsync(CancellationToken ct);
+
+    /// <summary>A conversation, or null when there is none (never opened, or deleted after its time).</summary>
+    Task<AgentThread?> GetThreadAsync(long threadId, CancellationToken ct);
+
+    /// <summary>The saved messages of a conversation. They are stored encrypted, as they hold what the agent read.</summary>
+    Task<AgentThreadHistory> ReadThreadHistoryAsync(long threadId, CancellationToken ct);
+
+    /// <summary>Deletes conversations last used before the moment that have no open turn; their tasks and transcripts stay. Returns how many.</summary>
+    Task<int> PruneThreadsAsync(DateTimeOffset lastUsedBefore, CancellationToken ct);
 }
 
 /// <param name="Cancelled">True when the task itself was cancelled or asked to stop.</param>

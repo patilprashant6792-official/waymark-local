@@ -50,6 +50,12 @@
 
 .wm-back { display: inline-flex; align-items: center; gap: var(--wm-space-1); margin-bottom: var(--wm-space-3); font-weight: 500; color: var(--wm-muted); text-decoration: none; }
 .wm-back:hover { color: var(--wm-text); }
+/* a page whose content fills the window: back link, name, state and actions share one line */
+.wm-page.slim { padding: var(--wm-space-3) var(--wm-space-5) var(--wm-space-4); }
+.wm-slim-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wm-space-2) var(--wm-space-3); min-height: 40px; margin-bottom: var(--wm-space-3); }
+.wm-slim-head .wm-back { margin: 0; }
+.wm-slim-title { margin: 0; font-size: var(--wm-text-xl); font-weight: 600; }
+.wm-slim-head .wm-actions { margin-left: auto; }
 
 /* ---------- collapsed menu: icons only ---------- */
 @media (min-width: 901px) {

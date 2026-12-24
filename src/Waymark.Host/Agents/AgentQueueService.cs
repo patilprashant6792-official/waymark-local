@@ -6,7 +6,8 @@ namespace Waymark.Host.Agents;
 
 /// <summary>
 /// The single way into the queue, whoever asks (the Agents page, a schedule, later events or an orchestrator): it checks the prompt, the agent,
-/// the source and the workspace, skips a duplicate of a waiting task, stores the task and wakes the worker.
+/// the source and the workspace, skips a duplicate of a waiting task, stores the task and wakes the worker. Work someone gives a conversation agent
+/// opens a conversation; a task that names one becomes its next turn, in the conversation's own workspace.
 /// </summary>
 public sealed class AgentQueueService(
     IAgentStore agents,
@@ -15,9 +16,12 @@ public sealed class AgentQueueService(
     AgentRuns runs,
     AgentWorkSignal signal,
     IEventBus events,
-    TimeProvider time) : IAgentQueue
+    TimeProvider time,
+    AgentOptions? options = null) : IAgentQueue
 {
     public const int MaxPriority = 100;
+
+    private readonly int _maxTurnsPerThread = options?.MaxTurnsPerThread ?? AgentOptions.DefaultMaxTurnsPerThread;
 
     public async Task<EnqueueOutcome> EnqueueAsync(NewAgentTask task, CancellationToken ct)
     {
@@ -41,6 +45,18 @@ public sealed class AgentQueueService(
         if (!agent.Settings.Enabled)
         {
             return new EnqueueOutcome(EnqueueResult.AgentDisabled, null, $"The agent '{agent.Name}' is switched off. Switch it on to give it work.");
+        }
+
+        if (task.ThreadId is { } threadId)
+        {
+            var (thread, closed) = await OpenThreadAsync(threadId, agent, ct).ConfigureAwait(false);
+            if (thread is null)
+            {
+                return new EnqueueOutcome(EnqueueResult.ConversationClosed, null, closed);
+            }
+
+            // Where a conversation works was settled when it opened, whatever this request names.
+            task = task with { Workspace = thread.Workspace };
         }
 
         var workspace = string.IsNullOrWhiteSpace(task.Workspace) ? null : task.Workspace.Trim();
@@ -77,8 +93,16 @@ public sealed class AgentQueueService(
             Workspace = workspace,
             DedupeKey = string.IsNullOrWhiteSpace(task.DedupeKey) ? null : task.DedupeKey.Trim(),
             Priority = Math.Clamp(task.Priority, -MaxPriority, MaxPriority),
+            OpensThread = task.ThreadId is null
+                && agent.Settings.Kind == AgentKind.Conversation
+                && task.Source is AgentTaskSources.Manual or AgentTaskSources.Api or AgentTaskSources.Agent,
         };
         var (stored, duplicate) = await tasks.EnqueueAsync(clean, time.GetUtcNow(), ct).ConfigureAwait(false);
+        if (duplicate && clean.ThreadId is { } busy)
+        {
+            return new EnqueueOutcome(EnqueueResult.ConversationBusy, stored, $"Conversation {busy} still works on turn {stored.ThreadTurn} (task #{stored.Id}, {stored.Status.ToString().ToLowerInvariant()}). Ask again when it has answered.");
+        }
+
         if (duplicate)
         {
             return new EnqueueOutcome(EnqueueResult.Duplicate, stored, $"Task #{stored.Id} of '{agent.Name}' with the same key is still {stored.Status.ToString().ToLowerInvariant()}.");
@@ -89,6 +113,24 @@ public sealed class AgentQueueService(
         return new EnqueueOutcome(EnqueueResult.Queued, stored, $"Task #{stored.Id} queued for '{agent.Name}'.");
     }
 
+    /// <summary>The conversation when this agent can take another turn of it, otherwise why not, worded for whoever asked.</summary>
+    private async Task<(AgentThread? Thread, string Closed)> OpenThreadAsync(long threadId, AgentDefinition agent, CancellationToken ct)
+    {
+        var thread = await tasks.GetThreadAsync(threadId, ct).ConfigureAwait(false);
+        if (thread is null || thread.AgentId != agent.Id)
+        {
+            return (null, $"Conversation {threadId} is no longer kept. Start a new one with what the agent needs to know.");
+        }
+
+        if (agent.Settings.Kind != AgentKind.Conversation)
+        {
+            return (null, $"The agent '{agent.Name}' no longer holds conversations: it takes single tasks. Give it a new task with everything it needs to know.");
+        }
+
+        return thread.Turns >= _maxTurnsPerThread
+            ? (null, $"Conversation {threadId} has used its {_maxTurnsPerThread} turns. Start a new one and tell the agent what this one settled.")
+            : (thread, string.Empty);
+    }
     public async Task<bool> CancelAsync(long taskId, CancellationToken ct) =>
         (await CancelTreeAsync(taskId, ct).ConfigureAwait(false)).Cancelled;
 

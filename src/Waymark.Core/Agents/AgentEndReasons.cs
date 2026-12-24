@@ -62,6 +62,9 @@ public enum AgentEndReason
 
     /// <summary>A built-in agent's task named a workspace where Waymark agents are off (switched off while it waited).</summary>
     WorkspaceOff,
+
+    /// <summary>The conversation it continues could not be read back: it expired, or this computer's key for it changed.</summary>
+    ConversationLost,
 }
 
 /// <summary>The one thing a task's page offers after it ended, besides reading the transcript.</summary>
@@ -124,6 +127,7 @@ public static class AgentEndReasons
         (_, AgentEndReason.AgentDeleted) => "The agent was deleted",
         (_, AgentEndReason.Paused) => "Stopped because Waymark was paused",
         (_, AgentEndReason.WorkspaceOff) => "Waymark agents are off in this workspace",
+        (_, AgentEndReason.ConversationLost) => "Its conversation could not be read",
         (_, AgentEndReason.CancelledByOwner) => "Cancelled by you",
         (_, AgentEndReason.CancelledWithParent) => "Cancelled with the task that handed it on",
         (_, AgentEndReason.Interrupted) => "Waymark stopped while it ran",

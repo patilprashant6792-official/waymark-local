@@ -1,0 +1,80 @@
+@using Waymark.Core.Tools
+
+@{
+    var bodyId = $"calls-{Id}";
+}
+@* A run of an agent's tool calls: one quiet line that says what it did, and under it each call as Home draws it, with its whole input and output. *@
+<div class="wm-chat-calls @(_open ? "open" : null)">
+    <WmDisclosure CssClass="wm-chat-fold" Expanded="_open" Controls="@bodyId" OnClick="() => _open = !_open">
+        <MudIcon Icon="@(_open ? Icons.Material.Outlined.ExpandMore : Icons.Material.Outlined.ChevronRight)" Size="Size.Small" />
+        <span class="wm-chat-fold-label">@AgentChatView.CallsLabel(Calls)</span>
+        <span class="wm-chat-ticks" aria-hidden="true">
+            @foreach (var call in Calls.Take(MaxTicks))
+            {
+                <i class="@ToolGroups.Css(ToolGroups.Of(call.Tool)) @(call.IsError ? "err" : null)"></i>
+            }
+        </span>
+        <span class="wm-chat-fold-meta @(Working ? "running" : null)">@AgentChatView.CallsMeta(Calls)</span>
+    </WmDisclosure>
+    @if (_open)
+    {
+        <ol id="@bodyId" class="wm-seq-list wm-seq-lanes-0" aria-label="Its calls in order; select one to see its input and output">
+            @for (var i = 0; i < Calls.Count; i++)
+            {
+                var index = i;
+                var call = Calls[i];
+                @if (call.CallId is { } id && Lines.TryGetValue(id, out var line))
+                {
+                    <LineRow @key="index" Item="line" Caller="@Agent" CanDecide="false" ShowWorkspace="false" Expanded="@(_call == index)" OnToggle="() => Toggle(index)">
+                        <Shortened><AgentCallText Call="call" /></Shortened>
+                    </LineRow>
+                }
+                else
+                {
+                    @* On its way, or no longer in the audit trail: what the transcript says of it. *@
+                    <li @key="index" class="wm-seq-row @(call.Result is null ? "processing" : call.IsError ? "failed" : "done") @ToolGroups.Css(ToolGroups.Of(call.Tool)) @(_call == index ? "open" : null)">
+                        <WmDisclosure CssClass="wm-chat-plain" Expanded="@(_call == index)" Controls="@($"{bodyId}-{index}")" OnClick="() => Toggle(index)">
+                            <span class="wm-seq-cat"><MudIcon Icon="@ToolGroupView.Icon(ToolGroups.Of(call.Tool))" Size="Size.Small" /></span>
+                            <span class="wm-seq-tool">@call.Tool</span>
+                            <span class="wm-chat-plain-what">@(call.Intent ?? call.Text)</span>
+                            <span class="wm-seq-took @(call.Result is null ? "running" : null)">@(call.Result is null ? Waiting ? "waits for you" : "running" : call.IsError ? "failed" : null)</span>
+                        </WmDisclosure>
+                        @if (_call == index)
+                        {
+                            <div id="@($"{bodyId}-{index}")" class="wm-line-body"><AgentCallText Call="call" /></div>
+                        }
+                    </li>
+                }
+            }
+        </ol>
+    }
+</div>
+
+@code {
+    private const int MaxTicks = 24;
+
+    private bool _open;
+    private int? _call;
+
+    /// <summary>Tells this run of calls from the others on the page.</summary>
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<TranscriptRow> Calls { get; set; } = [];
+
+    /// <summary>The calls' lines from the audit trail, by call id.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<long, LineItem> Lines { get; set; } = new Dictionary<long, LineItem>();
+
+    [Parameter]
+    public string Agent { get; set; } = string.Empty;
+
+    /// <summary>True when the call on its way waits for the owner.</summary>
+    [Parameter]
+    public bool Waiting { get; set; }
+
+    private bool Working => Calls.Any(call => call.Result is null);
+
+    private void Toggle(int index) => _call = _call == index ? null : index;
+}

@@ -28,6 +28,7 @@ public sealed class AgentForm
 
     public AgentApprovalMode ApprovalMode { get; set; }
 
+    public AgentKind Kind { get; private set; }
     public bool Enabled { get; set; } = true;
 
     public string MaxTurns { get; set; } = string.Empty;
@@ -41,6 +42,22 @@ public sealed class AgentForm
     /// <summary>The ids of the agents this one may give work to.</summary>
     public HashSet<long> Delegates { get; } = [];
 
+    /// <summary>
+    /// Changes the kind. Reasoning and summaries need room in a conversation, so the output limit follows as long as it is the one Waymark suggested
+    /// for the other kind; a number the owner typed stays.
+    /// </summary>
+    public void ChooseKind(AgentKind kind)
+    {
+        var (from, to) = kind == AgentKind.Conversation
+            ? (AgentRules.DefaultLimits.MaxOutputTokens, AgentRules.ConversationOutputTokens)
+            : (AgentRules.ConversationOutputTokens, AgentRules.DefaultLimits.MaxOutputTokens);
+        if (kind != Kind && MaxOutputTokens == Text(from))
+        {
+            MaxOutputTokens = Text(to);
+        }
+
+        Kind = kind;
+    }
     public static AgentForm From(AgentSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -52,6 +69,7 @@ public sealed class AgentForm
             Model = settings.Model,
             Instructions = settings.Instructions,
             ApprovalMode = settings.ApprovalMode,
+            Kind = settings.Kind,
             Enabled = settings.Enabled,
             MaxTurns = Text(settings.Limits.MaxTurns),
             MaxOutputTokens = Text(settings.Limits.MaxOutputTokens),
@@ -98,10 +116,30 @@ public sealed class AgentForm
             ApprovalMode,
             new AgentLimits((int)turns, (int)output, timeoutSeconds, budget),
             [.. Delegates.Order()],
-            Enabled);
+            Enabled,
+            Kind);
         return (settings, []);
     }
 
+    /// <summary>Whether both forms hold the same settings, so the page offers Save only after a change. The on switch saves itself and is left out.</summary>
+    public bool SameAs(AgentForm other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return Name == other.Name
+            && Description == other.Description
+            && Provider == other.Provider
+            && Model == other.Model
+            && Instructions == other.Instructions
+            && ApprovalMode == other.ApprovalMode
+            && Kind == other.Kind
+            && MaxTurns == other.MaxTurns
+            && MaxOutputTokens == other.MaxOutputTokens
+            && TimeLimitMinutes == other.TimeLimitMinutes
+            && DailyTokenBudget == other.DailyTokenBudget
+            && Tools.SetEquals(other.Tools)
+            && Workspaces.SetEquals(other.Workspaces)
+            && Delegates.SetEquals(other.Delegates);
+    }
     private static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static long Whole(string text, string field, List<string> errors)
@@ -223,15 +261,17 @@ public static partial class AgentsView
     public static (StatusState State, string Text) TaskState(AgentTask task)
     {
         ArgumentNullException.ThrowIfNull(task);
-        return task.Status switch
-        {
-            AgentTaskStatus.Queued => (StatusState.Off, "Queued"),
-            AgentTaskStatus.Running => (StatusState.Working, "Running"),
-            AgentTaskStatus.Succeeded => (StatusState.Healthy, "Done"),
-            AgentTaskStatus.Cancelled => (StatusState.Off, "Cancelled"),
-            _ => (StatusState.Failed, "Failed"),
-        };
+        return TaskState(task.Status);
     }
+
+    public static (StatusState State, string Text) TaskState(AgentTaskStatus status) => status switch
+    {
+        AgentTaskStatus.Queued => (StatusState.Off, "Queued"),
+        AgentTaskStatus.Running => (StatusState.Working, "Running"),
+        AgentTaskStatus.Succeeded => (StatusState.Healthy, "Done"),
+        AgentTaskStatus.Cancelled => (StatusState.Off, "Cancelled"),
+        _ => (StatusState.Failed, "Failed"),
+    };
 
     /// <summary>The preset's name when the tools are exactly a preset, otherwise how many tools. A withheld tool an older agent still names is not counted.</summary>
     public static string ToolsSummary(IReadOnlyCollection<string> tools, IReadOnlyList<ToolDescriptor> registered)
@@ -268,42 +308,6 @@ public static partial class AgentsView
                 .OrderBy(group => IndexOf(group.Key))
                 .Select(group => (group.Key, (IReadOnlyList<ToolDescriptor>)[.. group.OrderBy(tool => tool.Name, StringComparer.Ordinal)])),
         ];
-    }
-
-    public static string StepLabel(AgentStepKind kind) => kind switch
-    {
-        AgentStepKind.Text => "Said",
-        AgentStepKind.ToolCall => "Called",
-        AgentStepKind.ToolResult => "Got back",
-        AgentStepKind.Error => "Error",
-        _ => "Note",
-    };
-
-    public static string SourceText(string source) => source switch
-    {
-        AgentTaskSources.Manual => "Run now",
-        AgentTaskSources.Schedule => "Job",
-        AgentTaskSources.Api => "MCP client",
-        AgentTaskSources.Event => "Event",
-        AgentTaskSources.Agent => "Agent",
-        _ => source,
-    };
-
-    /// <summary>
-    /// Who asked for a task, in a few words: "Run now", "Job", or the client or agent that asked (agent:planner). A client Waymark registered
-    /// carries only an opaque id, so it reads "MCP client".
-    /// </summary>
-    public static string AskedBy(AgentTask task)
-    {
-        ArgumentNullException.ThrowIfNull(task);
-        if (task.RequestedBy is not { Length: > 0 } requestedBy || task.Source is not (AgentTaskSources.Api or AgentTaskSources.Agent))
-        {
-            return SourceText(task.Source);
-        }
-
-        return task.Source == AgentTaskSources.Api && requestedBy.StartsWith(Waymark.Host.Auth.RegistrationEndpoint.ClientIdPrefix, StringComparison.Ordinal)
-            ? SourceText(AgentTaskSources.Api)
-            : requestedBy;
     }
 
     /// <summary>"On demand" without jobs; otherwise how many jobs, and how many of them are on.</summary>

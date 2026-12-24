@@ -67,6 +67,51 @@ public sealed class AgentsViewTests
     }
 
     [Fact]
+    public void AFormIsChangedOnlyWhenASettingIsNotWhenTheSwitchMoves()
+    {
+        var settings = AgentSamples.Settings(tools: ["code_read", "memory_save"], workspaces: ["Shop"], delegates: [4]);
+        var saved = AgentForm.From(settings);
+        var form = AgentForm.From(settings);
+        Assert.True(form.SameAs(saved));
+
+        form.Enabled = !form.Enabled;
+        Assert.True(form.SameAs(saved));
+
+        // Taken away and given back in another order is no change.
+        form.Tools.Remove("code_read");
+        Assert.False(form.SameAs(saved));
+        form.Tools.Add("code_read");
+        Assert.True(form.SameAs(saved));
+    }
+
+    public static TheoryData<string> FormChanges => ["name", "description", "provider", "model", "instructions", "approvals", "kind", "turns", "output", "time", "budget", "workspaces", "delegates"];
+
+    [Theory]
+    [MemberData(nameof(FormChanges))]
+    public void EachSettingCountsAsAChange(string field)
+    {
+        var saved = AgentForm.From(AgentSamples.Settings());
+        var form = AgentForm.From(AgentSamples.Settings());
+        switch (field)
+        {
+            case "name": form.Name = "other"; break;
+            case "description": form.Description = "Other."; break;
+            case "provider": form.Provider = "other"; break;
+            case "model": form.Model = "other"; break;
+            case "instructions": form.Instructions = "Other."; break;
+            case "approvals": form.ApprovalMode = AgentApprovalMode.Ask; break;
+            case "kind": form.ChooseKind(AgentKind.Conversation); break;
+            case "turns": form.MaxTurns = "9"; break;
+            case "output": form.MaxOutputTokens = "9000"; break;
+            case "time": form.TimeLimitMinutes = "9"; break;
+            case "budget": form.DailyTokenBudget = "9"; break;
+            case "workspaces": form.Workspaces.Add("Shop"); break;
+            default: form.Delegates.Add(9); break;
+        }
+
+        Assert.False(form.SameAs(saved));
+    }
+    [Fact]
     public void StatesSayWhatTheAgentIsDoing()
     {
         Assert.Equal((StatusState.Working, "Running"), AgentsView.StateOf(Row(running: 1, waiting: "x")));
@@ -136,37 +181,6 @@ public sealed class AgentsViewTests
         Assert.Equal("1 min 35 s", AgentsView.Duration(task, start.AddHours(5)));
         Assert.Equal("-", AgentsView.Duration(task with { StartedUtc = null }, start));
         Assert.Equal("12 s", AgentsView.Duration(task with { FinishedUtc = null }, start.AddSeconds(12)));
-    }
-
-    [Fact]
-    public void SourcesHaveNames()
-    {
-        Assert.Equal("Run now", AgentsView.SourceText(AgentTaskSources.Manual));
-        Assert.Equal("Job", AgentsView.SourceText(AgentTaskSources.Schedule));
-        Assert.Equal("MCP client", AgentsView.SourceText(AgentTaskSources.Api));
-        Assert.Equal("Agent", AgentsView.SourceText(AgentTaskSources.Agent));
-        Assert.Equal("other", AgentsView.SourceText("other"));
-    }
-
-    [Fact]
-    public void AskedByNamesTheClientOrAgentThatAsked()
-    {
-        Assert.Equal("agent:planner", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Agent, requestedBy: "agent:planner")));
-        Assert.Equal("claude-code", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Api, requestedBy: "claude-code")));
-        Assert.Equal("Run now", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Manual)));
-        Assert.Equal("Job", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Schedule)));
-    }
-
-    [Fact]
-    public void AClientWaymarkRegisteredReadsAsMcpClientNotItsOpaqueId()
-    {
-        Assert.Equal("MCP client", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Api, requestedBy: "wm_6xaio8qpuqPabc12")));
-        Assert.Equal("MCP client", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Api, requestedBy: "")));
-        // Only clients: an agent's name that happens to start the same way is still its name.
-        Assert.Equal("wm_helper", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Agent, requestedBy: "wm_helper")));
-        // Who asked is kept only for clients and agents.
-        Assert.Equal("Run now", AgentsView.AskedBy(AgentSamples.Task(source: AgentTaskSources.Manual, requestedBy: "claude-code")));
-        Assert.Throws<ArgumentNullException>(() => AgentsView.AskedBy(null!));
     }
 
     [Fact]

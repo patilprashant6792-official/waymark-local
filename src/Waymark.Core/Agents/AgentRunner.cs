@@ -6,10 +6,20 @@ namespace Waymark.Core.Agents;
 /// The tool loop of one task, the same for every provider: ask the model, run the tool calls it asks for (holding Confirm tools for the owner
 /// when the agent asks first), send the results back, and repeat until it ends its turn or a limit is reached. It reports every step to the
 /// observer. Cancellation (the owner, the time limit, shutdown) is the caller's to tell apart: it is thrown, never turned into a result.
+/// <para>
+/// A turn of a conversation starts from the messages before it and, when it ends whole, returns them with its own for the next turn. A provider
+/// that can summarizes the older part of a long conversation; the oldest tool results are shortened only where it cannot.
+/// </para>
 /// </summary>
 public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions options)
 {
     private const int ArgumentPreviewChars = 600;
+
+    /// <summary>
+    /// Characters per trigger token at which a conversation the provider should have summarized is shortened after all (about three times the
+    /// trigger): a summary can fail, and the conversation must not grow without bound.
+    /// </summary>
+    private const int UnsummarizedCharsPerToken = 12;
 
     public async Task<AgentRunResult> RunAsync(
         AgentRunPlan plan,
@@ -32,7 +42,18 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
         }
 
         var known = specs.Select(spec => spec.Name).ToHashSet(StringComparer.Ordinal);
-        var messages = new List<ModelMessage> { new(ModelRole.User, [new ModelText(plan.Prompt)]) };
+        var fingerprint = AgentConversation.Fingerprint(plan.Model, plan.System, specs);
+        var messages = new List<ModelMessage>(plan.Conversation?.History?.Messages ?? []);
+        if (plan.Conversation?.History is { } earlier && earlier.Fingerprint != fingerprint)
+        {
+            // The agent's instructions, model or tools changed since: reasoning made under the old ones would be refused.
+            AgentConversation.DropReasoning(messages);
+        }
+
+        AgentConversation.AddUserText(messages, plan.Prompt);
+        var compactAt = plan.Conversation is { } conversation && provider.CompactsConversations(plan.Model) ? conversation.CompactionTriggerTokens : (int?)null;
+        var budgetChars = compactAt is { } tokens ? Math.Max(options.ContextBudgetChars, tokens * UnsummarizedCharsPerToken) : options.ContextBudgetChars;
+        var retriedWithoutReasoning = false;
         var usage = AgentUsage.Zero;
         var turns = 0;
         var toolCalls = 0;
@@ -41,7 +62,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
         while (turns < plan.MaxTurns)
         {
             ct.ThrowIfCancellationRequested();
-            var shortened = AgentConversation.Trim(messages, options.ContextBudgetChars, options.KeepRecentToolResults);
+            var shortened = AgentConversation.Trim(messages, budgetChars, options.KeepRecentToolResults);
             if (shortened > 0)
             {
                 await observer.StepAsync(new AgentStep(AgentStepKind.Note, $"Shortened {shortened} older tool result(s) to stay inside the context budget."), ct).ConfigureAwait(false);
@@ -52,9 +73,18 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             try
             {
                 turn = await provider.CompleteAsync(
-                    new ModelRequest(plan.Model, plan.System, messages, specs, plan.MaxOutputTokens),
+                    new ModelRequest(plan.Model, plan.System, messages, specs, plan.MaxOutputTokens, compactAt),
                     plan.ApiKey,
                     ct).ConfigureAwait(false);
+            }
+            catch (ModelProviderException ex) when (ex.Failure == ModelFailure.BadRequest && !retriedWithoutReasoning && AgentConversation.HasReasoning(messages))
+            {
+                // Stored reasoning the provider no longer accepts makes every later request fail the same way; without it the work goes on.
+                retriedWithoutReasoning = true;
+                turns--;
+                AgentConversation.DropReasoning(messages);
+                await observer.StepAsync(new AgentStep(AgentStepKind.Note, "The provider refused the request; trying once more without the model's earlier reasoning."), ct).ConfigureAwait(false);
+                continue;
             }
             catch (ModelProviderException ex)
             {
@@ -74,6 +104,10 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             if (turn.Parts.Count > 0)
             {
                 messages.Add(new ModelMessage(ModelRole.Assistant, turn.Parts));
+                if (AgentConversation.StartAtSummary(messages))
+                {
+                    await observer.StepAsync(new AgentStep(AgentStepKind.Note, "The conversation grew long: its older part is now a summary."), ct).ConfigureAwait(false);
+                }
             }
 
             await observer.ProgressAsync(usage, turns, toolCalls, ct).ConfigureAwait(false);
@@ -92,7 +126,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
                 case ModelStop.EndTurn when calls.Count > 0:
                     break;
                 case ModelStop.EndTurn:
-                    return new AgentRunResult(AgentTaskStatus.Succeeded, lastText ?? "Finished without a summary.", null, usage, turns, toolCalls, EndReason: AgentEndReason.Done);
+                    return new AgentRunResult(AgentTaskStatus.Succeeded, lastText ?? "Finished without a summary.", null, usage, turns, toolCalls, EndReason: AgentEndReason.Done, History: HistoryNow());
                 default:
                     return Failed($"The model stopped unexpectedly ({turn.RawStop ?? turn.Stop.ToString()}).", AgentEndReason.ModelError);
             }
@@ -107,10 +141,10 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             {
                 toolCalls++;
                 var preview = Preview(call.Arguments);
-                await observer.StepAsync(new AgentStep(AgentStepKind.ToolCall, preview, call.Name), ct).ConfigureAwait(false);
+                await observer.StepAsync(new AgentStep(AgentStepKind.ToolCall, preview, call.Name, Intent: plan.DescribeCall?.Invoke(call.Name, call.Arguments)), ct).ConfigureAwait(false);
                 var output = await ExecuteAsync(plan, call, known, preview, tools, approvals, ct).ConfigureAwait(false);
                 var forModel = AgentConversation.Cut(output.Text.Length == 0 ? "(no output)" : output.Text, options.MaxToolResultChars);
-                await observer.StepAsync(new AgentStep(AgentStepKind.ToolResult, AgentConversation.Cut(forModel, options.StepTextChars), call.Name, output.IsError), ct).ConfigureAwait(false);
+                await observer.StepAsync(new AgentStep(AgentStepKind.ToolResult, AgentConversation.Cut(forModel, options.StepTextChars), call.Name, output.IsError, output.CallId), ct).ConfigureAwait(false);
                 results.Add(new ModelToolResult(call.Id, forModel, output.IsError));
             }
 
@@ -118,9 +152,22 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             await observer.ProgressAsync(usage, turns, toolCalls, ct).ConfigureAwait(false);
         }
 
-        return Failed($"Reached the limit of {plan.MaxTurns} turns before finishing. Raise 'Max turns' or split the task.", AgentEndReason.TurnLimit);
+        return Failed($"Reached the limit of {plan.MaxTurns} turns before finishing. Raise 'Max turns' or split the task.", AgentEndReason.TurnLimit) with { History = HistoryNow() };
 
         AgentRunResult Failed(string error, AgentEndReason reason) => new(AgentTaskStatus.Failed, lastText, error, usage, turns, toolCalls, EndReason: reason);
+
+        AgentHistory? HistoryNow()
+        {
+            if (plan.Conversation is null)
+            {
+                return null;
+            }
+
+            // A reply without any part added no message; the next turn's text must still follow a reply.
+            return new AgentHistory(fingerprint, messages[^1].Role == ModelRole.Assistant || messages[^1].Parts.Any(part => part is ModelToolResult)
+                ? [.. messages]
+                : [.. messages, new ModelMessage(ModelRole.Assistant, [new ModelText("(no answer)")])]);
+        }
     }
 
     private static async Task<AgentToolOutput> ExecuteAsync(

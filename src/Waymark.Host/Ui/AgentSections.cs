@@ -1,28 +1,51 @@
-using MudBlazor;
+using System.Globalization;
 
 namespace Waymark.Host.Ui;
 
-/// <summary>One tab of an agent's page: its address below /agents/{id} and how the tab strip shows it.</summary>
-public sealed record AgentSection(string Slug, string Title, string Icon)
+/// <summary>One half of an agent's page: its address below /agents/{id} and its name on the switch.</summary>
+public sealed record AgentSection(string Slug, string Title)
 {
-    public string Href(long agentId) => Slug.Length == 0 ? $"agents/{agentId}" : $"agents/{agentId}/{Slug}";
+    public string Href(long agentId) => Slug.Length == 0 ? AgentSections.Root(agentId) : $"{AgentSections.Root(agentId)}/{Slug}";
 }
 
 /// <summary>
-/// The tabs of an agent's page, in order: what it did (Overview), what it is told (Instructions), what it may use (Tools), what starts it and
-/// who it hands work to (Automation), and every task it ran (Runs).
+/// The two halves of an agent's page: Work (what was asked and what it answered) and Settings (who it is, when it works, what it may do). The
+/// addresses of the five tabs the page had before still work: links to them are in notes, tasks and browser histories.
 /// </summary>
 public static class AgentSections
 {
-    public static readonly AgentSection Overview = new(string.Empty, "Overview", Icons.Material.Outlined.Dashboard);
-    public static readonly AgentSection Instructions = new("instructions", "Instructions", Icons.Material.Outlined.Description);
-    public static readonly AgentSection Tools = new("tools", "Tools", Icons.Material.Outlined.Build);
-    public static readonly AgentSection Automation = new("automation", "Automation", Icons.Material.Outlined.Schedule);
-    public static readonly AgentSection Runs = new("runs", "Runs", Icons.Material.Outlined.History);
+    /// <summary>The id of the jobs part of Settings, for links that go straight there.</summary>
+    public const string JobsAnchor = "agent-jobs";
 
-    public static IReadOnlyList<AgentSection> All { get; } = [Overview, Instructions, Tools, Automation, Runs];
+    private const string OldInstructions = "instructions";
+    private const string OldTools = "tools";
+    private const string OldAutomation = "automation";
 
-    /// <summary>The section an address segment names; Overview for none or an unknown one.</summary>
-    public static AgentSection Find(string? slug) =>
-        All.FirstOrDefault(section => string.Equals(section.Slug, slug ?? string.Empty, StringComparison.OrdinalIgnoreCase)) ?? Overview;
+    public static readonly AgentSection Work = new(string.Empty, "Work");
+    public static readonly AgentSection Settings = new("settings", "Settings");
+
+    public static IReadOnlyList<AgentSection> All { get; } = [Work, Settings];
+
+    /// <summary>The half an address segment names, the tabs of the older page included; Work for none or an unknown one.</summary>
+    public static AgentSection Find(string? slug) => slug?.ToLowerInvariant() switch
+    {
+        "settings" or OldInstructions or OldTools or OldAutomation => Settings,
+        _ => Work,
+    };
+
+    public static string JobsHref(long agentId) => $"{Settings.Href(agentId)}#{JobsAnchor}";
+
+    /// <summary>One conversation in the chat.</summary>
+    public static string ConversationHref(long agentId, long threadId) => string.Create(CultureInfo.InvariantCulture, $"{Root(agentId)}?chat={threadId}");
+
+    /// <summary>One task in the chat: on its own, or as the turn of its conversation.</summary>
+    public static string TaskHref(long agentId, long taskId) => string.Create(CultureInfo.InvariantCulture, $"{Root(agentId)}?task={taskId}");
+
+    /// <summary>An empty message box, for a new conversation or a new task.</summary>
+    public static string NewHref(long agentId) => $"{Root(agentId)}?new=true";
+
+    /// <summary>Settings with a new job filled in from a task.</summary>
+    public static string JobFromTaskHref(long agentId, long taskId) => string.Create(CultureInfo.InvariantCulture, $"{Settings.Href(agentId)}?fromTask={taskId}#{JobsAnchor}");
+
+    internal static string Root(long agentId) => string.Create(CultureInfo.InvariantCulture, $"agents/{agentId}");
 }

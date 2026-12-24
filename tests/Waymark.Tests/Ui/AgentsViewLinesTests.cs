@@ -6,7 +6,7 @@ using Waymark.Tests.Agents;
 
 namespace Waymark.Tests.Ui;
 
-/// <summary>How the redesigned Agents pages say things: wakes, the pulse, the activity tree, the transcript, the chain, the sentence.</summary>
+/// <summary>How the Agents pages say things: wakes, the pulse, the transcript, the chain, the sentence, the addresses.</summary>
 public sealed class AgentsViewLinesTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 14, 10, 0, 0, TimeSpan.Zero);
@@ -19,9 +19,6 @@ public sealed class AgentsViewLinesTests
 
     private static AgentJob Job(long id, long agentId, string name, bool enabled = true, DateTimeOffset? next = null) =>
         new(id, agentId, AgentSamples.Job(name: name, enabled: enabled), null, next, Now, Now, "test");
-
-    private static AgentTask Task(long id, long? parent = null, AgentTaskStatus status = AgentTaskStatus.Queued) =>
-        AgentSamples.Task(id: id, parentTaskId: parent, status: status);
 
     private static StoredAgentStep Step(int seq, AgentStepKind kind, string text, string? tool = null, bool isError = false) =>
         new(seq, 1, seq, new AgentStep(kind, text, tool, isError), Now.AddSeconds(seq));
@@ -87,34 +84,6 @@ public sealed class AgentsViewLinesTests
     }
 
     [Fact]
-    public void AQueuedTaskShowsItsPriority() =>
-        Assert.Equal("priority 90", AgentsView.TaskLineMeta(AgentSamples.Task(status: AgentTaskStatus.Queued) with { Priority = 90 }, Now));
-
-    [Fact]
-    public void ARunningTaskShowsTimeCallsAndTokens()
-    {
-        var task = AgentSamples.Task(status: AgentTaskStatus.Running) with { StartedUtc = Now.AddSeconds(-12), ToolCalls = 1, Usage = new AgentUsage(1_000, 500, 0, 0) };
-
-        Assert.Equal("12 s · 1 call · 1.5k", AgentsView.TaskLineMeta(task, Now));
-    }
-
-    [Fact]
-    public void AnEndedTaskShowsAgeTimeAndTokens()
-    {
-        var task = AgentSamples.Task(status: AgentTaskStatus.Succeeded) with { StartedUtc = Now.AddMinutes(-3), FinishedUtc = Now.AddMinutes(-2), Usage = new AgentUsage(2_000, 0, 0, 0) };
-
-        Assert.Equal($"{DisplayFormat.Ago(Now.AddMinutes(-2), Now)} · 1 min 0 s · 2k", AgentsView.TaskLineMeta(task, Now));
-    }
-
-    [Fact]
-    public void ATaskCancelledBeforeItStartedShowsOnlyItsAge()
-    {
-        var task = AgentSamples.Task(status: AgentTaskStatus.Cancelled) with { StartedUtc = null, FinishedUtc = Now.AddDays(-2) };
-
-        Assert.Equal(DisplayFormat.Ago(Now.AddDays(-2), Now), AgentsView.TaskLineMeta(task, Now));
-    }
-
-    [Fact]
     public void TheWorkspaceLineCountsAgentsWithoutTokens()
     {
         var rows = new[] { Row(Agent(1, "a"), running: 1, tokens: 9_000), Row(Agent(2, "b", enabled: false)), Row(Agent(3, "c")) };
@@ -150,28 +119,6 @@ public sealed class AgentsViewLinesTests
     }
 
     [Fact]
-    public void HandedOnWorkSitsUnderTheTaskThatHandedItOn()
-    {
-        // Newest first, as the page lists them: 5 and 4 were handed on by 3, 6 by 5; 2 has a parent that is not on the page.
-        var tasks = new[] { Task(6, parent: 5), Task(5, parent: 3), Task(4, parent: 3), Task(3), Task(2, parent: 1) };
-
-        var rows = AgentsView.ActivityRows(tasks);
-
-        Assert.Equal([(3L, 0), (4L, 1), (5L, 1), (6L, 2), (2L, 0)], rows.Select(row => (row.Task.Id, row.Level)));
-    }
-
-    [Fact]
-    public void ALoopOfParentsIsShownFlatRatherThanLost()
-    {
-        var tasks = new[] { Task(2, parent: 1), Task(1, parent: 2), Task(3, parent: 3) };
-
-        var rows = AgentsView.ActivityRows(tasks);
-
-        Assert.Equal(new[] { 1L, 2L, 3L }, rows.Select(row => row.Task.Id).Order());
-        Assert.Equal(3, rows.Count);
-    }
-
-    [Fact]
     public void TheTranscriptJoinsEachCallWithItsResult()
     {
         var steps = new[]
@@ -197,22 +144,18 @@ public sealed class AgentsViewLinesTests
     }
 
     [Fact]
-    public void TheTranscriptFilterKeepsOneKind()
+    public void ACallKeepsWhatItAskedForItsAuditRowAndHowLongItTook()
     {
         var rows = AgentsView.Transcript(
         [
-            Step(1, AgentStepKind.Text, "said"),
-            Step(2, AgentStepKind.ToolCall, "{}", "code_read"),
-            Step(3, AgentStepKind.ToolResult, "bad", "code_read", isError: true),
-            Step(4, AgentStepKind.Error, "error"),
+            new StoredAgentStep(1, 1, 1, new AgentStep(AgentStepKind.ToolCall, "{}", "code_grep", Intent: "Find “x”"), Now),
+            new StoredAgentStep(2, 1, 2, new AgentStep(AgentStepKind.ToolResult, "ok", "code_grep", CallId: 41), Now.AddSeconds(3)),
+            new StoredAgentStep(3, 1, 3, new AgentStep(AgentStepKind.ToolResult, "orphan", "code_read", CallId: 42), Now.AddSeconds(4)),
         ]);
 
-        Assert.Equal(3, AgentsView.Filter(rows, TranscriptFilter.All).Count);
-        Assert.Equal("said", Assert.Single(AgentsView.Filter(rows, TranscriptFilter.Said)).Text);
-        Assert.Equal("code_read", Assert.Single(AgentsView.Filter(rows, TranscriptFilter.Calls)).Tool);
-        Assert.Equal(2, AgentsView.Filter(rows, TranscriptFilter.Errors).Count);
+        Assert.Equal(("Find “x”", 41L, TimeSpan.FromSeconds(3)), (rows[0].Intent, rows[0].CallId, rows[0].Took));
+        Assert.Equal((null, 42L, (TimeSpan?)null), (rows[1].Intent, rows[1].CallId, rows[1].Took));
     }
-
     [Fact]
     public void WhatATaskChangedCountsOnlyCallsThatWorked()
     {
@@ -328,7 +271,7 @@ public sealed class AgentsViewLinesTests
         Assert.Contains(entries, entry => entry.Href == "agents?give=1");
         Assert.DoesNotContain(entries, entry => entry.Href == "agents?give=2");
         Assert.Contains(entries, entry => entry.Href == "agents/2" && entry.Hint == "Agent · off");
-        Assert.Contains(entries, entry => entry.Title == "Open job nightly" && entry.Href == "agents/1/automation");
+        Assert.Contains(entries, entry => entry.Title == "Open job nightly" && entry.Href == "agents/1/settings#agent-jobs");
         Assert.DoesNotContain(entries, entry => entry.Title == "Open job orphan");
         Assert.Equal(AgentTemplates.All.Count, entries.Count(entry => entry.Href.StartsWith("agents/new?from=", StringComparison.Ordinal)));
     }
@@ -394,18 +337,27 @@ public sealed class AgentsViewLinesTests
     [Theory]
     [InlineData(null, "")]
     [InlineData("", "")]
-    [InlineData("RUNS", "runs")]
-    [InlineData("automation", "automation")]
+    [InlineData("settings", "settings")]
+    [InlineData("SETTINGS", "settings")]
+    [InlineData("instructions", "settings")]
+    [InlineData("tools", "settings")]
+    [InlineData("automation", "settings")]
+    [InlineData("RUNS", "")]
     [InlineData("nothing-here", "")]
-    public void AnAgentsTabIsFoundByItsAddress(string? slug, string expected) =>
+    public void AnAgentsHalfIsFoundByItsAddressTheOlderTabsIncluded(string? slug, string expected) =>
         Assert.Equal(expected, AgentSections.Find(slug).Slug);
 
     [Fact]
-    public void AnAgentsTabLinksBelowTheAgent()
+    public void AnAgentsLinksOpenTheRightPiece()
     {
-        Assert.Equal("agents/5", AgentSections.Overview.Href(5));
-        Assert.Equal("agents/5/tools", AgentSections.Tools.Href(5));
-        Assert.Equal(5, AgentSections.All.Count);
+        Assert.Equal("agents/5", AgentSections.Work.Href(5));
+        Assert.Equal("agents/5/settings", AgentSections.Settings.Href(5));
+        Assert.Equal("agents/5/settings#agent-jobs", AgentSections.JobsHref(5));
+        Assert.Equal("agents/5?chat=3", AgentSections.ConversationHref(5, 3));
+        Assert.Equal("agents/5?task=12", AgentSections.TaskHref(5, 12));
+        Assert.Equal("agents/5?new=true", AgentSections.NewHref(5));
+        Assert.Equal("agents/5/settings?fromTask=12#agent-jobs", AgentSections.JobFromTaskHref(5, 12));
+        Assert.Equal(2, AgentSections.All.Count);
     }
 
     [Fact]

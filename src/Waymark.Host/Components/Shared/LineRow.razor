@@ -46,7 +46,7 @@
                 else if (asked is not null)
                 {
                     @* No reason given: what the call asked for, read from its arguments, set apart from Claude's own words. *@
-                    <span class="wm-seq-why asked" title="@($"{asked} (read from the call's arguments; Claude gave no reason)")">@asked</span>
+                    <span class="wm-seq-why asked" title="@($"{asked} (read from the call's arguments; {Caller} gave no reason)")">@asked</span>
                 }
             </span>
         </span>
@@ -150,7 +150,7 @@
                     </div>
                 }
 
-                <p class="wm-line-links"><span>@(phase == LinePhase.Held ? "Nothing has run. Claude's call shows its input and output here once it returns." : "Claude's call is on the machine now. Its input and output show here once it returns.")</span></p>
+                <p class="wm-line-links"><span>@(phase == LinePhase.Held ? $"Nothing has run. {Caller}'s call shows its input and output here once it returns." : $"{Caller}'s call is on the machine now. Its input and output show here once it returns.")</span></p>
             }
             else if (_loading)
             {
@@ -162,17 +162,18 @@
             }
             else if (_input is null)
             {
-                <p class="wm-muted wm-flush">Nothing was kept for this call: it is older than the @Waymark.Core.Audit.ToolPayloadLimits.KeepDays days inputs and outputs are kept.</p>
+                <p class="wm-muted wm-flush">Nothing was kept for this call: it is older than the @Waymark.Core.Audit.ToolPayloadLimits.KeepDays days inputs and outputs are kept.@(Shortened is null ? null : " The transcript still has a shortened copy.")</p>
+                @Shortened
             }
             else
             {
                 <div class="wm-line-io">
-                    <section aria-label="Input from Claude">
-                        <span class="wm-line-io-title"><span>Input from Claude</span><span>@DisplayFormat.Count(_input.Length) characters</span></span>
+                    <section aria-label="@InputTitle">
+                        <span class="wm-line-io-title"><span>@InputTitle</span><span>@DisplayFormat.Count(_input.Length) characters</span></span>
                         <pre class="wm-line-pre" tabindex="0">@_input</pre>
                     </section>
-                    <section aria-label="Output to Claude">
-                        <span class="wm-line-io-title"><span>Output to Claude</span><span>@(item.Tokens is { } t ? $"{DisplayFormat.Count(t)} tokens" : null)@(item.DurationMs is { } ms ? " · " + DisplayFormat.Duration(ms) : null)</span></span>
+                    <section aria-label="@OutputTitle">
+                        <span class="wm-line-io-title"><span>@OutputTitle</span><span>@(item.Tokens is { } t ? $"{DisplayFormat.Count(t)} tokens" : null)@(item.DurationMs is { } ms ? " · " + DisplayFormat.Duration(ms) : null)</span></span>
                         <pre class="wm-line-pre" tabindex="0">@foreach (var part in _output){if (part.IsMarker){<mark class="wm-redacted" title="A secret was hidden here before the result left this computer">@part.Text</mark>}else{@part.Text}}</pre>
                     </section>
                 </div>

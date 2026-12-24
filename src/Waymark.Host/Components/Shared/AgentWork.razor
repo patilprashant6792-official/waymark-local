@@ -1,0 +1,63 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+<div class="wm-chat-frame">
+    <nav class="wm-chat-list" aria-label="@($"Work of {Agent.Name}")">
+        <div class="wm-chat-list-head">
+            <WmButton Kind="ButtonKind.Primary" Small="true" FullWidth="true" Icon="@Icons.Material.Outlined.Add" Href="@AgentSections.NewHref(Agent.Id)">@(Agent.Settings.Kind == AgentKind.Conversation ? "New conversation" : "Give it work")</WmButton>
+            <input class="wm-input wm-chat-find" type="search" placeholder="Find in its work" aria-label="@($"Find in the work of {Agent.Name}")" maxlength="@MaxQuery" value="@_query" @oninput="FindAsync" />
+        </div>
+        <div class="wm-chat-list-body">
+            @if (_error is not null)
+            {
+                <p class="wm-chat-note" role="alert">@_error</p>
+            }
+            else if (_hits is { } hits)
+            {
+                @if (hits.Count == 0)
+                {
+                    <p class="wm-chat-note">Nothing matches “@_query”.</p>
+                }
+                else
+                {
+                    <AgentHits Hits="hits" Label="What was found" ShowAgent="false" Now="Time.GetUtcNow()" />
+                }
+            }
+            else
+            {
+                @foreach (var (title, rows) in Sections)
+                {
+                    <h2 class="wm-chat-group">@title</h2>
+                    <ul class="wm-chat-rows">
+                        @foreach (var row in rows)
+                        {
+                            <li @key="row.Key">
+                                <a class="wm-chat-row @(row.Key == _selected ? "on" : null)" href="@row.Href" aria-current="@(row.Key == _selected ? "page" : null)">
+                                    <span class="wm-chat-row-top">
+                                        <WmStatus State="row.State" Text="" Live="row.Live" Title="@row.StateText" />
+                                        <span class="wm-chat-row-title">@row.Title</span>
+                                        <span class="wm-chat-row-at">@DisplayFormat.Ago(row.At, Time.GetUtcNow())</span>
+                                    </span>
+                                    <span class="wm-chat-row-sub">@row.Sub@(row.State is StatusState.Healthy ? null : $" · {row.StateText.ToLowerInvariant()}")</span>
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                }
+                @if (_loaded && !Sections.Any())
+                {
+                    <p class="wm-chat-note">Nothing yet. What you, Claude or a job asks of it shows here.</p>
+                }
+                @if (_asked.Count >= _askedLimit)
+                {
+                    <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="MoreAsync">Show more</WmButton>
+                }
+            }
+        </div>
+    </nav>
+    @if (_picked)
+    {
+        <AgentChat Agent="Agent" ThreadId="_threadId" TaskId="_taskId" Clients="_clients" Jobs="Jobs" Held="@Held" OnDuplicate="OnDuplicate" />
+    }
+</div>

@@ -1,6 +1,18 @@
 namespace Waymark.Core.Agents;
 
-/// <summary>How an agent's file-changing (Confirm) tool calls run: at once, or after the owner approves each one on the Agents page.</summary>
+/// <summary>
+/// Whether an agent can be asked more after it answered. Both kinds run on the same queue and engine; a conversation agent's turns also keep what
+/// was said and read before. Its scheduled jobs stay single tasks: nobody is there to answer.
+/// </summary>
+public enum AgentKind
+{
+    /// <summary>Each task stands alone: the agent decides, finishes and forgets.</summary>
+    Task,
+
+    /// <summary>Work someone gives it opens a conversation, which the asker continues with the agents tool (ask) or on the task's page.</summary>
+    Conversation
+}
+/// <summary>How an agent's file-changing (Confirm) tool calls run: at once, or after the owner approves each one in the bell.</summary>
 public enum AgentApprovalMode
 {
     Auto,
@@ -13,7 +25,8 @@ public sealed record AgentLimits(int MaxTurns, int MaxOutputTokens, int TaskTime
 /// <summary>
 /// What the owner configures for one agent. Tools are tool names (the allowlist the server enforces); Workspaces are workspace names, empty meaning
 /// every workspace. Provider is the id of an <see cref="IAgentModelProvider"/> ("anthropic"). Delegates are the ids of the agents this one may give
-/// work to with the agents tool; empty means none. Scheduled work is kept apart, as the agent's jobs (<see cref="AgentJob"/>).
+/// work to with the agents tool; empty means none. Scheduled work is kept apart, as the agent's jobs (<see cref="AgentJob"/>). Kind says whether
+/// the asker can go on asking (<see cref="AgentKind"/>).
 /// </summary>
 public sealed record AgentSettings(
     string Name,
@@ -26,7 +39,8 @@ public sealed record AgentSettings(
     AgentApprovalMode ApprovalMode,
     AgentLimits Limits,
     IReadOnlyList<long> Delegates,
-    bool Enabled);
+    bool Enabled,
+    AgentKind Kind = AgentKind.Task);
 
 /// <summary>
 /// A built-in agent's link to the manifest it came from: the manifest id (also its name), the manifest version last applied, and whether Waymark
@@ -96,6 +110,7 @@ public static class AgentPriorities
 /// <summary>
 /// A request for work. DedupeKey: while a task of the same agent with the same key is queued or running, a new one is skipped (a job that
 /// fires while its last run still works). Higher Priority runs first. ParentTaskId, RequestedBy, Depth and JobId record who asked (see <see cref="AgentTask"/>).
+/// ThreadId continues that conversation; OpensThread starts one with this task (the queue sets it for a conversation agent).
 /// </summary>
 public sealed record NewAgentTask(
     long AgentId,
@@ -107,7 +122,9 @@ public sealed record NewAgentTask(
     long? ParentTaskId = null,
     string? RequestedBy = null,
     int Depth = 0,
-    long? JobId = null);
+    long? JobId = null,
+    long? ThreadId = null,
+    bool OpensThread = false);
 
 public sealed record AgentUsage(long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens)
 {
@@ -132,6 +149,8 @@ public sealed record AgentUsage(long InputTokens, long OutputTokens, long CacheR
 /// <param name="Depth">0 for work nobody delegated; one more than the parent's for delegated work.</param>
 /// <param name="JobId">The job that queued it, when a job did.</param>
 /// <param name="EndReason">Why it ended, once it has; null while it is open, and for tasks that ended before reasons were recorded.</param>
+/// <param name="ThreadId">The conversation this task is a turn of; null for a task that stands alone. The number stays when the conversation is gone.</param>
+/// <param name="ThreadTurn">Which turn of the conversation it is, from 1; 0 without one.</param>
 public sealed record AgentTask(
     long Id,
     long AgentId,
@@ -156,15 +175,50 @@ public sealed record AgentTask(
     string? RequestedBy = null,
     int Depth = 0,
     long? JobId = null,
-    AgentEndReason? EndReason = null)
+    AgentEndReason? EndReason = null,
+    long? ThreadId = null,
+    int ThreadTurn = 0)
 {
     public bool IsFinished => Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Cancelled;
 
     public bool IsOpen => Status is AgentTaskStatus.Queued or AgentTaskStatus.Running;
 }
 
-/// <summary>How a run ended, written once when it ends. EndReason says why, so the pages can offer the fix that matches.</summary>
-public sealed record AgentTaskOutcome(AgentTaskStatus Status, string? Summary, string? Error, AgentUsage Usage, int Turns, int ToolCalls, string? Model, AgentEndReason? EndReason = null);
+/// <summary>
+/// How a run ended, written once when it ends. EndReason says why, so the pages can offer the fix that matches. Thread is the conversation as it
+/// is after this turn, saved in the same write; null when the turn leaves the saved conversation as it was.
+/// </summary>
+public sealed record AgentTaskOutcome(
+    AgentTaskStatus Status,
+    string? Summary,
+    string? Error,
+    AgentUsage Usage,
+    int Turns,
+    int ToolCalls,
+    string? Model,
+    AgentEndReason? EndReason = null,
+    AgentThreadSave? Thread = null);
+
+/// <summary>
+/// A conversation with one agent: its workspace is fixed when it opens. Turns counts the turns asked for; SavedTurn is the last one whose messages
+/// are in the saved history (a turn that failed leaves the history as it was).
+/// </summary>
+/// <param name="OpenedBy">The client or agent that opened it; null for the owner.</param>
+public sealed record AgentThread(
+    long Id,
+    long AgentId,
+    string? Workspace,
+    string? OpenedBy,
+    int Turns,
+    int SavedTurn,
+    DateTimeOffset CreatedUtc,
+    DateTimeOffset LastUsedUtc);
+
+/// <param name="Json">The saved messages (<see cref="AgentHistoryJson"/>); null while no turn has ended yet, or when they cannot be read.</param>
+/// <param name="Unreadable">Something is saved but cannot be decrypted here (the key of this computer's account changed).</param>
+public sealed record AgentThreadHistory(string? Json, bool Unreadable);
+
+public sealed record AgentThreadSave(long ThreadId, int Turn, string HistoryJson);
 
 public enum AgentStepKind
 {
@@ -176,14 +230,17 @@ public enum AgentStepKind
 }
 
 /// <summary>One line of a task's transcript: what the model said, a call it made, what came back, or Waymark's own note.</summary>
-public sealed record AgentStep(AgentStepKind Kind, string Text, string? Tool = null, bool IsError = false);
+/// <param name="CallId">On what came back: the call's row in the audit trail, which keeps the whole input and output for a while.</param>
+/// <param name="Intent">On a call: what it asked for, in a few words.</param>
+public sealed record AgentStep(AgentStepKind Kind, string Text, string? Tool = null, bool IsError = false, long? CallId = null, string? Intent = null);
 
 public sealed record StoredAgentStep(long Id, long TaskId, int Seq, AgentStep Step, DateTimeOffset CreatedUtc);
 
 /// <summary>
 /// Newest first; BeforeId pages towards older tasks. RequestedBy keeps the tasks one client asked for (an agent's client id or an MCP client's);
 /// ParentTaskId the tasks one running task asked for. Source keeps one kind of asker (<see cref="AgentTaskSources"/>); OpenOnly keeps the queued
-/// and running tasks; JobId the tasks one job queued.
+/// and running tasks; JobId the tasks one job queued; ThreadId the turns of one conversation. AskedOnly keeps the tasks someone asked for that are
+/// no turn of a conversation; Text those whose prompt, answer or error contains it, ignoring case.
 /// </summary>
 public sealed record AgentTaskQuery(
     long? AgentId = null,
@@ -194,10 +251,33 @@ public sealed record AgentTaskQuery(
     long? ParentTaskId = null,
     string? Source = null,
     bool OpenOnly = false,
-    long? JobId = null);
+    long? JobId = null,
+    long? ThreadId = null,
+    bool AskedOnly = false,
+    string? Text = null);
 
 /// <summary>What the Agents page shows beside each agent.</summary>
 public sealed record AgentTaskSummary(long AgentId, int Queued, int Running, AgentTaskStatus? LastStatus, DateTimeOffset? LastFinishedUtc, long TokensToday);
+
+/// <summary>Who asked for work: the kind of asker (<see cref="AgentTaskSources"/>) and, for a client or an agent, its id.</summary>
+public sealed record AgentAsker(string Source, string? RequestedBy);
+
+/// <summary>One conversation as a list shows it. It outlives its saved messages: Kept is false once only its turns are left to read.</summary>
+public sealed record AgentConversationSummary(
+    long ThreadId,
+    string FirstPrompt,
+    int Turns,
+    IReadOnlyList<AgentAsker> Askers,
+    long LastTaskId,
+    AgentTaskStatus LastStatus,
+    DateTimeOffset LastAtUtc,
+    bool Kept);
+
+/// <summary>What an agent does on its own, one row per job and one for the Waymark events that wake it: how often today, and its newest run.</summary>
+public sealed record AgentRoutine(string Source, long? JobId, int Today, int FailedToday, long LastTaskId, AgentTaskStatus LastStatus, DateTimeOffset LastAtUtc);
+
+/// <summary>What an agent is doing now: its running task and the newest call of it, if it made one.</summary>
+public sealed record AgentNow(long AgentId, long TaskId, string Prompt, string? Tool, string? Intent);
 
 public enum EnqueueResult
 {
@@ -206,10 +286,16 @@ public enum EnqueueResult
     UnknownAgent,
     AgentDisabled,
     WorkspaceNotAllowed,
-    Invalid
+    Invalid,
+
+    /// <summary>The conversation's last turn still waits or runs; Task is that turn.</summary>
+    ConversationBusy,
+
+    /// <summary>The conversation cannot go on: gone, out of turns, or its agent no longer holds conversations.</summary>
+    ConversationClosed
 }
 
-/// <param name="Task">The queued task, or for a duplicate the one already waiting.</param>
+/// <param name="Task">The queued task, or for a duplicate or a busy conversation the one already waiting.</param>
 public sealed record EnqueueOutcome(EnqueueResult Result, AgentTask? Task, string Message)
 {
     public bool Accepted => Result == EnqueueResult.Queued;

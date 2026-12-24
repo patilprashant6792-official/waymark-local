@@ -236,8 +236,15 @@ public sealed class AgentWorker(
         }
     }
 
+    // Conversations go first: until one is gone, its turns are kept with it.
     private async Task PruneAsync(CancellationToken ct)
     {
+        var threads = await tasks.PruneThreadsAsync(time.GetUtcNow() - TimeSpan.FromDays(options.ThreadRetentionDays), ct).ConfigureAwait(false);
+        if (threads > 0)
+        {
+            logger.LogInformation("Removed {Count} agent conversation(s) not used for {Days} days", threads, options.ThreadRetentionDays);
+        }
+
         var removed = await tasks.PruneAsync(time.GetUtcNow() - TimeSpan.FromDays(options.RetentionDays), ct).ConfigureAwait(false);
         if (removed > 0)
         {

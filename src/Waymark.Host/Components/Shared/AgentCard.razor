@@ -1,0 +1,60 @@
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@{
+    var agent = Row.Agent;
+    var settings = agent.Settings;
+    var retired = agent.BuiltIn is { Retired: true };
+    var budget = settings.Limits.DailyTokenBudget;
+    var talks = settings.Kind == AgentKind.Conversation;
+}
+@* One agent as a card: who it is, whether it is on, what it does now, what it spent today, and the way into its work. *@
+<article class="wm-agents-card @(settings.Enabled ? null : "is-off")" aria-label="@agent.Name">
+    <div class="wm-agents-card-head">
+        <span class="wm-agents-mark" aria-hidden="true">@AgentChatView.Initials(agent.Name)</span>
+        <a class="wm-agents-card-name" href="@AgentSections.Work.Href(agent.Id)" title="@agent.Name">@agent.Name</a>
+        <WmSwitch Value="settings.Enabled" ValueChanged="OnEnabled" Disabled="@(Busy || retired)" Label="@($"Agent {agent.Name} on")"
+                  Tooltip="@(retired ? "Retired by Waymark: it stays off" : settings.Enabled ? "On: it takes work" : "Off: its queued tasks wait")" />
+        <WmMenu Label="@($"More actions for {agent.Name}")" Disabled="Busy">
+            <WmMenuItem Icon="@Icons.Material.Outlined.Tune" Href="@AgentSections.Settings.Href(agent.Id)">Settings</WmMenuItem>
+            <WmMenuItem Icon="@Icons.Material.Outlined.ContentCopy" OnClick="() => OnDuplicate.InvokeAsync()">@(agent.IsBuiltIn ? "Duplicate as my own" : "Duplicate")</WmMenuItem>
+            @if (!agent.IsBuiltIn)
+            {
+                <WmMenuItem Icon="@Icons.Material.Outlined.DeleteOutline" Danger="true" OnClick="() => OnDelete.InvokeAsync()">Delete</WmMenuItem>
+            }
+        </WmMenu>
+    </div>
+    <p class="wm-agents-card-text" title="@settings.Description">@settings.Description</p>
+    <div class="wm-agents-card-state"><WmStatus State="Line.State" Text="@Line.Text" Live="Line.Live" Title="@Line.Text" /></div>
+    <div class="wm-agents-card-foot">
+        <div class="wm-agents-card-tokens" title="Tokens today against its daily budget">
+            <span>@(budget > 0 ? $"{AgentsView.Tokens(Row.Summary.TokensToday)} of {AgentsView.Tokens(budget)} tokens" : $"{AgentsView.Tokens(Row.Summary.TokensToday)} tokens today")</span>
+            @if (budget > 0)
+            {
+                var percent = AgentsView.Percent(Row.Summary.TokensToday, budget);
+                <progress class="wm-progress @(percent >= 80 ? "high" : null)" max="100" value="@percent" aria-label="@($"{agent.Name}: {percent}% of today's budget")"></progress>
+            }
+        </div>
+        <WmButton Small="true" Icon="@(talks ? Icons.Material.Outlined.Forum : Icons.Material.Outlined.Checklist)" Href="@AgentSections.Work.Href(agent.Id)">@(talks ? "Open chat" : "Open work")</WmButton>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public AgentOverviewRow Row { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public AgentCardLine Line { get; set; } = default!;
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnEnabled { get; set; }
+
+    [Parameter]
+    public EventCallback OnDuplicate { get; set; }
+
+    [Parameter]
+    public EventCallback OnDelete { get; set; }
+}

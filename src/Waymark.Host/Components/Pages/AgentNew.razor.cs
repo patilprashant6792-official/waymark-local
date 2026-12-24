@@ -60,6 +60,11 @@ public partial class AgentNew : LiveComponentBase
         new(AgentApprovalMode.Auto, "Run at once"),
     ];
 
+    private static IReadOnlyList<WmOption<AgentKind>> KindOptions { get; } =
+    [
+        new(AgentKind.Task, "Single tasks"),
+        new(AgentKind.Conversation, "Conversations"),
+    ];
     private static IReadOnlyList<WmOption<bool>> WhenOptions { get; } =
     [
         new(false, "Only when asked"),
@@ -243,7 +248,7 @@ public partial class AgentNew : LiveComponentBase
             Snackbar.Add(result.Job is { } saved ? $"Created {agent.Name} with the job {saved.Settings.Name}." : $"Created {agent.Name}.", Severity.Success);
             Navigation.NavigateTo(giveWork && agent.Settings.Enabled
                 ? $"agents?give={agent.Id.ToString(CultureInfo.InvariantCulture)}"
-                : AgentSections.Overview.Href(agent.Id));
+            : AgentSections.Work.Href(agent.Id));
         }
         catch (OperationCanceledException)
         {

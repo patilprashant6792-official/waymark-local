@@ -75,7 +75,8 @@ public static class BuiltInAgents
             dials.ApprovalMode,
             new AgentLimits(limits.MaxTurns, limits.MaxOutputTokens, limits.TaskTimeoutSeconds, dials.DailyTokenBudget),
             [.. delegates.Distinct().Order()],
-            dials.Enabled);
+            dials.Enabled,
+            KindOf(manifest.Kind) ?? AgentKind.Task);
     }
 
     /// <summary>
@@ -96,6 +97,7 @@ public static class BuiltInAgents
         if (current.Limits.MaxTurns != requested.Limits.MaxTurns) changes.Add("max turns");
         if (current.Limits.MaxOutputTokens != requested.Limits.MaxOutputTokens) changes.Add("max output tokens");
         if (current.Limits.TaskTimeoutSeconds != requested.Limits.TaskTimeoutSeconds) changes.Add("the time limit");
+        if (current.Kind != requested.Kind) changes.Add("whether it holds conversations");
         return changes;
     }
 
@@ -127,6 +129,12 @@ public static class BuiltInAgents
         _ => null,
     };
 
+    internal static AgentKind? KindOf(string? value) => (value ?? "task").Trim().ToLowerInvariant() switch
+    {
+        "task" => AgentKind.Task,
+        "conversation" => AgentKind.Conversation,
+        _ => null,
+    };
     internal static BuiltInLimits Fallback { get; } = new(AgentRules.DefaultLimits.MaxTurns, AgentRules.DefaultLimits.MaxOutputTokens, AgentRules.DefaultLimits.TaskTimeoutSeconds, AgentRules.DefaultLimits.DailyTokenBudget);
 }
 
@@ -160,7 +168,9 @@ public sealed record BuiltInJob(string Name, string? Cron, int? EveryMinutes, st
 /// <summary>An event that queues a task for the agent: the event kind, the task (with {workspace}), and the least time between two tasks per workspace.</summary>
 public sealed record BuiltInTrigger(string On, string Prompt, int CooldownMinutes);
 
-/// <summary>One built-in agent, as its manifest file describes it. Id is also its name and must start with wm-.</summary>
+/// <summary>
+/// One built-in agent, as its manifest file describes it. Id is also its name and must start with wm-. Kind is task (the default) or conversation.
+/// </summary>
 public sealed record BuiltInAgentManifest(
     int SchemaVersion,
     string Id,
@@ -174,7 +184,8 @@ public sealed record BuiltInAgentManifest(
     IReadOnlyList<string>? Calls = null,
     BuiltInLimits? Limits = null,
     IReadOnlyList<BuiltInJob>? Jobs = null,
-    IReadOnlyList<BuiltInTrigger>? Triggers = null);
+    IReadOnlyList<BuiltInTrigger>? Triggers = null,
+    string? Kind = null);
 
 /// <summary>The team: which built-in agents ship together, in the order the Agents page lists them.</summary>
 public sealed record BuiltInTeamManifest(int SchemaVersion, string Name, string Description, IReadOnlyList<string>? Agents = null);
@@ -328,6 +339,10 @@ public static class BuiltInCatalogReader
             errors.Add($"{label}: approvalMode must be auto or ask.");
         }
 
+        if (BuiltInAgents.KindOf(agent.Kind) is null)
+        {
+            errors.Add($"{label}: kind must be task or conversation.");
+        }
         var settingsErrors = AgentRules.Normalize(BuiltInAgents.ToSettings(agent, BuiltInAgents.DefaultDials(agent), []), out var clean);
         foreach (var error in settingsErrors)
         {

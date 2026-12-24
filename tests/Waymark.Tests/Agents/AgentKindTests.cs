@@ -1,0 +1,150 @@
+using Waymark.Core.Agents;
+using Waymark.Core.Guides;
+using Waymark.Host.Agents.BuiltIn;
+using Waymark.Host.Ui;
+
+namespace Waymark.Tests.Agents;
+
+/// <summary>The two kinds of agent: how the kind is chosen, saved and shipped, what each is told, and that the guides teach how to talk with one.</summary>
+public sealed class AgentKindTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 24, 11, 5, 0, TimeSpan.Zero);
+
+    private static AgentTask Turn(int number, AgentTaskStatus status = AgentTaskStatus.Running, string prompt = "q", string? error = null, AgentEndReason? reason = null, bool started = true) =>
+        AgentSamples.Task(id: 40 + number, prompt: prompt, status: status, requestedBy: "claude") with { ThreadId = 5, ThreadTurn = number, Error = error, EndReason = reason, StartedUtc = started ? Now : null };
+
+    [Fact]
+    public void TheFormKeepsTheKindAndMakesRoomForAConversation()
+    {
+        var form = AgentForm.From(AgentSamples.Settings());
+
+        form.ChooseKind(AgentKind.Conversation);
+        Assert.Equal((AgentKind.Conversation, AgentRules.ConversationOutputTokens), (form.ToSettings().Settings!.Kind, form.ToSettings().Settings!.Limits.MaxOutputTokens));
+        Assert.Equal(AgentKind.Conversation, AgentForm.From(form.ToSettings().Settings!).Kind);
+
+        form.ChooseKind(AgentKind.Task);
+        Assert.Equal(AgentRules.DefaultLimits.MaxOutputTokens, form.ToSettings().Settings!.Limits.MaxOutputTokens);
+    }
+
+    [Fact]
+    public void ALimitTheOwnerTypedIsNotTouched()
+    {
+        var form = AgentForm.From(AgentSamples.Settings());
+        form.MaxOutputTokens = "9000";
+
+        form.ChooseKind(AgentKind.Conversation);
+        form.ChooseKind(AgentKind.Conversation);
+
+        Assert.Equal("9000", form.MaxOutputTokens);
+    }
+
+    [Fact]
+    public void TheRulesKeepTheKindAndRefuseAnUnknownOne()
+    {
+        Assert.Empty(AgentRules.Normalize(AgentSamples.Settings() with { Kind = AgentKind.Conversation }, out var clean));
+        Assert.Equal(AgentKind.Conversation, clean.Kind);
+        Assert.NotEmpty(AgentRules.Normalize(AgentSamples.Settings() with { Kind = (AgentKind)9 }, out _));
+    }
+
+    [Fact]
+    public void AManifestOwnsTheKind()
+    {
+        var single = BuiltInSamples.Agent();
+        var talks = single with { Kind = "conversation" };
+        var saved = BuiltInSamples.Saved(1, single);
+
+        Assert.Equal(AgentKind.Task, saved.Settings.Kind);
+        Assert.Equal(AgentKind.Conversation, BuiltInSamples.Saved(1, talks).Settings.Kind);
+        Assert.True(BuiltInSync.NeedsUpdate(talks, saved, new Dictionary<long, string>()));
+        Assert.Contains("whether it holds conversations", BuiltInAgents.OwnedChanges(saved.Settings, saved.Settings with { Kind = AgentKind.Conversation }));
+        Assert.False(BuiltInSamples.Catalog(single with { Kind = "chatty" }).IsValid);
+    }
+
+    [Fact]
+    public void TheCartographerHoldsConversationsAndTheStewardDoesNot()
+    {
+        var files = BuiltInAgentCatalogProvider.ReadEmbedded(typeof(BuiltInAgentCatalogProvider).Assembly);
+        var text = files.ToDictionary(file => Path.GetFileNameWithoutExtension(file.FileName), file => System.Text.Json.JsonDocument.Parse(file.Json).RootElement);
+
+        var cartographer = text.Single(file => file.Key.EndsWith("wm-cartographer", StringComparison.Ordinal)).Value;
+        var steward = text.Single(file => file.Key.EndsWith("wm-memory-steward", StringComparison.Ordinal)).Value;
+        Assert.Equal("conversation", cartographer.GetProperty("kind").GetString());
+        Assert.True(cartographer.GetProperty("limits").GetProperty("maxOutputTokens").GetInt32() >= AgentRules.ConversationOutputTokens);
+        Assert.False(steward.TryGetProperty("kind", out _));
+        Assert.Contains("agents(action='ask', conversationId", steward.GetProperty("instructions").GetString(), StringComparison.Ordinal);
+        // Thinking counts as output: with 8,192 a brief of several facts ended unfinished on a real run.
+        Assert.True(steward.GetProperty("limits").GetProperty("maxOutputTokens").GetInt32() >= AgentRules.ConversationOutputTokens);
+    }
+
+    [Fact]
+    public void AConversationsSystemPromptNamesNothingOfATurn()
+    {
+        var prompt = AgentPrompt.ComposeConversation(AgentSamples.Definition(), "Shop");
+
+        Assert.Contains("In the workspace 'Shop' only.", prompt, StringComparison.Ordinal);
+        Assert.Contains("what you did not check", prompt, StringComparison.Ordinal);
+        Assert.Contains("end the turn with that one question", prompt, StringComparison.Ordinal);
+        Assert.EndsWith("Keep flows accurate.", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("Task #", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("UTC", prompt, StringComparison.Ordinal);
+        // A single task is still told to decide alone.
+        Assert.Contains("nobody can answer questions", AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATurnSaysWhichItIsAndThenOnlyWhatWasAsked()
+    {
+        var text = AgentPrompt.ComposeTurn(Turn(2, prompt: "And tests?"), [Turn(1, AgentTaskStatus.Succeeded)], 1, Now).ReplaceLineEndings("\n");
+
+        Assert.Equal("[Turn 2, task #42, asked by claude, 2026-12-24 11:05 UTC]\n\nAnd tests?", text);
+    }
+
+    [Fact]
+    public void ATurnTellsWhatBecameOfTheOnesTheAgentDoesNotHave()
+    {
+        var earlier = new[]
+        {
+            Turn(1, AgentTaskStatus.Succeeded, "first"),
+            Turn(2, AgentTaskStatus.Failed, new string('x', AgentPrompt.MaxMissedPromptChars + 10), "Out of time."),
+            Turn(3, AgentTaskStatus.Cancelled, "withdrawn", "Cancelled before it started.", started: false),
+        };
+
+        var text = AgentPrompt.ComposeTurn(Turn(4), earlier, 1, Now);
+
+        Assert.DoesNotContain("first", text, StringComparison.Ordinal);
+        Assert.Contains("Turn 2 did not finish and is not in this conversation: Out of time.", text, StringComparison.Ordinal);
+        Assert.Contains("[Cut: 10 more characters.]", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("withdrawn", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATurnAfterOneStoppedAtItsLimitSaysItsWorkIsThere()
+    {
+        var stopped = Turn(1, AgentTaskStatus.Failed, error: "Reached the limit.", reason: AgentEndReason.TurnLimit);
+
+        Assert.Contains("Its work so far is above.", AgentPrompt.ComposeTurn(Turn(2), [stopped], 1, Now), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0, "switched off in this Waymark (Waymark:Agents:MaxDepth is 0)")]
+    [InlineData(1, "at most 1 level deep")]
+    [InlineData(3, "at most 3 levels deep")]
+    public void ThePagesNameTheOwnersDepth(int depth, string expected) => Assert.Equal(expected, AgentsView.DepthText(depth));
+
+    [Fact]
+    public void TheGuidesTeachTheLoopAndWhenToStop()
+    {
+        var assembly = typeof(AgentsView).Assembly;
+        var name = assembly.GetManifestResourceNames().Single(resource => resource.StartsWith(GuideRules.ResourcePrefix, StringComparison.Ordinal) && resource.Contains("host", StringComparison.OrdinalIgnoreCase));
+        using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
+        var overview = reader.ReadToEnd();
+
+        foreach (var part in new[] { "## Talking with an agent", "action='run'", "action='status', conversationId=", "action='ask', conversationId=", "action='tasks', conversationId=", "**Judge the answer**", "**Stop** when you can act" })
+        {
+            Assert.Contains(part, overview, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("action ask and its conversationId", GuideRules.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("action='ask'", AgentTemplates.OrchestratorInstructions, StringComparison.Ordinal);
+    }
+}

@@ -40,7 +40,8 @@ public static class AgentToolText
             text.AppendLine(CultureInfo.InvariantCulture, $"- {settings.Name}: {(settings.Description.Length > 0 ? settings.Description : "(no description)")}");
             var workspaces = settings.Workspaces.Count == 0 ? "any workspace" : "workspaces: " + string.Join(", ", settings.Workspaces);
             var calls = settings.Tools.Contains(AgentPrompt.AgentToolName, StringComparer.Ordinal) ? ", can call agents" : string.Empty;
-            text.AppendLine(CultureInfo.InvariantCulture, $"  {settings.Model} · {workspaces} · {settings.Tools.Count} tools{calls} · {StateOf(item)}");
+            var talks = settings.Kind == AgentKind.Conversation ? " · conversation" : string.Empty;
+            text.AppendLine(CultureInfo.InvariantCulture, $"  {settings.Model} · {workspaces} · {settings.Tools.Count} tools{calls}{talks} · {StateOf(item)}");
             if (item.Held is { } held && settings.Enabled)
             {
                 text.AppendLine("  cannot start work now: " + held);
@@ -59,6 +60,11 @@ public static class AgentToolText
         }
 
         text.Append("Give one work: agents(action='run', agent='<name>', prompt='<a precise, self-contained task>', waitSeconds=0 to go on or up to 45 to wait).");
+        if (items.Any(item => item.Agent.Settings.Kind == AgentKind.Conversation))
+        {
+            text.AppendLine();
+            text.Append("An agent marked 'conversation' can be asked more after it answered: agents(action='ask', conversationId=<the number in its answer>, prompt='<what is still open>').");
+        }
         return text.ToString();
     }
 
@@ -66,7 +72,8 @@ public static class AgentToolText
     /// <param name="ahead">Queued tasks of the same agent that start first, for a queued task.</param>
     /// <param name="note">One more line, such as why Waymark did not wait.</param>
     /// <param name="held">Why a queued task cannot start now, for the client to pass on to the owner; null when it only waits its turn.</param>
-    public static string Task(AgentTask task, int? ahead, DateTimeOffset now, string? note, string? held = null)
+    /// <param name="maxTurns">How many turns a conversation may have; the line on how to go on says when they are used up.</param>
+    public static string Task(AgentTask task, int? ahead, DateTimeOffset now, string? note, string? held = null, int maxTurns = AgentOptions.DefaultMaxTurnsPerThread)
     {
         ArgumentNullException.ThrowIfNull(task);
         var text = new StringBuilder();
@@ -109,10 +116,65 @@ public static class AgentToolText
                 ? $"Wait for it: agents(action='status', taskId={task.Id}, waitSeconds={AgentDelegation.MaxWaitSeconds})."
                 : $"Look again later: agents(action='status', taskId={task.Id}).");
         }
+        else if (GoOn(task, maxTurns) is { } goOn)
+        {
+            text.AppendLine(goOn);
+        }
 
         return text.ToString().TrimEnd();
     }
 
+    /// <summary>One conversation: its turns, oldest first, each with what was asked and the start of the answer.</summary>
+    public static string Conversation(AgentThread thread, IReadOnlyList<AgentTask> turns, int maxTurns)
+    {
+        ArgumentNullException.ThrowIfNull(thread);
+        ArgumentNullException.ThrowIfNull(turns);
+        var text = new StringBuilder();
+        var agent = turns.Count > 0 ? turns[0].AgentName : "the agent";
+        text.AppendLine(CultureInfo.InvariantCulture, $"Conversation {thread.Id} with {agent}, {(thread.Workspace is null ? "any workspace" : $"workspace {thread.Workspace}")}, {thread.Turns} of at most {maxTurns} turns, oldest first:");
+        foreach (var turn in turns)
+        {
+            text.AppendLine(CultureInfo.InvariantCulture, $"- turn {turn.ThreadTurn}, #{turn.Id} · {turn.Status.ToString().ToLowerInvariant()} · {Utc(turn.CreatedUtc)} · {Short(turn.Prompt, MaxListAnswerChars)}{Outcome(turn)}");
+        }
+
+        if (turns.Count > 0 && turns[^1].IsOpen)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"It is still working: agents(action='status', conversationId={thread.Id}, waitSeconds={AgentDelegation.MaxWaitSeconds}).");
+        }
+        else if (turns.Count > 0 && GoOn(turns[^1], maxTurns) is { } goOn)
+        {
+            text.AppendLine(goOn);
+            text.Append("A whole answer: agents(action='status', taskId=<id>).");
+        }
+
+        return text.ToString().TrimEnd();
+    }
+
+    /// <summary>How to go on after a turn of a conversation ended; null for a task that stands alone or a conversation that is lost.</summary>
+    private static string? GoOn(AgentTask task, int maxTurns)
+    {
+        if (task.ThreadId is not { } id || task.EndReason == AgentEndReason.ConversationLost)
+        {
+            return null;
+        }
+
+        if (task.ThreadTurn >= maxTurns)
+        {
+            return $"Conversation {id} has used its {maxTurns} turns. For more, start a new one with action run and say what this one settled.";
+        }
+
+        var ask = $"agents(action='ask', conversationId={id}, prompt='<what is still open>', waitSeconds={AgentDelegation.MaxWaitSeconds})";
+        return task.Status == AgentTaskStatus.Succeeded
+            ? $"Conversation {id}, turn {task.ThreadTurn} of at most {maxTurns}. The agent keeps everything it read. If the answer is thin, unclear, unproven or asks you something, go on in the same conversation: {ask}. If it is enough, there is nothing to close."
+            : $"Conversation {id}, turn {task.ThreadTurn} of at most {maxTurns}, is still open: {ask} goes on{(task.StartedUtc is null ? string.Empty : ", and the agent is told that this turn did not finish and what it was asked")}.";
+    }
+
+    private static string Outcome(AgentTask task) => task.Status switch
+    {
+        AgentTaskStatus.Succeeded when !string.IsNullOrWhiteSpace(task.Summary) => " → " + Short(task.Summary, MaxListAnswerChars),
+        AgentTaskStatus.Failed or AgentTaskStatus.Cancelled when task.Error is { } error => " → " + Short(error, MaxListAnswerChars),
+        _ => string.Empty,
+    };
     public static string Tasks(IReadOnlyList<AgentTask> tasks, int page, bool more, string scope)
     {
         ArgumentNullException.ThrowIfNull(tasks);
@@ -125,15 +187,8 @@ public static class AgentToolText
         text.AppendLine(CultureInfo.InvariantCulture, $"Tasks, {scope}, newest first (page {page}):");
         foreach (var task in tasks)
         {
-            text.Append(CultureInfo.InvariantCulture, $"- #{task.Id} {task.AgentName} · {task.Status.ToString().ToLowerInvariant()} · {Utc(task.CreatedUtc)} · {Short(task.Prompt, MaxPromptChars)}");
-            if (task.Status == AgentTaskStatus.Succeeded && !string.IsNullOrWhiteSpace(task.Summary))
-            {
-                text.Append(" → ").Append(Short(task.Summary, MaxListAnswerChars));
-            }
-            else if (task.Status is AgentTaskStatus.Failed or AgentTaskStatus.Cancelled && task.Error is { } error)
-            {
-                text.Append(" → ").Append(Short(error, MaxListAnswerChars));
-            }
+            var turn = task.ThreadId is { } thread ? $" · conversation {thread}, turn {task.ThreadTurn}" : string.Empty;
+            text.Append(CultureInfo.InvariantCulture, $"- #{task.Id} {task.AgentName} · {task.Status.ToString().ToLowerInvariant()}{turn} · {Utc(task.CreatedUtc)} · {Short(task.Prompt, MaxPromptChars)}{Outcome(task)}");
 
             text.AppendLine();
         }

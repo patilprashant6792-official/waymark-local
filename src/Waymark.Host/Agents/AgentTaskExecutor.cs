@@ -1,8 +1,10 @@
+using System.Text.Json;
 using ModelContextProtocol;
 using Waymark.Core.Agents;
 using Waymark.Core.Events;
 using Waymark.Core.Tools;
 using Waymark.Core.Workspaces;
+using Waymark.Host.Ui;
 
 namespace Waymark.Host.Agents;
 
@@ -10,6 +12,7 @@ namespace Waymark.Host.Agents;
 /// Runs one claimed task from start to end: resolves the agent, its provider and key, issues the task's grant (its tools and workspaces), opens
 /// Waymark's MCP endpoint with it, runs the tool loop and writes how it ended. Every way it can end is recorded: done, failed with a reason,
 /// cancelled by the owner, out of time, or put back in the queue because Waymark is stopping. The grant is always revoked at the end.
+/// A turn of a conversation starts from the saved messages, with the agent's settings as they are now, and saves the messages when it ends whole.
 /// </summary>
 public sealed class AgentTaskExecutor(
     IAgentStore agents,
@@ -78,6 +81,13 @@ public sealed class AgentTaskExecutor(
             IReadOnlyList<string>? scope = task.Workspace is { } only ? [only] : agent.Settings.Workspaces.Count == 0 ? null : agent.Settings.Workspaces;
             var timeLimit = TimeSpan.FromSeconds(agent.Settings.Limits.TaskTimeoutSeconds);
 
+            var turn = await PrepareAsync(agent, task, shutdown).ConfigureAwait(false);
+            if (turn.Lost is { } lost)
+            {
+                await EndAsync(task, observer, AgentTaskStatus.Failed, null, lost, model, AgentEndReason.ConversationLost).ConfigureAwait(false);
+                return;
+            }
+
             using var run = runs.Begin(task.Id, task.AgentId, timeLimit, shutdown);
             var (bearer, grant) = grants.Issue(agent.Id, agent.Name, task.Id, allowed, scope, timeLimit + GrantSlack);
             try
@@ -85,6 +95,13 @@ public sealed class AgentTaskExecutor(
                 await observer.StepAsync(
                     new AgentStep(AgentStepKind.Note, $"Started with {provider.DisplayName} {model}; {allowed.Count} tools; {(scope is null ? "every workspace" : "workspaces: " + string.Join(", ", scope))}; approvals: {agent.Settings.ApprovalMode.ToString().ToLowerInvariant()}."),
                     CancellationToken.None).ConfigureAwait(false);
+
+                if (turn.Conversation is { } conversation)
+                {
+                    await observer.StepAsync(
+                        new AgentStep(AgentStepKind.Note, $"Conversation {task.ThreadId}, turn {task.ThreadTurn}; {conversation.History?.Messages.Count ?? 0} earlier messages."),
+                        CancellationToken.None).ConfigureAwait(false);
+                }
 
                 AgentRunResult result;
                 try
@@ -96,13 +113,15 @@ public sealed class AgentTaskExecutor(
                         agent.Name,
                         model,
                         apiKey,
-                        AgentPrompt.Compose(agent, task, time.GetUtcNow()),
-                        task.Prompt,
+                        turn.System,
+                        turn.Prompt,
                         task.Workspace,
                         agent.Settings.ApprovalMode,
                         registry.Tools.Where(tool => tool.Gate == ToolGate.Confirm).Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal),
                         agent.Settings.Limits.MaxTurns,
-                        agent.Settings.Limits.MaxOutputTokens);
+                        agent.Settings.Limits.MaxOutputTokens,
+                        turn.Conversation,
+                        DescribeCall);
                     result = await new AgentRunner(provider, options.Runner).RunAsync(plan, tools, approvals, observer, run.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (run.Reason != AgentStopReason.None)
@@ -147,6 +166,44 @@ public sealed class AgentTaskExecutor(
         {
             signal.Notify();
         }
+    }
+
+    // What a call asks for, for its transcript line; read from the arguments while they are still whole.
+    private static string? DescribeCall(string tool, JsonElement arguments) =>
+        arguments.ValueKind == JsonValueKind.Object
+            ? CallIntent.Describe(tool, arguments.EnumerateObject().GroupBy(property => property.Name).ToDictionary(group => group.Key, group => group.Last().Value))
+            : null;
+
+    /// <summary>What the model is told: a task alone, or a conversation's next turn with the messages before it. Lost says why there is no going on.</summary>
+    private async Task<(string System, string Prompt, AgentConversationPlan? Conversation, string? Lost)> PrepareAsync(AgentDefinition agent, AgentTask task, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        if (task.ThreadId is not { } threadId)
+        {
+            return (AgentPrompt.Compose(agent, task, now), task.Prompt, null, null);
+        }
+
+        if (await tasks.GetThreadAsync(threadId, ct).ConfigureAwait(false) is not { } thread)
+        {
+            return Gone($"Conversation {threadId} is no longer kept. Start a new one.");
+        }
+
+        var stored = await tasks.ReadThreadHistoryAsync(threadId, ct).ConfigureAwait(false);
+        var history = AgentHistoryJson.Read(stored.Json);
+        if (stored.Unreadable || (stored.Json is not null && history is null))
+        {
+            logger.LogWarning("The history of agent conversation {ThreadId} could not be read (decrypted: {Decrypted})", threadId, !stored.Unreadable);
+            return Gone($"The saved messages of conversation {threadId} can no longer be read on this computer. Start a new one.");
+        }
+
+        var earlier = await tasks.ListAsync(new AgentTaskQuery(ThreadId: threadId, BeforeId: task.Id, Limit: AgentOptions.HighestMaxTurnsPerThread), ct).ConfigureAwait(false);
+        return (
+            AgentPrompt.ComposeConversation(agent, task.Workspace),
+            AgentPrompt.ComposeTurn(task, earlier, thread.SavedTurn, now),
+            new AgentConversationPlan(history, options.CompactionTriggerTokens),
+            null);
+
+        static (string, string, AgentConversationPlan?, string?) Gone(string why) => (string.Empty, string.Empty, null, why);
     }
 
     private async Task StoppedAsync(AgentTask task, StoreObserver observer, AgentStopReason reason, TimeSpan timeLimit, string? model)
@@ -197,7 +254,8 @@ public sealed class AgentTaskExecutor(
             result?.Turns ?? observer.Turns,
             result?.ToolCalls ?? observer.ToolCalls,
             model,
-            reason);
+            reason,
+            task.ThreadId is { } threadId && result?.History is { } history ? new AgentThreadSave(threadId, task.ThreadTurn, AgentHistoryJson.Write(history)) : null);
         try
         {
             // The runner writes the error line itself only when the provider failed; every other failure gets it here.
@@ -228,7 +286,11 @@ public sealed class AgentTaskExecutor(
         public int ToolCalls { get; private set; }
 
         // Steps are written even while the run is being cancelled: the transcript should say how far it got.
-        public Task StepAsync(AgentStep step, CancellationToken ct) => tasks.AppendStepAsync(task.Id, step, time.GetUtcNow(), CancellationToken.None);
+        public async Task StepAsync(AgentStep step, CancellationToken ct)
+        {
+            await tasks.AppendStepAsync(task.Id, step, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
+            await events.PublishAsync(new AgentStepAdded(task.Id, task.AgentId)).ConfigureAwait(false);
+        }
 
         public async Task ProgressAsync(AgentUsage usage, int turns, int toolCalls, CancellationToken ct)
         {

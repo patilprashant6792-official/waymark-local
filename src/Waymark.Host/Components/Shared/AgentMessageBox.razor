@@ -1,0 +1,101 @@
+@using Waymark.Core.Agents
+
+@* Where the owner writes to an agent. What was typed stays when the queue refuses it, with the reason above. *@
+<div class="wm-chat-box">
+    @if (_refused is not null)
+    {
+        <p class="wm-chat-refused" role="alert">@_refused</p>
+    }
+    <WmTextField Placeholder="@Placeholder" Value="@_text" ValueChanged="text => _text = text" Immediate="true" Lines="3" MaxLength="@AgentRules.MaxPromptLength" Width="FieldWidth.Full"
+                 Disabled="_sending" OnKeyDown="KeyAsync" aria-label="@Placeholder" />
+    <div class="wm-chat-box-foot">
+        @if (Workspaces.Count > 0)
+        {
+            <WmSelect TValue="string" Label="Workspace" Options="Workspaces" @bind-Value="_workspace" Width="FieldWidth.Medium" />
+        }
+        else if (FixedWorkspace is { } name)
+        {
+            <WmTag Text="@name" Title="The workspace of this conversation" />
+        }
+        <span class="wm-muted wm-chat-hint">@Hint</span>
+        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Send" Disabled="@(!CanSend)" OnClick="SendAsync" title="Ctrl or Cmd and Enter">@Action</WmButton>
+    </div>
+</div>
+
+@code {
+    private string _text = string.Empty;
+    private string? _workspace;
+    private string? _refused;
+    private string? _draft;
+    private bool _sending;
+
+    [Parameter]
+    public string Placeholder { get; set; } = "Write a message";
+
+    [Parameter]
+    public string? Hint { get; set; }
+
+    [Parameter]
+    public string Action { get; set; } = "Send";
+
+    /// <summary>The workspaces to pick from for new work; empty in a conversation, which stays where it began.</summary>
+    [Parameter]
+    public IReadOnlyList<WmOption<string>> Workspaces { get; set; } = [];
+
+    /// <summary>The workspace picked at first.</summary>
+    [Parameter]
+    public string FirstWorkspace { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? FixedWorkspace { get; set; }
+
+    /// <summary>A text to start from (a question to ask again); each new one replaces what is in the box.</summary>
+    [Parameter]
+    public string? Draft { get; set; }
+
+    /// <summary>Sends the text to the workspace picked (null for any); the reason when it was refused, null when it was taken.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, string?, Task<string?>> OnSend { get; set; } = default!;
+
+    private bool CanSend => !_sending && AgentRules.PromptError(_text) is null;
+
+    protected override void OnParametersSet()
+    {
+        // The first choice stands until the owner picks another that is still offered.
+        if (_workspace is null || Workspaces.All(option => option.Value != _workspace))
+        {
+            _workspace = FirstWorkspace;
+        }
+
+        if (Draft != _draft)
+        {
+            _draft = Draft;
+            _text = Draft ?? _text;
+        }
+    }
+
+    private Task KeyAsync(KeyboardEventArgs key) => key is { Key: "Enter" } && (key.CtrlKey || key.MetaKey) ? SendAsync() : Task.CompletedTask;
+
+    private async Task SendAsync()
+    {
+        if (!CanSend)
+        {
+            return;
+        }
+
+        _sending = true;
+        _refused = null;
+        try
+        {
+            _refused = await OnSend(_text, string.IsNullOrEmpty(_workspace) ? null : _workspace);
+            if (_refused is null)
+            {
+                _text = string.Empty;
+            }
+        }
+        finally
+        {
+            _sending = false;
+        }
+    }
+}

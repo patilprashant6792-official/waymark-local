@@ -1,0 +1,180 @@
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@{
+    var task = Turn.Task;
+    var above = Turn.Chain?.Above ?? [];
+    var below = Turn.Chain?.Below ?? [];
+}
+@* One question and its answer: who asked on the right, the agent on the left, its tool calls folded, and what to do next when it failed. *@
+<article class="wm-chat-turn" id="@ElementId(task.Id)" aria-label="@AgentChatView.Title(task.Prompt)">
+    <div class="wm-chat-ask">
+        <div class="wm-chat-who">@Asker · <span title="@DisplayFormat.DateAndClock(task.CreatedUtc)">@DisplayFormat.DayAndClock(task.CreatedUtc)</span></div>
+        <div class="wm-chat-bubble wm-prewrap">@(LongPrompt && !_whole ? task.Prompt[..PromptChars] + "…" : task.Prompt)</div>
+        @if (LongPrompt)
+        {
+            <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="() => _whole = !_whole">@(_whole ? "Show less" : "Show all of it")</WmButton>
+        }
+    </div>
+
+    @if (Turn.Chain is { } chain && (above.Count > 0 || chain.MissingParent is not null || chain.JobName is not null))
+    {
+        <p class="wm-chat-note">
+            Started by @(chain.JobName is { } job ? $"the job {job}" : above.Count > 0 ? AskerOf(above[0]) : "a task no longer kept")
+            @foreach (var step in above)
+            {
+                <span>› <a href="@AgentSections.TaskHref(step.AgentId, step.Id)">@step.AgentName #@step.Id</a> </span>
+            }
+        </p>
+    }
+
+    <div class="wm-chat-reply">
+        <div class="wm-chat-who"><strong>@Agent.Name</strong> <span title="@task.Model">@AgentChatView.TurnMeta(task, Now)</span></div>
+        @for (var i = 0; i < Turn.Parts.Count; i++)
+        {
+            var part = Turn.Parts[i];
+            var index = i;
+            @switch (part.Kind)
+            {
+                case ChatPartKind.Calls:
+                    <AgentCalls @key="index" Id="@($"{task.Id}-{index}")" Calls="part.Calls" Lines="Lines" Agent="@Agent.Name" Waiting="CallWaits" />
+                    break;
+                case ChatPartKind.Said:
+                    <AgentProseView @key="index" Text="@part.Text" />
+                    break;
+                case ChatPartKind.Error:
+                    <p @key="index" class="wm-chat-note wm-err-text wm-prewrap">@part.Text</p>
+                    break;
+                default:
+                    <p @key="index" class="wm-chat-note">@part.Text</p>
+                    break;
+            }
+        }
+
+        @if (CallWaits)
+        {
+            <WmStatus State="StatusState.Attention" Text="Waiting for you: answer it in the bell" />
+        }
+        else if (task.Status == AgentTaskStatus.Queued)
+        {
+            <WmStatus State="StatusState.Off" Text="@(Held ?? "In the queue")" />
+        }
+        else if (task.Status == AgentTaskStatus.Running)
+        {
+            <WmStatus State="StatusState.Working" Text="Working" Live="true" />
+        }
+
+        @if (below.Count > 0)
+        {
+            <ul class="wm-chat-below" aria-label="Work it handed on">
+                @foreach (var child in below)
+                {
+                    var state = AgentsView.TaskState(child);
+                    <li @key="child.Id">
+                        <span class="wm-muted">Handed to</span>
+                        <a href="@AgentSections.TaskHref(child.AgentId, child.Id)">@child.AgentName</a>
+                        <span class="wm-chat-below-what">@AgentChatView.Title(child.Prompt)</span>
+                        <WmStatus State="state.State" Text="@state.Text" Live="@(child.Status == AgentTaskStatus.Running)" />
+                    </li>
+                }
+            </ul>
+        }
+
+        @if (Turn.Changes is { } changes)
+        {
+            <p class="wm-chat-note">Changed: @changes</p>
+        }
+
+        @if (task is { IsFinished: true, Status: not AgentTaskStatus.Succeeded })
+        {
+            <div class="wm-chat-failed @(task.Status == AgentTaskStatus.Cancelled ? "off" : null)" role="note">
+                <div class="wm-chat-failed-text">
+                    <strong>@AgentEndReasons.Headline(task.Status, task.EndReason)</strong>
+                    @if (task.Error is { } error)
+                    {
+                        <span class="wm-prewrap">@error</span>
+                    }
+                </div>
+                <div class="wm-row">
+                    @if (KeptByWaymark)
+                    {
+                        <WmButton Small="true" Disabled="Busy" OnClick="() => OnDuplicate.InvokeAsync()" title="Waymark keeps this agent's limits and tools: change them on your own copy">Duplicate to change it</WmButton>
+                    }
+                    else if (FixHref is { } href)
+                    {
+                        <WmButton Small="true" Href="@href">@AgentsView.FixLabel(Fix)</WmButton>
+                    }
+                    @if (OnAgain.HasDelegate)
+                    {
+                        <WmButton Small="true" Disabled="@(Busy || !Agent.Settings.Enabled)" OnClick="() => OnAgain.InvokeAsync(task)" title="@(Agent.Settings.Enabled ? null : "Switch the agent on first")">Ask again</WmButton>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</article>
+
+@code {
+    private const int PromptChars = 900;
+
+    private bool _whole;
+
+    [Parameter, EditorRequired]
+    public AgentChatTurn Turn { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public AgentDefinition Agent { get; set; } = default!;
+
+    [Parameter]
+    public IReadOnlyDictionary<long, LineItem> Lines { get; set; } = new Dictionary<long, LineItem>();
+
+    /// <summary>The names of the registered clients by their id.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<string, string> Clients { get; set; } = new Dictionary<string, string>();
+
+    [Parameter, EditorRequired]
+    public DateTimeOffset Now { get; set; }
+
+    /// <summary>True while a call of this turn waits for the owner.</summary>
+    [Parameter]
+    public bool CallWaits { get; set; }
+
+    /// <summary>Why the agent does not start its queued work, when something holds it back.</summary>
+    [Parameter]
+    public string? Held { get; set; }
+
+    /// <summary>The page of the task's workspace, where Waymark's agents are let in.</summary>
+    [Parameter]
+    public string WorkspaceHref { get; set; } = "workspaces";
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    /// <summary>Puts the question back into the message box; left out where it cannot be asked again.</summary>
+    [Parameter]
+    public EventCallback<AgentTask> OnAgain { get; set; }
+
+    /// <summary>Makes the owner's own copy of a built-in agent, whose limits and tools Waymark keeps.</summary>
+    [Parameter]
+    public EventCallback OnDuplicate { get; set; }
+
+    public static string ElementId(long taskId) => $"turn-{taskId}";
+
+    private string Asker => AskerOf(Turn.Task);
+
+    private bool LongPrompt => Turn.Task.Prompt.Length > PromptChars * 4 / 3;
+
+    private AgentEndFix Fix => AgentEndReasons.FixOf(Turn.Task.EndReason);
+
+    private bool KeptByWaymark => Agent.IsBuiltIn && Fix is AgentEndFix.RaiseLimits or AgentEndFix.ChangeTools;
+
+    private string? FixHref => Fix switch
+    {
+        AgentEndFix.RaiseLimits or AgentEndFix.ChangeTools => AgentSections.Settings.Href(Agent.Id),
+        AgentEndFix.AddKey => "setup#setup-agents",
+        AgentEndFix.AllowWorkspace => WorkspaceHref,
+        _ => null,
+    };
+
+    private string AskerOf(AgentTask task) => AgentChatView.AskerName(task.Source, task.RequestedBy, Clients);
+}

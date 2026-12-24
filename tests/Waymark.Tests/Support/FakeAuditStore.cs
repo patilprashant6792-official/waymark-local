@@ -34,6 +34,11 @@ internal sealed class FakeAuditStore : IAuditStore
 
     public Task<StoredAuditEntry?> GetAsync(long id, CancellationToken ct) => throw new NotSupportedException();
 
+    /// <summary>The rows <see cref="ListByIdsAsync"/> finds.</summary>
+    public List<StoredAuditEntry> Calls { get; } = [];
+
+    public Task<IReadOnlyList<StoredAuditEntry>> ListByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<StoredAuditEntry>>([.. Calls.Where(call => ids.Contains(call.Id))]);
     public Task<StoredToolPayload?> GetPayloadAsync(long id, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<string?> GetPayloadOutputAsync(long id, CancellationToken ct) => throw new NotSupportedException();

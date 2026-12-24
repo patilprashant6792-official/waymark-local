@@ -1,0 +1,16 @@
+@* The copy of a call an agent's transcript keeps: its arguments and result, both cut. The audit trail has them whole for a shorter time. *@
+<div class="wm-line-io">
+    <section aria-label="It asked">
+        <span class="wm-line-io-title"><span>It asked</span><span>shortened</span></span>
+        <pre class="wm-line-pre" tabindex="0">@Call.Text</pre>
+    </section>
+    <section aria-label="This machine answered">
+        <span class="wm-line-io-title"><span>This machine answered</span><span>@(Call.Result is null ? null : "shortened")</span></span>
+        <pre class="wm-line-pre @(Call.IsError ? "wm-err-text" : null)" tabindex="0">@(Call.Result ?? "Not back yet.")</pre>
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public TranscriptRow Call { get; set; } = default!;
+}

@@ -165,6 +165,47 @@ window.wmConsole = {
     }
 };
 
+// An agent's chat: it follows new lines while the reader is at the bottom, and leaves them where they are once they scroll up or open a call.
+window.wmChat = {
+    stuck: new WeakMap(),
+    watch: function (element) {
+        if (this.stuck.has(element)) {
+            return;
+        }
+        const stuck = this.stuck;
+        stuck.set(element, true);
+        element.addEventListener('scroll', function () {
+            stuck.set(element, element.scrollHeight - element.scrollTop - element.clientHeight < 60);
+        }, { passive: true });
+        element.addEventListener('click', function (event) {
+            if (event.target.closest('[aria-expanded], .wm-seq-hit')) {
+                stuck.set(element, false);
+            }
+        });
+    },
+    follow: function (id, force) {
+        const element = document.getElementById(id);
+        if (!element) {
+            return;
+        }
+        this.watch(element);
+        if (force || this.stuck.get(element)) {
+            element.scrollTop = element.scrollHeight;
+            this.stuck.set(element, true);
+        }
+    },
+    // Brings one turn to the top of the chat, for a link to that turn.
+    show: function (id, turnId) {
+        const element = document.getElementById(id);
+        const turn = document.getElementById(turnId);
+        if (!element || !turn) {
+            return;
+        }
+        this.watch(element);
+        this.stuck.set(element, false);
+        element.scrollTop += turn.getBoundingClientRect().top - element.getBoundingClientRect().top - 12;
+    }
+};
 // The Ctrl+K palette: the component registers itself here, and the shortcut asks it to open or close. While it is open, Tab stays in its search box.
 window.wmPalette = {
     handler: null,

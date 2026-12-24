@@ -236,12 +236,13 @@ Waymark can run its own Claude agents on this computer, in the background. Each 
 
 | Who asks | How |
 |---|---|
-| You | **Run** on the **Agents** page |
-| Claude in a chat | the `agents` tool: `list`, `run` (go on, or wait up to 45 s), `status`, `tasks`, `cancel` |
+| You | in the agent's chat on the **Agents** page |
+| Claude in a chat | the `agents` tool: `list`, `run` (go on, or wait up to 45 s), `status`, `ask` (more, in the same conversation), `tasks`, `cancel` |
 | Another agent | the same tool, from inside its own task, only to the agents you ticked under **May call** |
 | A schedule | jobs: a cron expression in your time zone or every N minutes, previewed and checked before you save |
 
-- **Agents talk to each other.** An orchestrator agent splits a job, hands the parts to other agents, waits for their answers and writes one report. The orchestration is only prompts: who may call whom, and each agent's instructions. No self-calls, no loops, at most three levels, and a wait that would deadlock is refused.
+- **Agents talk to each other.** An orchestrator agent splits a job, hands the parts to other agents, waits for their answers and writes one report. The orchestration is only prompts: who may call whom, and each agent's instructions. No self-calls, no loops, as many levels as you allow (three by default), and a wait that would deadlock is refused.
+- **Conversations, not only single tasks.** Set an agent to **Conversations** and it remembers: Claude, another agent or you read its answer and ask for what is missing, and it goes on with everything it already read. Long conversations are summarized, saved encrypted and forgotten after a week without use. [More](docs/agents.md#conversations).
 - **Faster and cheaper than one long chat.** Agents read in their own context and hand back short answers, run in parallel (2 at once by default, up to 8), and can use a cheaper model, so Claude's own context stays on your task.
 - **Routine work runs itself:** keep flows and notes current every weekday morning, work through the memory repair queue every hour, review the day's changes in the evening. Jobs never pile up and run at the lowest priority.
 - **No more power than you give them.** An agent sees and calls only its tools and workspaces, through the same gates, approvals, secret hiding and audit trail as any client, with a credential that ends with its task. Every task keeps its transcript, tokens and answer, and every call shows under `agent:<name>`.
@@ -253,7 +254,7 @@ Scenarios, orchestration patterns and job ideas: [docs/agents.md](docs/agents.md
 
 A live log of every call as it happens, one inbox for approvals, a side panel with the full input and output of any call, each workspace's Flows, Notes and Instructions, Packages, Commands gates, Safety, Audit with retention settings, and Setup for the tunnel, desktop notifications and search by meaning. **Console** shows everything Claude runs, per workspace: running terminals and one-time commands side by side, with live output, Stop, and a way to delete a finished command or clear a workspace's finished history (terminals and running commands are kept; deletions are audited). The browser tab shows a dot when something is waiting for you, and a **desktop notification** (Windows or macOS, on by default, switchable in Setup) says so even when the page is closed. It carries counts only; approving still happens on the page. The **feedback** button in the header opens a ready email to the author in your own mail app.
 
-**Agents** lists your background agents with their model, tools, workspaces, state and tokens today, every scheduled job with its next run, and the task queue. Each task opens to its live transcript, the work it gave other agents, and its answer.
+**Agents** shows each background agent as a card: what it is for, what it is doing now and its tokens today, with a search over the agents and everything they were asked and answered. Open one to talk to it: its conversations, single tasks and scheduled runs are on the left, and the chat is on the right, with its tool calls folded into one line that opens to their full input and output.
 
 ---
 
@@ -439,7 +440,7 @@ src/
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
 └── Waymark.Connectors(.Abstractions)
-tests/Waymark.Tests                 5,332 xunit tests, run on Windows and macOS in CI
+tests/Waymark.Tests                 5,500 xunit tests, run on Windows and macOS in CI
 ```
 
 ## Documentation
@@ -517,7 +518,7 @@ Yes, in a **terminal**: `cmd_project` run / watch / py_run / node_run, or `cmd_s
 Yes: **background agents**, on the Agents page. Each is a Claude model (with an Anthropic API key saved on Setup) with instructions the owner writes for it, chosen tools and workspaces, approvals for file changes and a daily token budget. Work comes from the owner (Run), from any connected client through the `agents` tool, from scheduled jobs, or from other agents the owner allowed under **May call** (no self-calls or loops, at most three levels). Agents don't read Waymark's guides or the host prompt; the owner teaches them in their own instructions. They don't run in `--stdio` mode. Details: [docs/agents.md](docs/agents.md).
 
 **Is it stable?**
-It's early software (v0.x): tools and options may change between versions. It has 5,332 automated tests that run on Windows and macOS in CI.
+It's early software (v0.x): tools and options may change between versions. It has 5,500 automated tests that run on Windows and macOS in CI.
 
 ### Helping a user install it
 

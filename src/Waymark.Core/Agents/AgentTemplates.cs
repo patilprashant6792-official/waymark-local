@@ -63,7 +63,7 @@ public static class AgentTemplates
         "How to work:\n" +
         "1. Read enough to split the task into self-contained pieces; each prompt you send must stand alone, since the other agent sees nothing of yours.\n" +
         "2. Give each piece to the agent whose description fits it, with the workspace it concerns.\n" +
-        "3. Wait for each answer, check it against the code where it matters, and hand on follow-up work only when needed.\n\n" +
+        "3. Wait for each answer and check it against the code where it matters. When it has a gap and the agent holds a conversation, ask it more (agents(action='ask', conversationId=..., prompt=<what is missing>)) instead of starting over; hand on other follow-up work only when needed.\n\n" +
         "End with what each agent did (task ids), what is done, and what is left.";
 
     public static IReadOnlyList<AgentTemplate> All { get; } =

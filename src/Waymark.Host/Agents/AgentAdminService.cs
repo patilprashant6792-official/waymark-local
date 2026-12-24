@@ -44,10 +44,12 @@ public enum AgentNameStatus
 /// <param name="JobName">The job that started the chain, when a job did and it still exists.</param>
 public sealed record AgentTaskChain(IReadOnlyList<AgentTask> Above, AgentTask Task, IReadOnlyList<AgentTask> Below, long? MissingParent, string? JobName);
 
+/// <param name="Thread">Null when the conversation is no longer kept and cannot go on.</param>
+public sealed record AgentConversationView(long Id, AgentThread? Thread, IReadOnlyList<AgentTask> Turns);
+
 /// <summary>
 /// What the Setup and Agents pages do, in one place: the provider keys (save, test, remove), the agents (create, change, switch, delete), their
-/// jobs, work (run now, cancel) and the calls waiting for the owner. Every change is checked, audited and announced on the event bus.
-/// </summary>
+/// jobs, work (run now, ask more, cancel) and which calls wait for the owner. Every change is checked, audited and announced on the event bus.
 /// </summary>
 public sealed class AgentAdminService(
     IAgentStore agents,
@@ -259,6 +261,40 @@ public sealed class AgentAdminService(
     }
 
     /// <summary>
+    /// The owner asks more in a conversation, whoever opened it. The queue refuses with the reason when it still works on a turn, is used up or is
+    /// no longer kept.
+    /// </summary>
+    public async Task<EnqueueOutcome> AskAsync(long threadId, string prompt, CancellationToken ct)
+    {
+        if (await tasks.GetThreadAsync(threadId, ct) is not { } thread)
+        {
+            return new EnqueueOutcome(EnqueueResult.ConversationClosed, null, $"Conversation {threadId} is no longer kept: conversations are removed {options.ThreadRetentionDays} days after their last use.");
+        }
+
+        var outcome = await queue.EnqueueAsync(
+            new NewAgentTask(thread.AgentId, prompt, thread.Workspace, AgentTaskSources.Manual, Priority: AgentPriorities.Owner, ThreadId: threadId), ct);
+        if (outcome.Task is { } task && outcome.Accepted)
+        {
+            await AuditAsync("agent.task.queued", AgentRules.ClientIdOf(task.AgentName), $"#{task.Id}, conversation {threadId} turn {task.ThreadTurn}", ct);
+        }
+
+        return outcome;
+    }
+
+    /// <summary>The conversation a task is a turn of, with all its turns in order; Thread is null when it is no longer kept (its turns still are).</summary>
+    public async Task<AgentConversationView?> ConversationAsync(AgentTask task, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return task.ThreadId is { } threadId ? await ConversationAsync(threadId, ct) : null;
+    }
+
+    /// <summary>A conversation with all its turns in order. No turns: there is no such conversation, or they were removed.</summary>
+    public async Task<AgentConversationView> ConversationAsync(long threadId, CancellationToken ct)
+    {
+        var turns = await tasks.ListAsync(new AgentTaskQuery(ThreadId: threadId, Limit: AgentOptions.HighestMaxTurnsPerThread), ct);
+        return new AgentConversationView(threadId, await tasks.GetThreadAsync(threadId, ct), [.. turns.OrderBy(turn => turn.ThreadTurn)]);
+    }
+    /// <summary>
     /// Cancels a task and every open task it handed on (<see cref="IAgentQueue.CancelTreeAsync"/>). Cancelled is false when the task had already
     /// ended or does not exist; HandedOn counts the tasks below it that went with it.
     /// </summary>
@@ -398,12 +434,38 @@ public sealed class AgentAdminService(
 
     /// <summary>Levels walked above a task: past the deepest chain agents may build.</summary>
     private const int ChainWalk = 16;
+    private const int FailedLimit = 100;
 
     public Task<IReadOnlyList<AgentTask>> ListTasksAsync(AgentTaskQuery query, CancellationToken ct) => tasks.ListAsync(query, ct);
 
     public Task<AgentTask?> GetTaskAsync(long taskId, CancellationToken ct) => tasks.GetAsync(taskId, ct);
 
     public Task<IReadOnlyList<StoredAgentStep>> ListStepsAsync(long taskId, CancellationToken ct) => tasks.ListStepsAsync(taskId, TranscriptLimit, ct);
+
+    /// <summary>An agent's conversations, the one used last first; those no longer kept too, as their turns can still be read.</summary>
+    public Task<IReadOnlyList<AgentConversationSummary>> ListConversationsAsync(long agentId, int limit, CancellationToken ct) => tasks.ListConversationsAsync(agentId, limit, ct);
+
+    /// <summary>What an agent did on its own, one row per job, with today's runs (the owner's day, not UTC's).</summary>
+    public Task<IReadOnlyList<AgentRoutine>> ListRoutinesAsync(long agentId, CancellationToken ct) => tasks.ListRoutinesAsync(agentId, Today, ct);
+
+    /// <summary>What every working agent is doing now.</summary>
+    public Task<IReadOnlyList<AgentNow>> ListNowAsync(CancellationToken ct) => tasks.ListNowAsync(ct);
+
+    /// <summary>The tasks that failed since local midnight, newest first.</summary>
+    public async Task<IReadOnlyList<AgentTask>> ListFailedTodayAsync(CancellationToken ct)
+    {
+        var failed = await tasks.ListAsync(new AgentTaskQuery(Status: AgentTaskStatus.Failed, Limit: FailedLimit), ct);
+        return [.. failed.Where(task => (task.FinishedUtc ?? task.CreatedUtc) >= Today)];
+    }
+
+    private DateTimeOffset Today
+    {
+        get
+        {
+            var now = time.GetLocalNow();
+            return new DateTimeOffset(now.Date, now.Offset);
+        }
+    }
 
     public async Task SaveKeyAsync(string provider, string key, CancellationToken ct)
     {
@@ -442,8 +504,6 @@ public sealed class AgentAdminService(
 
         return check;
     }
-
-    public Task<bool> DecideAsync(long approvalId, bool approve, CancellationToken ct) => approvals.DecideAsync(approvalId, approve, ct);
 
     /// <summary>Every job, or one agent's.</summary>
     public Task<IReadOnlyList<AgentJob>> ListJobsAsync(long? agentId, CancellationToken ct) => jobs.ListAsync(agentId, ct);

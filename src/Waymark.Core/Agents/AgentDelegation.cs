@@ -10,20 +10,25 @@ public sealed record AgentCallChain(long TaskId, long AgentId, int Depth, IReadO
 /// The rules for giving work to an agent through the agents tool, and for waiting on it. Pure, so every case is tested on its own.
 /// <para>
 /// An MCP client (Claude Code, an orchestrator) may give work to any agent that is switched on. An agent may give work only to the agents the
-/// owner listed as its delegates, never to itself, never to an agent already above it in the chain (A → B → A), and at most
-/// <see cref="MaxDepth"/> levels deep. Open work is bounded per task and per client, so a loop in a prompt cannot flood the queue.
+/// owner listed as its delegates, never to itself, never to an agent already above it in the chain (A → B → A), and at most as many levels deep as
+/// the owner allows (<see cref="DefaultMaxDepth"/> unless configured). Open work is bounded per task and per client, so a loop in a prompt cannot
+/// flood the queue. Asking again in a conversation follows the same rules; its turns are not levels.
 /// </para>
 /// </summary>
 public static class AgentDelegation
 {
-    public const int MaxDepth = 3;
+    public const int DefaultMaxDepth = 3;
+
+    /// <summary>The deepest limit the owner can set: the store keeps levels 0 to 8.</summary>
+    public const int HighestMaxDepth = 8;
+
     public const int MaxOpenPerTask = 10;
     public const int MaxOpenPerClient = 50;
 
     /// <summary>The longest a single call waits for a task to finish: inside the time a client gives one tool call. Call status again to wait longer.</summary>
     public const int MaxWaitSeconds = 45;
 
-    // A wait-for chain longer than this is treated as a loop; agents never nest deeper than MaxDepth, so this is only a guard.
+    // A wait-for chain longer than this is treated as a loop; agents never nest deeper than HighestMaxDepth, so this is only a guard.
     private const int MaxWalk = 64;
 
     /// <summary>Null when the caller may queue work for <paramref name="target"/>; otherwise the reason, worded for the model that asked.</summary>
@@ -31,12 +36,14 @@ public static class AgentDelegation
     /// <param name="chain">The calling agent's place in the chain; null when an MCP client calls.</param>
     /// <param name="openRequested">Tasks the caller asked for that are still queued or running (per task for an agent, per client otherwise).</param>
     /// <param name="nameOf">An agent's name by id, for the list of agents the caller may call; null for an id that no longer exists.</param>
+    /// <param name="maxDepth">How many levels deep agents may hand on work; 0 lets no agent hand on any.</param>
     public static string? RunRefusal(
         AgentDefinition? callerAgent,
         AgentCallChain? chain,
         AgentDefinition target,
         int openRequested,
-        Func<long, string?> nameOf)
+        Func<long, string?> nameOf,
+        int maxDepth = DefaultMaxDepth)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(nameOf);
@@ -50,6 +57,11 @@ public static class AgentDelegation
             return openRequested >= MaxOpenPerClient
                 ? $"You already have {openRequested} agent tasks queued or running, the most one client may have. Wait for some to finish (action status) or cancel some."
                 : null;
+        }
+
+        if (maxDepth <= 0)
+        {
+            return "Agents may not give work to other agents in this Waymark (Waymark:Agents:MaxDepth is 0). Do the work yourself, or say in your answer what another agent should do.";
         }
 
         if (target.Id == callerAgent.Id)
@@ -72,9 +84,9 @@ public static class AgentDelegation
                 return $"'{target.Name}' is already working on the task that led to yours, so calling it back would loop. Finish with what you have; your answer goes back to it.";
             }
 
-            if (chain.Depth + 1 > MaxDepth)
+            if (chain.Depth + 1 > maxDepth)
             {
-                return $"Work is passed on at most {MaxDepth} levels deep, and this task is already at level {chain.Depth}. Do the work yourself.";
+                return $"Work is passed on at most {maxDepth} levels deep, and this task is already at level {chain.Depth}. Do the work yourself.";
             }
         }
 

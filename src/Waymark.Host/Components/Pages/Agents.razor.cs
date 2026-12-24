@@ -4,32 +4,33 @@ using Waymark.Core.Agents;
 using Waymark.Host.Agents;
 using Waymark.Host.Agents.BuiltIn;
 using Waymark.Host.Components.Shared;
-using Waymark.Host.Components.Ui;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Pages;
 
 /// <summary>
-/// The Agents page: how the agents are doing at a glance, the calls waiting for the owner, the Waymark team and the owner's own agents (one line
-/// each: what wakes it, what it spent, its state, Run), and the activity with handed-on work nested under the task that handed it on. Work is
-/// given through the give-work dialog, also when another page links here with ?give=&lt;agent id&gt;. It follows the queue live.
+/// The Agents page: every agent as a card (those Waymark keeps, then the owner's own) and a search over the agents and what they were asked and
+/// answered. Work is given on an agent's own page, or through the give-work dialog when another page links here with ?give=&lt;agent id&gt;.
+/// It follows the queue live. Calls that wait for the owner are decided in the bell; a card only says that one waits.
 /// </summary>
 public partial class Agents : LiveComponentBase
 {
-    private const int TaskLimit = 50;
-    private const string AllTasks = "all";
-    private const string OpenTasks = "open";
-    private const string FailedTasks = "failed";
-    private const string ScheduledTasks = "schedule";
+    private const int MaxQuery = 100;
+    private const int MinQuery = 2;
+    private const int HitLimit = 20;
+    private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(250);
 
     private IReadOnlyList<AgentOverviewRow> _rows = [];
-    private IReadOnlyList<AgentTask> _tasks = [];
+    private IReadOnlyList<AgentTask> _failed = [];
     private IReadOnlyList<PendingAgentApproval> _approvals = [];
     private IReadOnlyList<AgentJob> _jobs = [];
-    private bool _hasKey = true;
+    private IReadOnlyDictionary<long, AgentNow> _now = new Dictionary<long, AgentNow>();
     private IReadOnlyList<string> _waymarkWorkspaces = [];
-    private string _filter = AllTasks;
-    private long? _beforeId;
+    private IReadOnlyList<AgentWorkHit>? _hits;
+    private string _query = string.Empty;
+    private int _search;
+    private bool _showFailed;
+    private bool _hasKey = true;
     private bool _busy;
     private bool _loaded;
     private string? _error;
@@ -63,36 +64,16 @@ public partial class Agents : LiveComponentBase
     private BuiltInTeamService Team { get; set; } = default!;
 
     [Inject]
-    private BuiltInAgentCatalogProvider Catalog { get; set; } = default!;
-
-    [Inject]
     private NavigationManager Nav { get; set; } = default!;
-
-    private static IReadOnlyList<WmOption<string>> FilterOptions { get; } =
-    [
-        new(AllTasks, "All"),
-        new(OpenTasks, "Open", Title: "Queued and running"),
-        new(FailedTasks, "Failed"),
-        new(ScheduledTasks, "Scheduled", Title: "Queued by a job"),
-    ];
 
     private AgentsPulse Pulse => AgentsView.Pulse(_rows, _jobs, _approvals.Count);
 
-    private string EmptyText => _filter switch
-    {
-        OpenTasks => "Nothing is queued or running.",
-        FailedTasks => "No task failed.",
-        ScheduledTasks => "No job has queued a task yet.",
-        _ => "Tasks you give, jobs queue and agents hand on show here.",
-    };
+    private bool Searching => _query.Trim().Length > 0;
 
-    private int CallsOf(long agentId) => _approvals.Count(pending => pending.Request.AgentId == agentId);
+    private IReadOnlyList<AgentOverviewRow> Shown => AgentChatView.Matching(_rows, _query);
 
-    private IReadOnlyList<AgentWake> WakesOf(AgentDefinition agent)
-    {
-        var triggers = agent.BuiltIn is { Retired: false } info && Catalog.Current.Find(info.Id) is { } manifest ? manifest.Triggers ?? [] : [];
-        return AgentsView.Wakes(agent, _jobs, triggers, [.. _rows.Select(row => row.Agent)]);
-    }
+    private AgentCardLine LineOf(AgentOverviewRow row) =>
+        AgentChatView.Card(row, _now.GetValueOrDefault(row.Agent.Id), _approvals.Count(pending => pending.Request.AgentId == row.Agent.Id), Time.GetUtcNow());
 
     protected override async Task OnInitializedAsync()
     {
@@ -125,7 +106,7 @@ public partial class Agents : LiveComponentBase
             _handledGive = agentId;
             var workspace = GiveWorkspace;
             Nav.NavigateTo("agents", replace: true);
-            await GiveWorkAsync(agentId, workspace);
+            await RunAsync(async () => await GiveWorkDialog.OpenAsync(Dialogs, Admin, Snackbar, Nav, Cancel, agentId, workspace));
             await InvokeAsync(StateHasChanged);
         }
     }
@@ -136,7 +117,8 @@ public partial class Agents : LiveComponentBase
         {
             _rows = await Admin.OverviewAsync(Cancel);
             _jobs = await Admin.ListJobsAsync(null, Cancel);
-            _tasks = await Admin.ListTasksAsync(QueryOf(_filter, _beforeId), Cancel);
+            _now = (await Admin.ListNowAsync(Cancel)).GroupBy(now => now.AgentId).ToDictionary(group => group.Key, group => group.Last());
+            _failed = await Admin.ListFailedTodayAsync(Cancel);
             _approvals = Admin.PendingApprovals;
             _team = await Team.GetAsync(Cancel);
             _hasKey = (await Admin.ProvidersAsync(Cancel)).Any(view => view.Key.Saved);
@@ -155,38 +137,49 @@ public partial class Agents : LiveComponentBase
         }
     }
 
-    private static AgentTaskQuery QueryOf(string filter, long? beforeId) => filter switch
+    private async Task SearchAsync(ChangeEventArgs change)
     {
-        OpenTasks => new AgentTaskQuery(BeforeId: beforeId, Limit: TaskLimit, OpenOnly: true),
-        FailedTasks => new AgentTaskQuery(Status: AgentTaskStatus.Failed, BeforeId: beforeId, Limit: TaskLimit),
-        ScheduledTasks => new AgentTaskQuery(BeforeId: beforeId, Limit: TaskLimit, Source: AgentTaskSources.Schedule),
-        _ => new AgentTaskQuery(BeforeId: beforeId, Limit: TaskLimit),
-    };
-
-    private async Task SetFilterAsync(string filter)
-    {
-        _filter = filter;
-        _beforeId = null;
-        await LoadAsync();
-    }
-
-    private async Task EarlierAsync()
-    {
-        if (_tasks.Count > 0)
+        _query = change.Value?.ToString() ?? string.Empty;
+        _showFailed = false;
+        var search = ++_search;
+        if (_query.Trim().Length < MinQuery)
         {
-            _beforeId = _tasks.Min(task => task.Id);
-            await LoadAsync();
+            // One letter filters the cards; it would match nearly every task.
+            _hits = null;
+            return;
+        }
+
+        try
+        {
+            await Task.Delay(TypingPause, Cancel);
+            if (search != _search)
+            {
+                return;
+            }
+
+            var found = await Admin.ListTasksAsync(new AgentTaskQuery(Text: _query, Limit: HitLimit), Cancel);
+            if (search == _search)
+            {
+                _hits = AgentChatView.Hits(found, _query);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The agents' work could not be searched");
+            _error = "The search did not work. The Live page has the details.";
         }
     }
 
-    private async Task NewestAsync()
+    private void ClearSearch()
     {
-        _beforeId = null;
-        await LoadAsync();
+        _search++;
+        _query = string.Empty;
+        _hits = null;
     }
-
-    private Task GiveWorkAsync(long? agentId, string? workspace) =>
-        RunAsync(async () => await GiveWorkDialog.OpenAsync(Dialogs, Admin, Snackbar, Nav, Cancel, agentId, workspace));
 
     private Task SetEnabledAsync(AgentDefinition agent, bool enabled) =>
         RunAsync(async () =>
@@ -202,7 +195,7 @@ public partial class Agents : LiveComponentBase
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
             $"Delete the agent {agent.Name}?",
-            "Its running task is stopped, and the agent is deleted with its queued tasks and their transcripts. Notes and flows it wrote stay, and its tool calls stay in the audit trail.",
+            "Its running task is stopped, and the agent is deleted with its jobs, its queued tasks and their transcripts. Notes and flows it wrote stay, and its tool calls stay in the audit trail.",
             "Delete",
             destructive: true);
         if (!confirmed)
@@ -216,26 +209,6 @@ public partial class Agents : LiveComponentBase
             {
                 Snackbar.Add($"Deleted {agent.Name}.", Severity.Success);
             }
-        });
-    }
-
-    private async Task CancelTaskAsync(AgentTask task)
-    {
-        var below = _tasks.Count(other => other.ParentTaskId == task.Id && other.IsOpen);
-        if (below > 0 && !await ConfirmDialogs.AskAsync(
-                Dialogs,
-                $"Cancel task #{task.Id}?",
-                "The work it handed to other agents is cancelled with it: no one would read their answers.",
-                "Cancel the task",
-                destructive: true))
-        {
-            return;
-        }
-
-        await RunAsync(async () =>
-        {
-            var outcome = await Admin.CancelTaskAsync(task.Id, Cancel);
-            Snackbar.Add(AgentsView.CancelText(task.Id, outcome), outcome.Cancelled ? Severity.Success : Severity.Info);
         });
     }
 
@@ -263,20 +236,9 @@ public partial class Agents : LiveComponentBase
         if (result is { Agent: { } copy })
         {
             Snackbar.Add($"Saved {copy.Name}, switched off: change what you need, then switch it on.", Severity.Success);
-            Nav.NavigateTo(AgentSections.Overview.Href(copy.Id));
+            Nav.NavigateTo(AgentSections.Settings.Href(copy.Id));
         }
     }
-
-    private Task DecideAsync((PendingAgentApproval Pending, bool Approve) decision) =>
-        RunAsync(async () =>
-        {
-            if (!await Admin.DecideAsync(decision.Pending.Id, decision.Approve, Cancel))
-            {
-                Snackbar.Add("That call no longer waits: it was decided, timed out, or its task ended.", Severity.Info);
-            }
-
-            _approvals = Admin.PendingApprovals;
-        });
 
     private async Task RunAsync(Func<Task> work)
     {
