@@ -41,6 +41,33 @@ public sealed class HomeFactsTests
     public void LocalClientsAreNamedFromTheirActor(string actor, string? name) =>
         Assert.Equal(name, HomeFactsService.LocalClientName(actor));
 
+    [Theory]
+    [InlineData(false, "Claude", "waiting for Claude's next call")]
+    [InlineData(false, "claude-code", "waiting for claude-code's next call")]
+    [InlineData(false, HomeFactsService.UnknownClient, "waiting for your AI app's next call")]
+    [InlineData(true, "Claude", "paused: every call is refused at the line")]
+    [InlineData(true, "claude-code", "paused: every call is refused at the line")]
+    public void TheHeadOfTheNewestPageSaysWhatTheLineWaitsFor(bool paused, string client, string text) =>
+        Assert.Equal(text, HomeFactsService.NowText(paused, client));
+
+    [Theory]
+    [InlineData("Claude", "why it asked")]
+    [InlineData("claude", "why it asked")]
+    [InlineData("claude-code", "claude-code · why it asked")]
+    [InlineData(HomeFactsService.UnknownClient, "your AI app · why it asked")]
+    public void TheHeadOfAnEarlierPageNamesTheClientOnlyWhenItIsNotClaude(string client, string text) =>
+        Assert.Equal(text, HomeFactsService.AskedText(client));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void TheHeadNeedsAClientName(string? client)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => HomeFactsService.NowText(false, client!));
+        Assert.ThrowsAny<ArgumentException>(() => HomeFactsService.AskedText(client!));
+    }
+
     [Fact]
     public void LanesAreRunningTerminalsThenCrashedOnesAtMostFour()
     {

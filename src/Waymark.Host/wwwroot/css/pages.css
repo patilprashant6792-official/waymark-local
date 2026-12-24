@@ -50,12 +50,12 @@
 .wm-seq-grid > * { display: flex; align-items: center; min-width: 0; }
 .wm-seq-band { justify-content: center; background: var(--wm-band); border-inline: 1px solid var(--wm-band-edge); }
 
-/* column heads, kept in view while the line scrolls */
-.wm-seq-cols { position: sticky; top: 0; z-index: 1; min-height: 0; font-size: 13px; background: var(--wm-surface); border-bottom: 1px solid var(--wm-line); }
-.wm-seq-col { gap: 6px; padding: 9px 12px; }
+/* the one head row, as tall as a line, kept in view while the line scrolls */
+.wm-seq-cols { position: sticky; top: 0; z-index: 1; font-size: 13px; background: var(--wm-surface); border-bottom: 1px solid var(--wm-line); }
+.wm-seq-col { gap: 6px; padding: 4px 12px; }
 .wm-seq-col strong { font-weight: 600; }
 /* the Waymark band's head is the logo itself */
-.wm-seq-col.wm-seq-brand { justify-content: center; padding: 6px 0; }
+.wm-seq-col.wm-seq-brand { justify-content: center; padding: 4px 0; }
 .wm-seq-brand img { display: block; width: 18px; height: 18px; }
 .wm-seq-lane-head { justify-content: center; }
 .wm-pick.wm-seq-lane-pick { flex: none; flex-direction: column; align-items: center; gap: 3px; min-height: 0; padding: 6px 2px; font-size: 12px; text-align: center; border: 0; border-bottom: 2px solid transparent; border-radius: 0; }
@@ -197,14 +197,14 @@
 .wm-seq-lane.crashed::after { content: "✕"; position: relative; padding: 0 2px; font-size: 13px; font-weight: 700; line-height: 1; color: var(--wm-err); background: var(--wm-row-bg, var(--wm-surface)); }
 .wm-seq-lane.errors::after { content: ""; position: relative; width: 7px; height: 7px; border-radius: 50%; background: var(--wm-err); box-shadow: 0 0 0 3px var(--wm-row-bg, var(--wm-surface)); }
 
-/* the "now" line at the bottom: time runs down to it */
-/* the "now" line heads the list: the newest call is right under it */
-.wm-seq-now { min-height: 30px; border-bottom: 1px solid var(--wm-line); }
-.wm-seq-wait { gap: 10px; padding-left: 12px; font-size: 12.5px; color: var(--wm-muted); animation: wm-blink 1.6s ease-in-out infinite; }
+/* the "now" text in the head row, on the newest page: the newest call is right under it */
+.wm-seq-wait { gap: 10px; font-size: 12.5px; color: var(--wm-muted); animation: wm-blink 1.6s ease-in-out infinite; }
 .wm-seq-now-label { font-family: var(--wm-mono); font-size: 12px; color: var(--wm-text); }
 @keyframes wm-blink { 50% { opacity: 0.35; } }
 .wm-seq-empty { margin: 0; padding: 18px; color: var(--wm-muted); border-bottom: 1px solid var(--wm-line); }
-.wm-seq-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 6px 16px; font-size: var(--wm-text-sm); color: var(--wm-muted); border-top: 1px solid var(--wm-line); }
+/* the pager is one slim line, so the calls get the room; its buttons keep the 24px a pointer needs */
+.wm-seq-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 2px 12px; font-size: var(--wm-text-sm); color: var(--wm-muted); border-top: 1px solid var(--wm-line); }
+.wm-seq-pager .mud-button-root { min-height: 24px; padding: 0 10px; }
 .wm-seq-pager > a { margin-left: auto; }
 
 /* an open line: when, how long, why, what went in, what came back */
