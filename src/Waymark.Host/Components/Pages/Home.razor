@@ -56,21 +56,19 @@
     <section id="@LineCardId" class="wm-seq-card wm-seq-line wm-seq-view" aria-label="The line: Claude on the left, Waymark in the middle, this machine on the right">
         @* No terminal lanes: the running apps are the chips in the bar above, and each opens its terminal. *@
         <div class="wm-seq-inner wm-seq-lanes-0">
+            @* One head row, kept in view: on the newest page its left cell is the "now" line, and each new call slides in under it. *@
             <div class="wm-seq-grid wm-seq-cols">
-                <span class="wm-seq-col"><strong>Claude</strong> <span class="wm-seq-mut">@(string.Equals(_client, "Claude", StringComparison.OrdinalIgnoreCase) ? "why it asked" : $"{_client} · why it asked")</span></span>
+                @if (_pageIndex == 0)
+                {
+                    <span class="wm-seq-col wm-seq-wait"><span class="wm-seq-now-label">now</span>@HomeFactsService.NowText(Status.Paused, _client)</span>
+                }
+                else
+                {
+                    <span class="wm-seq-col"><strong>Claude</strong> <span class="wm-seq-mut">@HomeFactsService.AskedText(_client)</span></span>
+                }
                 <span class="wm-seq-col wm-seq-band wm-seq-brand" title="Waymark: what it decided for each call. Hover an icon for its word."><img src="@Assets["brand/waymark-logo.svg"]" alt="Waymark" width="18" height="18" /></span>
                 <span class="wm-seq-col"><strong>This machine</strong></span>
             </div>
-
-            @* Newest on top: the "now" line heads the list, and each new call slides in under it. *@
-            @if (_pageIndex == 0)
-            {
-                <div class="wm-seq-grid wm-seq-now" aria-live="off">
-                    <span class="wm-seq-wait"><span class="wm-seq-now-label">now</span>@(Status.Paused ? "paused: every call is refused at the line" : "waiting for Claude's next call")</span>
-                    <span class="wm-seq-band"></span>
-                    <span></span>
-                </div>
-            }
             @if (_page is null)
             {
                 <p class="wm-seq-empty" role="status">Loading the line...</p>

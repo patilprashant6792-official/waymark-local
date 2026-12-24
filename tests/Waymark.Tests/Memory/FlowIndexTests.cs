@@ -1,10 +1,12 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Waymark.Core.Agents;
 using Waymark.Core.Events;
 using Waymark.Core.Memory;
 using Waymark.Core.Workspaces;
 using Waymark.Data.Stores;
 using Waymark.Host.Mcp;
 using Waymark.Modules.Code.Memory;
+using Waymark.Tests.Agents;
 using Waymark.Tests.Support;
 
 namespace Waymark.Tests.Memory;
@@ -124,6 +126,36 @@ public sealed class FlowIndexTests
     }
 
     [Fact]
+    public async Task TheGuideNamesTheWaymarkAgentsThatWorkHere()
+    {
+        await using var kit = await Kit.CreateAsync(_ct);
+        await kit.AddAgentAsync("wm-memory-steward");
+        await kit.AddAgentAsync("wm-cartographer");
+        await kit.AddAgentAsync("wm-off", enabled: false);
+        await kit.AddAgentAsync("wm-retired", retired: true);
+        await kit.AddAgentAsync("wm-elsewhere", workspaces: ["other"]);
+        await kit.Agents.CreateAsync(AgentSamples.Settings("mine"), "test", Now, _ct);
+
+        var text = await kit.Setup().DescribeAsync(kit.Workspace with { WaymarkAgents = true }, _ct);
+
+        Assert.Contains("- Waymark's agents at work here: wm-cartographer, wm-memory-steward. Hand them", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task TheGuideSaysToSaveItYourselfWhereNoWaymarkAgentWorks(bool allowed, bool enabled)
+    {
+        await using var kit = await Kit.CreateAsync(_ct);
+        await kit.AddAgentAsync("wm-memory-steward", enabled: enabled);
+
+        var text = await kit.Setup().DescribeAsync(kit.Workspace with { WaymarkAgents = allowed }, _ct);
+
+        Assert.Contains("- Waymark's agents do not work here: save what this conversation settles yourself, with memory_save.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("wm-memory-steward", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RecallListPagesNameAndIdOnly()
     {
         var items = new[] { new FeatureMapSummary(7, "guide-delivery", "Attaches the guide.", 15, 2, true, Now) };
@@ -227,6 +259,11 @@ public sealed class FlowIndexTests
 
         public NoteStore Notes { get; }
 
+        public AgentStore Agents => new(Db.Connections, Db.Writes);
+
+        public Task AddAgentAsync(string name, bool enabled = true, bool retired = false, IReadOnlyList<string>? workspaces = null) =>
+            Agents.SaveBuiltInAsync(null, AgentSamples.Settings(name, workspaces: workspaces, enabled: enabled), new BuiltInAgentInfo(name, 1, retired), "test", Now, TestContext.Current.CancellationToken);
+
         public FakeMemorySettings Settings { get; } = new();
 
         public static async Task<Kit> CreateAsync(CancellationToken ct)
@@ -257,7 +294,7 @@ public sealed class FlowIndexTests
 
         // A fresh setup per call: it remembers the search-by-meaning switch for a while.
         public WorkspaceSetup Setup() =>
-            new(Maps, new CommandPolicyStore(Db.Connections, Db.Writes), new PinnedNotes(Notes, _events), Notes, Settings, TimeProvider.System);
+            new(Maps, new CommandPolicyStore(Db.Connections, Db.Writes), new PinnedNotes(Notes, _events), Notes, Settings, TimeProvider.System, agents: Agents);
 
         public async ValueTask DisposeAsync() => await Db.DisposeAsync();
     }

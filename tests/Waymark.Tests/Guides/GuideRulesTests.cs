@@ -149,4 +149,14 @@ public sealed class GuideRulesTests
         Assert.Contains("Node and Java", GuideRules.ServerInstructions, StringComparison.Ordinal);
         Assert.True(GuideRules.ServerInstructions.Length < 4_000);
     }
+
+    [Fact]
+    public void TheConnectedAgentIsToldToPassOnWhatTheOwnerDecides()
+    {
+        // Some clients show a model only these instructions, so the hand-over must be in them, with what to do where the agents do not work.
+        Assert.Contains("hand it to the agent wm-memory-steward", GuideRules.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("or save it with memory_save", GuideRules.ServerInstructions, StringComparison.Ordinal);
+        Assert.Contains("Ask wm-cartographer", GuideRules.ServerInstructions, StringComparison.Ordinal);
+        Assert.True(GuideRules.ServerInstructions.Length < 4_000);
+    }
 }

@@ -114,6 +114,10 @@ internal sealed class BuiltInHarness : IAsyncDisposable
 
 public sealed class BuiltInCatalogProviderTests
 {
+    /// <summary>
+    /// The shipped manifests are edited as data, so this checks what every built-in agent must keep, not which agents there are or how they are
+    /// scheduled. Waymark's own rules come first: one refused manifest would keep the whole team out.
+    /// </summary>
     [Fact]
     public void TheEmbeddedTeamIsValidAgainstTheRealTools()
     {
@@ -123,17 +127,15 @@ public sealed class BuiltInCatalogProviderTests
         var catalog = BuiltInCatalogReader.Read("embedded", files, [.. registry.Tools.Select(tool => tool.Name)], DateTimeOffset.UtcNow);
 
         Assert.True(catalog.IsValid, string.Join(" | ", catalog.Errors));
-        Assert.Equal(["wm-cartographer", "wm-memory-steward"], catalog.Agents.Select(agent => agent.Id));
-        Assert.Contains("team.json", files.Select(file => file.FileName));
-        Assert.Equal(BuiltInTriggerKinds.IndexCompleted, Assert.Single(catalog.Find("wm-cartographer")!.Triggers!).On);
-        Assert.Equal([BuiltInTriggerKinds.MemoryRepairs, BuiltInTriggerKinds.MemorySaved], catalog.Find("wm-memory-steward")!.Triggers!.Select(trigger => trigger.On));
-        Assert.All(catalog.Agents, agent => Assert.DoesNotContain(agent.Tools!, tool => tool.StartsWith("file_", StringComparison.Ordinal) || tool.StartsWith("cmd_", StringComparison.Ordinal)));
+        Assert.NotEmpty(catalog.Agents);
+        Assert.Equal(files.Count - 1, catalog.Agents.Count);
 
-        // Both work on a schedule in every workspace that lets them in: the cartographer every 30 minutes, the steward every hour.
-        Assert.Equal(30, Assert.Single(catalog.Find("wm-cartographer")!.Jobs!).EveryMinutes);
-        Assert.Equal(60, Assert.Single(catalog.Find("wm-memory-steward")!.Jobs!).EveryMinutes);
-        Assert.All(catalog.Agents, agent => Assert.All(agent.Jobs!, job => Assert.Contains(BuiltInAgents.WorkspacePlaceholder, job.Prompt, StringComparison.Ordinal)));
-        Assert.All(catalog.Agents, agent => Assert.Equal(1200, agent.Limits!.TaskTimeoutSeconds));
+        // The Start the team card promises the owner: no file changes, no commands. Change that text before a built-in agent gets such a tool.
+        string[] withheld = ["file_", "folder_", "cmd_"];
+        Assert.All(catalog.Agents, agent => Assert.DoesNotContain(agent.Tools ?? [], tool => withheld.Any(prefix => tool.StartsWith(prefix, StringComparison.Ordinal))));
+
+        // A shipped job runs once per workspace, so its prompt must say which one.
+        Assert.All(catalog.Agents, agent => Assert.All(agent.Jobs ?? [], job => Assert.Contains(BuiltInAgents.WorkspacePlaceholder, job.Prompt, StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -190,6 +192,29 @@ public sealed class BuiltInAgentSyncTests
         Assert.False(second.Changed);
         Assert.Same(second, b.Sync.Last);
         Assert.Single(b.H.Audit.Entries, entry => entry.Action == "agent.builtin.synced");
+    }
+
+    [Fact]
+    public async Task AnAgentAddedToARunningTeamStartsSwitchedOffAndLeavesTheOthersAsTheyAre()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var b = await BuiltInHarness.CreateAsync(ct);
+        b.Write(BuiltInHarness.Manifest(), BuiltInHarness.Manifest("wm-cartographer"));
+        await b.Sync.SyncAsync(ct);
+        await b.Team().StartAsync(ct);
+
+        b.Write(BuiltInHarness.Manifest(), BuiltInHarness.Manifest("wm-reviewer"), BuiltInHarness.Manifest("wm-cartographer"));
+        var report = await b.Sync.SyncAsync(ct);
+
+        Assert.Empty(report.Problems);
+        Assert.Equal((1, 0, 0), (report.Created, report.Updated, report.Retired));
+        Assert.False((await b.BuiltInAsync("wm-reviewer", ct)).Settings.Enabled);
+        Assert.True((await b.BuiltInAsync("wm-memory-steward", ct)).Settings.Enabled);
+        Assert.True((await b.BuiltInAsync("wm-cartographer", ct)).Settings.Enabled);
+
+        var view = await b.Team().GetAsync(ct);
+        Assert.Equal(["wm-memory-steward", "wm-reviewer", "wm-cartographer"], view.Agents.Select(agent => agent.Name));
+        Assert.False(view.OfferStart);
     }
 
     [Fact]

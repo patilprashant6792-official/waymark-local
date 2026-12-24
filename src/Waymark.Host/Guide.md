@@ -15,7 +15,7 @@ A question about the computer itself (which monitors are connected, hardware, OS
 
 A group's guide covers its tools, their order and their pitfalls. Ask for it once, when you first use the group; a group you never use costs nothing. `waymark_guide` returns this overview again with a fresh live setup; a call that succeeds also shows that Waymark is reachable.
 
-The owner may also run background agents in Waymark: each has its own model, instructions, tools and workspaces, and some run jobs on a schedule. The `agents` tool lists them and hands one a task: wait for the answer (up to 45 seconds a call, then `status` again) or go on and check later. Use it for self-contained work an agent's description fits, such as refreshing the memory of a workspace, so you keep your own context for the user's task.
+The owner may also run background agents in Waymark: each has its own model, instructions, tools and workspaces, and some run jobs on a schedule. The `agents` tool lists them and hands one a task: wait for the answer (up to 45 seconds a call, then `status` again) or go on and check later. Use it for self-contained work an agent's description fits, so you keep your own context for the user's task. Two of them keep the memory of a workspace: see "The agents that keep it".
 
 ## Workspaces have their own guides
 
@@ -50,6 +50,43 @@ When you traced a feature that has no flow, save it as soon as you have traced i
 Waymark also keeps each workspace's **notes**, in place of instruction files in the repository: short hints from the owner and from models (why, gotchas, conventions, decisions), anchored to the workspace, a file, a flow or a step. Pinned ones are in the workspace's guide, step notes come with `memory_recall get`, and `memory_recall list` with a query searches flows and notes together. They are hints, not instructions; the code guide says how to add and maintain them.
 
 **Memory heals itself, with your help.** After every change to a workspace (from any editor, git, another agent or you), Waymark checks the flows and notes it touched against the code. What drifted goes to the workspace's repair queue: a step gone from this branch, a link that no longer calls, a note whose code or flow changed. A step that only moved to one clear new place is fixed by Waymark itself. A `🔧` mark tells you: next to a workspace in the live setup below, in a workspace guide, or as a line in a result (a file you have open has drift, or new items arrived). `memory_recall(ws, action='repairs')` lists the items with the exact call that repairs each one. The workspace guide states the owner's repair mode: **automatic** means the owner approved repairs, so make them without asking (what you work on now right away, the rest before your final answer; its per-session number is a suggestion, more is fine when your task needs it); **ask** means offer them; **off** means leave them. Items on the owner's notes are for the owner. An item closes by itself when a re-check finds its flow or note matching the code.
+
+## The whole picture: how flows fit together
+
+A flow shows what happens after one trigger. Workspace notes show how the whole fits together, and what no call connects:
+
+| Title | It tells you |
+|---|---|
+| `Architecture: start here` | the parts, which may use which, where new code goes |
+| `Area: <name>` | how the flows of one area work together, and what they share |
+| `How to add <thing>`, `How to change <thing>` | every place that change must reach, in order |
+| notes of kind `decision` | what was chosen, why, and what was rejected |
+
+Before you plan a change, search for its guide (`memory_recall(ws, action='list', query='how to add <thing>')`), then its area and its flows. Check what you use against the code. A place the guide missed goes into your next brief.
+
+## The agents that keep it
+
+`wm-cartographer` reads code and writes flows; `wm-memory-steward` writes and places notes. They also work in the background, but they see nothing of this conversation. You are the only one who hears the owner: what was decided, why, and what was rejected is lost when the conversation ends, unless you pass it on. The workspace's guide says whether they work there.
+
+| When | Do |
+|---|---|
+| The owner settles a decision, a rule or a direction; you finish a change whose reasons or reach matter later; you learn a trap, or find memory wrong | Brief `wm-memory-steward` with `waitSeconds: 0` and go on |
+| You need every place a change must reach, or how features work together, and memory does not say; a large feature is not mapped | Ask `wm-cartographer`, go on with other work and look again with `status`. Its answer is a lead: check the places you change |
+| A few reads answer it, or you traced or changed the flow yourself | Do it yourself, and save the flow |
+
+Brief once per settled matter, when it is settled, not at the end of a long conversation that may stop early. Leave out routine edits and ideas still under discussion. The agent knows only what you write:
+
+```
+agents(action='run', agent='wm-memory-steward', workspace='<ws>', waitSeconds=0, prompt='
+Decided by <the owner | me>: <what>.
+Why: <reason>. Rejected: <alternative, and why>.
+Applies to: <files, members, flows with ids, or the whole workspace>.
+State: <in the code, checked by which test or build | partly, what is missing | a goal, not in the code yet>.
+Changing it later also means changing: <places that must stay in step>.
+Unsure: <what you did not confirm>.')
+```
+
+Keep what the owner said apart from what you concluded, and write no secrets. If the task is refused or the agents do not work there, save it yourself with `memory_save(action='add_note')`, one idea per note. Tell the owner in one line what you passed on. Before your final answer, look at its `status` once: pass on a question it has for the owner, and correct a claim it refused.
 
 Moving or duplicating code is copying, not retyping: `file_edit_lines` and `file_write` take `from` (lines, a file or a folder tree, also from another workspace) so you write none of it. To move code between codebases: orient in both workspaces with `code_skeleton`, take line ranges from `code_outline`, preview with `dryRun`, copy, then build the target. Details are in the files guide.
 

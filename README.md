@@ -415,7 +415,7 @@ Each group has its own guide that Claude reads once, on first use. They're the m
 Claude uses Waymark best when it also has your engineering standards. The [prompts/](prompts/) folder has:
 
 - **[expert-programmer.md](prompts/expert-programmer.md):** paste into claude.ai (Settings > Profile) or your `CLAUDE.md`. Its last section routes computer questions and package signatures to Waymark.
-- **[skills/](prompts/skills/):** `effort-mirror` (substantial work done the way a senior engineer would) and `prompt-smith` (writes and edits prompts). Upload as ZIPs in claude.ai, or copy into `~/.claude/skills/`.
+- **[skills/](prompts/skills/):** `effort-mirror` (substantial work done the way a senior engineer would), `end-to-end-code-completion` (a whole implementation in one pass, built clean and with unit tests, then one batch of bug fixes) and `prompt-smith` (writes and edits prompts). Upload as ZIPs in claude.ai, or copy into `~/.claude/skills/`.
 
 Steps: [prompts/README.md](prompts/README.md).
 
@@ -439,7 +439,7 @@ src/
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
 └── Waymark.Connectors(.Abstractions)
-tests/Waymark.Tests                 5,305 xunit tests, run on Windows and macOS in CI
+tests/Waymark.Tests                 5,332 xunit tests, run on Windows and macOS in CI
 ```
 
 ## Documentation
@@ -517,7 +517,7 @@ Yes, in a **terminal**: `cmd_project` run / watch / py_run / node_run, or `cmd_s
 Yes: **background agents**, on the Agents page. Each is a Claude model (with an Anthropic API key saved on Setup) with instructions the owner writes for it, chosen tools and workspaces, approvals for file changes and a daily token budget. Work comes from the owner (Run), from any connected client through the `agents` tool, from scheduled jobs, or from other agents the owner allowed under **May call** (no self-calls or loops, at most three levels). Agents don't read Waymark's guides or the host prompt; the owner teaches them in their own instructions. They don't run in `--stdio` mode. Details: [docs/agents.md](docs/agents.md).
 
 **Is it stable?**
-It's early software (v0.x): tools and options may change between versions. It has 5,305 automated tests that run on Windows and macOS in CI.
+It's early software (v0.x): tools and options may change between versions. It has 5,332 automated tests that run on Windows and macOS in CI.
 
 ### Helping a user install it
 

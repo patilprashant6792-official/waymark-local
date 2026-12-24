@@ -57,6 +57,7 @@ public sealed class AgentAdminService(
     IAgentProviders providers,
     AgentKeyStore keys,
     AgentProviderHealth health,
+    AgentReadiness readiness,
     AgentApprovals approvals,
     AgentRuns runs,
     AgentWorkSignal signal,
@@ -132,12 +133,11 @@ public sealed class AgentAdminService(
     {
         var all = await agents.ListAsync(ct);
         var summaries = (await tasks.SummarizeAsync(AgentWorker.StartOfDay(time.GetUtcNow()), ct)).ToDictionary(summary => summary.AgentId);
-        var keyReady = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         var rows = new List<AgentOverviewRow>();
         foreach (var agent in all)
         {
             var summary = summaries.GetValueOrDefault(agent.Id) ?? new AgentTaskSummary(agent.Id, 0, 0, null, null, 0);
-            rows.Add(new AgentOverviewRow(agent, summary, await WaitingAsync(agent, summary, keyReady, ct)));
+            rows.Add(new AgentOverviewRow(agent, summary, Offline ?? await readiness.WaitReasonAsync(agent, summary.TokensToday, ct)));
         }
 
         return rows;
@@ -559,44 +559,6 @@ public sealed class AgentAdminService(
     /// <summary>The tasks one task asked other agents for, oldest first, for its page.</summary>
     public async Task<IReadOnlyList<AgentTask>> ListChildTasksAsync(long taskId, CancellationToken ct) =>
         [.. (await tasks.ListAsync(new AgentTaskQuery(Limit: AgentDelegation.MaxOpenPerTask * 10, ParentTaskId: taskId), ct)).OrderBy(task => task.Id)];
-
-    private async Task<string?> WaitingAsync(AgentDefinition agent, AgentTaskSummary summary, Dictionary<string, bool> keyReady, CancellationToken ct)
-    {
-        if (Offline is { } offline)
-        {
-            return offline;
-        }
-
-        if (!agent.Settings.Enabled)
-        {
-            return "Switched off: queued tasks wait.";
-        }
-
-        var provider = providers.Find(agent.Settings.Provider);
-        if (provider is null)
-        {
-            return $"The provider '{agent.Settings.Provider}' is not available.";
-        }
-
-        if (!keyReady.TryGetValue(provider.Id, out var hasKey))
-        {
-            hasKey = await keys.GetAsync(provider.Id, ct) is not null;
-            keyReady[provider.Id] = hasKey;
-        }
-
-        if (!hasKey)
-        {
-            return $"No {provider.DisplayName} key: add one on the Setup page.";
-        }
-
-        if (health.BlockReason(provider.Id) is { } blocked)
-        {
-            return blocked;
-        }
-
-        var budget = agent.Settings.Limits.DailyTokenBudget;
-        return budget > 0 && summary.TokensToday >= budget ? "Today's token budget is spent: tasks wait until midnight UTC." : null;
-    }
 
     public const string BuiltInJobMessage = "This job comes with a built-in agent: switch it on or off here; Waymark updates it. Add a job of your own for a different schedule.";
 

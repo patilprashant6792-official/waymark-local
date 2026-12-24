@@ -161,7 +161,7 @@ A big test run or an installer can take minutes. Start it with a short `waitSeco
 
 ## Terminals: programs that keep running
 
-A terminal is a named slot of a workspace (or of the computer) that runs one program at a time and keeps it running until it is stopped, like a terminal tab in an IDE. The owner watches it live in the Console and can only stop it; starting, answering and restarting are yours.
+A terminal is a named slot of a workspace (or of the computer) that runs one program at a time and keeps it running until it is stopped, like a terminal tab in an IDE. The owner watches it live in the Console and can only stop it; starting, answering and restarting are yours, so do it instead of giving the user the command. When the request did not include running it, offer in one line.
 
 - **Start**: `cmd_project` `run` (builds, then runs), `watch` (dotnet watch, hot reload), `node_run`, `py_run`, or `cmd_shell` with `terminal`. Options: `terminal` (a name; default the project folder's), `readyPattern` / `readyPort` (how to tell it is up), `replace` (stop what runs there first). The call returns as soon as it is up, crashed or waits for the owner: never wait for it to end.
 - **Prefer hot reload**: `watch`, `npm run dev`, `uvicorn --reload`. Your edits then apply by themselves; read the terminal for the errors they cause. Use `restart` only after a change it cannot reload (a new package, configuration read at start-up, a migration).
@@ -173,7 +173,7 @@ A terminal is a named slot of a workspace (or of the computer) that runs one pro
 - **Do not build what a watch terminal already rebuilds**: read the terminal instead. Building a project whose app runs with `run` works, but the app keeps the old code until you `restart` it (on Windows the build may fail on locked files: stop it first).
 - **The owner stopped it**: you hear it on your next call. Do not start it again unless the user asks.
 - A short line in any result tells you when a terminal crashed, its app went down, it printed new errors or it waits for an answer. The workspace guide lists the terminals of the workspace.
-- `cmd_terminal(action='list')` shows every terminal; `close` stops one and removes it. When Waymark stops, it stops every terminal; nothing starts again by itself.
+- `cmd_terminal(action='list')` shows every terminal; `close` stops one and removes it. When Waymark stops, it stops every terminal, and nothing starts again by itself: `rerun` what your work or a Waymark restart ended.
 
 ### Project scripts
 

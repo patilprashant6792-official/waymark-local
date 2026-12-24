@@ -31,7 +31,7 @@ public sealed class AgentTools(AgentDelegationService delegation, ICallerContext
         "cancel stops a queued task at once and a running one after its current step; an ended task is left as it was. " +
         "Refused, with the reason: an agent that is switched off, agents switched off in this Waymark or served over --stdio, a 51st open task of one client (11th of one agent task); " +
         "for a calling agent also an agent the owner did not list for it, itself, one above it in the chain, a fourth level, and a wait that could never end.\n" +
-        "RETURNS: plain text: run and status give the task id and its state (queued with its place in line, running, or done with the agent's final answer or why it did not finish); list and tasks give a page of rows and the next page to ask for.")]
+        "RETURNS: plain text: run and status give the task id and its state (queued with its place in line, or why it cannot start, such as a spent budget, which you tell the owner; running; or done with the agent's final answer or why it did not finish); list and tasks give a page of rows and the next page to ask for.")]
     public Task<string> Agents(
         [Description("'list', 'run', 'status', 'tasks' or 'cancel'")]
         string action,

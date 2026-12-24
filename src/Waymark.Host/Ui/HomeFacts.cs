@@ -68,6 +68,20 @@ public sealed class HomeFactsService(IAuditStore audit, IOAuthClientStore client
         return actor.StartsWith(Prefix, StringComparison.Ordinal) && actor.Length > Prefix.Length ? actor[Prefix.Length..] : null;
     }
 
+    /// <summary>The head of Claude's column on the newest page: what the line waits for, or that Waymark is paused.</summary>
+    public static string NowText(bool paused, string client)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(client);
+        return paused ? "paused: every call is refused at the line" : $"waiting for {client}'s next call";
+    }
+
+    /// <summary>The words beside "Claude" in the column's head on an earlier page: the client is named only when it goes by another name.</summary>
+    public static string AskedText(string client)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(client);
+        return string.Equals(client, "Claude", StringComparison.OrdinalIgnoreCase) ? "why it asked" : $"{client} · why it asked";
+    }
+
     /// <summary>
     /// The start of the session still going: the newest 15-minute slot with calls must be this slot or the one before, and the session reaches back
     /// through every slot that follows another without a gap. Null when the newest call is older than that.

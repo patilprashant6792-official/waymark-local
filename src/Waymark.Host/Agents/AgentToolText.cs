@@ -5,8 +5,8 @@ using Waymark.Host.Ui;
 
 namespace Waymark.Host.Agents;
 
-/// <summary>One agent as the agents tool lists it: the agent, its queue today, and its jobs.</summary>
-public sealed record AgentListItem(AgentDefinition Agent, AgentTaskSummary? Summary, IReadOnlyList<AgentJob> Jobs);
+/// <summary>One agent as the agents tool lists it: the agent, its queue today, its jobs, and why its tasks cannot start now (null when they can).</summary>
+public sealed record AgentListItem(AgentDefinition Agent, AgentTaskSummary? Summary, IReadOnlyList<AgentJob> Jobs, string? Held = null);
 
 /// <summary>
 /// What the agents tool answers, in plain text for a model: short lines, every id it needs for the next call, and the exact next call where one
@@ -41,6 +41,10 @@ public static class AgentToolText
             var workspaces = settings.Workspaces.Count == 0 ? "any workspace" : "workspaces: " + string.Join(", ", settings.Workspaces);
             var calls = settings.Tools.Contains(AgentPrompt.AgentToolName, StringComparer.Ordinal) ? ", can call agents" : string.Empty;
             text.AppendLine(CultureInfo.InvariantCulture, $"  {settings.Model} · {workspaces} · {settings.Tools.Count} tools{calls} · {StateOf(item)}");
+            if (item.Held is { } held && settings.Enabled)
+            {
+                text.AppendLine("  cannot start work now: " + held);
+            }
             if (item.Jobs.Count > 0)
             {
                 var jobs = item.Jobs.Select(job =>
@@ -61,7 +65,8 @@ public static class AgentToolText
     /// <summary>One task: where it stands, and for a finished task the agent's answer or why it did not finish.</summary>
     /// <param name="ahead">Queued tasks of the same agent that start first, for a queued task.</param>
     /// <param name="note">One more line, such as why Waymark did not wait.</param>
-    public static string Task(AgentTask task, int? ahead, DateTimeOffset now, string? note)
+    /// <param name="held">Why a queued task cannot start now, for the client to pass on to the owner; null when it only waits its turn.</param>
+    public static string Task(AgentTask task, int? ahead, DateTimeOffset now, string? note, string? held = null)
     {
         ArgumentNullException.ThrowIfNull(task);
         var text = new StringBuilder();
@@ -70,7 +75,11 @@ public static class AgentToolText
         {
             case AgentTaskStatus.Queued:
                 text.Append(ahead is null or 0 ? "queued, next in line for this agent" : $"queued, {ahead} ahead of it for this agent");
-                text.AppendLine(CultureInfo.InvariantCulture, $" (priority {task.Priority}). It starts when the agent is free.");
+                text.AppendLine(CultureInfo.InvariantCulture, $" (priority {task.Priority}). {(held is null ? "It starts when the agent is free." : "It cannot start now: " + held)}");
+                if (held is not null)
+                {
+                    text.AppendLine("Tell the owner this reason, so they can act on it. The task stays queued and starts by itself once it can, so do not send it again.");
+                }
                 break;
             case AgentTaskStatus.Running:
                 text.AppendLine(CultureInfo.InvariantCulture,
@@ -96,7 +105,9 @@ public static class AgentToolText
 
         if (task.IsOpen)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"Wait for it: agents(action='status', taskId={task.Id}, waitSeconds={AgentDelegation.MaxWaitSeconds}).");
+            text.AppendLine(held is null
+                ? $"Wait for it: agents(action='status', taskId={task.Id}, waitSeconds={AgentDelegation.MaxWaitSeconds})."
+                : $"Look again later: agents(action='status', taskId={task.Id}).");
         }
 
         return text.ToString().TrimEnd();

@@ -27,6 +27,7 @@ public sealed class AgentDelegationService(
     IAgentJobStore jobs,
     IAgentQueue queue,
     AgentRuns runs,
+    AgentReadiness readiness,
     AgentWorkSignal signal,
     IEventBus events,
     TimeProvider time,
@@ -63,9 +64,13 @@ public sealed class AgentDelegationService(
         var shown = visible.Skip((number - 1) * size).Take(size).ToList();
         var summaries = (await tasks.SummarizeAsync(AgentWorker.StartOfDay(time.GetUtcNow()), ct).ConfigureAwait(false)).ToDictionary(summary => summary.AgentId);
         var allJobs = await jobs.ListAsync(null, ct).ConfigureAwait(false);
-        var items = shown
-            .Select(agent => new AgentListItem(agent, summaries.GetValueOrDefault(agent.Id), [.. allJobs.Where(job => job.AgentId == agent.Id)]))
-            .ToList();
+        var items = new List<AgentListItem>();
+        foreach (var agent in shown)
+        {
+            var summary = summaries.GetValueOrDefault(agent.Id);
+            var held = await readiness.WaitReasonAsync(agent, summary?.TokensToday ?? 0, ct).ConfigureAwait(false);
+            items.Add(new AgentListItem(agent, summary, [.. allJobs.Where(job => job.AgentId == agent.Id)], held));
+        }
         return AgentToolText.List(items, number, pages, visible.Count, wanted, caller.IsAgent);
     }
 
@@ -239,16 +244,30 @@ public sealed class AgentDelegationService(
         return task;
     }
 
+    // A task that cannot start now (a spent budget, a missing key) is reported at once with the reason: waiting in this call would not help.
     private async Task<string> ReportAsync(AgentCallChain? chain, AgentTask task, int waitSeconds, CancellationToken ct)
     {
         string? note = null;
-        if (waitSeconds > 0 && task.IsOpen)
+        var held = await HeldAsync(task, ct).ConfigureAwait(false);
+        if (waitSeconds > 0 && task.IsOpen && held is null)
         {
             (task, note) = await WaitAsync(chain, task, TimeSpan.FromSeconds(waitSeconds), ct).ConfigureAwait(false);
+            held = await HeldAsync(task, ct).ConfigureAwait(false);
         }
 
         var ahead = task.Status == AgentTaskStatus.Queued ? await tasks.AheadOfAsync(task.Id, ct).ConfigureAwait(false) : null;
-        return AgentToolText.Task(task, ahead, time.GetUtcNow(), note);
+        return AgentToolText.Task(task, ahead, time.GetUtcNow(), note, held);
+    }
+
+    private async Task<string?> HeldAsync(AgentTask task, CancellationToken ct)
+    {
+        if (task.Status != AgentTaskStatus.Queued || await agents.GetAsync(task.AgentId, ct).ConfigureAwait(false) is not { } agent)
+        {
+            return null;
+        }
+
+        var tokensToday = await tasks.TokensSinceAsync(agent.Id, AgentWorker.StartOfDay(time.GetUtcNow()), ct).ConfigureAwait(false);
+        return await readiness.WaitReasonAsync(agent, tokensToday, ct).ConfigureAwait(false);
     }
 
     /// <summary>
