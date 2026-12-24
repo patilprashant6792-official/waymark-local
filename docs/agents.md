@@ -79,10 +79,21 @@ Some agents come with Waymark itself. Their names start with `wm-`, which is kep
 
 | Agent | Wakes up when | What it does |
 |---|---|---|
-| `wm-cartographer` | a workspace finishes indexing and has no flows yet | finds the 5 to 8 features that matter most and saves each as a flow, from trigger to outcome |
-| `wm-memory-steward` | Waymark finds flows or notes that drifted from the code, and your repair mode is **automatic** | works through the repair queue: moves steps that moved, replaces or drops steps that are gone, confirms, edits or retires stale notes |
+| `wm-cartographer` | a workspace finishes indexing and has no flows yet; every 30 minutes; someone asks it | reads the code: maps every feature as a flow, then works out how the flows of an area work together and every place a change must reach. It briefs the steward on what it learns |
+| `wm-memory-steward` | it gets a brief; flows or notes were saved; memory drifted and your repair mode is **automatic**; every hour | writes the notes: records your decisions with their reasons, keeps the architecture, area and how-to-change notes, spreads each finding to the flows it matters to, and repairs drift |
 
 Both run on Claude Haiku, read code and write Waymark's memory only (no file changes, no commands), and stop for the day at their token budget.
+
+**How they work with Claude.** Claude, in your chat, is the only one who hears what you decide and why. Waymark's overview tells it to hand that to the steward when it is settled, and to ask the cartographer when it needs every place a change must reach. The two also call each other: the cartographer briefs the steward, and the steward asks the cartographer when a note needs more of the code.
+
+```text
+  you ◄─► Claude ── decisions and reasons ──► wm-memory-steward ──► notes
+             │                                   ▲        │
+             └── "where must this change?" ──► wm-cartographer ──► flows
+                                             (briefs / answers questions)
+```
+
+Work you or Claude ask for goes ahead of their schedule. In a workspace where Waymark's agents are off, Claude saves the notes itself.
 
 **Starting them.** They are created switched off, so nothing runs until you say so. Once a provider key is saved, the Agents page shows a **Start the team** card with each agent and the most they can spend in a day. **Start the team** switches them on and gives them the work already waiting: a workspace indexed with no flows is mapped, and repairs waiting are fixed. **Not now** hides the card; you can still switch any of them on from its row.
 
@@ -289,7 +300,7 @@ You review changes for correctness. Tools: code_changes_since, code_outline, cod
 | You see | What to do |
 |---|---|
 | The Agents page says agents don't run | Waymark runs in `--stdio` mode, or `Waymark:Agents:Enabled` is `false`. Start Waymark normally, or switch it back on. |
-| Tasks stay queued | The agent is busy (one task at a time), its daily budget is spent, the provider key is missing or failing (**Setup > Agent providers > Test**), or all running slots are used. The Agents page says why next to the agent. |
+| Tasks stay queued | The agent is busy (one task at a time), its daily budget is spent, the provider key is missing or failing (**Setup > Agent providers > Test**), or all running slots are used. The Agents page says why next to the agent. Claude hears the same reason when it gives the agent work (all running slots used excepted), and is asked to tell you. Raise the budget on the agent's page and the waiting tasks start at once. |
 | "It needs the agents tool" in the editor | You ticked agents under May call without the `agents` tool. Pick the Orchestrator preset or tick `agents`. |
 | "may not call" or "would loop" refusals | Working as designed: tick the agent under May call, or let the called agent finish and answer. |
 | A job never runs | It's switched off, its agent is off, or its workspace was switched off. The Jobs table shows its next run, or Off. |

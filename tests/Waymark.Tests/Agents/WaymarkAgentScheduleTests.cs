@@ -6,7 +6,7 @@ namespace Waymark.Tests.Agents;
 
 /// <summary>
 /// Waymark's agents work on a schedule in every workspace that lets them in (one task per workspace from a shipped job), and the memory steward
-/// wakes when flows or notes are saved, but never from its own saves.
+/// wakes when flows or notes are saved, but never from its own saves, nor from those of a running agent that hands over to it itself.
 /// </summary>
 public sealed class WaymarkAgentScheduleTests
 {
@@ -116,6 +116,31 @@ public sealed class WaymarkAgentScheduleTests
         }
 
         Assert.Empty(await b.TasksAsync(ct));
+        await triggers.StopAsync(ct);
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task SavesOfARunningAgentWakeTheStewardOnlyWhenItDoesNotHandOverItself(bool mayCallTheSteward, int expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var b = await BuiltInHarness.CreateAsync(ct);
+        b.Write(
+            BuiltInHarness.Manifest("wm-cartographer", tools: ["agents", "code_read"], calls: mayCallTheSteward ? ["wm-memory-steward"] : []),
+            BuiltInHarness.Manifest(triggers: [new BuiltInTrigger(BuiltInTriggerKinds.MemorySaved, "Spread what is new in {workspace}.", 30)]));
+        await b.Sync.SyncAsync(ct);
+        await b.Team().StartAsync(ct);
+        var cartographer = await b.BuiltInAsync("wm-cartographer", ct);
+        var triggers = b.Triggers();
+        await triggers.StartAsync(ct);
+
+        using (b.H.Runs.Begin(4242, cartographer.Id, TimeSpan.FromMinutes(5), CancellationToken.None))
+        {
+            await b.H.Events.PublishAsync(new FeatureMapsChanged(1));
+        }
+
+        Assert.Equal(expected, (await b.TasksAsync(ct)).Count);
         await triggers.StopAsync(ct);
     }
 

@@ -30,7 +30,8 @@ public sealed class BuiltInTriggerState(IFeatureMapStore flows, IMemoryRepairSto
 /// <list type="bullet">
 /// <item><c>memory.repairs</c>: a workspace's repair queue has items agents may fix, and the owner's repair mode is automatic.</item>
 /// <item><c>index.completed</c>: a workspace finished indexing and has no flows yet.</item>
-/// <item><c>memory.saved</c>: flows or notes changed in a workspace; an agent that is running is not woken, so its own saves never wake it.</item>
+/// <item><c>memory.saved</c>: flows or notes changed in a workspace; an agent is not woken while it runs, or while an agent that may call it runs:
+/// its own saves never wake it, and the agent that may call it hands over what it saved itself, in one brief.</item>
 /// </list>
 /// Each queues a task at job priority, once per agent and workspace within the trigger's cooldown (kept in memory, so a restart may fire one
 /// early), and never while the same task still waits or runs. Nothing is queued when agents cannot run, or in a workspace that does not let
@@ -191,16 +192,21 @@ public sealed class BuiltInAgentTriggers(
                 return 0;
             }
 
-            var targets = new List<BuiltInTriggerTarget>();
+            var builtIns = new List<(AgentDefinition Agent, BuiltInAgentManifest Manifest)>();
             foreach (var agent in await agents.ListAsync(ct))
             {
-                if (agent.BuiltIn is not { Retired: false } info || catalog.Find(info.Id) is not { } manifest)
+                if (agent.BuiltIn is { Retired: false } info && catalog.Find(info.Id) is { } manifest)
                 {
-                    continue;
+                    builtIns.Add((agent, manifest));
                 }
-
-                targets.AddRange((manifest.Triggers ?? []).Select(trigger => new BuiltInTriggerTarget(agent.Id, agent.Name, agent.Settings.Enabled && !(kind == BuiltInTriggerKinds.MemorySaved && runs.RunningTaskOf(agent.Id) is not null), agent.Settings.Workspaces, trigger)));
             }
+
+            var running = kind == BuiltInTriggerKinds.MemorySaved ? builtIns.Where(other => runs.RunningTaskOf(other.Agent.Id) is not null).ToList() : [];
+            bool HearsOtherwise(AgentDefinition agent) => running.Any(other =>
+                other.Agent.Id == agent.Id || (other.Manifest.Calls ?? []).Contains(agent.Name, StringComparer.OrdinalIgnoreCase));
+
+            var targets = builtIns.SelectMany(entry => (entry.Manifest.Triggers ?? []).Select(trigger =>
+                new BuiltInTriggerTarget(entry.Agent.Id, entry.Agent.Name, entry.Agent.Settings.Enabled && !HearsOtherwise(entry.Agent), entry.Agent.Settings.Workspaces, trigger))).ToList();
 
             var now = time.GetUtcNow();
             var queued = 0;

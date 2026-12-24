@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
+using Waymark.Core.Agents;
 using Waymark.Core.Commands;
 using Waymark.Core.Guides;
 using Waymark.Core.Memory;
@@ -9,8 +10,8 @@ using Waymark.Core.Workspaces;
 namespace Waymark.Host.Mcp;
 
 /// <summary>
-/// Tells an agent what is live in one workspace: the index of the flows saved for it, the owner's pinned notes, how many other notes there are, the
-/// command gates the owner set for it alone, and its terminals (what keeps running there, its address and its unread errors).
+/// Tells an agent what is live in one workspace: the index of the flows saved for it, the owner's pinned notes, how many other notes there are, whether
+/// Waymark's agents work here, the command gates the owner set for it alone, and its terminals (what keeps running there, its address and its unread errors).
 /// Names and switches only, like the overview's live setup: no paths, no secrets.
 /// Nothing is loaded whole: with search by meaning off the guide carries the name and id of the newest <see cref="FlowIndex.PageSize"/> flows; with it on it
 /// lists none, so it stays the same size however many flows are saved, and memory_recall finds them by meaning.
@@ -24,7 +25,8 @@ public sealed class WorkspaceSetup(
     TimeProvider time,
     IMemoryRepairStore? repairs = null,
     IMemoryRepairSettings? repairSettings = null,
-    ITerminals? terminals = null) : IWorkspaceSetup
+    ITerminals? terminals = null,
+    IAgentStore? agents = null) : IWorkspaceSetup
 {
     /// <summary>The flows the guide lists with search by meaning off: the first page of memory_recall list, so page 2 continues where the guide stops.</summary>
     internal const int MaxMapNamesPerWorkspace = FlowIndex.PageSize;
@@ -87,6 +89,37 @@ public sealed class WorkspaceSetup(
             _ = ex;
         }
     }
+
+    /// <summary>
+    /// Whether Waymark's agents take work here, so the connected agent knows who keeps what the conversation settles: them, or itself. A failure leaves
+    /// the line out; a brief to an agent that does not work here is refused with the reason anyway.
+    /// </summary>
+    private async Task DescribeAgentsAsync(StringBuilder text, Workspace workspace, CancellationToken ct)
+    {
+        if (agents is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var working = BuiltInAgents.WorksIn(workspace)
+                ? (await agents.ListAsync(ct))
+                    .Where(agent => agent.BuiltIn is { Retired: false } && agent.Settings.Enabled && AgentRules.AllowsWorkspace(agent.Settings.Workspaces, workspace.Name))
+                    .Select(agent => agent.Name)
+                    .Order(StringComparer.Ordinal)
+                    .ToList()
+                : [];
+            text.AppendLine(working.Count > 0
+                ? $"- Waymark's agents at work here: {string.Join(", ", working)}. Hand them what this conversation settles (overview, 'The agents that keep it')."
+                : "- Waymark's agents do not work here: save what this conversation settles yourself, with memory_save.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The guide goes out without the line; the next one tries again.
+            _ = ex;
+        }
+    }
     public async Task<string> DescribeAsync(Workspace workspace, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -108,6 +141,7 @@ public sealed class WorkspaceSetup(
 
         await DescribeNotesAsync(text, workspace.Id, ct);
         await DescribeRepairsAsync(text, workspace, ct);
+        await DescribeAgentsAsync(text, workspace, ct);
         await DescribeTerminalsAsync(text, workspace, ct);
 
         // Only what differs from the overview's list: the gates the owner set for this workspace alone.

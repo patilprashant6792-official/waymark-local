@@ -6,9 +6,10 @@ Waymark gives Claude your code and your computer. The files here tell Claude how
 |---|---|---|
 | [expert-programmer.md](expert-programmer.md) | The main prompt. Engineering judgment that is not tied to a language: what to build, what will break, what "done" means. It ends with a short Waymark section. | Your Claude preferences or `CLAUDE.md` |
 | [skills/effort-mirror](skills/effort-mirror/SKILL.md) | Skill. Sizes a task, lists every job a senior would do (research, options, build, tests, fresh-eyes review), and does all of them in one run with evidence. | Claude skills |
+| [skills/end-to-end-code-completion](skills/end-to-end-code-completion/SKILL.md) | Skill. Implements every layer of every flow in one pass and builds until there are no errors, with unit tests written. You run it once and send all bugs back together. | Claude skills |
 | [skills/prompt-smith](skills/prompt-smith/SKILL.md) | Skill. The standard for writing prompts and skills: shorter, no lost rules. Use it when you edit the files in this folder. | Claude skills |
 
-The main prompt works on its own. It uses `effort-mirror` only when that skill is installed.
+The main prompt works on its own. It uses each skill only when that skill is installed.
 
 ## Use the main prompt
 
@@ -28,11 +29,11 @@ The last section, **Tools**, is what makes Claude reach for Waymark. If you trim
 
 ## Install the skills
 
-Both skills are folders with a `SKILL.md`. `prompt-smith` also has a `references` folder that must stay with it.
+Each skill is a folder with a `SKILL.md`. `prompt-smith` also has a `references` folder that must stay with it.
 
 **claude.ai and the Claude desktop app**
 
-1. Zip the skill folder (`effort-mirror` or `prompt-smith`). The ZIP must contain the folder itself, not only the files inside it. In File Explorer, right-click the folder and choose **Compress to ZIP file**.
+1. Zip each skill folder (`effort-mirror`, `end-to-end-code-completion`, `prompt-smith`) on its own. The ZIP must contain the folder itself, not only the files inside it. In File Explorer, right-click the folder and choose **Compress to ZIP file**.
 2. Go to **Customize > Skills**, choose **+**, then **Create skill > Upload a skill**, and upload the ZIP.
 3. Turn the skill on. Skills need code execution enabled (Settings > Capabilities on Free, Pro and Max plans). See [Claude's guide to skills](https://support.claude.com/en/articles/12512180).
 
@@ -42,7 +43,7 @@ Copy the folders into your personal skills folder (every project) or into `.clau
 
 ```powershell
 New-Item -ItemType Directory -Force "$HOME\.claude\skills" | Out-Null
-Copy-Item -Recurse prompts\skills\effort-mirror, prompts\skills\prompt-smith "$HOME\.claude\skills\"
+Copy-Item -Recurse prompts\skills\effort-mirror, prompts\skills\end-to-end-code-completion, prompts\skills\prompt-smith "$HOME\.claude\skills\"
 ```
 
 See the [Claude Code skills documentation](https://code.claude.com/docs/en/skills).

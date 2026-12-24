@@ -88,12 +88,14 @@ internal sealed class AgentHarness : IAsyncDisposable
         Agents, Tasks, Jobs, Queue, Providers, Keys, Health, Executor, Runs, Signal, Config, Events, TimeProvider.System, Options, Workspaces, NullLogger<AgentWorker>.Instance);
 
     public AgentDelegationService Delegation(AgentOptions? options = null) =>
-        new(Agents, Tasks, Jobs, Queue, Runs, Signal, Events, TimeProvider.System, options ?? Options);
+        new(Agents, Tasks, Jobs, Queue, Runs, Readiness, Signal, Events, TimeProvider.System, options ?? Options);
+
+    public AgentReadiness Readiness => new(Providers, Keys, Health);
 
     public FakeAuditStore Audit { get; } = new();
 
     public AgentAdminService Admin() => new(
-        Agents, Tasks, Jobs, Queue, Providers, Keys, Health,
+        Agents, Tasks, Jobs, Queue, Providers, Keys, Health, Readiness,
         new AgentApprovals(Events, Audit, TimeProvider.System, Options, NullLogger<AgentApprovals>.Instance),
         Runs, Signal, new FakeToolRegistry(AgentSamples.Registry), Workspaces, Audit, Events, TimeProvider.System, Options, NullLogger<AgentAdminService>.Instance);
 

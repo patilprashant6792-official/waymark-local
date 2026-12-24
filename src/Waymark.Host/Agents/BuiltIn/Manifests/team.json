@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "name": "Waymark team",
-  "description": "Agents that keep Waymark's memory of your code true: they map a newly indexed workspace into flows and repair flows and notes when the code moves under them.",
+  "description": "Agents that keep Waymark's memory of your code true: one reads the code and maps how it works, the other files what was decided and why, and repairs what drifts. Claude hands them what your conversations settle.",
   "agents": ["wm-cartographer", "wm-memory-steward"]
 }
