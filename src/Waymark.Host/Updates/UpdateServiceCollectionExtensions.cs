@@ -9,7 +9,7 @@ public static class UpdateServiceCollectionExtensions
 
     /// <summary>
     /// Registers the update notice. <paramref name="runChecks"/> is false in --stdio mode: a client starts and stops such a process often, so it
-    /// would ask GitHub far more than once a day; the header is still drawn there, without a notice.
+    /// would ask GitHub at every start; the header is still drawn there, without a notice.
     /// </summary>
     public static IServiceCollection AddWaymarkUpdates(this IServiceCollection services, IConfiguration configuration, bool runChecks)
     {

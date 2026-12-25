@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -86,26 +87,58 @@ public sealed class UpdateServiceTests
     // ---------- the background check ----------
 
     [Theory]
-    [InlineData(UpdateAnswer.Newer, true, 24)]
-    [InlineData(UpdateAnswer.Current, false, 24)]
-    [InlineData(UpdateAnswer.Unknown, false, 1)]
-    public async Task AnAnswerSetsTheNoticeAndTheNextCheck(UpdateAnswer answer, bool available, int hours)
+    [InlineData(UpdateAnswer.Newer, true)]
+    [InlineData(UpdateAnswer.Current, false)]
+    [InlineData(UpdateAnswer.Unknown, false)]
+    public async Task AnAnswerSetsTheNotice(UpdateAnswer answer, bool available)
     {
         var status = new UpdateStatus();
         using var service = Service(new FakeChecker(() => answer), status);
 
-        Assert.Equal(TimeSpan.FromHours(hours), await service.CheckOnceAsync(Source, TestContext.Current.CancellationToken));
+        await service.CheckOnceAsync(Source, TestContext.Current.CancellationToken);
+
         Assert.Equal(available, status.Available);
     }
 
     [Fact]
-    public async Task AnUnexpectedFailureKeepsTheNoticeAndIsTriedAgain()
+    public async Task AnUnexpectedFailureKeepsTheNotice()
     {
         var status = new UpdateStatus();
         status.Apply(UpdateAnswer.Newer);
         using var service = Service(new FakeChecker(() => throw new InvalidOperationException("boom")), status);
 
-        Assert.Equal(UpdateCheckService.RetryInterval, await service.CheckOnceAsync(Source, TestContext.Current.CancellationToken));
+        await service.CheckOnceAsync(Source, TestContext.Current.CancellationToken);
+
+        Assert.True(status.Available);
+    }
+
+    [Fact]
+    public async Task ItChecksSoonAfterStartUpAndThenEvery15MinutesEvenAfterAFailure()
+    {
+        var calls = 0;
+        var third = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checker = new FakeChecker(() =>
+        {
+            switch (++calls)
+            {
+                case 1:
+                    return UpdateAnswer.Current;
+                case 2:
+                    throw new InvalidOperationException("boom");
+                default:
+                    third.TrySetResult();
+                    return UpdateAnswer.Newer;
+            }
+        });
+        var time = new InstantTime();
+        var status = new UpdateStatus();
+        using var service = new UpdateCheckService(checker, status, new UpdateOptions(true), new BuildSourceHolder(Source), time, NullLogger<UpdateCheckService>.Instance);
+
+        await service.StartAsync(TestContext.Current.CancellationToken);
+        await third.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await service.StopAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal([TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15)], time.Waits.Take(3));
         Assert.True(status.Available);
     }
 
@@ -148,6 +181,18 @@ public sealed class UpdateServiceTests
 
         Assert.False(provider.GetRequiredService<UpdateStatus>().Available);
         Assert.Equal(runChecks, provider.GetServices<IHostedService>().OfType<UpdateCheckService>().Any());
+    }
+
+    /// <summary>Every wait is over at once; how long it should have been is kept.</summary>
+    private sealed class InstantTime : TimeProvider
+    {
+        public ConcurrentQueue<TimeSpan> Waits { get; } = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Waits.Enqueue(dueTime);
+            return base.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
     }
 
     private sealed class FakeChecker(Func<UpdateAnswer> answer) : IUpdateChecker

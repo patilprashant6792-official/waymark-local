@@ -62,7 +62,7 @@ builder.Services.AddWaymarkEdge();
 builder.Services.AddWaymarkAuth();
 builder.Services.AddWaymarkUi();
 
-// The update icon in the header: asks GitHub about once a day whether main has moved on. Off with Waymark:Updates:Check=false.
+// The update icon in the header: asks GitHub every 15 minutes whether main has moved on. Off with Waymark:Updates:Check=false.
 builder.Services.AddWaymarkUpdates(builder.Configuration, runChecks: !isStdio);
 
 // Secret hiding: keeps the known secret values of this computer (credential files, user secrets, workspace settings files, environment) and the

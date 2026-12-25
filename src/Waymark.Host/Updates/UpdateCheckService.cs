@@ -1,6 +1,6 @@
 namespace Waymark.Host.Updates;
 
-/// <summary>Checks for a newer Waymark shortly after start-up and then once a day, or sooner when the last check gave no answer.</summary>
+/// <summary>Checks for a newer Waymark shortly after start-up and then every 15 minutes, so a push to main is noticed without a restart.</summary>
 public sealed class UpdateCheckService(
     IUpdateChecker checker,
     UpdateStatus status,
@@ -11,8 +11,9 @@ public sealed class UpdateCheckService(
 {
     // Start-up has enough to do, and at sign-in the network is often not up yet.
     private static readonly TimeSpan FirstDelay = TimeSpan.FromSeconds(10);
-    internal static readonly TimeSpan Interval = TimeSpan.FromHours(24);
-    internal static readonly TimeSpan RetryInterval = TimeSpan.FromHours(1);
+
+    // One or two small calls a time: at most 8 an hour of the 60 GitHub allows an address that does not sign in.
+    internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -32,7 +33,8 @@ public sealed class UpdateCheckService(
             await Task.Delay(FirstDelay, time, stoppingToken);
             while (true)
             {
-                await Task.Delay(await CheckOnceAsync(source, stoppingToken), time, stoppingToken);
+                await CheckOnceAsync(source, stoppingToken);
+                await Task.Delay(Interval, time, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -41,14 +43,12 @@ public sealed class UpdateCheckService(
         }
     }
 
-    /// <summary>One check. Returns how long to wait for the next one; a failure is logged and never ends the loop.</summary>
-    internal async Task<TimeSpan> CheckOnceAsync(BuildSource source, CancellationToken ct)
+    /// <summary>One check. A failure is logged and never ends the loop.</summary>
+    internal async Task CheckOnceAsync(BuildSource source, CancellationToken ct)
     {
         try
         {
-            var answer = await checker.CheckAsync(source, ct);
-            status.Apply(answer);
-            return answer == UpdateAnswer.Unknown ? RetryInterval : Interval;
+            status.Apply(await checker.CheckAsync(source, ct));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -57,7 +57,6 @@ public sealed class UpdateCheckService(
         catch (Exception ex)
         {
             logger.LogError(ex, "Checking for a newer Waymark failed; it will be tried again");
-            return RetryInterval;
         }
     }
 }
