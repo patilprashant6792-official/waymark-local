@@ -195,8 +195,16 @@ internal static partial class WaymarkRules
             definition.SecretGroup,
             definition.EntropyFloor,
             definition.EntropyFloorInclusive,
-            filterValues: true);
+            filterValues: true,
+            exclude: definition.Kind == NameProneKind ? IsNameNotValue : null);
     }
+
+    // This provider rule takes any word of ten characters after 'key', 'auth' or 'token' and a comma or colon, so a parameter list
+    // (AgentKeyStore keys, AgentProviderHealth health) lost its type names. A name in PascalCase made of at least two words is code, not a value;
+    // a secret-named setting still loses such a value to Waymark's own rules, which run after this one.
+    private const string NameProneKind = "generic-api-key";
+
+    private static bool IsNameNotValue(string input, Match match, string token) => token.Count(char.IsAsciiLetterUpper) >= 2 && IsTypeName(token);
 
     // A token that is meant to be read: a hash after an integrity or checksum label, a data URI, a path made of words, or something that does not
     // look machine-made at all.

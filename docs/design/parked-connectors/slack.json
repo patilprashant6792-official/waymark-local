@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "slack",
+  "version": 1,
+  "name": "Slack",
+  "mark": "SL",
+  "line": "Search and post messages",
+  "does": "Searches and reads messages, channels and people.",
+  "changes": "Can post messages and edit canvases.",
+  "address": "https://mcp.slack.com/mcp",
+  "signIn": {
+    "kind": "own-app",
+    "help": "https://docs.slack.dev/ai/slack-mcp-server/developing",
+    "steps": [
+      "On api.slack.com/apps, create an app in your workspace.",
+      "Under OAuth & Permissions, add the return address below and the user token scopes the page lists for the tools you want.",
+      "Switch on the Model Context Protocol server for the app.",
+      "Copy the client ID and client secret from Basic Information."
+    ]
+  },
+  "agent": { "instructions": "- Name the channel, the person and the time of each message you quote, with its link.\n- Read a whole thread before you say what was decided in it." },
+  "tryAsking": ["What was decided about the release?", "Catch me up on a channel"]
+}

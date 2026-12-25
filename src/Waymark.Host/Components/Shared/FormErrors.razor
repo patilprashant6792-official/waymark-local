@@ -1,0 +1,26 @@
+@* What a form refused, drawn beside its button: the owner pressed there and may be far below the top of the page. *@
+@if (Failure is not null)
+{
+    <InlineAlert Severity="Severity.Error">@Failure</InlineAlert>
+}
+else if (Errors.Count > 0)
+{
+    <InlineAlert Severity="Severity.Error" Title="Fix these first">
+        <ul class="wm-list">
+            @foreach (var error in Errors)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    </InlineAlert>
+}
+
+@code {
+    /// <summary>What the owner typed wrong.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<string> Errors { get; set; } = [];
+
+    /// <summary>What went wrong in Waymark, which nothing in the form can fix.</summary>
+    [Parameter]
+    public string? Failure { get; set; }
+}

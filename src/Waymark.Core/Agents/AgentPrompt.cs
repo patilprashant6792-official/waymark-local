@@ -34,14 +34,26 @@ public static class AgentPrompt
         text.AppendLine("You work unattended: nobody reads your messages while you work and nobody can answer questions. Decide, act and finish.");
         text.AppendLine();
         text.AppendLine("How to work:");
-        text.AppendLine("- Pass guide: true on your first call to each tool group to receive its usage guide once.");
+        if (!agent.IsConnector)
+        {
+            text.AppendLine("- Pass guide: true on your first call to each tool group to receive its usage guide once.");
+        }
+
         text.AppendLine("- Use only the tools you were given. A refusal is final: do not look for another way to the same effect.");
-        text.AppendLine("- Keep each result small: memory_recall before exploring, outlines and single members before whole files.");
-        text.AppendLine("- Finish with a short summary: what you changed (names and ids of flows and notes), what you checked, and what you left for later.");
+        text.AppendLine(agent.IsConnector
+            ? "- Keep each result small: search first, then open only what fits."
+            : "- Keep each result small: memory_recall before exploring, outlines and single members before whole files.");
+        text.AppendLine(agent.IsConnector
+            ? "- Finish with a short summary: what you found or changed in the app, what you checked, and what you left for later."
+            : "- Finish with a short summary: what you changed (names and ids of flows and notes), what you checked, and what you left for later.");
         text.AppendLine();
         text.AppendLine("This task:");
         text.AppendLine(CultureInfo.InvariantCulture, $"- Task #{task.Id}, from {task.Source}, at {now.UtcDateTime:yyyy-MM-dd HH:mm} UTC.");
-        if (task.Workspace is { Length: > 0 } workspace)
+        if (agent.IsConnector)
+        {
+            text.AppendLine("- You work in the one app you are connected to. You have no access to files, code or commands on this computer.");
+        }
+        else if (task.Workspace is { Length: > 0 } workspace)
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"- Work in the workspace '{workspace}' only.");
         }
@@ -85,9 +97,15 @@ public static class AgentPrompt
         text.AppendLine();
         text.AppendLine("How to work in a turn:");
         text.AppendLine("- Nobody reads along or answers while you work. When only the asker can settle something and guessing wrong would waste the work, end the turn with that one question; otherwise take the likeliest reading and say which you took.");
-        text.AppendLine("- Pass guide: true on your first call to each tool group in this conversation to receive its usage guide once.");
+        if (!agent.IsConnector)
+        {
+            text.AppendLine("- Pass guide: true on your first call to each tool group in this conversation to receive its usage guide once.");
+        }
+
         text.AppendLine("- Use only the tools you were given. A refusal is final: do not look for another way to the same effect.");
-        text.AppendLine("- Keep each result small: memory_recall before exploring, outlines and single members before whole files.");
+        text.AppendLine(agent.IsConnector
+            ? "- Keep each result small: search first, then open only what fits."
+            : "- Keep each result small: memory_recall before exploring, outlines and single members before whole files.");
         text.AppendLine("- Build on what you already read. Read again what may have changed since an earlier turn, and what was shortened or summarized when you need its exact words.");
         text.AppendLine();
         text.AppendLine("How to answer:");
@@ -96,7 +114,11 @@ public static class AgentPrompt
         text.AppendLine("- On a later turn answer the new question; do not repeat an earlier answer. Say so plainly when something you said before was wrong.");
         text.AppendLine();
         text.AppendLine("Where you work:");
-        if (workspace is { Length: > 0 })
+        if (agent.IsConnector)
+        {
+            text.AppendLine("- In the one app you are connected to. You have no access to files, code or commands on this computer.");
+        }
+        else if (workspace is { Length: > 0 })
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"- In the workspace '{workspace}' only.");
         }

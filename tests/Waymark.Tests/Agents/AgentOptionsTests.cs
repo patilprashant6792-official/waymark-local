@@ -13,7 +13,7 @@ public sealed class AgentOptionsTests
         var options = AgentOptions.FromConfiguration(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), mcpAvailable: true);
 
         Assert.True(options.CanRun);
-        Assert.Equal(2, options.MaxConcurrent);
+        Assert.Equal(4, options.MaxConcurrent);
         Assert.Equal(TimeSpan.FromMinutes(10), options.ApprovalTimeout);
     }
 
@@ -24,7 +24,7 @@ public sealed class AgentOptionsTests
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Waymark:Agents:Enabled"] = "false",
-                ["Waymark:Agents:MaxConcurrent"] = "4",
+            ["Waymark:Agents:MaxConcurrent"] = "3",
                 ["Waymark:Agents:RetentionDays"] = "7",
                 ["Waymark:Agents:ApprovalTimeoutMinutes"] = "3",
             })
@@ -33,7 +33,7 @@ public sealed class AgentOptionsTests
         var options = AgentOptions.FromConfiguration(configuration, mcpAvailable: true);
 
         Assert.False(options.CanRun);
-        Assert.Equal((4, 7), (options.MaxConcurrent, options.RetentionDays));
+        Assert.Equal((3, 7), (options.MaxConcurrent, options.RetentionDays));
         Assert.Equal(TimeSpan.FromMinutes(3), options.ApprovalTimeout);
     }
 

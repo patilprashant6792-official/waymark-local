@@ -11,6 +11,7 @@ using Waymark.Data;
 using Waymark.Data.Sqlite;
 using Waymark.Host.Agents;
 using Waymark.Host.Auth;
+using Waymark.Host.Connectors;
 using Waymark.Host.Components;
 using Waymark.Host.Edge;
 using Waymark.Host.Mcp;
@@ -75,6 +76,9 @@ builder.Services.AddWaymarkMemory();
 // Background agents: model providers and their encrypted keys, the task queue and the worker that runs tasks as MCP clients of this Waymark.
 // In --stdio mode there is no MCP listener, so the pages work but nothing runs.
 builder.Services.AddWaymarkAgents(builder.Configuration, mcpAvailable: !isStdio);
+
+// Connected apps, each with an agent of its own: the shipped list, the sign-ins (encrypted) and the open sessions.
+builder.Services.AddWaymarkConnectors();
 
 // A background service that fails is logged (the Live page shows it under Errors) and the rest of Waymark keeps running.
 builder.Services.Configure<HostOptions>(options => options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore);
@@ -185,6 +189,9 @@ DiscoveryEndpoints.Map(app);
 RegistrationEndpoint.Map(app);
 AuthorizeEndpoints.Map(app);
 GrantEndpoints.Map(app);
+
+// Where a connected app sends the owner back after signing in: the admin listener only.
+app.MapConnectorCallback();
 
 // Unauthenticated calls get 401 plus WWW-Authenticate with the metadata address (see BearerAuthHandler).
 if (!isStdio)

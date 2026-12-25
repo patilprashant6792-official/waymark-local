@@ -27,7 +27,8 @@ public sealed class AgentWorker(
     TimeProvider time,
     AgentOptions options,
     Waymark.Core.Workspaces.IWorkspaceStore workspaces,
-    ILogger<AgentWorker> logger) : BackgroundService
+    ILogger<AgentWorker> logger,
+    AgentReadiness? readiness = null) : BackgroundService
 {
     /// <summary>At most this many times MaxConcurrent runs at once, waiting ones included: waits free a place, but not without bound.</summary>
     public const int MaxRunsFactor = 4;
@@ -129,7 +130,7 @@ public sealed class AgentWorker(
         }
     }
 
-    /// <summary>The agents whose tasks must wait now: no provider, no key, a blocked provider, or the day's budget spent.</summary>
+    /// <summary>The agents whose tasks must wait now: no provider, no key, a blocked provider, the day's budget spent, or a connected app signed out.</summary>
     public async Task<IReadOnlyList<long>> ExcludedAgentsAsync(CancellationToken ct)
     {
         var all = await agents.ListAsync(ct).ConfigureAwait(false);
@@ -149,7 +150,8 @@ public sealed class AgentWorker(
 
             var budget = agent.Settings.Limits.DailyTokenBudget;
             var spent = budget > 0 && usage.TryGetValue(agent.Id, out var summary) && summary.TokensToday >= budget;
-            if (!ok || spent)
+            var signedOut = readiness is not null && await readiness.ConnectorHoldAsync(agent, ct).ConfigureAwait(false) is not null;
+            if (!ok || spent || signedOut)
             {
                 excluded.Add(agent.Id);
             }

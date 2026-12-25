@@ -37,13 +37,15 @@ public static class DesignSystem
         // Tool families (ToolGroup), for the mark at the start of a Home line and on the Tools page: identity only, never a state. Five hues
         // picked for the dark surface so every pair stays apart for normal vision (OKLab ΔE >= 19.6) and colour-blind vision (>= 10.4), each
         // at least 4.3:1 on the surface; the icon shape and the tool name carry the family too. The way in uses TextHint. Agents (pale lime) was
-        // added later and checked against the five (CAM02-UCS ΔE 25 normal, 15.6 colour-blind, 13.6:1 on the surface).
+        // added later and checked against the five (CAM02-UCS ΔE 25 normal, 15.6 colour-blind, 13.6:1 on the surface). Connectors (violet) came
+        // last, checked against all six (OKLab ΔE 21.8 normal, 10.1 colour-blind, 5.7:1): pinks look right but fall together with Memory or Code.
         public const string GroupCode = "#4284C5";
         public const string GroupMemory = "#D9ABFB";
         public const string GroupFiles = "#DB9D4F";
         public const string GroupPackages = "#39C3AE";
         public const string GroupCommands = "#B95F7D";
         public const string GroupAgents = "#C8E68C";
+        public const string GroupConnectors = "#EB33FF";
     }
 
     public static class Light
@@ -65,12 +67,14 @@ public static class DesignSystem
         public const string Shield = "#7E22CE";
 
         // The same families stepped for the light surface: normal ΔE >= 19.1, colour-blind >= 10.1, each at least 3.4:1 on white. Agents (olive)
-        // was added later and checked against the five and the hint grey: normal ΔE 31, colour-blind 17.6, 9.9:1 on white.
+        // was added later and checked against the five and the hint grey: normal ΔE 31, colour-blind 17.6, 9.9:1 on white. Connectors (deep
+        // violet) came last, checked against all of them: OKLab ΔE 19.0 normal, 10.7 colour-blind, 14.9:1.
         public const string GroupCode = "#085491";
         public const string GroupMemory = "#8C76C6";
         public const string GroupFiles = "#B7752B";
         public const string GroupPackages = "#109D7B";
         public const string GroupCommands = "#853050";
         public const string GroupAgents = "#3C4800";
+        public const string GroupConnectors = "#3D006B";
     }
 }

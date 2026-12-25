@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "mdn",
+  "version": 1,
+  "name": "MDN Web Docs",
+  "mark": "MD",
+  "line": "HTML, CSS, JavaScript and browser support",
+  "does": "Looks up web standards in MDN: HTML, CSS, JavaScript, web APIs, and which browsers support them.",
+  "address": "https://mcp.mdn.mozilla.net/",
+  "signIn": { "kind": "none" },
+  "tools": {
+    "search": { "kind": "look", "label": "Search the documentation" },
+    "get-doc": { "kind": "look", "label": "Read a page" },
+    "get-compat": { "kind": "look", "label": "Check browser support" }
+  },
+  "agent": { "instructions": "- Search first, then read the page that fits. Give its link.\n- When a feature is new or its support matters, check browser support with the key the search result names, and list the versions.\n- Say when a feature is experimental, deprecated or not in all major browsers." },
+  "tryAsking": ["Can I use the Popover API in every current browser?", "How does AbortSignal.timeout work?"]
+}

@@ -1,0 +1,115 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Connectors
+@using Waymark.Host.Connectors
+
+@* How one try to connect goes: talking to the app, waiting for the owner on the app's page, done or failed. *@
+<section class="wm-panel wm-setup-section" aria-live="polite" aria-labelledby="connect-progress">
+    @switch (Attempt.Status)
+    {
+        case ConnectorAttemptStatus.WaitingForOwner when Attempt.Page is { } signIn:
+            <div class="wm-panel-head"><h2 id="connect-progress">Sign in on @(Name)'s page</h2></div>
+            <div class="wm-setup-body">
+                <p class="wm-flush">It opens in a new tab at <strong>@signIn.Host</strong>. Sign in there and allow Waymark. Waymark never sees your password, and this page goes on by itself.</p>
+                <div class="wm-row">
+                    <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.OpenInNew" Href="@signIn.AbsoluteUri" Target="_blank" rel="noopener noreferrer">Open the sign-in page</WmButton>
+                    <WmButton Kind="ButtonKind.Ghost" OnClick="() => OnAgain.InvokeAsync()">Cancel</WmButton>
+                </div>
+                <p class="wm-muted wm-setup-small wm-flush">Open it on the computer Waymark runs on: the app sends you back to an address only that computer has. It waits until @Attempt.ExpiresUtc.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture).</p>
+            </div>
+            break;
+        case ConnectorAttemptStatus.Connected:
+            <div class="wm-panel-head"><h2 id="connect-progress">@Name is connected</h2></div>
+            <div class="wm-setup-body">
+                @if (_row is { Main: { } main } row)
+                {
+                    <p class="wm-flush">Its agent is <strong>@main.Agent.Name</strong>. What Claude is told about it, and nothing more:</p>
+                    <p class="wm-code wm-prewrap">@ConnectorRules.ToldLine(row.Connector, main.Agent)</p>
+                    @if (TryAsking.Count > 0)
+                    {
+                        <p class="wm-flush">Try asking Claude:</p>
+                        <ul class="wm-list">
+                            @foreach (var question in TryAsking)
+                            {
+                                <li>@question</li>
+                            }
+                        </ul>
+                    }
+                    <div class="wm-row">
+                        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Forum" Href="@AgentSections.NewHref(main.Agent.Id)">Ask it yourself</WmButton>
+                        <WmButton Href="@ConnectorLinks.Item(row.Connector.Id)">See what it may do</WmButton>
+                    </div>
+                }
+                else
+                {
+                    <div class="wm-row"><WmButton Kind="ButtonKind.Primary" Href="@ConnectorLinks.All">Connectors</WmButton></div>
+                }
+            </div>
+            break;
+        case ConnectorAttemptStatus.Failed:
+            <div class="wm-panel-head"><h2 id="connect-progress">@(Attempt.Step is null ? $"{Name} is not connected" : $"{Name} was not installed")</h2></div>
+            <div class="wm-setup-body">
+                <InlineAlert Severity="Severity.Error">@Attempt.Error</InlineAlert>
+                <p class="wm-muted wm-setup-small wm-flush">Nothing was changed.</p>
+                <div class="wm-row"><WmButton Kind="ButtonKind.Primary" OnClick="() => OnAgain.InvokeAsync()">Back</WmButton></div>
+            </div>
+            break;
+        default:
+            <div class="wm-panel-head"><h2 id="connect-progress">@(Attempt.Step is null ? $"Connecting to {Name}" : $"Setting up {Name}")</h2></div>
+            <div class="wm-setup-body">
+                <p class="wm-flush">@(Attempt.Step ?? "Waymark talks to the app. This takes a few seconds.")</p>
+                <div class="wm-row"><WmButton Kind="ButtonKind.Ghost" OnClick="() => OnAgain.InvokeAsync()">Cancel</WmButton></div>
+            </div>
+            break;
+    }
+</section>
+
+@code {
+    private ConnectorRow? _row;
+
+    [Parameter, EditorRequired]
+    public ConnectorAttempt Attempt { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = string.Empty;
+
+    [Parameter]
+    public IReadOnlyList<string> TryAsking { get; set; } = [];
+
+    /// <summary>Back to the form: the attempt is cancelled or over.</summary>
+    [Parameter]
+    public EventCallback OnAgain { get; set; }
+
+    [Inject]
+    private ConnectorAdminService Connect { get; set; } = default!;
+
+    [Inject]
+    private ILogger<ConnectorAttemptPanel> Logger { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Subscribed first: the attempt already runs and may move on while this page is drawn.
+        RefreshOn<ConnectorAttemptChanged>(change => change.AttemptId == Attempt.Id ? LoadAsync() : Task.CompletedTask);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (Attempt.ConnectorId is not { } id)
+        {
+            return;
+        }
+
+        try
+        {
+            _row = await Connect.GetAsync(id, Cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The new connector {ConnectorId} could not be read", id);
+        }
+    }
+}

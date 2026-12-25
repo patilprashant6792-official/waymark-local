@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "context7",
+  "version": 1,
+  "name": "Context7",
+  "mark": "C7",
+  "line": "Library documentation",
+  "does": "Looks up current documentation and examples of programming libraries.",
+  "address": "https://mcp.context7.com/mcp",
+  "signIn": { "kind": "none" },
+  "tools": {
+    "resolve-library-id": { "kind": "look", "label": "Find a library" },
+    "query-docs": { "kind": "look", "label": "Read a library's documentation" },
+    "get-library-docs": { "kind": "look", "label": "Read a library's documentation" }
+  },
+  "agent": { "instructions": "- Find the library first, then ask for the topic. Name the library and version you used.\n- Quote code exactly as the documentation shows it." },
+  "tryAsking": ["Show the current way to set up routing in React Router", "What replaced this method in the latest version?"]
+}

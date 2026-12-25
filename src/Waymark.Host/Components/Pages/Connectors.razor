@@ -1,8 +1,107 @@
 ﻿@page "/connectors"
-@using MudBlazor
-@using Waymark.Host.Components.Shared
+@inherits LiveComponentBase
+@using Waymark.Core.Connectors
+@using Waymark.Host.Connectors
 
-@* Hidden from the menu for now (see NavCatalog), but the page and its address stay. *@
-<PageFrame Title="Connectors" Lead="Connectors would let Claude query a database or an API with a secret from the Vault, without ever seeing the secret.">
-    <EmptyState Icon="@Icons.Material.Outlined.Cable" Title="No connectors in this version" Text="Nothing to set up here yet. Files, code search and package lookups already work through the tools on the Tools page." />
+<PageFrame Title="Connectors" Wide="true" Lead="Connect an app, without an account or key, and it gets an agent; add more when the app has more than one job. Claude asks them, and only they use the app.">
+    <ChildContent>
+        @if (_error is not null)
+        {
+            <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+        }
+        @if (Admin.Offline is { } offline)
+        {
+            <InlineAlert Severity="Severity.Warning">@offline</InlineAlert>
+        }
+        else if (!_hasKey)
+        {
+            <InlineAlert Severity="Severity.Info" Title="No provider key yet">You can connect apps now, but their agents need a model provider key to work. Add one on the <a href="setup#setup-agents">Setup page</a>.</InlineAlert>
+        }
+
+        @if (!_loaded)
+        {
+            <p class="wm-lead" aria-live="polite">Loading...</p>
+        }
+        else
+        {
+            @if (_rows.Count > 0)
+            {
+                <section class="wm-agents-group" aria-labelledby="connectors-yours">
+                    <div class="wm-agents-group-head"><h2 id="connectors-yours">Connected</h2></div>
+                    <div class="wm-agents-cards">
+                        @foreach (var row in _rows)
+                        {
+                            var current = row;
+                            var state = ConnectorsView.State(current);
+                            <article class="wm-agents-card @(current.On ? null : "is-off")" aria-label="@current.Connector.Name" @key="current.Connector.Id">
+                                <div class="wm-agents-card-head">
+                                    <span class="wm-agents-mark" aria-hidden="true">@ConnectorsView.Mark(current.Connector, Connect.Catalog.Find(current.Connector.Slug))</span>
+                                    <a class="wm-agents-card-name" href="@ConnectorLinks.Item(current.Connector.Id)">@current.Connector.Name</a>
+                                    @* Several agents are switched one by one on the connector's page: one switch here would forget which were off. *@
+                                    @if (current.Agents.Count == 1)
+                                    {
+                                        <WmSwitch Value="current.On" ValueChanged="on => SetOnAsync(current, on)" Disabled="_busy" Label="@($"{current.Connector.Name} on")"
+                                                  Tooltip="@(current.On ? "On: Claude can ask its agent" : "Off: its agent takes no work")" />
+                                    }
+                                </div>
+                                <p class="wm-agents-card-text">@current.Connector.Does</p>
+                                <div class="wm-agents-card-state"><WmStatus State="state.State" Text="@state.Text" Live="state.Live" Title="@(current.Connector.StateDetail ?? state.Text)" /></div>
+                                <div class="wm-agents-card-foot">
+                                    <span class="wm-muted wm-setup-small">@ConnectorsView.CardText(current)</span>
+                                    @if (current.Connector.State == ConnectorState.SignedOut)
+                                    {
+                                        <WmButton Small="true" Kind="ButtonKind.Primary" Href="@ConnectorLinks.Connect(current.Connector.Slug)">Sign in again</WmButton>
+                                    }
+                                    else if (current.Agents.Count == 1)
+                                    {
+                                        <WmButton Small="true" Icon="@Icons.Material.Outlined.Forum" Href="@AgentSections.Work.Href(current.Agents[0].Agent.Id)">Open chat</WmButton>
+                                    }
+                                    else
+                                    {
+                                        <WmButton Small="true" Href="@ConnectorLinks.Item(current.Connector.Id)">Open agents</WmButton>
+                                    }
+                                </div>
+                            </article>
+                        }
+                    </div>
+                </section>
+            }
+
+            @if (ToInstall.Any())
+            {
+                <section class="wm-agents-group" aria-labelledby="connectors-install">
+                    <div class="wm-agents-group-head"><h2 id="connectors-install">Runs on this computer</h2><span class="wm-muted wm-setup-small">Waymark installs the version it was tested with, and starts it only while its agents work.</span></div>
+                    <div class="wm-agents-template-grid">
+                        @foreach (var manifest in ToInstall)
+                        {
+                            <a class="wm-agents-template-card" href="@ConnectorLinks.Connect(manifest.Id)" @key="manifest.Id">
+                                <strong>@manifest.Name</strong>
+                                <span>@manifest.Line</span>
+                                <span class="wm-muted wm-setup-small">@ConnectorsView.InstallText(manifest.Local!)</span>
+                            </a>
+                        }
+                    </div>
+                </section>
+            }
+
+            <section class="wm-agents-group" aria-labelledby="connectors-add">
+                <div class="wm-agents-group-head"><h2 id="connectors-add">On the internet</h2></div>
+                <div class="wm-agents-template-grid">
+                    @foreach (var manifest in ToConnect)
+                    {
+                        <a class="wm-agents-template-card" href="@ConnectorLinks.Connect(manifest.Id)" @key="manifest.Id">
+                            <strong>@manifest.Name</strong>
+                            <span>@manifest.Line</span>
+                            <span class="wm-muted wm-setup-small">@ConnectorsView.NeedsText(manifest.SignInKind)</span>
+                        </a>
+                    }
+                    <a class="wm-agents-template-card" href="@ConnectorLinks.OtherApp">
+                        <strong>Another app</strong>
+                        <span>An open MCP server</span>
+                        <span class="wm-muted wm-setup-small">On the internet or this computer</span>
+                    </a>
+                </div>
+            </section>
+        }
+    </ChildContent>
 </PageFrame>

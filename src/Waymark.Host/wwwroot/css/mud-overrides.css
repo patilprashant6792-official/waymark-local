@@ -38,9 +38,16 @@
 #mud-snackbar-container { z-index: 2200; }
 .mud-alert { border-radius: var(--wm-r-card); box-shadow: none; }
 .mud-alert-text-error, .mud-alert-text-warning, .mud-alert-text-info, .mud-alert-text-success { border: 1px solid var(--wm-line); }
+/* a message at the top of a page keeps clear of what follows it */
+.wm-page > .mud-alert + .wm-panel, .wm-page > .mud-alert + .wm-agents-group, .wm-page > .mud-alert + .wm-calm { margin-top: var(--wm-space-4); }
+.wm-page > .mud-alert + .mud-alert { margin-top: var(--wm-space-2); }
 
 /* ---------- switches and checks ---------- */
 .mud-switch-track { border-radius: var(--wm-r-ctl); }
+/* A switch that starts a settings row: MudBlazor keeps 12px free around the track, which would set it in from the text above and below. */
+.wm-setting-body > .mud-tooltip-root .mud-switch, .wm-setting-body > .wm-row > .mud-tooltip-root:first-child .mud-switch { margin-left: -12px; }
+/* MudBlazor's reset takes the underline off links; a link within a text keeps it, or nothing says it is one. */
+.wm-setting-label a, .wm-setting-body > a:not(.mud-button-root), .wm-setting-body > p a, .wm-setup-body > p a, .wm-agents-group-head a, .wm-lead a, .mud-alert-message a:not(.mud-button-root) { text-decoration-line: underline; }
 .mud-checkbox .mud-icon-root { border-radius: 4px; }
 
 /* ---------- chips from MudBlazor stay quiet: a hairline pill ---------- */

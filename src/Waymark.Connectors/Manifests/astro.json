@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "astro",
+  "version": 1,
+  "name": "Astro",
+  "mark": "AS",
+  "line": "Astro documentation",
+  "does": "Searches the documentation of the Astro web framework.",
+  "address": "https://mcp.docs.astro.build/mcp",
+  "signIn": { "kind": "none" },
+  "tools": {
+    "search_astro_docs": { "kind": "look", "label": "Search the documentation" }
+  },
+  "agent": { "instructions": "- Give the link of the page, and the Astro version a feature came with.\n- Quote code exactly as the documentation shows it." },
+  "tryAsking": ["How do I define a content collection?", "Which adapter do I need for server rendering?"]
+}

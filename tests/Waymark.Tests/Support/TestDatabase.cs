@@ -134,9 +134,40 @@ internal sealed class TestDatabase : IAsyncDisposable
             ct);
     }
 
-    /// <summary>Takes the schema back to before migration 038 (what a transcript line asked for and its audit row), so a test can run it again.</summary>
-    public Task UndoStepCallsMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync("ALTER TABLE agent_task_steps DROP COLUMN intent; ALTER TABLE agent_task_steps DROP COLUMN call_id; PRAGMA user_version = 37;", ct);
+    /// <summary>Takes the schema back to before migration 038 (what a transcript line asked for and its audit row), so a test can run it again. Migration 039 is undone first.</summary>
+    public async Task UndoStepCallsMigrationAsync(CancellationToken ct)
+    {
+        await UndoConnectorsMigrationAsync(ct);
+        await ExecuteAsync("ALTER TABLE agent_task_steps DROP COLUMN intent; ALTER TABLE agent_task_steps DROP COLUMN call_id; PRAGMA user_version = 37;", ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 039 (connectors), so a test can run it again. Migration 040 is undone first.</summary>
+    public async Task UndoConnectorsMigrationAsync(CancellationToken ct)
+    {
+        await UndoConnectorAgentsMigrationAsync(ct);
+        await ExecuteAsync(
+            "DROP INDEX IF EXISTS ux_agents_connector; ALTER TABLE agents DROP COLUMN connector_id; DROP TABLE IF EXISTS connector_tools; " +
+            "DROP TABLE IF EXISTS connector_secrets; DROP TABLE IF EXISTS connectors; PRAGMA user_version = 38;",
+            ct);
+    }
+
+    /// <summary>
+    /// Takes the schema back to before migration 040 (several agents for one connector), with the main agents' access and choices where they were, so a
+    /// test can run it as an existing database would.
+    /// </summary>
+    public Task UndoConnectorAgentsMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync(
+            "ALTER TABLE connectors ADD COLUMN access TEXT NOT NULL DEFAULT 'look' CHECK (access IN ('look', 'change')); " +
+            "UPDATE connectors SET access = COALESCE((SELECT a.connector_access FROM agents a WHERE a.connector_id = connectors.id AND a.connector_main = 1), 'look'); " +
+            "ALTER TABLE connector_tools ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)); " +
+            "ALTER TABLE connector_tools ADD COLUMN asks_first INTEGER NOT NULL DEFAULT 1 CHECK (asks_first IN (0, 1)); " +
+            "ALTER TABLE connector_tools ADD COLUMN review TEXT NOT NULL DEFAULT 'none' CHECK (review IN ('none', 'new', 'changed')); " +
+            "UPDATE connector_tools SET (enabled, asks_first, review) = (SELECT c.enabled, c.asks_first, c.review FROM connector_agent_tools c JOIN agents a ON a.id = c.agent_id " +
+            "WHERE a.connector_id = connector_tools.connector_id AND a.connector_main = 1 AND c.remote_name = connector_tools.remote_name); " +
+            "DROP TABLE connector_agent_tools; DROP INDEX ux_agents_connector_main; DROP INDEX ix_agents_connector; " +
+            "ALTER TABLE agents DROP COLUMN connector_access; ALTER TABLE agents DROP COLUMN connector_main; " +
+            "CREATE UNIQUE INDEX ux_agents_connector ON agents (connector_id) WHERE connector_id IS NOT NULL; PRAGMA user_version = 39;",
+            ct);
 
     public async ValueTask DisposeAsync()
     {

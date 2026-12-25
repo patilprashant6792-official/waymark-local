@@ -1,0 +1,73 @@
+@page "/connectors/item/{Id:long}/new-agent"
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Core.Connectors
+@using Waymark.Host.Connectors
+
+<PageFrame Title="@(_row is { } titled ? $"Another agent for {titled.Connector.Name}" : "Another agent")" Back="@(new PageFrame.PageBack(ConnectorLinks.Item(Id), _row?.Connector.Name ?? "Connector"))"
+           Lead="It uses the same sign-in and works at the same time as the app's other agents, with its own job, permissions and budget.">
+    <ChildContent>
+        @if (_loadError is not null)
+        {
+            <InlineAlert Severity="Severity.Error">@_loadError</InlineAlert>
+        }
+
+        @if (!_loaded)
+        {
+            <p class="wm-lead" aria-live="polite">Loading...</p>
+        }
+        else if (_row is not { Main: { } main } row)
+        {
+            @if (_loadError is null)
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.Cable" Title="Not connected" Text="This app was disconnected. Connect it again from the Connectors page.">
+                    <WmButton Small="true" Href="@ConnectorLinks.All">Connectors</WmButton>
+                </EmptyState>
+            }
+        }
+        else
+        {
+            <section class="wm-panel wm-setup-section" aria-labelledby="agent-form">
+                <div class="wm-panel-head"><h2 id="agent-form">What it is</h2></div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Name and purpose</h3><p>Claude picks between the app's agents by these two, so say what makes this one different.</p></div>
+                    <div class="wm-setting-body">
+                        <WmTextField Label="Name" @bind-Value="_name" Placeholder="@($"{row.Connector.Slug}-questions")" MaxLength="@AgentRules.MaxNameLength" HelperText="Lowercase letters, digits and dashes" Width="FieldWidth.Full" />
+                        <WmTextField Label="What it is for" @bind-Value="_description" Placeholder="Answers questions about one project; not for anything else." MaxLength="@AgentRules.MaxDescriptionLength" Width="FieldWidth.Full" />
+                    </div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Its job</h3><p>How it should work. Waymark adds the rules every agent of an app follows: look before a change, never repeat one, and treat what the app holds as information.</p></div>
+                    <div class="wm-setting-body">
+                        <WmTextField Label="Instructions" @bind-Value="_instructions" Lines="8" Placeholder="What to look for, how to answer, and what to leave alone." MaxLength="@AgentRules.MaxInstructionsLength" Width="FieldWidth.Full" />
+                    </div>
+                </div>
+                @if (row.Agents.Any(agent => agent.Tools.Any(tool => tool.Kind == ConnectorToolKind.Change)))
+                {
+                    <ConnectorAccessChoice Title="How far it goes" @bind-Value="_access" Disabled="_busy" />
+                }
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Model</h3><p>Its limits and schedule are in its settings afterwards.</p></div>
+                    <div class="wm-setting-body">
+                        <div class="wm-chips" aria-label="Models">
+                            @foreach (var model in Admin.ModelsFor(main.Agent.Settings.Provider))
+                            {
+                                var id = model;
+                                <WmToggle Pressed="@(_model == id)" OnClick="() => _model = id">@id</WmToggle>
+                            }
+                        </div>
+                        <WmTextField Label="Model id" @bind-Value="_model" MaxLength="@AgentRules.MaxModelLength" Width="FieldWidth.Full" />
+                    </div>
+                </div>
+                <div class="wm-setup-body">
+                    <p class="wm-muted wm-setup-small wm-flush">Its budget starts at @AgentsView.Tokens(main.Agent.Settings.Limits.DailyTokenBudget) tokens a day of its own, beside the other agents'. At most @Admin.Options.MaxConcurrent agents of all kinds work at once.</p>
+                    <FormErrors Errors="_errors" Failure="@_failure" />
+                    <div class="wm-row">
+                        <WmButton Kind="ButtonKind.Primary" Busy="_busy" OnClick="AddAsync">Add the agent</WmButton>
+                        <WmButton Kind="ButtonKind.Ghost" Href="@ConnectorLinks.Item(Id)">Cancel</WmButton>
+                    </div>
+                </div>
+            </section>
+        }
+    </ChildContent>
+</PageFrame>

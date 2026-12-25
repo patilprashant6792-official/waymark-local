@@ -138,11 +138,11 @@ Every piece of work, whoever asks, becomes a **task** in one queue. The queue st
   Claude (agents tool)┤                 ┌─► memory-curator  (one task at a time)
   Another agent ──────┼─► queue ─► worker┼─► planner
   A job's schedule ───┘  (by priority,   └─► reviewer
-                          then oldest)     at most 2 running at once by default
+                          then oldest)     at most 4 running at once by default
 ```
 
 - **One task per agent at a time.** A high-priority task for a busy agent starts when its current task ends.
-- **Several agents at once.** The worker runs up to 2 tasks in parallel by default (`Waymark:Agents:MaxConcurrent`, 1 to 8). A task that is only waiting for another agent's answer doesn't count, so the work it waits for can always start.
+- **Several agents at once.** The worker runs up to 4 tasks in parallel by default (`Waymark:Agents:MaxConcurrent`, 1 to 8). A task that is only waiting for another agent's answer doesn't count, so the work it waits for can always start.
 - **Every task is recorded:** who asked, the priority, the workspace, the model, turns, tool calls, tokens (input, output and cached), the full transcript, and the final answer or why it stopped. Every tool call is also in **Audit** under `agent:<name>`, and on **Home** under the Agents family.
 - **Cancel** any queued or running task with **Stop** in the agent's chat, or with the `agents` tool.
 
@@ -157,7 +157,7 @@ Claude Code, claude.ai, or any connected MCP client gets the **`agents`** tool. 
 | `list` | The agents, with their description, model, workspaces, state and jobs. Claude reads the descriptions to choose one. |
 | `run` | Queue a task: `agent`, `prompt` (precise and self-contained, since the agent sees nothing of the chat), optional `workspace` and `priority` (`normal` or `high`), and `waitSeconds`: `0` to go on at once, or up to 45 to wait for the answer. |
 | `ask` | Go on in a conversation: `conversationId` (it comes with the answer), `prompt` (only what is still open), optional `priority` and `waitSeconds`. See [Conversations](#conversations). |
-| `status` | Where one task stands: queued with its place in line, running, or done with the answer. With `waitSeconds` it waits for the end. With `conversationId` instead of `taskId` it means the newest turn. |
+| `status` | Where one task stands: queued with its place in line, running, or done with the answer. With `waitSeconds` it waits for the end. With `conversationId` instead of `taskId` it means the newest turn. With `taskIds` (up to 10, comma separated) it follows several tasks and waits for all of them. |
 | `tasks` | The tasks this client asked for, newest first, filterable by agent and state. With `conversationId`, that conversation's turns. |
 | `cancel` | Stop a task this client asked for, queued or running. Its conversation stays open. |
 
@@ -265,6 +265,9 @@ Tips that make prompt-driven orchestration reliable:
 - Ask for answers with **names and ids** (flows, notes, files), so the orchestrator can merge them without re-reading.
 - Keep the tree **shallow**: one or two levels is usually enough, and asking an agent more in its [conversation](#conversations) often replaces a level.
 
+## Agents of connected apps
+
+An app you connect on the **Connectors** page (Context7, DeepWiki, MDN and others) gets an agent of its own, listed under **For your connectors**, and you can add more to the same app, each with its own job and permissions. They take work, hold conversations, run jobs and have a budget like any other agent, but have only that app's tools: no files, no code, no commands and no workspace. Their tools and which changes ask you first are set on the connector; model, limits and schedule in their settings. An agent you added can be renamed, rewritten and deleted; the first one goes only when you disconnect the app. What they read in the app is not kept in their transcripts. See [connectors.md](connectors.md).
 ## Scheduled jobs
 
 A job is an agent's routine work: a prompt, an optional workspace, and a schedule. Add them in the agent's **Settings**, under **When it works**, or press **Make it a job** under a finished run. Its runs show in the agent's work under **On its own**, one line per job, and the Agents page names the job that runs next.
@@ -329,7 +332,7 @@ You review changes for correctness. Tools: code_changes_since, code_outline, cod
 
 | | |
 |---|---|
-| Running at once | 2 by default, `Waymark:Agents:MaxConcurrent` 1 to 8; one task per agent |
+| Running at once | 4 by default, `Waymark:Agents:MaxConcurrent` 1 to 8; one task per agent |
 | Per task | 30 model turns, 4,096 output tokens a reply, 15 minutes (each set per agent: 1 to 100 turns, 256 to 64,000 tokens, 30 seconds to 2 hours) |
 | Per day | 2 million tokens per agent by default, counted per UTC day; 0 means no budget |
 | Agents calling agents | only those under May call, never itself, no loops, 3 levels (`Waymark:Agents:MaxDepth`, 0 to 8), 10 open tasks per asking task, waits that would deadlock refused |
@@ -354,6 +357,7 @@ You review changes for correctness. Tools: code_changes_since, code_outline, cod
 |---|---|
 | The Agents page says agents don't run | Waymark runs in `--stdio` mode, or `Waymark:Agents:Enabled` is `false`. Start Waymark normally, or switch it back on. |
 | Tasks stay queued | The agent is busy (one task at a time), its daily budget is spent, the provider key is missing or failing (**Setup > Agent providers > Test**), or all running slots are used. The agent's card says why. Claude hears the same reason when it gives the agent work (all running slots used excepted), and is asked to tell you. Raise the budget in the agent's settings and the waiting tasks start at once. |
+| Tasks of a connected app's agent stay queued | The app is signed out or disconnected: sign in again on the **Connectors** page and they start |
 | "It needs the agents tool" in the editor | You ticked agents under May call without the `agents` tool. Pick the Orchestrator preset or tick `agents`. |
 | "may not call" or "would loop" refusals | Working as designed: tick the agent under May call, or let the called agent finish and answer. |
 | "no longer kept" or "has used its turns" when asking more | The conversation expired or is full. Start a new one, and say what the old one settled. |

@@ -697,12 +697,15 @@
 .wm-setup-section { margin: 0 0 var(--wm-space-4); scroll-margin-top: calc(var(--wm-header-h) + 12px); }
 .wm-setup-intro { margin: 0; padding: var(--wm-space-3) var(--wm-space-5) 0; font-size: var(--wm-text-sm); }
 .wm-setting { display: grid; grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr); gap: var(--wm-space-3) var(--wm-space-6); padding: var(--wm-space-4) var(--wm-space-5); scroll-margin-top: calc(var(--wm-header-h) + 12px); }
-.wm-setting + .wm-setting { border-top: 1px solid var(--wm-line); }
+.wm-setting + .wm-setting, .wm-setting + .wm-setup-body, .wm-setup-body + .wm-setting { border-top: 1px solid var(--wm-line); }
 .wm-setting-label h3 { margin: 0 0 4px; font-size: var(--wm-text-md); font-weight: 600; }
 .wm-setting-label p { margin: 0; font-size: var(--wm-text-sm); line-height: 1.45; color: var(--wm-muted); }
 .wm-setting-body { display: flex; flex-direction: column; gap: var(--wm-space-3); min-width: 0; }
 .wm-setting-body > p { margin: 0; }
 .wm-setting-body > .wm-tabs { margin: 0; }
+/* as wide as its choices: stretched over the row it looks like an empty field */
+.wm-setting-body > .wm-seg { align-self: flex-start; max-width: 100%; }
+@media (max-width: 600px) { .wm-setting-body > .wm-seg { flex-wrap: wrap; border-radius: var(--wm-r-card); } }
 .wm-setting-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--wm-space-3); align-items: start; }
 .wm-setup-model { grid-template-columns: minmax(9rem, 1fr) minmax(12rem, 2fr) minmax(7rem, 1fr); }
 .wm-setup-small { font-size: var(--wm-text-sm); }
@@ -804,6 +807,10 @@
 .wm-appr-foot { padding: var(--wm-space-2) var(--wm-space-4); font-size: var(--wm-text-xs); color: var(--wm-hint); border-top: 1px solid var(--wm-line); }
 .wm-appr-empty { display: flex; flex-direction: column; gap: 4px; padding: var(--wm-space-5) var(--wm-space-4); text-align: center; color: var(--wm-muted); }
 .wm-appr-empty strong { color: var(--wm-text); font-weight: 600; }
+/* The arguments of an agent's call in the review dialog, one field each, whole. */
+.wm-appr-fields { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; margin: 0; overflow-y: auto; }
+.wm-appr-fields dt { font-size: var(--wm-text-xs); font-weight: 600; color: var(--wm-muted); }
+.wm-appr-fields dd { margin: 0 0 var(--wm-space-2); }
 
 .wm-appr-row { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: var(--wm-space-3) var(--wm-space-4); border-bottom: 1px solid var(--wm-line); }
 .wm-appr-row-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
@@ -953,7 +960,8 @@
 .wm-agents-card:hover { border-color: var(--wm-line-input); }
 .wm-agents-card.is-off .wm-agents-mark, .wm-agents-card.is-off .wm-agents-card-text, .wm-agents-card.is-off .wm-agents-card-tokens { opacity: 0.6; }
 .wm-agents-card.new { align-items: flex-start; justify-content: center; background: transparent; border-style: dashed; border-color: var(--wm-line-input); }
-.wm-agents-card-head { display: flex; align-items: center; gap: var(--wm-space-2); min-width: 0; }
+/* as tall as a switch, so cards with and without one line up */
+.wm-agents-card-head { display: flex; align-items: center; gap: var(--wm-space-2); min-width: 0; min-height: 38px; }
 .wm-agents-mark { display: inline-grid; flex: none; place-items: center; width: 30px; height: 30px; font-size: var(--wm-text-xs); font-weight: 600; color: var(--wm-g-agents, var(--wm-primary)); background: color-mix(in srgb, var(--wm-g-agents, var(--wm-primary)) 14%, transparent); border-radius: 9px; }
 .wm-agents-mark.big { width: 44px; height: 44px; font-size: var(--wm-text-lg); border-radius: 12px; }
 .wm-agents-card-name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: var(--wm-text-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
@@ -1123,6 +1131,13 @@
 .wm-prose p, .wm-prose ul, .wm-prose ol { margin: 0; }
 .wm-prose ul, .wm-prose ol { padding-left: 1.4rem; display: flex; flex-direction: column; gap: 2px; }
 .wm-prose code { padding: 0 4px; border-radius: 4px; background: var(--wm-hover); font-family: var(--wm-mono); font-size: 0.92em; }
+.wm-prose-code { margin: 0; padding: var(--wm-space-2) var(--wm-space-3); overflow-x: auto; background: var(--wm-surface-2); border: 1px solid var(--wm-line); border-radius: var(--wm-r-sm); }
+.wm-prose .wm-prose-code code { padding: 0; background: none; font-size: var(--wm-text-sm); white-space: pre; overflow-wrap: normal; }
+.wm-prose-table { overflow-x: auto; border: 1px solid var(--wm-line); border-radius: var(--wm-r-sm); }
+.wm-prose-table table { width: 100%; border-collapse: collapse; font-size: var(--wm-text-sm); }
+.wm-prose-table th, .wm-prose-table td { min-width: 6rem; padding: 6px var(--wm-space-3); text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.wm-prose-table th { font-weight: 600; background: var(--wm-surface-2); }
+.wm-prose-table tbody tr { border-top: 1px solid var(--wm-line); }
 
 /* Sections of a page stand apart: a panel never touches the next one */
 .wm-page > .wm-panel:not(:last-child) { margin-bottom: var(--wm-space-4); }
@@ -1137,6 +1152,7 @@
 .wm-agents-template-card:hover { background: var(--wm-hover); }
 .wm-agents-template-card:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: 2px; }
 .wm-agents-template-card.on { border-color: var(--wm-g-agents, var(--wm-primary)); box-shadow: inset 0 0 0 1px var(--wm-g-agents, var(--wm-primary)); }
+a.wm-agents-template-card { text-decoration: none; }
 
 /* The give-work dialog */
 .wm-give { display: flex; flex-direction: column; gap: var(--wm-space-3); min-width: min(36rem, 80vw); }

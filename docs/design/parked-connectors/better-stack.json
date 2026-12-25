@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "better-stack",
+  "version": 1,
+  "name": "Better Stack",
+  "mark": "BS",
+  "line": "Logs, uptime and incidents",
+  "does": "Finds and reads logs, uptime checks and incidents.",
+  "changes": "Can acknowledge incidents and edit monitors and dashboards.",
+  "address": "https://mcp.betterstack.com",
+  "signIn": { "kind": "browser", "help": "https://betterstack.com/docs/mcp.md" },
+  "agent": {
+    "instructions": "- Quote log lines exactly, with their time and source. Always say the period you searched, with its time zone.\n- For a failure, find the first occurrence, not only the newest, and say how often it happened.\n- Keep queries small: narrow the source and the period before you read many lines."
+  },
+  "tryAsking": ["Is anything down right now?", "What errors started after today's deploy?"]
+}

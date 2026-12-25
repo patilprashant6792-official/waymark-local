@@ -1,0 +1,47 @@
+@page "/connectors/address"
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Core.Connectors
+@using Waymark.Host.Connectors
+
+<PageFrame Title="Connect another app" Back="@(new PageFrame.PageBack(ConnectorLinks.All, "Connectors"))" Lead="An open MCP server, on the internet or on this computer: one that needs no account, key or sign-in. Waymark has not tested it, so connect only one you trust.">
+    <ChildContent>
+        @if (_attempt is { } attempt)
+        {
+            <ConnectorAttemptPanel @key="attempt.Id" Attempt="attempt" Name="@_name" OnAgain="BackToForm" />
+        }
+        else
+        {
+            <section class="wm-panel wm-setup-section" aria-labelledby="address-form">
+                <div class="wm-panel-head"><h2 id="address-form">The app</h2></div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Where it is</h3><p>@(_local ? "The app has to run already and speak MCP over HTTP. Most print their address when they start." : "The app's documentation names the address of its MCP server.")</p></div>
+                    <div class="wm-setting-body">
+                        <WmSegmented TValue="bool" Label="Where it runs" Options="Places" Value="_local" ValueChanged="ChoosePlace" Disabled="_busy" />
+                        <WmTextField Label="Address" @bind-Value="_address" Placeholder="@(_local ? "http://localhost:8931/mcp" : "https://mcp.example.com/mcp")" MaxLength="@ConnectorRules.MaxAddress" HelperText="@(_local ? "Only this address and port are used" : "Without a key in it: the address is not kept secret")" Width="FieldWidth.Full" />
+                        @if (_local)
+                        {
+                            <p class="wm-muted wm-setup-small">A program on this computer can do whatever you can. Its changes wait for you like any other, but Waymark cannot limit the program itself, or check what it says about its tools.</p>
+                        }
+                    </div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>What Claude reads about it</h3><p>Claude picks the agent by its name and this line.</p></div>
+                    <div class="wm-setting-body">
+                        <WmTextField Label="Name of its agent" @bind-Value="_name" Placeholder="@(_local ? "playwright" : "vue-docs")" MaxLength="@AgentRules.MaxNameLength" HelperText="Lowercase letters, digits and dashes" Width="FieldWidth.Full" />
+                        <WmTextField Label="What it is for" @bind-Value="_does" Placeholder="@(_local ? "Opens web pages in a browser and says what they show." : "Searches and reads the documentation of Vue.")" MaxLength="@ConnectorRules.MaxDoes" Width="FieldWidth.Full" />
+                    </div>
+                </div>
+                <ConnectorAccessChoice @bind-Value="_access" Disabled="_busy" />
+                <div class="wm-setup-body">
+                    <p class="wm-muted wm-setup-small wm-flush">A tool counts as changing something unless the app says it only reads.</p>
+                    <FormErrors Errors="_errors" Failure="@_failure" />
+                    <div class="wm-row">
+                        <WmButton Kind="ButtonKind.Primary" Busy="_busy" OnClick="StartAsync">Connect</WmButton>
+                        <WmButton Kind="ButtonKind.Ghost" Href="@ConnectorLinks.All">Cancel</WmButton>
+                    </div>
+                </div>
+            </section>
+        }
+    </ChildContent>
+</PageFrame>

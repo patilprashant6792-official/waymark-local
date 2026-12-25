@@ -1,0 +1,32 @@
+@using Waymark.Core.Connectors
+
+@* The one choice about an app's agent: look only, or also change things with each change asking first. *@
+<div class="wm-setting">
+    <div class="wm-setting-label"><h3>@Title</h3><p>You can change this later, also for single tools.</p></div>
+    <div class="wm-setting-body">
+        <WmSegmented TValue="ConnectorAccess" Label="@Title" Options="Options" Value="Value" ValueChanged="ValueChanged" Disabled="Disabled" />
+        <p class="wm-muted wm-setup-small wm-flush">@(Value == ConnectorAccess.Look
+                                                         ? "It finds and reads. The tools that change something are not given to it."
+                                                         : "Each change waits in the bell until you approve it. You can let single kinds of change run without asking.")</p>
+    </div>
+</div>
+
+@code {
+    private static IReadOnlyList<WmOption<ConnectorAccess>> Options { get; } =
+    [
+        new(ConnectorAccess.Look, "Look only"),
+        new(ConnectorAccess.Change, "Look and change"),
+    ];
+
+    /// <summary>Its heading; on a page about one agent it speaks of that agent.</summary>
+    [Parameter]
+    public string Title { get; set; } = "What its agent may do";
+    [Parameter, EditorRequired]
+    public ConnectorAccess Value { get; set; }
+
+    [Parameter]
+    public EventCallback<ConnectorAccess> ValueChanged { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+}

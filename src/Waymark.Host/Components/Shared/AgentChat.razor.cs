@@ -119,7 +119,7 @@ public partial class AgentChat : LiveComponentBase
             if (_talk is not { } talk)
             {
                 var task = _turns[0].Task;
-                return $"{AgentChatView.AskerName(task.Source, task.RequestedBy, Clients)} · {task.Workspace ?? "any workspace"} · #{task.Id}";
+                return $"{AgentChatView.AskerName(task.Source, task.RequestedBy, Clients)} · {task.Workspace ?? (Agent.IsConnector ? "in its app" : "any workspace")} · #{task.Id}";
             }
 
             var people = AgentChatView.People([.. talk.Turns.Select(turn => new AgentAsker(turn.Source, turn.RequestedBy))], Clients);
@@ -136,6 +136,11 @@ public partial class AgentChat : LiveComponentBase
     {
         get
         {
+            if (Agent.IsConnector)
+            {
+                return [new WmOption<string>(AnyWorkspace, "In its app")];
+            }
+
             var named = _allowed.Select(name => new WmOption<string>(name, name));
             return Agent.IsBuiltIn ? [.. named] : [new WmOption<string>(AnyWorkspace, Agent.Settings.Workspaces.Count > 0 ? "Any of its workspaces" : "Any, it picks"), .. named];
         }

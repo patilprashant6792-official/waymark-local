@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "sonarqube",
+  "version": 1,
+  "name": "SonarQube Cloud",
+  "mark": "SQ",
+  "line": "Code quality and security",
+  "does": "Reads code issues, security findings and quality gates.",
+  "changes": "Can change the status of an issue.",
+  "address": "https://api.sonarcloud.io/mcp",
+  "signIn": {
+    "kind": "token",
+    "fields": [{ "header": "SONARQUBE_ORG", "label": "Organization key", "help": "From your organization's page. Leave it empty to let the agent name one." }],
+    "help": "https://docs.sonarsource.com/sonarqube-mcp-server/setup/sonarqube-cloud-hosted",
+    "steps": ["In SonarQube Cloud, open My Account, then Security.", "Create a user token and copy it."]
+  },
+  "changeHeaders": { "SONARQUBE_READ_ONLY": "false" },
+  "agent": { "instructions": "- Give each issue as its rule, severity, file and line.\n- For a quality gate, name the conditions that failed and their values." },
+  "tryAsking": ["Why does the quality gate fail?", "List the critical issues"]
+}

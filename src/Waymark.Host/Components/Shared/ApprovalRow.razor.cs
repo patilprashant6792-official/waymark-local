@@ -29,8 +29,6 @@ public partial class ApprovalRow
     [Inject]
     private DecisionActions Decisions { get; set; } = default!;
 
-    private bool IsAgent => Item.Ref.Kind == DecisionKind.Agent;
-
     private string ReviewLabel => Item.Run?.Tier == CommandTier.Shell ? "Review script" : "Review";
 
     private string AriaLabel => Item.Ref.Kind switch
@@ -43,7 +41,7 @@ public partial class ApprovalRow
     private string ToastHead => Item.Ref.Kind switch
     {
         DecisionKind.Command => "Claude wants to run",
-        DecisionKind.Agent => "An agent wants to change files",
+        DecisionKind.Agent => Item.AgentCall?.Request.Label is { } app ? $"An agent wants to change something in {app.App}" : "An agent wants to change files",
         _ => "An app wants to connect",
     };
 

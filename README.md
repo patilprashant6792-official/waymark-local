@@ -250,12 +250,25 @@ Waymark can run its own Claude agents on this computer, in the background. Each 
 
 - **Agents talk to each other.** An orchestrator agent splits a job, hands the parts to other agents, waits for their answers and writes one report. The orchestration is only prompts: who may call whom, and each agent's instructions. No self-calls, no loops, as many levels as you allow (three by default), and a wait that would deadlock is refused.
 - **Conversations, not only single tasks.** Set an agent to **Conversations** and it remembers: Claude, another agent or you read its answer and ask for what is missing, and it goes on with everything it already read. Long conversations are summarized, saved encrypted and forgotten after a week without use. [More](docs/agents.md#conversations).
-- **Faster and cheaper than one long chat.** Agents read in their own context and hand back short answers, run in parallel (2 at once by default, up to 8), and can use a cheaper model, so Claude's own context stays on your task.
+- **Faster and cheaper than one long chat.** Agents read in their own context and hand back short answers, run in parallel (4 at once by default, up to 8), and can use a cheaper model, so Claude's own context stays on your task.
 - **Routine work runs itself:** keep flows and notes current every weekday morning, work through the memory repair queue every hour, review the day's changes in the evening. Jobs never pile up and run at the lowest priority.
 - **No more power than you give them.** An agent sees and calls only its tools and workspaces, through the same gates, approvals, secret hiding and audit trail as any client, with a credential that ends with its task. Every task keeps its transcript, tokens and answer, and every call shows under `agent:<name>`.
 - **A team that comes with Waymark.** Built-in agents (names starting with `wm-`) ship inside Waymark: `wm-cartographer` maps a newly indexed workspace into flows, and `wm-memory-steward` repairs flows and notes as soon as the code drifts from them. They start switched off; once a key is saved, **Start the team** on the Agents page switches them on. Waymark keeps their instructions and tools up to date; you choose their model, workspaces and budget. [More](docs/agents.md#built-in-agents).
 
 Scenarios, orchestration patterns and job ideas: [docs/agents.md](docs/agents.md).
+
+### 🔌 Connectors: an agent for each app
+
+Give Claude a real browser, a phone simulator or a documentation source with one click. No account, no key, no sign-in. Each app gets **an agent of its own**, and only its agents use it. Claude asks an agent and goes on in its conversation, so long pages and results never fill Claude's context.
+
+- **On your computer:** Playwright, Chrome DevTools, Mobile devices, Angular and Primer. Waymark installs exactly the packages it was tested with, brings Node.js along if yours is too old, runs no install scripts, and starts the program only while its agents work.
+- **On the internet:** Context7, Microsoft Learn, MDN, DeepWiki, Grep, OpenAI Docs, Cloudflare Docs, Svelte, Astro, Bun, Hugging Face, Exa web search, or any other open MCP server by its address.
+- **Claude says when one is missing.** It knows which apps you could add and gives you the link. Only you can add one.
+- **Look only by default.** Allow changes, such as clicking and typing in a page, and each one waits in the bell with its whole text.
+- **Several agents for one app.** Give each its own job, permissions, budget and schedule. They work at the same time: one answers questions while another watches for new releases.
+- **A tool the app adds or changes stays off** until you have looked at it.
+
+How to set one up, and what leaves your computer: [docs/connectors.md](docs/connectors.md). Databases and apps with a sign-in are [planned, not built](docs/design/connections-with-sign-in.md).
 
 ### 🖥️ The admin UI
 
@@ -448,8 +461,8 @@ src/
 ├── Waymark.Modules.NuGet           package lookup: NuGet, PyPI, npm, Maven
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
-└── Waymark.Connectors(.Abstractions)
-tests/Waymark.Tests                 5,603 xunit tests, run on Windows and macOS in CI
+└── Waymark.Connectors(.Abstractions)  connected apps: the shipped list and the way to their MCP servers
+tests/Waymark.Tests                 5,862 xunit tests, run on Windows and macOS in CI
 ```
 
 ## Documentation
@@ -462,6 +475,7 @@ tests/Waymark.Tests                 5,603 xunit tests, run on Windows and macOS 
 | [docs/commands-policy.md](docs/commands-policy.md) | every command operation and its default gate |
 | [docs/live-log.md](docs/live-log.md) | what the Live page shows |
 | [docs/agents.md](docs/agents.md) | background agents: setup, the queue, Claude calling agents, agents calling agents, scheduled jobs, scenarios |
+| [docs/connectors.md](docs/connectors.md) | connected apps: which ones, what their agents may do, what is stored and what leaves your computer |
 | [docs/language-support/](docs/language-support/) | Python, TypeScript / Node and Java in depth |
 
 Knowledge for working on Waymark's own code (how the modules fit, conventions, decisions, gotchas) is not kept in files: it lives in Waymark's memory as flows and notes, which Waymark checks against the code after every change.
@@ -527,7 +541,7 @@ Yes, in a **terminal**: `cmd_project` run / watch / py_run / node_run, or `cmd_s
 Yes: **background agents**, on the Agents page. Each is a Claude model (with an Anthropic API key saved on Setup) with instructions the owner writes for it, chosen tools and workspaces, approvals for file changes and a daily token budget. Work comes from the owner (Run), from any connected client through the `agents` tool, from scheduled jobs, or from other agents the owner allowed under **May call** (no self-calls or loops, at most three levels). Agents don't read Waymark's guides or the host prompt; the owner teaches them in their own instructions. They don't run in `--stdio` mode. Details: [docs/agents.md](docs/agents.md).
 
 **Is it stable?**
-It's early software (v0.x): tools and options may change between versions. It has 5,603 automated tests that run on Windows and macOS in CI.
+It's early software (v0.x): tools and options may change between versions. It has 5,862 automated tests that run on Windows and macOS in CI.
 
 ### Helping a user install it
 

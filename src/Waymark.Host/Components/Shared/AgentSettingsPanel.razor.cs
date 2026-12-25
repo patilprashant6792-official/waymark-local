@@ -79,6 +79,12 @@ public partial class AgentSettingsPanel : LiveComponentBase
 
     private bool IsBuiltIn => Agent.IsBuiltIn;
 
+    /// <summary>Whether its name, purpose and instructions are decided elsewhere: by Waymark, or by its connector for the agent an app was connected with.</summary>
+    private bool Kept => Agent.IsBuiltIn || Agent.IsConnectorMain;
+
+    /// <summary>Whether its kind and hand-offs are decided elsewhere: also for an agent the owner added to an app.</summary>
+    private bool Fixed => Agent.IsBuiltIn || Agent.IsConnector;
+
     private bool Changed => _form is not null && _saved is not null && !_form.SameAs(_saved);
 
     /// <summary>What the last save found wrong, while the fields are still as they were then.</summary>
@@ -110,6 +116,11 @@ public partial class AgentSettingsPanel : LiveComponentBase
             if (IsBuiltIn)
             {
                 return [.. _waymarkWorkspaces.Select(workspace => new WmOption<string>(workspace.Name, workspace.Name))];
+            }
+
+            if (Agent.IsConnector)
+            {
+                return [new WmOption<string>(AnyWorkspace, "None: it works in its app")];
             }
 
             var names = Agent.Settings.Workspaces.Count > 0 ? Agent.Settings.Workspaces : _workspaces;

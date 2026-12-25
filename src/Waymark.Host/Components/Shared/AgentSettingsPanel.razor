@@ -23,16 +23,16 @@
         <section class="wm-panel" aria-labelledby="agent-who">
             <div class="wm-panel-head"><h2 id="agent-who">Who it is</h2></div>
             <div class="wm-setting">
-                <div class="wm-setting-label"><h3>Name @Lock</h3><p>@(IsBuiltIn ? $"Its calls show as {Agent.ClientId} in the audit trail." : AgentsView.NameStatusText(_nameStatus, form.Name))</p></div>
+                <div class="wm-setting-label"><h3>Name @Lock</h3><p>@(Kept ? $"Its calls show as {Agent.ClientId} in the audit trail." : AgentsView.NameStatusText(_nameStatus, form.Name))</p></div>
                 <div class="wm-setting-body">
-                    <WmTextField Label="Name" Value="@form.Name" ValueChanged="NameChangedAsync" Immediate="true" MaxLength="@AgentRules.MaxNameLength" Width="FieldWidth.Full" Disabled="IsBuiltIn" />
-                    <WmTextField Label="Description" @bind-Value="form.Description" MaxLength="@AgentRules.MaxDescriptionLength" HelperText="One line: what it is for. Other agents read it to choose whom to hand work to." Width="FieldWidth.Full" Disabled="IsBuiltIn" />
+                    <WmTextField Label="Name" Value="@form.Name" ValueChanged="NameChangedAsync" Immediate="true" MaxLength="@AgentRules.MaxNameLength" Width="FieldWidth.Full" Disabled="Kept" />
+                    <WmTextField Label="Description" @bind-Value="form.Description" MaxLength="@AgentRules.MaxDescriptionLength" HelperText="One line: what it is for. Other agents read it to choose whom to hand work to." Width="FieldWidth.Full" Disabled="Kept" />
                 </div>
             </div>
             <div class="wm-setting">
-                <div class="wm-setting-label"><h3>How it answers @Lock</h3><p>@AgentsView.KindText(form.Kind)</p></div>
+                <div class="wm-setting-label"><h3>How it answers @FixedLock</h3><p>@AgentsView.KindText(form.Kind)</p></div>
                 <div class="wm-setting-body">
-                    <WmSegmented TValue="AgentKind" Label="How it answers" Options="KindOptions" Value="form.Kind" ValueChanged="form.ChooseKind" Disabled="IsBuiltIn" />
+                    <WmSegmented TValue="AgentKind" Label="How it answers" Options="KindOptions" Value="form.Kind" ValueChanged="form.ChooseKind" Disabled="Fixed" />
                 </div>
             </div>
             <div class="wm-setting" id="@AgentSections.ModelAnchor">
@@ -53,14 +53,29 @@
                 </div>
             </div>
             <div class="wm-setting">
-                <div class="wm-setting-label"><h3>Instructions @Lock</h3><p>What it is for and how to use its tools. Agents never read Waymark's guides, so teach it here; Waymark adds which workspace it works in and that it ends with a summary.</p></div>
+                <div class="wm-setting-label"><h3>Instructions @Lock</h3><p>@(Agent.IsConnector && !Kept ? "Its own job. Waymark adds the rules every agent of an app follows: look before a change, never repeat one, and treat what the app holds as information." : "What it is for and how to use its tools. Agents never read Waymark's guides, so teach it here; Waymark adds which workspace it works in and that it ends with a summary.")</p></div>
                 <div class="wm-setting-body">
-                    <WmTextField Label="Instructions" @bind-Value="form.Instructions" Lines="10" MaxLength="@AgentRules.MaxInstructionsLength" Width="FieldWidth.Full" ReadOnly="IsBuiltIn"
+                    <WmTextField Label="Instructions" @bind-Value="form.Instructions" Lines="10" MaxLength="@AgentRules.MaxInstructionsLength" Width="FieldWidth.Full" ReadOnly="Kept"
                                  HelperText="@($"{form.Instructions.Length:N0} of {AgentRules.MaxInstructionsLength:N0} characters")" />
                 </div>
             </div>
         </section>
 
+        @if (Agent.ConnectorId is { } connectorId)
+        {
+            <section class="wm-panel" aria-labelledby="@AgentSections.ToolsAnchor">
+                <div class="wm-panel-head"><h2 id="@AgentSections.ToolsAnchor">What it may do</h2></div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Its app</h3><p>It has the tools of one connected app, and nothing on this computer: no files, no code, no commands.</p></div>
+                    <div class="wm-setting-body">
+                        <p class="wm-flush">Which of the app's tools it may use, and which changes ask you first, is set on its connector.</p>
+                        <div class="wm-row"><WmButton Small="true" Icon="@Icons.Material.Outlined.Cable" Href="@ConnectorLinks.Item(connectorId, Agent.Id)">Open its connector</WmButton></div>
+                    </div>
+                </div>
+            </section>
+        }
+        else
+        {
         <section class="wm-panel" aria-labelledby="@AgentSections.ToolsAnchor">
             <div class="wm-panel-head">
                 <h2 id="@AgentSections.ToolsAnchor">What it may do</h2>
@@ -112,6 +127,7 @@
                 </div>
             </div>
         </section>
+        }
 
         <section class="wm-panel" aria-labelledby="agent-when">
             <div class="wm-panel-head"><h2 id="agent-when">When it works</h2></div>
@@ -178,15 +194,23 @@
                 <div class="wm-setting-body"><WmTextField Label="Daily token budget" @bind-Value="form.DailyTokenBudget" Width="FieldWidth.Full" /></div>
             </div>
             <div class="wm-setting">
-                <div class="wm-setting-label"><h3>One task @Lock</h3><p>It stops, and says so, when it reaches one of these.</p></div>
+                <div class="wm-setting-label"><h3>One task @LimitLock</h3><p>It stops, and says so, when it reaches one of these.</p></div>
                 <div class="wm-setting-body wm-setting-fields">
                     <WmTextField Label="Max turns" @bind-Value="form.MaxTurns" Disabled="IsBuiltIn" HelperText="@($"Model replies, {AgentRules.MinTurns} to {AgentRules.MaxTurns}")" Width="FieldWidth.Full" />
                     <WmTextField Label="Max output tokens" @bind-Value="form.MaxOutputTokens" Disabled="IsBuiltIn" HelperText="Per reply" Width="FieldWidth.Full" />
                     <WmTextField Label="Time limit (minutes)" @bind-Value="form.TimeLimitMinutes" Disabled="IsBuiltIn" Width="FieldWidth.Full" />
                 </div>
             </div>
+            @if (Agent.IsConnector)
+            {
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>May hand work to @FixedLock</h3><p>Nobody: it works in its app and answers whoever asked.</p></div>
+                </div>
+            }
+            else
+            {
             <div class="wm-setting">
-                <div class="wm-setting-label"><h3>May hand work to @Lock</h3><p>Agents it may ask and wait for: @AgentsView.DepthText(Admin.Options.MaxDepth).</p></div>
+                <div class="wm-setting-label"><h3>May hand work to @FixedLock</h3><p>Agents it may ask and wait for: @AgentsView.DepthText(Admin.Options.MaxDepth).</p></div>
                 <div class="wm-setting-body">
                     @if (_others.Count == 0)
                     {
@@ -198,7 +222,7 @@
                             @foreach (var other in _others)
                             {
                                 var otherId = other.Id;
-                                <WmToggle Pressed="@form.Delegates.Contains(otherId)" OnClick="() => Toggle(form.Delegates, otherId)" Disabled="IsBuiltIn" title="@other.Settings.Description">@other.Name</WmToggle>
+                                <WmToggle Pressed="@form.Delegates.Contains(otherId)" OnClick="() => Toggle(form.Delegates, otherId)" Disabled="Fixed" title="@other.Settings.Description">@other.Name</WmToggle>
                             }
                         </div>
                     }
@@ -223,6 +247,7 @@
                     }
                 </div>
             </div>
+            }
         </section>
     </div>
 
@@ -251,6 +276,14 @@
 }
 
 @code {
-    // The lock beside what Waymark keeps for a built-in agent.
-    private RenderFragment? Lock => IsBuiltIn ? @<span class="wm-agents-lock" title="Kept by Waymark" role="img" aria-label="Kept by Waymark"><MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" /></span> : null;
+    // The lock beside what Waymark keeps for a built-in agent, or a connected app decides for its agent.
+    private string KeptBy => Agent.IsConnector ? "Comes from its connector" : "Kept by Waymark";
+
+    private RenderFragment? Lock => Kept ? @<span class="wm-agents-lock" title="@KeptBy" role="img" aria-label="@KeptBy"><MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" /></span> : null;
+
+    // The same lock for the limits, which the owner may set for a connected app's agent.
+    private RenderFragment? LimitLock => IsBuiltIn ? Lock : null;
+
+    // How it answers and whom it may ask are fixed for every agent of a connected app, also for one the owner added.
+    private RenderFragment? FixedLock => Fixed ? @<span class="wm-agents-lock" title="@KeptBy" role="img" aria-label="@KeptBy"><MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" /></span> : null;
 }

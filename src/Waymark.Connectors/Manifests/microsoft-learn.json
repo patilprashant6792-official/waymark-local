@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "microsoft-learn",
+  "version": 1,
+  "name": "Microsoft Learn",
+  "mark": "ML",
+  "line": ".NET and Azure documentation",
+  "does": "Searches and reads Microsoft's official documentation and code samples.",
+  "address": "https://learn.microsoft.com/api/mcp",
+  "signIn": { "kind": "none" },
+  "tools": {
+    "microsoft_docs_search": { "kind": "look", "label": "Search the documentation" },
+    "microsoft_docs_fetch": { "kind": "look", "label": "Read a page" },
+    "microsoft_code_sample_search": { "kind": "look", "label": "Search code samples" }
+  },
+  "agent": { "instructions": "- Say which product version a page is about, and give its link.\n- Prefer the documentation of the version the question names." },
+  "tryAsking": ["How do I bind options to a class in .NET?", "What changed in the latest EF Core?"]
+}

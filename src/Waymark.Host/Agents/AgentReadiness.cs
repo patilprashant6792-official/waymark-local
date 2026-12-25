@@ -1,5 +1,7 @@
 using System.Globalization;
 using Waymark.Core.Agents;
+using Waymark.Core.Connectors;
+using Waymark.Host.Connectors;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Agents;
@@ -17,7 +19,7 @@ public sealed record AgentHold(string Reason, string Owner, string Brief)
 /// Why an agent's queued tasks do not start now, in one place: the Agents page shows it to the owner and the agents tool tells it to the client
 /// that gave the work. A busy agent has no reason here: its next task starts when the current one ends.
 /// </summary>
-public sealed class AgentReadiness(IAgentProviders providers, AgentKeyStore keys, AgentProviderHealth health, TimeProvider? time = null)
+public sealed class AgentReadiness(IAgentProviders providers, AgentKeyStore keys, AgentProviderHealth health, TimeProvider? time = null, IConnectorStore? connectors = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -34,6 +36,11 @@ public sealed class AgentReadiness(IAgentProviders providers, AgentKeyStore keys
         if (!agent.Settings.Enabled)
         {
             return AgentHold.Of("Switched off: queued tasks wait.");
+        }
+
+        if (await ConnectorHoldAsync(agent, ct).ConfigureAwait(false) is { } app)
+        {
+            return app;
         }
 
         var provider = providers.Find(agent.Settings.Provider);
@@ -66,5 +73,22 @@ public sealed class AgentReadiness(IAgentProviders providers, AgentKeyStore keys
             $"Today's token budget is spent ({spent}): tasks wait until midnight UTC, or until the owner raises the budget on the agent's page.",
             $"Today's token budget is spent ({spent}). Its tasks wait until {clock}, or until you raise the budget in its settings.",
             $"Budget spent until {clock}");
+    }
+
+    /// <summary>Why a connected app's agent has to wait: the app is signed out or no longer connected. Null for every other agent.</summary>
+    public async Task<AgentHold?> ConnectorHoldAsync(AgentDefinition agent, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        if (agent.ConnectorId is not { } id || connectors is null)
+        {
+            return null;
+        }
+
+        return await connectors.GetAsync(id, ct).ConfigureAwait(false) switch
+        {
+            null => AgentHold.Of("Its connector no longer exists."),
+            { State: ConnectorState.Connected } => null,
+            { } connector => new AgentHold(ConnectorHub.HoldText(connector), ConnectorHub.HoldText(connector), connector.State == ConnectorState.SignedOut ? $"{connector.Name} is signed out" : $"{connector.Name} is not connected"),
+        };
     }
 }

@@ -38,6 +38,7 @@ public sealed class AgentDelegationService(
     public const int DefaultPageSize = 20;
     public const int MaxPageSize = 50;
     public const int MaxTaskPages = 25;
+    public const int MaxStatusTasks = 10;
 
     // While waiting, the store is read again at least this often, in case an event was missed.
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
@@ -102,7 +103,8 @@ public sealed class AgentDelegationService(
             ?? throw new KeyNotFoundException($"There is no agent named '{agentName.Trim()}'. agents(action='list') shows the ones you may use.");
         var (callerAgent, chain) = await CheckMayCallAsync(caller, target, ct).ConfigureAwait(false);
 
-        var taskWorkspace = WorkspaceFor(caller, workspace);
+        // A connected app's agent works in no workspace, whatever the caller names.
+        var taskWorkspace = target.IsConnector ? null : WorkspaceFor(caller, workspace);
         var outcome = await queue.EnqueueAsync(
             new NewAgentTask(
                 target.Id,
@@ -145,14 +147,15 @@ public sealed class AgentDelegationService(
         CheckAgentsRun();
         var thread = await VisibleThreadAsync(caller, conversationId, taskId, ct).ConfigureAwait(false);
 
+        var target = await agents.GetAsync(thread.AgentId, ct).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"The agent of conversation {thread.Id} no longer exists.");
+
         // The pipeline checks the workspace a call names; this one names a conversation, whose workspace may no longer be one of the caller's.
-        if (caller.Grant?.Workspaces is { } allowed && (thread.Workspace is null || !allowed.Contains(thread.Workspace)))
+        // A connected app's agent works in no workspace, so there is none to check: whom the caller may ask is the owner's list alone.
+        if (!target.IsConnector && caller.Grant?.Workspaces is { } allowed && (thread.Workspace is null || !allowed.Contains(thread.Workspace)))
         {
             throw new AgentRefusedException($"Conversation {thread.Id} works in {(thread.Workspace is null ? "any workspace" : $"'{thread.Workspace}'")}, which is outside yours: {string.Join(", ", allowed.Order(StringComparer.OrdinalIgnoreCase))}.");
         }
-
-        var target = await agents.GetAsync(thread.AgentId, ct).ConfigureAwait(false)
-            ?? throw new KeyNotFoundException($"The agent of conversation {thread.Id} no longer exists.");
         var (callerAgent, chain) = await CheckMayCallAsync(caller, target, ct).ConfigureAwait(false);
         var outcome = await queue.EnqueueAsync(
             new NewAgentTask(
@@ -212,6 +215,41 @@ public sealed class AgentDelegationService(
         var task = await VisibleTaskAsync(caller, taskId, ct).ConfigureAwait(false);
         var (_, chain) = await ResolveAsync(caller, ct).ConfigureAwait(false);
         return await ReportAsync(chain, task, AgentDelegation.WaitSecondsOf(waitSeconds), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Several tasks at once, for a caller that asked more than one agent: waits until all have ended or the time is up, then reports each. The
+    /// waits share one deadline, so the call takes no longer than for one task.
+    /// </summary>
+    /// <param name="taskIds">Task ids, comma separated.</param>
+    public async Task<string> StatusOfSeveralAsync(AgentToolCaller caller, string taskIds, int? waitSeconds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var parts = (taskIds ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToList();
+        if (parts.Count is 0 or > MaxStatusTasks || parts.Any(part => !long.TryParse(part, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _)))
+        {
+            throw new ArgumentException($"taskIds takes 1 to {MaxStatusTasks} task ids, comma separated, such as 12,15.");
+        }
+
+        // Every id is checked before any wait: a wrong one is said at once.
+        var asked = new List<AgentTask>();
+        foreach (var part in parts)
+        {
+            asked.Add(await VisibleTaskAsync(caller, long.Parse(part, System.Globalization.CultureInfo.InvariantCulture), ct).ConfigureAwait(false));
+        }
+
+        var (_, chain) = await ResolveAsync(caller, ct).ConfigureAwait(false);
+        var wait = AgentDelegation.WaitSecondsOf(waitSeconds);
+        var started = time.GetTimestamp();
+        var reports = new List<string>();
+        foreach (var task in asked)
+        {
+            var left = Math.Max(0, wait - (int)time.GetElapsedTime(started).TotalSeconds);
+            var now = await tasks.GetAsync(task.Id, ct).ConfigureAwait(false) ?? task;
+            reports.Add(await ReportAsync(chain, now, left, ct).ConfigureAwait(false));
+        }
+
+        return string.Join("\n\n---\n\n", reports);
     }
 
     public async Task<string> TasksAsync(AgentToolCaller caller, string? agentName, string? status, int? page, int? pageSize, CancellationToken ct)

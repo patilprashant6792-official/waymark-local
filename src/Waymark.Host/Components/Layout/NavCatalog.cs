@@ -40,7 +40,7 @@ public static class NavCatalog
         new("Packages", "packages", Icons.Material.Outlined.Inventory2, NavGroup.Configure, "Package index", "nuget pypi npm maven java packages explorer cache"),
         new("Commands", "commands", Icons.Material.Outlined.Tune, NavGroup.Configure, "What Claude may run", "gates off ask auto shell trust"),
         // Hidden until we decide what they do; the pages and routes stay.
-        new("Connectors", "connectors", Icons.Material.Outlined.Extension, NavGroup.Configure, "Connected apps", "apps data", Hidden: true),
+        new("Connectors", "connectors", Icons.Material.Outlined.Cable, NavGroup.Configure, "Connected apps", "apps data docs documentation search context7 deepwiki mdn grep exa install playwright browser chrome devtools mobile simulator angular primer"),
         new("Vault", "vault", Icons.Material.Outlined.Lock, NavGroup.Configure, "Named secrets", "secrets passwords", Hidden: true),
         new("Safety", "safety", Icons.Material.Outlined.Shield, NavGroup.Configure, "Risks and safeguards", "risk danger leak redact secrets"),
         new("Access keys", "access-keys", Icons.Material.Outlined.VpnKey, NavGroup.Configure, "Keys for clients", "api tokens"),

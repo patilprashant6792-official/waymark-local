@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "openai-docs",
+  "version": 1,
+  "name": "OpenAI Docs",
+  "mark": "OA",
+  "line": "OpenAI API documentation",
+  "does": "Searches and reads OpenAI's developer documentation and API schemas. It does not call the API.",
+  "address": "https://developers.openai.com/mcp",
+  "signIn": { "kind": "none" },
+  "tools": {
+    "search_openai_docs": { "kind": "look", "label": "Search the documentation" },
+    "list_openai_docs": { "kind": "look", "label": "List the pages" },
+    "fetch_openai_doc": { "kind": "look", "label": "Read a page" },
+    "list_api_endpoints": { "kind": "look", "label": "List the API's endpoints" },
+    "get_openapi_spec": { "kind": "look", "label": "Read an endpoint's schema" }
+  },
+  "agent": { "instructions": "- Search first, then read only the page or section that fits. Give its link.\n- For fields and types, read the endpoint's schema instead of an example.\n- Name the API and the model a statement is about, and say when a page marks something as deprecated." },
+  "tryAsking": ["Which fields does a tool call in the Responses API have?", "What replaces the Assistants API?"]
+}

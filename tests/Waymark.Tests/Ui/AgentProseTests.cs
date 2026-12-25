@@ -137,5 +137,63 @@ public sealed class AgentProseTests
     }
 
     [Fact]
+    public void FencedCodeKeepsItsLinesAndIndentation()
+    {
+        var blocks = AgentProse.Parse("Sample:\n```csharp\nif (a)\n{\n    - b; # not a list\n\n}\n```\nafter");
+
+        Assert.Equal([ProseBlockKind.Paragraph, ProseBlockKind.Code, ProseBlockKind.Paragraph], blocks.Select(block => block.Kind));
+        Assert.Equal(["if (a)", "{", "    - b; # not a list", "", "}"], blocks[1].Lines.Select(Text));
+        Assert.Equal(["after"], blocks[2].Lines.Select(Text));
+    }
+
+    [Fact]
+    public void AFenceWithinAListItemDropsTheItemsOwnIndentation()
+    {
+        var blocks = AgentProse.Parse("1. run\n   ```\n   one\n     two\n   ```\n2. done");
+
+        Assert.Equal([ProseBlockKind.Numbered, ProseBlockKind.Code, ProseBlockKind.Numbered], blocks.Select(block => block.Kind));
+        Assert.Equal(["one", "  two"], blocks[1].Lines.Select(Text));
+        Assert.Equal(2, blocks[2].Start);
+    }
+
+    [Fact]
+    public void AFenceThatNeverClosesIsCodeToTheEndAndALongerOneHoldsAShorter()
+    {
+        Assert.Equal(["a", "b"], Assert.Single(AgentProse.Parse("```\na\nb")).Lines.Select(Text));
+        Assert.Equal(["```", "a", "```"], Assert.Single(AgentProse.Parse("````\n```\na\n```\n````")).Lines.Select(Text));
+        Assert.Empty(AgentProse.Parse("```\n\n```"));
+        Assert.Equal(ProseBlockKind.Paragraph, Assert.Single(AgentProse.Parse("```a``` within a sentence")).Kind);
+    }
+
+    [Fact]
+    public void ATableHasRowsAsWideAsItsHeadings()
+    {
+        var blocks = AgentProse.Parse("Open:\n| Key | State |\n|---|:--:|\n| **A-1** | `a \\| b` |\n| A-2 |\n| A-3 | new | extra |\nafter");
+
+        Assert.Equal([ProseBlockKind.Paragraph, ProseBlockKind.Table, ProseBlockKind.Paragraph], blocks.Select(block => block.Kind));
+        Assert.Equal(["Key/State", "A-1/a | b", "A-2/", "A-3/new"], blocks[1].Rows.Select(row => string.Join('/', row.Select(Text))));
+        Assert.True(Assert.Single(blocks[1].Rows[1][0]).Bold);
+    }
+
+    [Theory]
+    [InlineData("a | b\nc | d")]
+    [InlineData("| a | b |\n|---|")]
+    [InlineData("a | b")]
+    public void BarsWithoutALineOfDashesAreNoTable(string text) =>
+        Assert.All(AgentProse.Parse(text), block => Assert.Equal(ProseBlockKind.Paragraph, block.Kind));
+
+    [Fact]
+    public void ALineOfDashesPartsTwoParagraphs()
+    {
+        var blocks = AgentProse.Parse("one\n---\ntwo\n--");
+
+        Assert.Equal(["one", "two/--"], blocks.Select(block => string.Join('/', block.Lines.Select(Text))));
+    }
+
+    [Fact]
+    public void ThePreviewOfCodeAndATableIsOneLine() =>
+        Assert.Equal("a { b } K V 1 2", AgentProse.Plain("```\na {\n    b\n\n}\n```\n|K|V|\n|-|-|\n|1|2|"));
+
+    [Fact]
     public void InlineRefusesNull() => Assert.Throws<ArgumentNullException>(() => AgentProse.Inline(null!));
 }

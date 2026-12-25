@@ -1,0 +1,113 @@
+@page "/connectors/connect/{Slug}"
+@inherits LiveComponentBase
+@using Waymark.Core.Connectors
+@using Waymark.Host.Connectors
+
+<PageFrame Title="@Title" Back="@(new PageFrame.PageBack(BackTo, Again ? Name : "Connectors"))" Lead="@_manifest?.Line">
+    <ChildContent>
+        @if (_loadError is not null)
+        {
+            <InlineAlert Severity="Severity.Error">@_loadError</InlineAlert>
+        }
+
+        @if (!_loaded)
+        {
+            <p class="wm-lead" aria-live="polite">Loading...</p>
+        }
+        else if (_manifest is null && _existing is null)
+        {
+            @if (_loadError is null)
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.Cable" Title="No such connector" Text="This version of Waymark does not have it. An app with an MCP server on the internet can be added by its address.">
+                    <WmButton Small="true" Href="@ConnectorLinks.OtherApp">Add by address</WmButton>
+                </EmptyState>
+            }
+        }
+        else if (_attempt is { } attempt)
+        {
+            <ConnectorAttemptPanel @key="attempt.Id" Attempt="attempt" Name="@Name" TryAsking="@(_manifest?.TryAsking ?? [])" OnAgain="BackToForm" />
+        }
+        else
+        {
+            @if (_existing?.State == ConnectorState.Connected)
+            {
+                <InlineAlert Severity="Severity.Info">@Name is connected already. @(App is null ? "Signing in again replaces the sign-in" : "This replaces its program") and keeps your choices.</InlineAlert>
+            }
+            <section class="wm-panel wm-setup-section" aria-labelledby="connect-form">
+                <div class="wm-panel-head"><h2 id="connect-form">@(App is not null && Again ? "Its program" : Again ? "Your sign-in" : "Set it up")</h2></div>
+                @if (App is { } app)
+                {
+                    <div class="wm-setting">
+                        <div class="wm-setting-label"><h3>What is installed</h3><p>Exactly the packages Waymark was tested with, checked before they are downloaded. A newer version is offered to you, never installed by itself.</p></div>
+                        <div class="wm-setting-body">
+                            <p class="wm-flush"><strong>@app.Package @app.Version</strong> from npm, by @app.Publisher, about @app.SizeMb MB. <a href="@app.Page" target="_blank" rel="noopener noreferrer">Its project page</a></p>
+                            <p class="wm-flush">@ConnectorsView.NeedsText(app)</p>
+                            <p class="wm-muted wm-setup-small wm-flush">It runs with your rights on this computer, only while its agents work. Its changes wait for you, but Waymark cannot limit the program itself.</p>
+                        </div>
+                    </div>
+                }
+                @if (!Again && _manifest is { CanChange: true })
+                {
+                    <ConnectorAccessChoice @bind-Value="_access" Disabled="_busy" />
+                }
+                @if (App is null)
+                {
+                    <div class="wm-setting">
+                        <div class="wm-setting-label"><h3>How you sign in</h3><p>@ConnectorsView.EntryNote(SignIn)</p></div>
+                        <div class="wm-setting-body">
+                            @switch (SignIn)
+                            {
+                                case ConnectorSignIn.Browser:
+                                    <p class="wm-flush">On the app's own page. Waymark shows you the link in the next step.</p>
+                                    break;
+                                case ConnectorSignIn.None:
+                                    <p class="wm-flush">Not needed: this app is open to everyone.</p>
+                                    break;
+                            }
+                            @if (_manifest?.SignIn.Steps is { Count: > 0 } steps)
+                            {
+                                <ol class="wm-list">
+                                    @foreach (var step in steps)
+                                    {
+                                        <li>@step</li>
+                                    }
+                                </ol>
+                            }
+                            @if (_manifest?.SignIn.Help is { } help)
+                            {
+                                <a href="@help" target="_blank" rel="noopener noreferrer">The app's own instructions</a>
+                            }
+                            @if (SignIn == ConnectorSignIn.Token)
+                            {
+                                <WmTextField Label="Access token" @bind-Value="_token" InputType="InputType.Password" MaxLength="@ConnectorAdminService.MaxSecretChars" Width="FieldWidth.Full" HelperText="@KeepText" autocomplete="off" />
+                            }
+                            @if (SignIn == ConnectorSignIn.OwnApp)
+                            {
+                                <p class="wm-flush">Return address to enter there:</p>
+                                <p class="wm-code wm-prewrap">@Connect.RedirectAddress</p>
+                                <WmTextField Label="Client ID" @bind-Value="_clientId" MaxLength="@ConnectorAdminService.MaxSecretChars" Width="FieldWidth.Full" HelperText="@KeepText" autocomplete="off" />
+                                <WmTextField Label="Client secret" @bind-Value="_clientSecret" InputType="InputType.Password" MaxLength="@ConnectorAdminService.MaxSecretChars" Width="FieldWidth.Full" HelperText="@KeepText" autocomplete="off" />
+                            }
+                            @foreach (var field in _manifest?.SignIn.Fields ?? [])
+                            {
+                                var header = field.Header;
+                                <WmTextField Label="@(field.Required ? field.Label : $"{field.Label} (optional)")" Value="@_fields.GetValueOrDefault(header)" ValueChanged="value => _fields[header] = value" MaxLength="@ConnectorAdminService.MaxSecretChars" HelperText="@field.Help" Width="FieldWidth.Full" autocomplete="off" />
+                            }
+                        </div>
+                    </div>
+                }
+                <div class="wm-setup-body">
+                    @if (!Again)
+                    {
+                        <p class="wm-muted wm-setup-small wm-flush">It gets the agent <strong>@AgentName</strong> on @ModelName, billed to your provider key, with at most @AgentsView.Tokens(DailyTokens) tokens a day. What the agent reads in the app goes to that model.</p>
+                    }
+                    <FormErrors Errors="_errors" Failure="@_failure" />
+                    <div class="wm-row">
+                        <WmButton Kind="ButtonKind.Primary" Busy="_busy" OnClick="StartAsync">@(App is not null ? "Install" : Again ? "Sign in" : "Connect")</WmButton>
+                        <WmButton Kind="ButtonKind.Ghost" Href="@BackTo">Cancel</WmButton>
+                    </div>
+                </div>
+            </section>
+        }
+    </ChildContent>
+</PageFrame>

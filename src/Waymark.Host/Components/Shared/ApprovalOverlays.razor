@@ -43,14 +43,29 @@
                         <div class="wm-row">
                             <MudIcon Icon="@Icons.Material.Outlined.SmartToy" Size="Size.Small" />
                             <strong>@call.Request.AgentName</strong>
-                            <span>wants to call</span>
-                            <span class="wm-mono">@call.Request.Tool</span>
+                            <span>@(call.Request.Label is null ? "wants to call" : "wants to")</span>
+                            @if (call.Request.Label is { } app)
+                            {
+                                <strong>@app.Action</strong>
+                                <WmTag Text="@app.App" />
+                            }
+                            else
+                            {
+                                <span class="wm-mono">@call.Request.Tool</span>
+                            }
                             @if (call.Request.Workspace is { } ws)
                             {
                                 <WmTag Text="@ws" />
                             }
                         </div>
-                        <pre class="wm-code wm-prewrap">@call.Request.Arguments</pre>
+                        <dl class="wm-appr-fields">
+                            @foreach (var field in CallFields.Of(call.Request.Arguments))
+                            {
+                                <dt>@field.Name</dt>
+                                <dd class="wm-prewrap">@field.Value</dd>
+                            }
+                        </dl>
+                        <p class="wm-muted wm-setup-small wm-flush">This is everything the call sends, nothing is cut.</p>
                         <div class="wm-row">
                             <WmButton Kind="ButtonKind.Danger" Disabled="_deciding" OnClick="() => DecideAgentCallAsync(agentRequest, false)">Deny</WmButton>
                             <WmButton Kind="ButtonKind.Primary" Disabled="_deciding" OnClick="() => DecideAgentCallAsync(agentRequest, true)">Approve</WmButton>

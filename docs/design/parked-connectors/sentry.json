@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "sentry",
+  "version": 1,
+  "name": "Sentry",
+  "mark": "SE",
+  "line": "Errors and traces",
+  "does": "Finds and reads errors, traces and releases.",
+  "changes": "Can update issues, projects and teams.",
+  "address": "https://mcp.sentry.dev/mcp",
+  "signIn": { "kind": "browser" },
+  "agent": { "instructions": "- Give each error as its title, how often it happened, how many users it hit, and when it was first and last seen.\n- Quote the part of the stack trace that is in the project's own code." },
+  "tryAsking": ["What broke since the last release?", "Which error hits the most users?"]
+}

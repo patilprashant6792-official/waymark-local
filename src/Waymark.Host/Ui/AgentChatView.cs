@@ -560,6 +560,7 @@ public static class AgentChatView
             ToolGroup.Packages => "looked up packages",
             ToolGroup.Commands => "ran commands",
             ToolGroup.Agents => "asked other agents",
+            ToolGroup.Connectors => "used the app",
             _ => "used " + tool,
         },
     };

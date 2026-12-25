@@ -155,6 +155,11 @@ public sealed class AgentAdminService(
     public async Task<AgentSaveResult> SaveAsync(long? id, AgentSettings settings, CancellationToken ct, DateTimeOffset? basedOn = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        if (id is { } connected && await agents.GetAsync(connected, ct) is { IsConnector: true } app)
+        {
+            return await SaveConnectorAgentAsync(app, settings, basedOn, ct);
+        }
+
         var errors = AgentRules.Normalize(settings, out var clean).ToList();
         if (clean.Provider.Length > 0 && providers.Find(clean.Provider) is null)
         {
@@ -226,6 +231,65 @@ public sealed class AgentAdminService(
         return new AgentSaveResult(saved, []);
     }
 
+    /// <summary>
+    /// Saves what the owner may set on an agent of a connected app: its model, its limits and whether it is on, and for one the owner added also its
+    /// name, purpose and instructions. A request that changes anything else is refused rather than half applied.
+    /// </summary>
+    private async Task<AgentSaveResult> SaveConnectorAgentAsync(AgentDefinition agent, AgentSettings requested, DateTimeOffset? basedOn, CancellationToken ct)
+    {
+        if (basedOn is { } read && agent.UpdatedUtc != read)
+        {
+            return new AgentSaveResult(null, ["Its settings were changed somewhere else since you opened them. Those changes are in the fields now, beside yours: check them, then save again."], Stale: true);
+        }
+
+        // Checked with one real tool, because an agent without tools is an error for every other kind.
+        var next = agent.Settings with { Provider = requested.Provider, Model = requested.Model, Limits = requested.Limits, Enabled = requested.Enabled };
+        if (!agent.IsConnectorMain)
+        {
+            next = next with { Name = requested.Name, Description = requested.Description, Instructions = requested.Instructions };
+        }
+
+        var errors = AgentRules.Normalize(next with { Tools = [AgentPrompt.AgentToolName] }, out var clean).ToList();
+        if (clean.Provider.Length > 0 && providers.Find(clean.Provider) is null)
+        {
+            errors.Add($"There is no provider '{clean.Provider}'.");
+        }
+
+        if (!agent.IsConnectorMain && BuiltInAgents.IsReservedName(clean.Name))
+        {
+            errors.Add($"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark. Pick another name.");
+        }
+
+        if (!agent.IsConnectorMain && clean.Description.Length == 0)
+        {
+            errors.Add("Say in one line what this agent is for: Claude picks between the app's agents by it.");
+        }
+
+        // What is left to differ is not the owner's to set here: the tools, the kind and the hand-offs, and for the main agent its name and instructions.
+        var kept = BuiltInAgents.OwnedChanges(next, requested);
+        if (kept.Count > 0 || requested.ApprovalMode != agent.Settings.ApprovalMode || requested.Workspaces.Count > 0)
+        {
+            errors.Add($"{agent.Name} belongs to a connected app: change what it may do on the Connectors page.");
+        }
+
+        if (errors.Count > 0)
+        {
+            return new AgentSaveResult(null, errors);
+        }
+
+        var saved = await agents.UpdateAsync(agent.Id, clean with { Tools = agent.Settings.Tools }, AuthDefaults.AdminActor, time.GetUtcNow(), ct);
+        if (saved is null)
+        {
+            var taken = await agents.GetByNameAsync(clean.Name, ct);
+            return new AgentSaveResult(null, [taken is not null && taken.Id != agent.Id ? $"An agent named '{clean.Name}' already exists." : "That agent no longer exists."]);
+        }
+
+        await AuditAsync("agent.updated", saved.ClientId, $"{saved.Settings.Provider}/{saved.Settings.Model}", ct);
+        await events.PublishAsync(new AgentsChanged(saved.Id));
+        signal.Notify();
+        return new AgentSaveResult(saved, []);
+    }
+
     public async Task<bool> SetEnabledAsync(long id, bool enabled, CancellationToken ct)
     {
         var agent = await agents.GetAsync(id, ct);
@@ -243,9 +307,10 @@ public sealed class AgentAdminService(
     /// <summary>Stops its running task, then deletes the agent with its tasks and transcripts. Its audit rows stay.</summary>
     public async Task<bool> DeleteAsync(long id, CancellationToken ct)
     {
-        // A built-in agent stays: the owner switches it off or duplicates it; Waymark retires it when a release drops it.
+        // A built-in agent stays: the owner switches it off or duplicates it; Waymark retires it when a release drops it. The main agent of a
+        // connected app goes with its connector (ConnectorAdminService.DisconnectAsync); one the owner added to an app can go.
         var agent = await agents.GetAsync(id, ct);
-        if (agent is null || agent.IsBuiltIn)
+        if (agent is null || agent.IsBuiltIn || agent.IsConnectorMain)
         {
             return false;
         }
@@ -674,6 +739,11 @@ public sealed class AgentAdminService(
         if (source is null)
         {
             return new AgentSaveResult(null, ["That agent no longer exists."]);
+        }
+
+        if (source.IsConnector)
+        {
+            return new AgentSaveResult(null, [$"{source.Name} works in one connected app. Add another agent to that app on its connector's page."]);
         }
 
         var names = (await agents.ListAsync(ct)).Select(agent => agent.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);

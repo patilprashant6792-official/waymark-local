@@ -17,14 +17,21 @@
                   Tooltip="@(retired ? "Retired by Waymark: it stays off" : settings.Enabled ? "On: it takes work" : "Off: its queued tasks wait")" />
         <WmMenu Label="@($"More actions for {agent.Name}")" Disabled="Busy">
             <WmMenuItem Icon="@Icons.Material.Outlined.Tune" Href="@AgentSections.Settings.Href(agent.Id)">Settings</WmMenuItem>
-            <WmMenuItem Icon="@Icons.Material.Outlined.ContentCopy" OnClick="() => OnDuplicate.InvokeAsync()">@(agent.IsBuiltIn ? "Duplicate as my own" : "Duplicate")</WmMenuItem>
-            @if (!agent.IsBuiltIn)
+            @if (agent.ConnectorId is { } connectorId)
+            {
+                <WmMenuItem Icon="@Icons.Material.Outlined.Cable" Href="@ConnectorLinks.Item(connectorId, agent.Id)">Its connector</WmMenuItem>
+            }
+            else
+            {
+                <WmMenuItem Icon="@Icons.Material.Outlined.ContentCopy" OnClick="() => OnDuplicate.InvokeAsync()">@(agent.IsBuiltIn ? "Duplicate as my own" : "Duplicate")</WmMenuItem>
+            }
+            @if (!agent.IsBuiltIn && !agent.IsConnectorMain)
             {
                 <WmMenuItem Icon="@Icons.Material.Outlined.DeleteOutline" Danger="true" OnClick="() => OnDelete.InvokeAsync()">Delete</WmMenuItem>
             }
         </WmMenu>
     </div>
-    <p class="wm-agents-card-text" title="@settings.Description">@settings.Description</p>
+    <p class="wm-agents-card-text" title="@(Text ?? settings.Description)">@(Text ?? settings.Description)</p>
     <div class="wm-agents-card-state"><WmStatus State="Line.State" Text="@Line.Text" Live="Line.Live" Title="@(Line.Detail ?? Line.Text)" /></div>
     <div class="wm-agents-card-foot">
         <div class="wm-agents-card-tokens" title="Tokens today against its daily budget">
@@ -46,6 +53,9 @@
     [Parameter, EditorRequired]
     public AgentCardLine Line { get; set; } = default!;
 
+    /// <summary>What it is for, when the card says it in other words than its description.</summary>
+    [Parameter]
+    public string? Text { get; set; }
     [Parameter]
     public bool Busy { get; set; }
 

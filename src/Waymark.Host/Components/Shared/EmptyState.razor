@@ -8,7 +8,10 @@
         {
             <div>@Text</div>
         }
-        @ChildContent
+        @if (ChildContent is not null)
+        {
+            <div class="wm-calm-more">@ChildContent</div>
+        }
     </div>
 </div>
 

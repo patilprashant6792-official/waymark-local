@@ -17,6 +17,7 @@ public static class ToolGroupView
         ToolGroup.Packages => MudBlazor.Icons.Material.Outlined.Inventory2,
         ToolGroup.Commands => MudBlazor.Icons.Material.Outlined.PlayCircle,
         ToolGroup.Agents => MudBlazor.Icons.Material.Outlined.SmartToy,
+        ToolGroup.Connectors => MudBlazor.Icons.Material.Outlined.Cable,
         _ => MudBlazor.Icons.Material.Outlined.Extension,
     };
 
@@ -30,6 +31,7 @@ public static class ToolGroupView
         ToolGroup.Packages => "Packages: what a NuGet, PyPI, npm or Maven package exposes",
         ToolGroup.Commands => "Commands: builds, tests, git, scripts and terminals",
         ToolGroup.Agents => "Agents: giving work to Waymark's background agents",
+        ToolGroup.Connectors => "Connectors: what the agents of your connected apps do in them",
         _ => "Other",
     };
 
@@ -46,6 +48,7 @@ public static class ToolGroupView
         ToolGroup.Packages => LineFilter.Packages,
         ToolGroup.Commands => LineFilter.Commands,
         ToolGroup.Agents => LineFilter.Agents,
+        ToolGroup.Connectors => LineFilter.Connectors,
         _ => LineFilter.All,
     };
 

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "bun",
+  "version": 1,
+  "name": "Bun",
+  "mark": "BU",
+  "line": "Bun runtime, bundler and test documentation",
+  "does": "Searches and reads the documentation of Bun: runtime, package manager, bundler and test runner.",
+  "address": "https://bun.com/docs/mcp",
+  "signIn": { "kind": "none" },
+  "tools": {
+    "search_bun": { "kind": "look", "label": "Search the documentation" },
+    "read_bun_page": { "kind": "look", "label": "Read a page" },
+    "list_bun_pages": { "kind": "look", "label": "List the pages" },
+    "grep_bun": { "kind": "look", "label": "Find exact text" }
+  },
+  "agent": { "instructions": "- Search first, then read the page that fits. Give its link.\n- Say when Bun behaves differently from Node.js." },
+  "tryAsking": ["How do I use SQLite in Bun?", "Which Node.js APIs does Bun not support?"]
+}

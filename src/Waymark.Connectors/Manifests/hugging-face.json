@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "hugging-face",
+  "version": 1,
+  "name": "Hugging Face",
+  "mark": "HF",
+  "line": "Public models, datasets and papers",
+  "does": "Finds and reads public models, datasets, Spaces and papers on Hugging Face.",
+  "address": "https://huggingface.co/mcp",
+  "signIn": { "kind": "none" },
+  "tools": {
+    "hub_repo_details": { "kind": "look", "label": "Look at a model or dataset" },
+    "hub_repo_search": { "kind": "look", "label": "Search models and datasets" },
+    "hf_fs": { "kind": "look", "label": "Browse and read files" },
+    "hf_whoami": { "kind": "look", "label": "Check the account" }
+  },
+  "agent": { "instructions": "- You are not signed in: only public things can be read.\n- For a model, always give its licence, size, last update and link; for a dataset, its licence and columns too.\n- Never download or suggest running a model's own code without saying that it runs on the owner's computer." },
+  "tryAsking": ["Which small embedding models are popular now, and under which licence?", "What columns does this dataset have?"]
+}

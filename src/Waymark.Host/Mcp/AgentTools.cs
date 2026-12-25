@@ -26,7 +26,7 @@ public sealed class AgentTools(AgentDelegationService delegation, ICallerContext
         "TALKING: an agent that list marks 'conversation' answers with a conversationId and remembers everything it was told and read. Judge the answer: if it is thin, unproven, unclear, cut off or asks you something, ask in that conversation, naming exactly what is missing, instead of a new run that starts from nothing. " +
         "Stop when you can act on what you have. Put several open points in one ask; start a new run for an unrelated subject.\n" +
         "PARAMS: each parameter's text names the actions that read it; others ignore it. The prompt of a run must stand on its own: the agent sees nothing of your conversation with the user, so name the files, the goal and what to return. The prompt of an ask may refer to what was said in that conversation. " +
-        "waitSeconds is clamped to 0-45; 0 returns the task id at once, the right choice for long work: call status later. " +
+        "waitSeconds is clamped to 0-45; 0 returns the task id at once, the right choice for long work: call status later. Asked several agents at once: one status with taskIds follows them all. " +
         "workspace keeps the task to one workspace, and a conversation stays in the one it began in; left out, the agent uses its own, and an agent passing work on from several workspaces must name one. " +
         "priority 'high' goes ahead of normal requests, and every request goes ahead of scheduled jobs. With agent set, tasks shows an MCP client that agent's whole queue, not only its own tasks.\n" +
         "BEHAVIOR: run and ask spend tokens on the agent's model, billed to the owner's provider account, and the agent then acts with its own tools, workspaces and approvals, which can change files: the owner sets what it may do, not you. A run spends tokens on reading from nothing, an ask only on what is new. " +
@@ -61,6 +61,8 @@ public sealed class AgentTools(AgentDelegationService delegation, ICallerContext
         int? page = null,
         [Description("list, tasks: items per page (default 20, at most 50)")]
         int? pageSize = null,
+        [Description("status: several task ids, comma separated (at most 10), instead of taskId: waits until all have ended or the time is up")]
+        string? taskIds = null,
         CancellationToken cancellationToken = default)
     {
         var who = new AgentToolCaller(caller.Client, agentCaller.Grant);
@@ -69,6 +71,7 @@ public sealed class AgentTools(AgentDelegationService delegation, ICallerContext
             "list" => await delegation.ListAsync(who, query, page, pageSize, cancellationToken).ConfigureAwait(false),
             "run" => await delegation.RunAsync(who, agent, prompt, workspace, priority, waitSeconds, cancellationToken).ConfigureAwait(false),
             "ask" => await delegation.AskAsync(who, conversationId, taskId, prompt, priority, waitSeconds, cancellationToken).ConfigureAwait(false),
+            "status" when !string.IsNullOrWhiteSpace(taskIds) => await delegation.StatusOfSeveralAsync(who, taskIds, waitSeconds, cancellationToken).ConfigureAwait(false),
             "status" => await delegation.StatusAsync(who, await delegation.TaskIdOfAsync(who, taskId, conversationId, cancellationToken).ConfigureAwait(false), waitSeconds, cancellationToken).ConfigureAwait(false),
             "tasks" when conversationId is { } conversation => await delegation.ConversationAsync(who, conversation, cancellationToken).ConfigureAwait(false),
             "tasks" => await delegation.TasksAsync(who, agent, status, page, pageSize, cancellationToken).ConfigureAwait(false),

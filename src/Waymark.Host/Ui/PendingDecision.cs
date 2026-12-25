@@ -94,8 +94,8 @@ public static class PendingDecisionList
     }
 
     /// <summary>
-    /// An agent's waiting call: the tool as the title, the agent and workspace as where, the task it belongs to as purpose. It is decided from the
-    /// row: the arguments are short (cut for display) and the task's page has the rest.
+    /// An agent's waiting call: what it does as the title, the agent and its workspace or app as where, the task it belongs to as purpose. A call
+    /// whose arguments do not fit on the row is reviewed first, so the owner never approves text they could not see.
     /// </summary>
     public static PendingDecision FromAgentCall(PendingAgentApproval call)
     {
@@ -103,13 +103,13 @@ public static class PendingDecisionList
         var request = call.Request;
         return new PendingDecision(
             new DecisionRef(DecisionKind.Agent, call.Id),
-            request.Tool,
-            request.Workspace is { Length: > 0 } workspace ? $"{request.AgentName} · {workspace}" : request.AgentName,
+            request.Label?.Action ?? request.Tool,
+            request.Label is { } app ? $"{app.App} · {request.AgentName}" : request.Workspace is { Length: > 0 } workspace ? $"{request.AgentName} · {workspace}" : request.AgentName,
             $"Task #{request.TaskId.ToString(CultureInfo.InvariantCulture)} of agent {request.AgentName}",
             CommandLineDisplay.Compact(request.Arguments, PreviewChars),
             null,
-            "Changes files",
-            false,
+            request.Label is { } changed ? $"Changes something in {changed.App}" : "Changes files",
+            request.Arguments.Trim().Length > PreviewChars,
             call.RequestedUtc,
             call.ExpiresUtc,
             null,

@@ -2,9 +2,11 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MudBlazor;
 using Waymark.Core.Agents;
+using Waymark.Core.Connectors;
 using Waymark.Host.Agents;
 using Waymark.Host.Agents.BuiltIn;
 using Waymark.Host.Components.Shared;
+using Waymark.Host.Connectors;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Pages;
@@ -26,6 +28,7 @@ public partial class Agents : LiveComponentBase
     private IReadOnlyList<PendingAgentApproval> _approvals = [];
     private IReadOnlyList<AgentJob> _jobs = [];
     private IReadOnlyDictionary<long, AgentNow> _now = new Dictionary<long, AgentNow>();
+    private IReadOnlyDictionary<long, string> _apps = new Dictionary<long, string>();
     private IReadOnlyList<string> _waymarkWorkspaces = [];
     private IReadOnlyList<AgentWorkHit>? _hits;
     private string _query = string.Empty;
@@ -49,6 +52,8 @@ public partial class Agents : LiveComponentBase
     [Inject]
     private AgentAdminService Admin { get; set; } = default!;
 
+    [Inject]
+    private ConnectorAdminService Connect { get; set; } = default!;
     [Inject]
     private IDialogService Dialogs { get; set; } = default!;
 
@@ -83,6 +88,7 @@ public partial class Agents : LiveComponentBase
     {
         await LoadAsync();
         RefreshOn<AgentsChanged>(LoadAsync);
+        RefreshOn<ConnectorsChanged>(LoadAsync);
         RefreshOn<AgentTaskChanged>(LoadAsync);
         RefreshOn<AgentProviderChanged>(LoadAsync);
         RefreshOn<Waymark.Core.Events.WorkspaceChanged>(LoadAsync);
@@ -122,6 +128,7 @@ public partial class Agents : LiveComponentBase
     {
         try
         {
+            _apps = await Connect.NamesAsync(Cancel);
             _rows = await Admin.OverviewAsync(Cancel);
             _jobs = await Admin.ListJobsAsync(null, Cancel);
             _now = (await Admin.ListNowAsync(Cancel)).GroupBy(now => now.AgentId).ToDictionary(group => group.Key, group => group.Last());

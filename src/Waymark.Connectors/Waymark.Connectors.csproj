@@ -1,7 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><AssemblyName>Waymark.Connectors</AssemblyName><RootNamespace>Waymark.Connectors</RootNamespace></PropertyGroup>
+  <ItemGroup><InternalsVisibleTo Include="Waymark.Tests" /></ItemGroup>
   <ItemGroup>
-	<ProjectReference Include="..\Waymark.Core\Waymark.Core.csproj" />
-	<ProjectReference Include="..\Waymark.Connectors.Abstractions\Waymark.Connectors.Abstractions.csproj" />
+    <ProjectReference Include="..\Waymark.Core\Waymark.Core.csproj" />
+    <ProjectReference Include="..\Waymark.Connectors.Abstractions\Waymark.Connectors.Abstractions.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- One manifest per shipped connector, read at start-up by ShippedConnectors. -->
+    <EmbeddedResource Include="Manifests\*.json" LogicalName="Waymark.Connectors.Manifests.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

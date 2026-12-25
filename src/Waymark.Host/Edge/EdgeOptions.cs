@@ -8,6 +8,8 @@ public sealed record EdgeOptions(int AdminPort, int McpPort)
     public const int DefaultAdminPort = 47100;
     public const int DefaultMcpPort = 47101;
 
+    /// <summary>Both, for what must never connect to Waymark itself.</summary>
+    public IReadOnlyCollection<int> Ports => [AdminPort, McpPort];
     public static EdgeOptions FromConfiguration(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);

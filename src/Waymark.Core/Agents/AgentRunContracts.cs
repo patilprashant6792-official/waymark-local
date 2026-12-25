@@ -25,8 +25,12 @@ public enum AgentApprovalDecision
     TimedOut
 }
 
-/// <param name="Arguments">The call's arguments as compact JSON, cut for display.</param>
-public sealed record AgentApprovalRequest(long TaskId, long AgentId, string AgentName, string Tool, string Arguments, string? Workspace);
+/// <summary>A tool of a connected app in the owner's words: what it does ("Comment on a ticket") and in which app.</summary>
+public sealed record AgentToolLabel(string Action, string App);
+
+/// <param name="Arguments">The call's arguments as JSON, whole: the owner decides on exactly what will be sent.</param>
+/// <param name="Label">Set for a tool of a connected app.</param>
+public sealed record AgentApprovalRequest(long TaskId, long AgentId, string AgentName, string Tool, string Arguments, string? Workspace, AgentToolLabel? Label = null);
 
 /// <summary>Holds a call until the owner decides. Waits at most the gate's own limit, then answers TimedOut.</summary>
 public interface IAgentApprovalGate
@@ -46,6 +50,7 @@ public interface IAgentRunObserver
 /// <param name="ConfirmTools">Tools that change files or run commands; with <see cref="AgentApprovalMode.Ask"/> each call to one waits for the owner.</param>
 /// <param name="Conversation">Set for a turn of a conversation: what was said before, and when to summarize it. Null for a task that stands alone.</param>
 /// <param name="DescribeCall">What a call asks for, in a few words for its transcript line, from the tool and its arguments.</param>
+/// <param name="AppTools">The tools of a connected app among the agent's tools. What they return is the owner's private content, so the transcript says only how much came back.</param>
 public sealed record AgentRunPlan(
     long TaskId,
     long AgentId,
@@ -60,7 +65,8 @@ public sealed record AgentRunPlan(
     int MaxTurns,
     int MaxOutputTokens,
     AgentConversationPlan? Conversation = null,
-    Func<string, JsonElement, string?>? DescribeCall = null);
+    Func<string, JsonElement, string?>? DescribeCall = null,
+    IReadOnlyDictionary<string, AgentToolLabel>? AppTools = null);
 
 /// <param name="History">The conversation so far; null on its first turn.</param>
 /// <param name="CompactionTriggerTokens">Above this many input tokens a provider that can summarizes the older part.</param>

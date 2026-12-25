@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "notion",
+  "version": 1,
+  "name": "Notion",
+  "mark": "NO",
+  "line": "Notes and documents",
+  "does": "Finds and reads notes, documents and databases.",
+  "changes": "Can create, edit and move pages, and comment on them.",
+  "address": "https://mcp.notion.com/mcp",
+  "signIn": { "kind": "browser" },
+  "agent": { "instructions": "- Search first, then read only the pages that fit. Name each page you used, with its link." },
+  "tryAsking": ["Find our notes on pricing", "What did we decide in the last planning?"]
+}

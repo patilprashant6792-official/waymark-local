@@ -1,3 +1,4 @@
+using Waymark.Core.Connectors;
 namespace Waymark.Core.Agents;
 
 /// <summary>
@@ -48,14 +49,22 @@ public sealed record AgentSettings(
 /// </summary>
 public sealed record BuiltInAgentInfo(string Id, int Version, bool Retired);
 
-/// <summary>A saved agent. <paramref name="BuiltIn"/> is set for an agent Waymark ships and maintains (see <see cref="BuiltInAgents"/>).</summary>
+/// <summary>
+/// A saved agent. <paramref name="BuiltIn"/> is set for an agent Waymark ships and maintains (see <see cref="BuiltInAgents"/>);
+/// <paramref name="ConnectorId"/> for an agent of a connected app, which works in that app and in no workspace. <paramref name="Access"/> is how far
+/// such an agent may go, and <paramref name="IsConnectorMain"/> marks the one the app was connected with: its connector decides its name and
+/// instructions, and only disconnecting the app ends it. The owner may add others and delete them.
+/// </summary>
 public sealed record AgentDefinition(
     long Id,
     AgentSettings Settings,
     DateTimeOffset CreatedUtc,
     DateTimeOffset UpdatedUtc,
     string ChangedBy,
-    BuiltInAgentInfo? BuiltIn = null)
+    BuiltInAgentInfo? BuiltIn = null,
+    long? ConnectorId = null,
+    ConnectorAccess Access = ConnectorAccess.Look,
+    bool IsConnectorMain = false)
 {
     public string Name => Settings.Name;
 
@@ -63,6 +72,9 @@ public sealed record AgentDefinition(
     public string ClientId => AgentRules.ClientIdOf(Settings.Name);
 
     public bool IsBuiltIn => BuiltIn is not null;
+
+    /// <summary>Its tools come from its connector: it works in that app and nowhere else.</summary>
+    public bool IsConnector => ConnectorId is not null;
 }
 
 public enum AgentTaskStatus

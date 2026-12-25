@@ -6,6 +6,7 @@ using Waymark.Core.Audit;
 using Waymark.Core.Auth;
 using Waymark.Core.Commands;
 using Waymark.Core.Code;
+using Waymark.Core.Connectors;
 using Waymark.Core.Guides;
 using Waymark.Core.Memory;
 using Waymark.Core.NuGetIndex;
@@ -79,6 +80,7 @@ public static class DataServiceCollectionExtensions
         services.AddSingleton<IAgentStore, AgentStore>();
         services.AddSingleton<IAgentTaskStore, AgentTaskStore>();
         services.AddSingleton<IAgentJobStore, AgentJobStore>();
+        services.AddSingleton<IConnectorStore, ConnectorStore>();
         return services;
     }
 }

@@ -18,7 +18,7 @@ public sealed record AgentOptions(
     TimeSpan ApprovalTimeout,
     AgentRunnerOptions Runner)
 {
-    public const int DefaultMaxConcurrent = 2;
+    public const int DefaultMaxConcurrent = 4;
     public const int MaxMaxConcurrent = 8;
     public const int DefaultRetentionDays = 30;
     public const int DefaultMaxTurnsPerThread = 30;

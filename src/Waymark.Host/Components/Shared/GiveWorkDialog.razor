@@ -66,7 +66,7 @@
                 }
                 else
                 {
-                    <span class="wm-muted wm-setup-small">@(_agent is { IsBuiltIn: true } ? "Waymark's agents work only in workspaces that allow them." : "Only the switched-on workspaces this agent may use are offered.")</span>
+                    <span class="wm-muted wm-setup-small">@(_agent is { IsBuiltIn: true } ? "Waymark's agents work only in workspaces that allow them." : _agent is { IsConnector: true } ? "It works in its connected app, not in a workspace." : "Only the switched-on workspaces this agent may use are offered.")</span>
                 }
             </div>
         </div>

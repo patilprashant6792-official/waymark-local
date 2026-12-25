@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "jira",
+  "version": 1,
+  "name": "Jira and Confluence",
+  "mark": "JI",
+  "line": "Tickets and team documents",
+  "does": "Finds and reads Jira tickets and Confluence pages.",
+  "changes": "Can create and edit tickets and pages, and comment on them.",
+  "address": "https://mcp.atlassian.com/v2/mcp",
+  "signIn": { "kind": "browser", "help": "https://developer.atlassian.com/cloud/rovo-mcp/" },
+  "agent": {
+    "instructions": "- Jira questions: search with JQL. Give each ticket as its key, summary, status and assignee.\n- Confluence questions: search first, then read only the pages that fit. Name the page and its space.\n- If the tools ask for a site or cloud id, look up the sites you can reach first."
+  },
+  "tryAsking": ["What is assigned to me?", "Which tickets are blocked, and by what?", "Find our page about the release process"]
+}

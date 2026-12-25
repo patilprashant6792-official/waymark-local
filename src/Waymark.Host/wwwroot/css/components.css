@@ -27,10 +27,13 @@
 .wm-panel-head a { color: var(--wm-muted); font-weight: 500; text-decoration: none; }
 .wm-panel-head a:hover { color: var(--wm-text); }
 .wm-panel-body { padding: var(--wm-space-4); }
+/* on a phone a long note goes below the title instead of squeezing it */
+@media (max-width: 600px) { .wm-panel-head { flex-wrap: wrap; row-gap: 2px; } }
 .wm-panel .wm-table-wrap { border: 0; border-radius: 0; background: transparent; }
 
 .wm-calm { display: flex; align-items: center; gap: var(--wm-space-3); padding: var(--wm-space-5); color: var(--wm-muted); border: 1px dashed var(--wm-line-input); border-radius: var(--wm-r-card); }
 .wm-calm > div { min-width: 0; overflow-wrap: anywhere; }
+.wm-calm-more { margin-top: var(--wm-space-3); }
 .wm-calm.slim { padding: var(--wm-space-3) var(--wm-space-4); border-style: solid; border-color: var(--wm-line); }
 .wm-calm.slim .mud-icon-root { color: var(--wm-ok); }
 .wm-calm.slim strong { color: var(--wm-text); font-weight: 600; }
@@ -307,6 +310,7 @@ textarea.wm-input { border-radius: var(--wm-r-card); }
 .wm-g-packages { --wm-group: var(--wm-g-packages); }
 .wm-g-commands { --wm-group: var(--wm-g-commands); }
 .wm-g-agents { --wm-group: var(--wm-g-agents); }
+.wm-g-connectors { --wm-group: var(--wm-g-connectors); }
 .wm-g-other { --wm-group: var(--wm-g-other); }
 
 /* the family switch: pills with the family's icon in its colour; the chosen one is filled, like a segmented control */

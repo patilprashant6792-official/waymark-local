@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "deepwiki",
+  "version": 1,
+  "name": "DeepWiki",
+  "mark": "DW",
+  "line": "Questions about any public GitHub repository",
+  "does": "Explains how a public GitHub repository works, from its generated wiki.",
+  "address": "https://mcp.deepwiki.com/mcp",
+  "signIn": { "kind": "none" },
+  "tools": {
+    "read_wiki_structure": { "kind": "look", "label": "List a repository's topics" },
+    "read_wiki_contents": { "kind": "look", "label": "Read a repository's wiki" },
+    "ask_wiki_question": { "kind": "look", "label": "Ask about a repository" }
+  },
+  "agent": { "instructions": "- Name the repository as owner/name. If the question does not say which one, ask.\n- For one question, ask about the repository; read the whole wiki only when the question is about its structure.\n- The wiki is generated and can be behind the code: say so when it matters, and name the files it points to." },
+  "tryAsking": ["How does dotnet/aspnetcore route a request to an endpoint?", "What are the main parts of modelcontextprotocol/csharp-sdk?"]
+}

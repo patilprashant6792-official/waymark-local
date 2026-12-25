@@ -2,6 +2,7 @@ using System.Text.Json;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Waymark.Core.Agents;
+using Waymark.Core.Connectors;
 using Waymark.Data.Sqlite;
 
 namespace Waymark.Data.Stores;
@@ -10,7 +11,8 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
 {
     private const string Columns =
         "id, name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, max_output_tokens, " +
-        "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by, builtin_id, builtin_version, builtin_retired";
+        "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by, builtin_id, builtin_version, builtin_retired, " +
+        "connector_id, connector_access, connector_main";
 
     public async Task<IReadOnlyList<AgentDefinition>> ListAsync(CancellationToken ct)
     {
@@ -204,7 +206,8 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             row.Enabled != 0,
             EnumText.FromDb<AgentKind>(row.Kind));
         var builtIn = row.BuiltinId is { Length: > 0 } builtInId ? new BuiltInAgentInfo(builtInId, (int)(row.BuiltinVersion ?? 0), row.BuiltinRetired != 0) : null;
-        return new AgentDefinition(row.Id, settings, Timestamp.Parse(row.CreatedUtc), Timestamp.Parse(row.UpdatedUtc), row.ChangedBy, builtIn);
+        var access = row.ConnectorAccess is { Length: > 0 } stored ? EnumText.FromDb<ConnectorAccess>(stored) : ConnectorAccess.Look;
+        return new AgentDefinition(row.Id, settings, Timestamp.Parse(row.CreatedUtc), Timestamp.Parse(row.UpdatedUtc), row.ChangedBy, builtIn, row.ConnectorId, access, row.ConnectorMain != 0);
     }
 
     // A list that cannot be read is empty rather than an exception: the editor shows it and the owner saves it again.
@@ -264,5 +267,11 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
         public long? BuiltinVersion { get; set; }
 
         public long BuiltinRetired { get; set; }
+
+        public long? ConnectorId { get; set; }
+
+        public string? ConnectorAccess { get; set; }
+
+        public long ConnectorMain { get; set; }
     }
 }

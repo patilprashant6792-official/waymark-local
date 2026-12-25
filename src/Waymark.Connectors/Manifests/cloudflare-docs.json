@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "cloudflare-docs",
+  "version": 1,
+  "name": "Cloudflare Docs",
+  "mark": "CF",
+  "line": "Workers, DNS, tunnels and storage documentation",
+  "does": "Searches Cloudflare's developer documentation. It has no access to an account.",
+  "address": "https://docs.mcp.cloudflare.com/mcp",
+  "signIn": { "kind": "none" },
+  "tools": {
+    "search_cloudflare_documentation": { "kind": "look", "label": "Search the documentation" },
+    "migrate_pages_to_workers_guide": { "kind": "look", "label": "Read the guide from Pages to Workers" }
+  },
+  "agent": { "instructions": "- Give the link of the page each statement comes from.\n- Name the limits and prices that matter for the question, with the plan they belong to." },
+  "tryAsking": ["What are the limits of Durable Objects?", "How do I expose a local service with a tunnel?"]
+}

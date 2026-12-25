@@ -38,10 +38,11 @@ public static class AgentToolText
         {
             var settings = item.Agent.Settings;
             text.AppendLine(CultureInfo.InvariantCulture, $"- {settings.Name}: {(settings.Description.Length > 0 ? settings.Description : "(no description)")}");
-            var workspaces = settings.Workspaces.Count == 0 ? "any workspace" : "workspaces: " + string.Join(", ", settings.Workspaces);
+            var workspaces = item.Agent.IsConnector ? "a connected app, in no workspace" : settings.Workspaces.Count == 0 ? "any workspace" : "workspaces: " + string.Join(", ", settings.Workspaces);
             var calls = settings.Tools.Contains(AgentPrompt.AgentToolName, StringComparer.Ordinal) ? ", can call agents" : string.Empty;
             var talks = settings.Kind == AgentKind.Conversation ? " · conversation" : string.Empty;
-            text.AppendLine(CultureInfo.InvariantCulture, $"  {settings.Model} · {workspaces} · {AgentWords.Count(settings.Tools.Count, "tool")}{calls}{talks} · {StateOf(item)}");
+            var tools = item.Agent.IsConnector ? "the app's own tools" : AgentWords.Count(settings.Tools.Count, "tool");
+            text.AppendLine(CultureInfo.InvariantCulture, $"  {settings.Model} · {workspaces} · {tools}{calls}{talks} · {StateOf(item)}");
             if (item.Held is { } held && settings.Enabled)
             {
                 text.AppendLine("  cannot start work now: " + held);

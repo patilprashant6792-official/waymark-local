@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "grep",
+  "version": 1,
+  "name": "Grep",
+  "mark": "GR",
+  "line": "Real code from public GitHub repositories",
+  "does": "Finds how real projects use an API, by searching the code of public GitHub repositories.",
+  "address": "https://mcp.grep.app",
+  "signIn": { "kind": "none" },
+  "tools": {
+    "searchGitHub": { "kind": "look", "label": "Search public code" }
+  },
+  "agent": { "instructions": "- Search for code as it would stand in a file, such as 'new PeriodicTimer(', not for keywords or a question. Narrow by language, and by repository or path when it helps.\n- Prefer well-known, maintained projects. Give two or three examples, each with its repository, path and link.\n- Code found this way shows how others did it, not that it is right: point out what looks old or doubtful.\n- Never search for private code, names or keys: the search leaves this computer." },
+  "tryAsking": ["How do real C# projects use PeriodicTimer with cancellation?", "Show how popular repositories set up Testcontainers for Postgres"]
+}

@@ -8,8 +8,8 @@
     <LeadContent>
         @if (_agent is { } head)
         {
-            <WmTag Text="@(head.BuiltIn is { Retired: true } ? "Retired by Waymark" : head.IsBuiltIn ? "From Waymark" : "Yours")" Tone="@(head.BuiltIn is { Retired: true } ? Tone.Warn : Tone.Neutral)"
-                   Title="@(head.IsBuiltIn ? "Waymark keeps its instructions, tools and limits. It can be switched off, never deleted." : null)" />
+            <WmTag Text="@(head.BuiltIn is { Retired: true } ? "Retired by Waymark" : head.IsBuiltIn ? "From Waymark" : head.IsConnector ? "For a connector" : "Yours")" Tone="@(head.BuiltIn is { Retired: true } ? Tone.Warn : Tone.Neutral)"
+                   Title="@(head.IsBuiltIn ? "Waymark keeps its instructions, tools and limits. It can be switched off, never deleted." : head.IsConnector ? "It works in one connected app. Disconnecting the app ends its work." : null)" />
             @if (_row is { } row)
             {
                 var state = AgentsView.StateOf(row, CallsWaiting);
@@ -25,9 +25,16 @@
             <WmSwitch Value="agent.Settings.Enabled" ValueChanged="SetEnabledAsync" Disabled="@(_busy || retired)" Label="Agent on"
                       Tooltip="@(retired ? "Retired by Waymark: it stays off" : agent.Settings.Enabled ? "On: it takes work" : "Off: its queued tasks wait")" />
             <WmMenu Label="More actions" Disabled="_busy">
-                <WmMenuItem Icon="@Icons.Material.Outlined.ContentCopy" OnClick="DuplicateAsync">@(agent.IsBuiltIn ? "Duplicate as my own" : "Duplicate")</WmMenuItem>
+                @if (agent.ConnectorId is { } connectorId)
+                {
+                    <WmMenuItem Icon="@Icons.Material.Outlined.Cable" Href="@ConnectorLinks.Item(connectorId, agent.Id)">Its connector</WmMenuItem>
+                }
+                else
+                {
+                    <WmMenuItem Icon="@Icons.Material.Outlined.ContentCopy" OnClick="DuplicateAsync">@(agent.IsBuiltIn ? "Duplicate as my own" : "Duplicate")</WmMenuItem>
+                }
                 <WmMenuItem Icon="@Icons.Material.Outlined.History" Href="@AgentSections.CallsHref(agent.ClientId)">Its calls in the Audit trail</WmMenuItem>
-                @if (!agent.IsBuiltIn)
+                @if (!agent.IsBuiltIn && !agent.IsConnectorMain)
                 {
                     <WmMenuItem Icon="@Icons.Material.Outlined.DeleteOutline" Danger="true" OnClick="DeleteAsync">Delete</WmMenuItem>
                 }

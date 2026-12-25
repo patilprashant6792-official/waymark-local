@@ -120,7 +120,7 @@ public partial class GiveWorkDialog
         return queued;
     }
 
-    private string AnyLabel => _agent is { Settings.Workspaces.Count: > 0 } ? "Any of its workspaces" : "Any, the agent picks";
+    private string AnyLabel => _agent is { IsConnector: true } ? "None: it works in its app" : _agent is { Settings.Workspaces.Count: > 0 } ? "Any of its workspaces" : "Any, the agent picks";
 
     /// <summary>A built-in agent works in one named workspace where Waymark agents are on, so it has no "Any".</summary>
     private bool OffersAny => _agent is { IsBuiltIn: false };

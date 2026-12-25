@@ -1,6 +1,6 @@
 @using Waymark.Host.Ui
 
-@* An agent's reply drawn as text: paragraphs, lists, bold and code from the little Markdown models write. Never raw HTML. *@
+@* An agent's reply drawn as text: paragraphs, lists, tables, code and bold from the little Markdown models write. Never raw HTML. *@
 <div class="wm-prose @Class">
     @foreach (var block in AgentProse.Parse(Text))
     {
@@ -21,6 +21,35 @@
                         <li>@Spans(item)</li>
                     }
                 </ol>
+                break;
+            case ProseBlockKind.Code:
+                @* Wide code scrolls sideways, also with the keyboard. *@
+                <pre class="wm-prose-code" tabindex="0"><code>@CodeOf(block)</code></pre>
+                break;
+            case ProseBlockKind.Table:
+                <div class="wm-prose-table" tabindex="0">
+                    <table>
+                        <thead>
+                            <tr>
+                                @foreach (var cell in block.Rows[0])
+                                {
+                                    <th scope="col">@Spans(cell)</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in block.Rows.Skip(1))
+                            {
+                                <tr>
+                                    @foreach (var cell in row)
+                                    {
+                                        <td>@Spans(cell)</td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
                 break;
             default:
                 <p>
@@ -45,6 +74,7 @@
     [Parameter]
     public string? Class { get; set; }
 
+    private static string CodeOf(ProseBlock block) => string.Join('\n', block.Lines.Select(line => string.Concat(line.Select(span => span.Text))));
     private static RenderFragment Spans(IReadOnlyList<ProseSpan> spans) => builder =>
     {
         var seq = 0;

@@ -142,9 +142,9 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
                 toolCalls++;
                 var preview = Preview(call.Arguments);
                 await observer.StepAsync(new AgentStep(AgentStepKind.ToolCall, preview, call.Name, Intent: plan.DescribeCall?.Invoke(call.Name, call.Arguments)), ct).ConfigureAwait(false);
-                var output = await ExecuteAsync(plan, call, known, preview, tools, approvals, ct).ConfigureAwait(false);
+                var output = await ExecuteAsync(plan, call, known, tools, approvals, ct).ConfigureAwait(false);
                 var forModel = AgentConversation.Cut(output.Text.Length == 0 ? "(no output)" : output.Text, options.MaxToolResultChars);
-                await observer.StepAsync(new AgentStep(AgentStepKind.ToolResult, AgentConversation.Cut(forModel, options.StepTextChars), call.Name, output.IsError, output.CallId), ct).ConfigureAwait(false);
+                await observer.StepAsync(new AgentStep(AgentStepKind.ToolResult, StepTextOf(plan, call.Name, output, forModel), call.Name, output.IsError, output.CallId), ct).ConfigureAwait(false);
                 results.Add(new ModelToolResult(call.Id, forModel, output.IsError));
             }
 
@@ -174,7 +174,6 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
         AgentRunPlan plan,
         ModelToolCall call,
         IReadOnlySet<string> known,
-        string preview,
         IAgentToolHost tools,
         IAgentApprovalGate approvals,
         CancellationToken ct)
@@ -191,8 +190,10 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
 
         if (plan.ApprovalMode == AgentApprovalMode.Ask && plan.ConfirmTools.Contains(call.Name))
         {
+            // What an app calls a workspace is not one of Waymark's.
+            var label = plan.AppTools?.GetValueOrDefault(call.Name);
             var decision = await approvals.RequestAsync(
-                new AgentApprovalRequest(plan.TaskId, plan.AgentId, plan.AgentName, call.Name, preview, WorkspaceOf(call.Arguments) ?? plan.Workspace),
+                new AgentApprovalRequest(plan.TaskId, plan.AgentId, plan.AgentName, call.Name, call.Arguments.GetRawText(), label is null ? WorkspaceOf(call.Arguments) ?? plan.Workspace : null, label),
                 ct).ConfigureAwait(false);
             switch (decision)
             {
@@ -205,6 +206,11 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
 
         return await tools.CallAsync(call.Name, call.Arguments, ct).ConfigureAwait(false);
     }
+
+    private string StepTextOf(AgentRunPlan plan, string tool, AgentToolOutput output, string forModel) =>
+        !output.IsError && plan.AppTools?.GetValueOrDefault(tool) is { } label
+            ? $"{output.Text.Length:N0} characters from {label.App}. The content is not kept here."
+            : AgentConversation.Cut(forModel, options.StepTextChars);
 
     private static string Preview(JsonElement arguments) => AgentConversation.Cut(arguments.GetRawText(), ArgumentPreviewChars);
 

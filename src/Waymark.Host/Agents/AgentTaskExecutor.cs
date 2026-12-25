@@ -4,6 +4,7 @@ using Waymark.Core.Agents;
 using Waymark.Core.Events;
 using Waymark.Core.Tools;
 using Waymark.Core.Workspaces;
+using Waymark.Host.Connectors;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Agents;
@@ -30,7 +31,8 @@ public sealed class AgentTaskExecutor(
     TimeProvider time,
     AgentOptions options,
     IWorkspaceStore workspaces,
-    ILogger<AgentTaskExecutor> logger)
+    ILogger<AgentTaskExecutor> logger,
+    ConnectorHub? connectors = null)
 {
     /// <summary>A grant outlives the run's time limit by this much, so a slow last call is not refused while the run winds down.</summary>
     private static readonly TimeSpan GrantSlack = TimeSpan.FromMinutes(5);
@@ -75,13 +77,28 @@ public sealed class AgentTaskExecutor(
                 return;
             }
 
+            // A connected app's agent has that app's tools and nothing else, read now: the owner may have switched one, or the app changed it.
+            var app = agent.IsConnector ? connectors is null ? new ConnectorRun(null, [], "Connectors are not available in this Waymark.") : await connectors.PrepareAsync(agent, shutdown).ConfigureAwait(false) : null;
+            if (app?.Problem is { } problem)
+            {
+                await EndAsync(task, observer, AgentTaskStatus.Failed, null, problem, model, AgentEndReason.NoTools).ConfigureAwait(false);
+                return;
+            }
+
             var known = registry.Tools.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
             // A withheld tool never reaches the grant, even when settings saved before it was withheld still name it.
-            var allowed = agent.Settings.Tools.Where(tool => known.Contains(tool) && !AgentToolProfiles.IsWithheld(tool)).ToList();
-            IReadOnlyList<string>? scope = task.Workspace is { } only ? [only] : agent.Settings.Workspaces.Count == 0 ? null : agent.Settings.Workspaces;
+            var allowed = app is not null
+                ? [.. app.Tools.Select(tool => tool.Name)]
+                : agent.Settings.Tools.Where(tool => known.Contains(tool) && !AgentToolProfiles.IsWithheld(tool)).ToList();
+            IReadOnlyList<string>? scope = app is not null ? null : task.Workspace is { } only ? [only] : agent.Settings.Workspaces.Count == 0 ? null : agent.Settings.Workspaces;
+            var asking = app is not null
+                ? app.Tools.Where(tool => tool.WaitsForOwner).Select(tool => tool.Name)
+                : registry.Tools.Where(tool => tool.Gate == ToolGate.Confirm).Select(tool => tool.Name);
+            var where = app?.Connector is { } connected ? $"connected to {connected.Name}" : scope is null ? "every workspace" : "workspaces: " + string.Join(", ", scope);
             var timeLimit = TimeSpan.FromSeconds(agent.Settings.Limits.TaskTimeoutSeconds);
 
-            var turn = await PrepareAsync(agent, task, shutdown).ConfigureAwait(false);
+            var told = app?.Instructions is { } instructions ? agent with { Settings = agent.Settings with { Instructions = instructions } } : agent;
+            var turn = await PrepareAsync(told, task, shutdown).ConfigureAwait(false);
             if (turn.Lost is { } lost)
             {
                 await EndAsync(task, observer, AgentTaskStatus.Failed, null, lost, model, AgentEndReason.ConversationLost).ConfigureAwait(false);
@@ -93,7 +110,7 @@ public sealed class AgentTaskExecutor(
             try
             {
                 await observer.StepAsync(
-                    new AgentStep(AgentStepKind.Note, $"Started with {provider.DisplayName} {model}; {allowed.Count} tools; {(scope is null ? "every workspace" : "workspaces: " + string.Join(", ", scope))}; approvals: {agent.Settings.ApprovalMode.ToString().ToLowerInvariant()}."),
+                    new AgentStep(AgentStepKind.Note, $"Started with {provider.DisplayName} {model}; {allowed.Count} tools; {where}; approvals: {(app is not null ? "set per tool" : agent.Settings.ApprovalMode.ToString().ToLowerInvariant())}."),
                     CancellationToken.None).ConfigureAwait(false);
 
                 if (turn.Conversation is { } conversation)
@@ -116,12 +133,13 @@ public sealed class AgentTaskExecutor(
                         turn.System,
                         turn.Prompt,
                         task.Workspace,
-                        agent.Settings.ApprovalMode,
-                        registry.Tools.Where(tool => tool.Gate == ToolGate.Confirm).Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal),
+                        app is not null ? AgentApprovalMode.Ask : agent.Settings.ApprovalMode,
+                        asking.ToHashSet(StringComparer.Ordinal),
                         agent.Settings.Limits.MaxTurns,
                         agent.Settings.Limits.MaxOutputTokens,
                         turn.Conversation,
-                        DescribeCall);
+                        app is not null ? null : DescribeCall,
+                        app?.Tools.ToDictionary(tool => tool.Name, tool => new AgentToolLabel(tool.Label, app.Connector!.Name), StringComparer.Ordinal));
                     result = await new AgentRunner(provider, options.Runner).RunAsync(plan, tools, approvals, observer, run.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (run.Reason != AgentStopReason.None)

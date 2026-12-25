@@ -388,7 +388,7 @@ public static partial class AgentsView
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(open);
         return [.. open
-            .Where(workspace => workspace.Enabled && AgentRules.AllowsWorkspace(agent.Settings.Workspaces, workspace.Name) && (!agent.IsBuiltIn || BuiltInAgents.WorksIn(workspace)))
+            .Where(workspace => workspace.Enabled && !agent.IsConnector && AgentRules.AllowsWorkspace(agent.Settings.Workspaces, workspace.Name) && (!agent.IsBuiltIn || BuiltInAgents.WorksIn(workspace)))
             .Select(workspace => workspace.Name)];
     }
 
@@ -415,11 +415,11 @@ public static partial class AgentsView
         return working > 0 ? $"{text} · {working} working" : text;
     }
 
-    /// <summary>The agents that may work in a workspace: those with no workspace list, and those whose list names it.</summary>
+    /// <summary>The agents that may work in a workspace: those with no workspace list, and those whose list names it. A connected app's agent works in none.</summary>
     public static IReadOnlyList<AgentOverviewRow> AgentsIn(string workspace, IReadOnlyList<AgentOverviewRow> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        return [.. rows.Where(row => AgentRules.AllowsWorkspace(row.Agent.Settings.Workspaces, workspace)).OrderBy(row => row.Agent.IsBuiltIn ? 1 : 0).ThenBy(row => row.Agent.Name, StringComparer.Ordinal)];
+        return [.. rows.Where(row => !row.Agent.IsConnector && AgentRules.AllowsWorkspace(row.Agent.Settings.Workspaces, workspace)).OrderBy(row => row.Agent.IsBuiltIn ? 1 : 0).ThenBy(row => row.Agent.Name, StringComparer.Ordinal)];
     }
 
     /// <summary>The header's activity chip: calls in progress and agents at work.</summary>

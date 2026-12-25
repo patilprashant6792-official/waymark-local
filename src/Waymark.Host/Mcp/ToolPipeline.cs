@@ -13,6 +13,8 @@ using Waymark.Core.Security;
 using Waymark.Core.Settings;
 using Waymark.Core.Tools;
 using Waymark.Host.Auth;
+using Waymark.Core.Connectors;
+using Waymark.Host.Connectors;
 
 namespace Waymark.Host.Mcp;
 
@@ -39,7 +41,10 @@ public sealed class ToolPipeline(
     IEventBus events,
     Waymark.Host.Agents.AgentGrants agentGrants,
     Waymark.Host.Agents.AgentCallerContext agentCallers,
-    ILogger<ToolPipeline> logger)
+    ILogger<ToolPipeline> logger,
+    ConnectorHub? connectors = null,
+    ConnectorTelling? connectorTelling = null,
+    ConnectorNotices? connectorNotices = null)
 {
     private const string UnknownClient = "unknown";
     private const string WorkspaceArgument = "workspace";
@@ -57,7 +62,7 @@ public sealed class ToolPipeline(
 
         // A background agent sees only the tools the owner gave it. A grant that has ended sees none.
         result.Tools = Waymark.Host.Agents.AgentToolAccess.Filter(agentGrants, context.User, result.Tools);
-
+        await AddConnectorsAsync(result, context.User, ct);
         foreach (var tool in result.Tools)
         {
             if (!registry.TryGet(tool.Name, out var descriptor))
@@ -86,6 +91,7 @@ public sealed class ToolPipeline(
         CancellationToken ct)
     {
         var tool = context.Params?.Name ?? UnknownClient;
+        var isConnector = ConnectorRules.IsConnectorTool(tool);
         // The client id comes from the bearer token over HTTP; over stdio there is no token, so the name the client gave at connection is used.
         // The same value is the audit row's client and the author of the notes the call writes.
         var client = CallerContext.ClientOf(context.User?.FindFirst(BearerAuthHandler.ClientClaim)?.Value, context.Server?.ClientInfo?.Name);
@@ -96,8 +102,8 @@ public sealed class ToolPipeline(
         using var running = activity.BeginCall(
             tool,
             purpose,
-            WorkspaceNameOf(context.Params?.Arguments),
-            purpose is null ? Waymark.Host.Ui.CallIntent.Describe(tool, context.Params?.Arguments) : null);
+            isConnector ? null : WorkspaceNameOf(context.Params?.Arguments),
+            purpose is null && !isConnector ? Waymark.Host.Ui.CallIntent.Describe(tool, context.Params?.Arguments) : null);
         var outcome = AuditOutcome.Ok;
         string? error = null;
         var bytes = 0;
@@ -110,7 +116,8 @@ public sealed class ToolPipeline(
         var isOverviewTool = string.Equals(tool, GuideRules.OverviewTool, StringComparison.Ordinal);
         var guideRequested = guideModule is not null
             && (ToolGuideDelivery.TakeFlag(context.Params?.Arguments) || isOverviewTool);
-        var workspaceName = WorkspaceNameOf(context.Params?.Arguments);
+        // What an app calls a workspace is not one of Waymark's.
+        var workspaceName = isConnector ? null : WorkspaceNameOf(context.Params?.Arguments);
         var refused = false;
         HiddenSecrets? hidden = null;
 
@@ -140,7 +147,7 @@ public sealed class ToolPipeline(
                 using (callers.Enter(client))
                 using (agentCallers.Enter(agentGrants.FromUser(context.User).Grant))
                 {
-                    result = await next(context, limit.Token);
+                    result = isConnector ? await CallConnectorAsync(context, tool, limit.Token) : await next(context, limit.Token);
                 }
 
                 if (result.IsError == true)
@@ -211,7 +218,8 @@ public sealed class ToolPipeline(
             (outcome, error) = ToolCallOutcome.WithRefusal(outcome, error, facts.RefusedReason);
         }
 
-        var outputText = ReadOutput(result);
+        // What a connected app returned is the owner's private content: the audit trail says how much came back, not what.
+        var outputText = isConnector && outcome == AuditOutcome.Ok ? $"{ReadOutput(result).Length:N0} characters from the connected app. The content is not kept." : ReadOutput(result);
 
         // The guide is Waymark's own text and goes in after the secret check and the size limit, so neither can cut or alter it.
         // A refused call gets neither guide nor notice. A background agent gets group guides only: it never calls waymark_guide.
@@ -240,6 +248,14 @@ public sealed class ToolPipeline(
                 bytes += Encoding.UTF8.GetByteCount(terminalLine);
                 tokens += meter.CountTokens(terminalLine);
             }
+
+            // A connected app that came, went or was signed out since this client's last call: at most one 🔌 line, and none for a background agent.
+            var connectorLine = agentGrants.FromUser(context.User).Grant is null ? connectorNotices?.AfterCall(result, client) : null;
+            if (connectorLine is not null)
+            {
+                bytes += Encoding.UTF8.GetByteCount(connectorLine);
+                tokens += meter.CountTokens(connectorLine);
+            }
         }
 
         var callId = await RecordAsync(context, tool, client, started, outcome, bytes, tokens, error, outputText, hidden, facts, running);
@@ -248,6 +264,49 @@ public sealed class ToolPipeline(
         return result;
     }
 
+    /// <summary>
+    /// Adds what the registry does not know: to a connected app's agent, that app's tools; to everyone who has the agents tool, which apps are
+    /// connected. The tool objects are shared between requests, so a changed one is a copy.
+    /// </summary>
+    private async Task AddConnectorsAsync(ListToolsResult result, System.Security.Claims.ClaimsPrincipal? user, CancellationToken ct)
+    {
+        var grant = agentGrants.FromUser(user).Grant;
+        if (grant is not null && connectors is not null)
+        {
+            foreach (var tool in await connectors.ToolsOfAsync(grant.AgentId, ct))
+            {
+                if (grant.Tools.Contains(tool.Name))
+                {
+                    using var schema = JsonDocument.Parse(tool.SchemaJson);
+                    result.Tools.Add(new Tool { Name = tool.Name, Description = tool.Description, InputSchema = schema.RootElement.Clone() });
+                }
+            }
+        }
+
+        if (connectorTelling is null || result.Tools.FirstOrDefault(tool => string.Equals(tool.Name, Waymark.Core.Agents.AgentPrompt.AgentToolName, StringComparison.Ordinal)) is not { } agentsTool)
+        {
+            return;
+        }
+
+        if (await connectorTelling.SentenceAsync(ct) is { Length: > 0 } sentence
+            && JsonSerializer.Deserialize<Tool>(JsonSerializer.Serialize(agentsTool, ModelContextProtocol.McpJsonUtilities.DefaultOptions), ModelContextProtocol.McpJsonUtilities.DefaultOptions) is { } copy)
+        {
+            copy.Description += sentence;
+            result.Tools = [.. result.Tools.Select(tool => ReferenceEquals(tool, agentsTool) ? copy : tool)];
+        }
+    }
+
+    private async Task<CallToolResult> CallConnectorAsync(RequestContext<CallToolRequestParams> context, string tool, CancellationToken ct)
+    {
+        // The refusal check has let only an agent with this connector through.
+        if (connectors is null || agentGrants.FromUser(context.User).Grant is not { } grant)
+        {
+            return Failure($"There is no tool named '{tool}'.");
+        }
+
+        var answer = await connectors.CallAsync(grant.AgentId, tool, context.Params?.Arguments, ct);
+        return new CallToolResult { IsError = answer.IsError, Content = [new TextContentBlock { Text = answer.Text }] };
+    }
     // The module whose guide covers this tool; null for tools without one (Waymark's own).
     private string? GuideModuleOf(string tool) =>
         registry.TryGet(tool, out var descriptor) && guideDelivery.IsGuided(descriptor.Module) ? descriptor.Module : null;
@@ -263,6 +322,18 @@ public sealed class ToolPipeline(
         if (Waymark.Host.Agents.AgentToolAccess.Refusal(agentGrants, user, tool, arguments) is { } agentRefusal)
         {
             return agentRefusal;
+        }
+
+        // A connected app's tool belongs to that app's agent alone. It is in no registry, so it is judged here for every caller.
+        if (ConnectorRules.IsConnectorTool(tool))
+        {
+            if (connectors is null)
+            {
+                return $"There is no tool named '{tool}'.";
+            }
+
+            return await connectors.RefusalAsync(agentGrants.FromUser(user).Grant?.AgentId, tool, ct)
+                ?? (CarriesRedactionMarker(arguments) ? "The input carries the mark of a hidden secret. The app would receive the mark, not the secret: leave it out." : null);
         }
 
         if (!registry.TryGet(tool, out var descriptor))
@@ -392,7 +463,7 @@ public sealed class ToolPipeline(
         var argumentNames = arguments is null ? null : JsonSerializer.Serialize(arguments.Keys.Order(StringComparer.Ordinal));
         var purpose = ToolPurpose.From(arguments);
         string? target = null;
-        if (arguments is not null && arguments.TryGetValue(WorkspaceArgument, out var workspace) && workspace.ValueKind == JsonValueKind.String)
+        if (!ConnectorRules.IsConnectorTool(tool) && arguments is not null && arguments.TryGetValue(WorkspaceArgument, out var workspace) && workspace.ValueKind == JsonValueKind.String)
         {
             var name = workspace.GetString();
             target = name is { Length: > MaxTargetChars } ? name[..MaxTargetChars] : name;

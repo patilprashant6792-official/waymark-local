@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "angular",
+  "version": 1,
+  "name": "Angular",
+  "mark": "NG",
+  "line": "Angular's own guide and documentation",
+  "does": "Searches Angular's official documentation and gives its current best practices.",
+  "signIn": { "kind": "none" },
+  "local": {
+    "package": "@angular/cli",
+    "version": "22.3.2",
+    "publisher": "Google",
+    "page": "https://angular.dev/ai/mcp",
+    "entry": "node_modules/@angular/cli/bin/ng.js",
+    "node": ["22.22.3", "24.15.0", "26.0.0"],
+    "sizeMb": 76,
+    "resolvedOn": "2026-12-25",
+    "digest": "e4e92c303c48871f8f3009896ac634cf194adee81d57fe12c83f15233d598536",
+    "args": ["mcp", "--read-only"],
+    "env": { "NG_CLI_ANALYTICS": "false", "NG_DISABLE_VERSION_CHECK": "true" }
+  },
+  "tools": {
+    "search_documentation": { "kind": "look", "label": "Search the documentation" },
+    "get_best_practices": { "kind": "look", "label": "Read the best practices" },
+    "ai_tutor": { "hide": true },
+    "list_projects": { "hide": true },
+    "onpush_zoneless_migration": { "hide": true },
+    "devserver_wait_for_build": { "hide": true }
+  },
+  "agent": { "instructions": "- Name the Angular version an answer is for.\n- Leave workspacePath out: you have no project here." },
+  "tryAsking": ["How does Angular want signals to be used in a component?", "Is this pattern still recommended in the current Angular version?"]
+}

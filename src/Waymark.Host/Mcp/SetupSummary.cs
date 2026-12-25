@@ -26,7 +26,8 @@ public sealed class SetupSummary(
     TimeProvider time,
     IMemoryRepairStore? repairs = null,
     ILogger<SetupSummary>? logger = null,
-    ITerminals? terminals = null) : ISetupSummary
+    ITerminals? terminals = null,
+    Waymark.Host.Connectors.ConnectorTelling? connected = null) : ISetupSummary
 {
     private const string None = "none";
     private const int MaxWorkspaceSummaryChars = WorkspaceGuideRules.MaxSummaryChars;
@@ -79,6 +80,11 @@ public sealed class SetupSummary(
             var system = terminalInfos.Where(t => t.Terminal.WorkspaceId is null).ToList();
             text.Append("- System terminals (scripts that keep running outside every workspace): ")
                 .AppendLine(TerminalGuideText.Block(system, time.GetUtcNow(), "cmd_terminal(action='read', name=...) with no workspace gives one's new output:"));
+        }
+
+        if (connected is not null && await connected.OverviewAsync(ct) is { Length: > 0 } apps)
+        {
+            text.AppendLine(apps);
         }
 
         text.Append("- Tools switched off (not in your list; ask the owner to turn one on): ").AppendLine(Names(off));

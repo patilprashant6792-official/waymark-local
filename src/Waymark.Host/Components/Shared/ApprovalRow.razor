@@ -56,7 +56,7 @@
         }
         else
         {
-            @if (!Item.NeedsReview && !IsAgent)
+            @if (!Item.NeedsReview)
             {
                 <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="OpenDetails">Details</WmButton>
             }

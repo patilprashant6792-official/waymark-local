@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "svelte",
+  "version": 1,
+  "name": "Svelte",
+  "mark": "SV",
+  "line": "Svelte and SvelteKit documentation",
+  "does": "Reads the Svelte 5 and SvelteKit documentation, and checks a Svelte component for mistakes.",
+  "address": "https://mcp.svelte.dev/mcp",
+  "signIn": { "kind": "none" },
+  "tools": {
+    "list-sections": { "kind": "look", "label": "List the documentation" },
+    "get-documentation": { "kind": "look", "label": "Read the documentation" },
+    "svelte-autofixer": { "kind": "look", "label": "Check a component" },
+    "playground-link": { "kind": "look", "label": "Make a playground link" }
+  },
+  "agent": { "instructions": "- List the sections first, then read only those that fit.\n- Write Svelte 5 with runes, and check every component you write or change before you give it back.\n- Make a playground link only when you are asked for one: it carries the code in its address." },
+  "tryAsking": ["How do I load data on the server in SvelteKit?", "Turn this Svelte 4 store into runes"]
+}

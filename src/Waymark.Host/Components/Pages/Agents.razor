@@ -98,7 +98,8 @@
         {
             var shown = Shown;
             var builtInRows = shown.Where(row => row.Agent.IsBuiltIn).ToList();
-            var ownRows = shown.Where(row => !row.Agent.IsBuiltIn).ToList();
+            var ownRows = shown.Where(row => !row.Agent.IsBuiltIn && !row.Agent.IsConnector).ToList();
+            var connectorRows = ConnectorsView.ByApp(shown.Where(row => row.Agent.IsConnector), _apps);
 
             @if (builtInRows.Count > 0)
             {
@@ -139,6 +140,19 @@
                 </section>
             }
 
+            @if (connectorRows.Count > 0)
+            {
+                <section class="wm-agents-group" aria-labelledby="agents-connectors">
+                    <div class="wm-agents-group-head"><h2 id="agents-connectors">For your connectors</h2><span class="wm-muted">Each works in one app you connected on the <a href="@ConnectorLinks.All">Connectors page</a></span></div>
+                    <div class="wm-agents-cards">
+                        @foreach (var row in connectorRows)
+                        {
+                            @CardOf(row)
+                        }
+                    </div>
+                </section>
+            }
+
             @if (Searching && _hits is { Count: > 0 } hits)
             {
                 <section class="wm-agents-group" aria-labelledby="agents-found">
@@ -160,6 +174,6 @@
 
 @code {
     private RenderFragment CardOf(AgentOverviewRow row) =>
-        @<AgentCard @key="row.Agent.Id" Row="row" Line="LineOf(row)" Busy="_busy" OnEnabled="on => SetEnabledAsync(row.Agent, on)"
+        @<AgentCard @key="row.Agent.Id" Row="row" Line="LineOf(row)" Text="@ConnectorsView.CardLine(row.Agent, _apps)" Busy="_busy" OnEnabled="on => SetEnabledAsync(row.Agent, on)"
                     OnDuplicate="() => DuplicateAsync(row.Agent)" OnDelete="() => DeleteAsync(row.Agent)" />;
 }

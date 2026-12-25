@@ -20,14 +20,14 @@ public static class ToolGroupStyle
     {
         var css = new StringBuilder();
         css.Append(":root{");
-        Append(css, DesignSystem.Light.GroupCode, DesignSystem.Light.GroupMemory, DesignSystem.Light.GroupFiles, DesignSystem.Light.GroupPackages, DesignSystem.Light.GroupCommands, DesignSystem.Light.GroupAgents);
+        Append(css, DesignSystem.Light.GroupCode, DesignSystem.Light.GroupMemory, DesignSystem.Light.GroupFiles, DesignSystem.Light.GroupPackages, DesignSystem.Light.GroupCommands, DesignSystem.Light.GroupAgents, DesignSystem.Light.GroupConnectors);
         css.Append("}:root[data-theme=\"dark\"]{");
-        Append(css, DesignSystem.Dark.GroupCode, DesignSystem.Dark.GroupMemory, DesignSystem.Dark.GroupFiles, DesignSystem.Dark.GroupPackages, DesignSystem.Dark.GroupCommands, DesignSystem.Dark.GroupAgents);
+        Append(css, DesignSystem.Dark.GroupCode, DesignSystem.Dark.GroupMemory, DesignSystem.Dark.GroupFiles, DesignSystem.Dark.GroupPackages, DesignSystem.Dark.GroupCommands, DesignSystem.Dark.GroupAgents, DesignSystem.Dark.GroupConnectors);
         css.Append('}');
         return css.ToString();
     }
 
-    private static void Append(StringBuilder css, string code, string memory, string files, string packages, string commands, string agents)
+    private static void Append(StringBuilder css, string code, string memory, string files, string packages, string commands, string agents, string connectors)
     {
         foreach (var group in ToolGroups.Ordered)
         {
@@ -39,6 +39,7 @@ public static class ToolGroupStyle
                 ToolGroup.Packages => packages,
                 ToolGroup.Commands => commands,
                 ToolGroup.Agents => agents,
+                ToolGroup.Connectors => connectors,
                 _ => "var(--wm-hint)",
             };
             css.Append(Variable(group)).Append(':').Append(colour).Append(';');

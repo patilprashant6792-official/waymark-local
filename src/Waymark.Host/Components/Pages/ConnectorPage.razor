@@ -1,0 +1,189 @@
+@page "/connectors/item/{Id:long}"
+@inherits LiveComponentBase
+@using Waymark.Core.Connectors
+@using Waymark.Host.Connectors
+
+<PageFrame Title="@(_row?.Connector.Name ?? "Connector")" Back="@(new PageFrame.PageBack(ConnectorLinks.All, "Connectors"))">
+    <LeadContent>
+        @if (_row is { } head)
+        {
+            var state = ConnectorsView.State(head);
+            <WmStatus State="state.State" Text="@state.Text" Live="state.Live" Title="@(head.Connector.StateDetail ?? state.Text)" />
+        }
+    </LeadContent>
+    <Actions>
+        @if (_row is not null)
+        {
+            <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Add" Href="@ConnectorLinks.NewAgent(Id)">Add an agent</WmButton>
+        }
+    </Actions>
+    <ChildContent>
+        @if (_error is not null)
+        {
+            <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+        }
+
+        @if (!_loaded)
+        {
+            <p class="wm-lead" aria-live="polite">Loading...</p>
+        }
+        else if (_row is not { } row)
+        {
+            @if (_error is null)
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.Cable" Title="Not connected" Text="This app was disconnected. Connect it again from the Connectors page.">
+                    <WmButton Small="true" Href="@ConnectorLinks.All">Connectors</WmButton>
+                </EmptyState>
+            }
+        }
+        else
+        {
+            @if (row.Connector.State == ConnectorState.SignedOut)
+            {
+                <InlineAlert Severity="Severity.Warning" Title="Signed out">
+                    @(row.Connector.StateDetail ?? "The app does not accept the sign-in any more.") The work of its agents waits. <a href="@ConnectorLinks.Connect(row.Connector.Slug)">Sign in again</a>
+                </InlineAlert>
+            }
+            @if (Connect.UpdateOf(row.Connector) is { } update)
+            {
+                <InlineAlert Severity="Severity.Info" Title="Another version is ready">
+                    This Waymark was tested with @update; you have @LocalAppRules.TextOf(row.Connector.Address). Your choices stay. <a href="@ConnectorLinks.Connect(row.Connector.Slug)">Install it</a>
+                </InlineAlert>
+            }
+
+            <section class="wm-panel" aria-labelledby="con-agents">
+                <div class="wm-panel-head">
+                    <h2 id="con-agents">@(row.Agents.Count > 1 ? "Its agents" : "Its agent")</h2>
+                    <span class="wm-muted wm-setup-small">@(row.Agents.Count > 1 ? "They share the sign-in and work at the same time." : "The only one that uses this app. Add more to split the work.")</span>
+                </div>
+                @foreach (var item in row.Agents)
+                {
+                    var current = item;
+                    var agent = current.Agent;
+                    var state = ConnectorsView.State(row.Connector, current);
+                    <div class="wm-setting" @key="agent.Id">
+                        <div class="wm-setting-label">
+                            <h3>@agent.Name</h3>
+                            <p>@(agent.IsConnectorMain ? row.Connector.Does : agent.Settings.Description)</p>
+                        </div>
+                        <div class="wm-setting-body">
+                            <div class="wm-row">
+                                <WmSwitch Value="current.On" ValueChanged="on => SetOnAsync(agent, on)" Disabled="_busy" Label="@($"{agent.Name} on")" Tooltip="@(current.On ? "On: Claude can ask it" : "Off: it takes no work")" />
+                                <WmStatus State="state.State" Text="@state.Text" Live="state.Live" Title="@(current.Waiting > 0 ? "Answer it in the bell" : state.Text)" />
+                            </div>
+                            <p class="wm-muted wm-setup-small wm-flush">@ConnectorsView.MayDo(current) · @agent.Settings.Model · @AgentsView.Tokens(current.Summary?.TokensToday ?? 0)@(agent.Settings.Limits.DailyTokenBudget > 0 ? $" of {AgentsView.Tokens(agent.Settings.Limits.DailyTokenBudget)}" : string.Empty) tokens today</p>
+                            <div class="wm-row">
+                                <WmButton Small="true" Icon="@Icons.Material.Outlined.Forum" Href="@AgentSections.Work.Href(agent.Id)">Open chat</WmButton>
+                                <WmButton Small="true" Kind="ButtonKind.Ghost" Icon="@Icons.Material.Outlined.Tune" Href="@AgentSections.Settings.Href(agent.Id)">Settings</WmButton>
+                                @if (!agent.IsConnectorMain)
+                                {
+                                    <WmButton Small="true" Kind="ButtonKind.Ghost" Icon="@Icons.Material.Outlined.DeleteOutline" Disabled="_busy" OnClick="() => DeleteAgentAsync(agent)">Delete</WmButton>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                }
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>What Claude is told</h3><p>This and nothing more, never your account or your data.</p></div>
+                    <div class="wm-setting-body">
+                        @foreach (var item in row.Agents)
+                        {
+                            <p class="wm-code wm-prewrap" @key="item.Agent.Id">@ConnectorRules.ToldLine(row.Connector, item.Agent)</p>
+                        }
+                    </div>
+                </div>
+            </section>
+
+            @if (Picked is { } picked)
+            {
+                <section class="wm-panel" aria-labelledby="con-may">
+                    <div class="wm-panel-head"><h2 id="con-may">What @picked.Agent.Name may do</h2><span class="wm-muted wm-setup-small">@ConnectorsView.MayDo(picked)</span></div>
+                    @if (row.Agents.Count > 1)
+                    {
+                        <div class="wm-setup-body">
+                            <div class="wm-chips" role="group" aria-label="Whose permissions">
+                                @foreach (var item in row.Agents)
+                                {
+                                    var id = item.Agent.Id;
+                                    <WmToggle Pressed="@(picked.Agent.Id == id)" OnClick="() => _picked = id">@(item.ToReview > 0 ? $"{item.Agent.Name} ({item.ToReview} to check)" : item.Agent.Name)</WmToggle>
+                                }
+                            </div>
+                        </div>
+                    }
+                    @if (CanChange)
+                    {
+                        <ConnectorAccessChoice Title="How far it goes" Value="picked.Agent.Access" ValueChanged="SetAccessAsync" Disabled="_busy" />
+                    }
+                    @if (picked.ToReview > 0)
+                    {
+                        <div class="wm-setup-body"><InlineAlert Severity="Severity.Info" Title="@ConnectorsView.ReviewText(picked.ToReview)">The app added or changed them. They stay off for this agent until you choose.</InlineAlert></div>
+                    }
+                    @foreach (var tool in Shown)
+                    {
+                        var current = tool;
+                        <div class="wm-setting" @key="(picked.Agent.Id, current.RemoteName)">
+                            <div class="wm-setting-label">
+                                <h3>@current.Label @if (current.Kind == ConnectorToolKind.Change) { <WmTag Text="Changes" Title="It changes something in the app" /> }</h3>
+                                <p title="@($"{current.RemoteName}: {current.Description}")">@ConnectorsView.ToolText(current.Description)</p>
+                                @if (ConnectorsView.ReviewNote(current.Review) is { } note)
+                                {
+                                    <p>@note</p>
+                                }
+                            </div>
+                            <div class="wm-setting-body">
+                                <WmSegmented TValue="ConnectorToolChoice" Label="@current.Label" Options="ConnectorsView.Choices(current.Kind)" Value="ConnectorsView.ChoiceOf(current)" ValueChanged="choice => SetToolAsync(current, choice)" Disabled="_busy" />
+                            </div>
+                        </div>
+                    }
+                    @if (CanChange && picked.Agent.Access == ConnectorAccess.Look)
+                    {
+                        <div class="wm-setup-body">
+                            <p class="wm-muted wm-setup-small wm-flush">@(Hidden == 1 ? "1 tool that changes something is" : $"{Hidden} tools that change something are") not given to it while it may only look.</p>
+                        </div>
+                    }
+                </section>
+            }
+
+            <section class="wm-panel" aria-labelledby="con-account">
+                <div class="wm-panel-head"><h2 id="con-account">Connection</h2></div>
+                @if (row.Connector.IsProgram)
+                {
+                    <div class="wm-setting">
+                        <div class="wm-setting-label"><h3>Its program</h3><p>Waymark installed it. It starts when an agent needs it and ends after ten quiet minutes.</p></div>
+                        <div class="wm-setting-body">
+                            <p class="wm-flush wm-prewrap">@LocalAppRules.TextOf(row.Connector.Address)</p>
+                            <div class="wm-row"><WmButton Small="true" Href="@ConnectorLinks.Connect(row.Connector.Slug)">Install again</WmButton></div>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="wm-setting">
+                        <div class="wm-setting-label"><h3>Sign-in</h3><p>@ConnectorsView.StoredNote(row.Connector.SignIn, row.Agents.Count, row.Connector.IsLocal)</p></div>
+                        <div class="wm-setting-body">
+                            <p class="wm-flush wm-prewrap">@ConnectorsView.SignInText(row.Connector.SignIn) · @row.Connector.Address</p>
+                            @if (row.Connector.SignIn != ConnectorSignIn.None)
+                            {
+                                <div class="wm-row"><WmButton Small="true" Href="@ConnectorLinks.Connect(row.Connector.Slug)">Sign in again</WmButton></div>
+                            }
+                        </div>
+                    </div>
+                }
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Its tools</h3><p>What the app adds or changes stays off for each agent until you choose.</p></div>
+                    <div class="wm-setting-body">
+                        <div class="wm-row"><WmButton Small="true" Icon="@Icons.Material.Outlined.Refresh" Busy="_busy" Disabled="@(row.Connector.State != ConnectorState.Connected)" OnClick="RefreshAsync">Check for new tools</WmButton></div>
+                        @if (row.Connector.State != ConnectorState.Connected)
+                        {
+                            <p class="wm-muted wm-setup-small">Sign in again first.</p>
+                        }
+                    </div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Disconnect</h3><p>@ConnectorsView.DisconnectNote(row.Connector)</p></div>
+                    <div class="wm-setting-body"><div class="wm-row"><WmButton Small="true" Kind="ButtonKind.Danger" Disabled="_busy" OnClick="DisconnectAsync">Disconnect</WmButton></div></div>
+                </div>
+            </section>
+        }
+    </ChildContent>
+</PageFrame>

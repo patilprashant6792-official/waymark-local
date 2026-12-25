@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "linear",
+  "version": 1,
+  "name": "Linear",
+  "mark": "LI",
+  "line": "Issues and projects",
+  "does": "Finds and reads issues, projects and documents.",
+  "changes": "Can create and edit issues, projects and comments.",
+  "address": "https://mcp.linear.app/mcp",
+  "signIn": { "kind": "browser" },
+  "agent": { "instructions": "- Give each issue as its identifier, title, state and assignee." },
+  "tryAsking": ["What is assigned to me?", "Which issues are blocked?", "Summarise what changed this week"]
+}
