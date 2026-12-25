@@ -55,7 +55,7 @@ Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on yo
 
 ### New on main since 0.6
 
-- **An update notice.** When `main` has something your copy doesn't, a blue icon appears at the top right of the admin page. Nothing installs by itself: run `update.cmd` (Windows) or `bash update.sh` (macOS) when it suits you.
+- **An update notice.** When `main` has something your copy doesn't, a blue icon appears at the top right of the admin page within about 15 minutes. Nothing installs by itself: run `update.cmd` (Windows) or `bash update.sh` (macOS) when it suits you.
 - **Agents hold conversations.** You and Claude can ask an agent follow-up questions, and it remembers what it was told and what it read. The history is saved encrypted and kept for 7 days after its last use.
 - **A new Agents page.** Agents are shown as cards with a search over them and their work, and each agent has a live chat where every tool call opens to its full input and output.
 - **Memory agents work as a team.** One reads code and writes flows, the other writes notes. Claude hands them the decisions you make in a chat, so the reasons are there for the next one.
