@@ -53,6 +53,13 @@ Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on yo
 | An agent with a shell can do anything, silently. | Typed actions with Off / Ask / Auto gates, approvals only on your machine, secrets hidden, a live log and an audit trail. |
 | One chat does every step itself, and everything it reads fills its context. | **Background agents** take self-contained work in parallel, on a cheaper model, on a schedule or from each other, and hand back short answers. |
 
+### New on main since 0.6
+
+- **An update notice.** When `main` has something your copy doesn't, a blue icon appears at the top right of the admin page. Nothing installs by itself: run `update.cmd` (Windows) or `bash update.sh` (macOS) when it suits you.
+- **Agents hold conversations.** You and Claude can ask an agent follow-up questions, and it remembers what it was told and what it read. The history is saved encrypted and kept for 7 days after its last use.
+- **A new Agents page.** Agents are shown as cards with a search over them and their work, and each agent has a live chat where every tool call opens to its full input and output.
+- **Memory agents work as a team.** One reads code and writes flows, the other writes notes. Claude hands them the decisions you make in a chat, so the reasons are there for the next one.
+
 ### New in 0.6
 
 - **Background agents that work together.** Waymark runs its own Claude agents on your computer, each with its own model, instructions, tools, workspaces and token budget. They take work from you, from Claude in a chat (the new `agents` tool), from a schedule, or **from each other**: an orchestrator splits a task, hands the parts to the agents it may call, waits for their answers and reports back, all set up with prompts. One priority queue, scheduled jobs (cron in your time zone, or every N minutes), live transcripts, and every call in the audit trail. See [docs/agents.md](docs/agents.md).
