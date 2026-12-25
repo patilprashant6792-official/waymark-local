@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 using MudBlazor;
 using Waymark.Core.Agents;
 using Waymark.Host.Agents;
@@ -16,7 +17,7 @@ namespace Waymark.Host.Components.Pages;
 public partial class Agents : LiveComponentBase
 {
     private const int MaxQuery = 100;
-    private const int MinQuery = 2;
+    private const string SearchId = "agents-search";
     private const int HitLimit = 20;
     private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(250);
 
@@ -35,7 +36,7 @@ public partial class Agents : LiveComponentBase
     private bool _loaded;
     private string? _error;
     private BuiltInTeamView? _team;
-    private long? _handledGive;
+    private (long Agent, string? Workspace)? _give;
 
     /// <summary>An agent to give work to, from a link (Ctrl K, a workspace): opens the dialog once, then leaves the address.</summary>
     [SupplyParameterFromQuery(Name = "give")]
@@ -66,6 +67,9 @@ public partial class Agents : LiveComponentBase
     [Inject]
     private NavigationManager Nav { get; set; } = default!;
 
+    [Inject]
+    private IJSRuntime Js { get; set; } = default!;
+
     private AgentsPulse Pulse => AgentsView.Pulse(_rows, _jobs, _approvals.Count);
 
     private bool Searching => _query.Trim().Length > 0;
@@ -89,23 +93,26 @@ public partial class Agents : LiveComponentBase
         });
     }
 
-    protected override void OnParametersSet()
-    {
-        // Leaving ?give= behind lets the same link open the dialog again later.
-        if (Give is null)
-        {
-            _handledGive = null;
-        }
-    }
-
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // The dialog needs the page to be on screen, so a link's ?give= is answered after the first render that has the agents.
-        if (_loaded && Give is { } agentId && _handledGive != agentId)
+        if (!_loaded)
         {
-            _handledGive = agentId;
-            var workspace = GiveWorkspace;
-            Nav.NavigateTo("agents", replace: true);
+            return;
+        }
+
+        if (Give is { } wanted)
+        {
+            // First the address is left behind, so the same link works again later. The dialog waits for that: moving to another address closes
+            // every open dialog.
+            if (_give is null)
+            {
+                _give = (wanted, GiveWorkspace);
+                Nav.NavigateTo("agents", replace: true);
+            }
+        }
+        else if (_give is var (agentId, workspace))
+        {
+            _give = null;
             await RunAsync(async () => await GiveWorkDialog.OpenAsync(Dialogs, Admin, Snackbar, Nav, Cancel, agentId, workspace));
             await InvokeAsync(StateHasChanged);
         }
@@ -142,7 +149,7 @@ public partial class Agents : LiveComponentBase
         _query = change.Value?.ToString() ?? string.Empty;
         _showFailed = false;
         var search = ++_search;
-        if (_query.Trim().Length < MinQuery)
+        if (_query.Trim().Length < AgentChatView.MinQuery)
         {
             // One letter filters the cards; it would match nearly every task.
             _hits = null;
@@ -174,11 +181,20 @@ public partial class Agents : LiveComponentBase
         }
     }
 
-    private void ClearSearch()
+    private async Task ClearSearchAsync()
     {
         _search++;
         _query = string.Empty;
         _hits = null;
+        try
+        {
+            // The button leaves the page with the empty result; the owner goes on where they searched.
+            await Js.InvokeVoidAsync("waymark.focusById", Cancel, SearchId);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
+        {
+            Logger.LogDebug(ex, "The search field could not be focused");
+        }
     }
 
     private Task SetEnabledAsync(AgentDefinition agent, bool enabled) =>

@@ -121,19 +121,80 @@ public sealed class AgentAdminJobsTests
     }
 
     [Fact]
-    public async Task RunNowQueuesTheJobsTaskAsTheOwnersAndLeavesTheScheduleAlone()
+    public async Task RunNowQueuesARunOfTheJobAheadOfEverythingAndLeavesTheScheduleAlone()
     {
         await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);
-        var agent = await h.AgentAsync(_ct);
+        var agent = await h.AgentAsync(_ct, AgentSamples.Settings() with { Kind = AgentKind.Conversation });
         var next = new DateTimeOffset(2030, 1, 1, 9, 0, 0, TimeSpan.Zero);
         var job = (await h.Jobs.CreateAsync(agent.Id, AgentSamples.Job(prompt: "Nightly pass.", workspace: "Shop"), next, "t", DateTimeOffset.UtcNow, _ct))!;
 
         var outcome = await h.Admin().RunJobNowAsync(job.Id, _ct);
 
         Assert.True(outcome.Accepted);
-        Assert.Equal(("Nightly pass.", "Shop", AgentTaskSources.Manual, AgentPriorities.Owner), (outcome.Task!.Prompt, outcome.Task.Workspace, outcome.Task.Source, outcome.Task.Priority));
+        Assert.Equal(("Nightly pass.", "Shop", AgentTaskSources.Schedule, AgentPriorities.Owner), (outcome.Task!.Prompt, outcome.Task.Workspace, outcome.Task.Source, outcome.Task.Priority));
+        // It is one of the job's runs, and like them no conversation.
+        Assert.Equal((job.Id, (long?)null), (outcome.Task.JobId, outcome.Task.ThreadId));
+        Assert.Equal(job.Id, Assert.Single(await h.Admin().ListRoutinesAsync(agent.Id, _ct)).JobId);
         Assert.Equal(next, (await h.Jobs.GetAsync(job.Id, _ct))!.NextRunUtc);
         Assert.False((await h.Admin().RunJobNowAsync(999, _ct)).Accepted);
+    }
+
+    [Fact]
+    public async Task RunNowWhileTheLastRunIsOpenSaysSo()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);
+        var agent = await h.AgentAsync(_ct);
+        var job = (await h.Jobs.CreateAsync(agent.Id, AgentSamples.Job(), null, "t", DateTimeOffset.UtcNow, _ct))!;
+        var first = await h.Admin().RunJobNowAsync(job.Id, _ct);
+
+        var again = await h.Admin().RunJobNowAsync(job.Id, _ct);
+
+        Assert.False(again.Accepted);
+        Assert.Equal($"Its last run (task #{first.Task!.Id}) is still queued, so it was not queued again.", again.Message);
+    }
+
+    [Fact]
+    public async Task RunNowOfAWaymarkAgentsJobRunsOnlyWhereAWorkspaceLetsItIn()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);
+        var steward = (await h.Agents.SaveBuiltInAsync(null, AgentSamples.Settings(name: "wm-x"), new BuiltInAgentInfo("wm-x", 1, false), "t", DateTimeOffset.UtcNow, _ct))!;
+        var job = (await h.Jobs.CreateBuiltInAsync(steward.Id, AgentSamples.Job(prompt: "Tidy {workspace}."), null, "t", DateTimeOffset.UtcNow, _ct))!;
+
+        var refused = await h.Admin().RunJobNowAsync(job.Id, _ct);
+
+        Assert.Equal((EnqueueResult.WorkspaceNotAllowed, BuiltInAgents.NoWorkspaceMessage("wm-x")), (refused.Result, refused.Message));
+
+        await h.Workspaces.SetWaymarkAgentsAsync(1, true, _ct);
+        var outcome = await h.Admin().RunJobNowAsync(job.Id, _ct);
+
+        Assert.Equal((true, "Shop", job.Id), (outcome.Accepted, outcome.Task!.Workspace, outcome.Task.JobId));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASaveBasedOnAnOlderAgentIsRefusedAndChangesNothing(bool stale)
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);
+        var agent = await h.AgentAsync(_ct);
+        var basedOn = stale ? agent.UpdatedUtc.AddSeconds(-1) : agent.UpdatedUtc;
+
+        var result = await h.Admin().SaveAsync(agent.Id, agent.Settings with { Description = "Mine." }, _ct, basedOn);
+
+        Assert.Equal((stale, !stale), (result.Stale, result.Saved));
+        Assert.Equal(stale ? agent.Settings.Description : "Mine.", (await h.Agents.GetAsync(agent.Id, _ct))!.Settings.Description);
+    }
+
+    [Fact]
+    public async Task SavingAgainFromTheLastSavedAgentIsNotStale()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);
+        var agent = await h.AgentAsync(_ct);
+        var first = (await h.Admin().SaveAsync(agent.Id, agent.Settings with { Description = "One." }, _ct, agent.UpdatedUtc)).Agent!;
+
+        var second = await h.Admin().SaveAsync(agent.Id, first.Settings with { Description = "Two." }, _ct, first.UpdatedUtc);
+
+        Assert.Equal((true, "Two."), (second.Saved, second.Agent!.Settings.Description));
     }
 
     [Fact]

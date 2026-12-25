@@ -15,7 +15,7 @@
                     <div class="wm-chat-recent" role="group" aria-label="Asked before">
                         @foreach (var prompt in _recent)
                         {
-                            <WmToggle OnClick="() => _draft = prompt" title="@prompt">@AgentChatView.Title(prompt)</WmToggle>
+                            <WmToggle OnClick="() => FillAsync(prompt)" title="@prompt">@AgentChatView.Title(prompt)</WmToggle>
                         }
                     </div>
                 }
@@ -24,20 +24,23 @@
     }
     else
     {
-        <header class="wm-chat-head">
-            <div class="wm-chat-title">
-                <h2>@Title</h2>
-                <span class="wm-muted">@Meta</span>
-            </div>
-            @if (_runs.Count > 1 && _turns.Count == 1)
-            {
-                <WmSelect TValue="long" Label="Run" Options="RunOptions" Value="_turns[0].Task.Id" ValueChanged="OpenRun" Width="FieldWidth.Medium" />
-            }
-            @if (OpenTask is not null)
-            {
-                <WmButton Kind="ButtonKind.Danger" Small="true" Icon="@Icons.Material.Outlined.Stop" Disabled="_busy" OnClick="StopAsync">Stop</WmButton>
-            }
-        </header>
+        @if (_turns.Count > 0 || !_loaded)
+        {
+            <header class="wm-chat-head">
+                <div class="wm-chat-title">
+                    <h2 title="@Title">@Title</h2>
+                    <span class="wm-muted">@Meta</span>
+                </div>
+                @if (_runs.Count > 1 && _turns.Count == 1)
+                {
+                    <div class="wm-chat-runs"><WmSelect TValue="long" Label="Run" Options="RunOptions" Value="_turns[0].Task.Id" ValueChanged="OpenRun" Width="FieldWidth.Full" /></div>
+                }
+                @if (OpenTask is not null)
+                {
+                    <WmButton Kind="ButtonKind.Danger" Small="true" Icon="@Icons.Material.Outlined.Stop" Disabled="_busy" OnClick="StopAsync">Stop</WmButton>
+                }
+            </header>
+        }
         <div id="@LogId" class="wm-chat-log" tabindex="0" role="log" aria-label="Questions and answers">
             @if (_error is not null)
             {
@@ -49,7 +52,9 @@
             }
             else if (_turns.Count == 0)
             {
-                <EmptyState Icon="@Icons.Material.Outlined.Inbox" Title="It is no longer here" Text="Finished work is kept for a while, then removed." />
+                <EmptyState Icon="@Icons.Material.Outlined.Inbox" Title="There is no such work here" Text="@($"It may have been removed: finished work is kept for {AgentWords.Count(Admin.Options.RetentionDays, "day")}.")">
+                    <WmButton Kind="ButtonKind.Ghost" Small="true" Href="@AgentSections.NewHref(Agent.Id)">@(IsConversation ? "New conversation" : "Give it work")</WmButton>
+                </EmptyState>
             }
             @if (_earlier > 0)
             {
@@ -79,7 +84,7 @@
             {
                 <AgentMessageBox @key="BoxKey" Placeholder="@(IsConversation ? $"Ask {Agent.Name}" : $"Tell {Agent.Name} what to do")" Action="@(IsConversation ? "Ask" : "Give it work")"
                                  Hint="@(IsConversation ? "It remembers what you say here, so you can ask more." : "It works alone, then forgets: say everything it needs to know.")"
-                                 Workspaces="NewWorkspaces" FirstWorkspace="@AgentChatView.FirstWorkspace(Agent, _allowed)" Draft="@_draft" OnSend="StartAsync" />
+                                 Workspaces="NewWorkspaces" FirstWorkspace="@AgentChatView.FirstWorkspace(Agent, _allowed)" Draft="Draft" OnSend="StartAsync" />
             }
         }
         else if (_talk is { Turns.Count: > 0 } talk)
@@ -91,13 +96,13 @@
             else
             {
                 <AgentMessageBox @key="BoxKey" Placeholder="@($"Ask {Agent.Name} more")" Action="Ask" Hint="It knows everything above: write only what is still open."
-                                 FixedWorkspace="@talk.Thread?.Workspace" Draft="@_draft" OnSend="AskMoreAsync" />
+                                 FixedWorkspace="@talk.Thread?.Workspace" Draft="Draft" OnSend="AskMoreAsync" />
             }
         }
         else if (_turns.Count > 0 && OpenTask is null)
         {
             <div class="wm-chat-closed">
-                <span>A single run: it did this and forgot it.</span>
+                <span>@AgentChatView.SingleRunText(_turns[0].Task)</span>
                 <WmButton Small="true" Disabled="@(_busy || !Agent.Settings.Enabled)" OnClick="RunAgainAsync">Run again</WmButton>
                 @if (_turns[0].Task.Source != AgentTaskSources.Schedule)
                 {

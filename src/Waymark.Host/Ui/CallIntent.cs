@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Waymark.Logging;
 
 namespace Waymark.Host.Ui;
@@ -12,7 +13,7 @@ namespace Waymark.Host.Ui;
 /// (a query, a method, a file, a package, an action, ids), so a new tool is described too. Values with a secret-like name are left out and
 /// every value is scrubbed. The Home line shows it where Claude's reason would be, marked as read from the arguments.
 /// </summary>
-public static class CallIntent
+public static partial class CallIntent
 {
     public const int MaxChars = 140;
     private const int MaxValueChars = 60;
@@ -23,7 +24,7 @@ public static class CallIntent
     [
         "action", "query", "methodName", "memberName", "typeName", "className", "relativeFilePath", "file", "path", "folderPath", "from", "to",
         "startLine", "endLine", "pathGlob", "find", "with", "packageId", "version", "ecosystem", "identifiers", "ids", "noteIds", "name",
-        "runId", "revision", "since", "searchPattern", "script", "text", "workspace",
+        "runId", "revision", "since", "searchPattern", "script", "text", "workspace", "filesJson",
     ];
 
     // The first word of a tool's name after its group (code_, file_, pkg_...) gives the verb; an unknown word is used as it is.
@@ -60,7 +61,7 @@ public static class CallIntent
             parts.Add(member.Replace(",", ", ", StringComparison.Ordinal));
         }
 
-        if (Files(Get("relativeFilePath") ?? Get("file") ?? Get("path") ?? Get("folderPath")) is { } files)
+        if (Files(Get("relativeFilePath") ?? Get("file") ?? Get("path") ?? Get("folderPath") ?? Clean(Files(PathsIn(arguments.GetValueOrDefault("filesJson"))))) is { } files)
         {
             parts.Add(member is null ? files : "in " + files);
             if (Get("startLine") is { } start)
@@ -177,6 +178,12 @@ public static class CallIntent
         return result.Length == 0 ? result : char.ToUpper(result[0], CultureInfo.InvariantCulture) + result[1..];
     }
 
+    // Files given as JSON (file_write) name their paths inside it. Read as text, because the kept copy of a long input holds only its start.
+    private static string? PathsIn(string? filesJson) =>
+        filesJson is null ? null : string.Join(',', FilePath().Matches(filesJson).Select(match => match.Groups[1].Value)) is { Length: > 0 } paths ? paths : null;
+
+    [GeneratedRegex("\"(?:relativeFilePath|toFolder)\"\\s*:\\s*\"([^\"]+)\"", RegexOptions.CultureInvariant)]
+    private static partial Regex FilePath();
     // A file path is shown by its name; several ("A.cs,B.cs") by the first few names.
     private static string? Files(string? paths)
     {

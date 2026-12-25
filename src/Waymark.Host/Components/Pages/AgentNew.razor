@@ -12,11 +12,11 @@
                   title="Creates it, then opens Give work for it">Create and give it work</WmButton>
     </Actions>
     <ChildContent>
-        @if (_errors.Count > 0)
+        @if (Errors is { Count: > 0 } errors)
         {
             <InlineAlert Severity="Severity.Error" Title="Fix these first">
                 <ul class="wm-flush">
-                    @foreach (var error in _errors)
+                    @foreach (var error in errors)
                     {
                         <li>@error</li>
                     }
@@ -185,7 +185,7 @@
                         <WmSegmented TValue="bool" Label="When it works" Options="WhenOptions" Value="_scheduled" ValueChanged="SetScheduled" />
                         @if (_jobForm is { } jobForm)
                         {
-                            <AgentJobEditor Form="jobForm" Heading="false" Errors="_jobErrors" WorkspaceOptions="JobWorkspaceOptions" Now="Time.GetUtcNow()" />
+                            <AgentJobEditor Form="jobForm" Heading="false" Errors="_jobErrors" WorkspaceOptions="JobWorkspaceOptions" Now="Time.GetUtcNow()" OnChanged="StateHasChanged" />
                         }
                     </div>
                 </div>

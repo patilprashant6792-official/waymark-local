@@ -14,6 +14,9 @@ public static class AgentConversation
     public const int StubChars = 300;
     public const string TrimmedNote = "\n[Earlier tool result shortened to save context. Call the tool again if you need it.]";
 
+    private const string CutStart = "\n[Cut: ";
+    private const string CutEnd = " more characters.]";
+
     /// <summary>A rough size of everything sent: text, tool arguments and tool results.</summary>
     public static long SizeOf(IReadOnlyList<ModelMessage> messages)
     {
@@ -190,6 +193,10 @@ public static class AgentConversation
             keep--;
         }
 
-        return value[..keep] + $"\n[Cut: {value.Length - keep:N0} more characters.]";
+        return value[..keep] + CutStart + $"{value.Length - keep:N0}" + CutEnd;
     }
+
+    /// <summary>Whether <see cref="Cut"/> shortened the text.</summary>
+    public static bool IsCut(string? text) =>
+        text is not null && text.EndsWith(CutEnd, StringComparison.Ordinal) && text.Contains(CutStart, StringComparison.Ordinal);
 }

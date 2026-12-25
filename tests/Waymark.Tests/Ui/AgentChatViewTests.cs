@@ -91,6 +91,32 @@ public sealed class AgentChatViewTests
         Assert.Equal("2 calls · working", AgentChatView.CallsMeta([Call("code_read"), Call("code_grep", back: false)]));
     }
 
+    [Fact]
+    public void ACallOfAFinishedTaskThatNeverCameBackIsStopped()
+    {
+        var cancelled = AgentSamples.Task(status: AgentTaskStatus.Cancelled);
+        var one = Assert.Single(AgentChatView.Parts(cancelled, [Call("file_write", back: false)])).Calls;
+        var two = Assert.Single(AgentChatView.Parts(cancelled, [Call("code_read"), Call("file_write", back: false)])).Calls;
+
+        Assert.Equal(("Stopped before its call came back", "1 call · 1 stopped"), (AgentChatView.CallsLabel(one), AgentChatView.CallsMeta(one)));
+        Assert.Equal(("Read code", "2 calls · 1 stopped · 1 s"), (AgentChatView.CallsLabel(two), AgentChatView.CallsMeta(two)));
+        Assert.Equal(("done", "stopped"), AgentChatView.CallState(one[0], true));
+
+        var running = Assert.Single(AgentChatView.Parts(AgentSamples.Task(), [Call("file_write", back: false)])).Calls;
+        Assert.Equal("1 call · working", AgentChatView.CallsMeta(running));
+        Assert.Equal(("processing", "waits for you"), AgentChatView.CallState(running[0], true));
+        Assert.Equal(("processing", "running"), AgentChatView.CallState(running[0], false));
+        Assert.Equal(("failed", "failed"), AgentChatView.CallState(Call("code_read", error: true), false));
+        Assert.Equal(("done", null), AgentChatView.CallState(Call("code_read"), false));
+    }
+
+    [Fact]
+    public void QuickCallsAreTimedInMilliseconds()
+    {
+        Assert.Equal("1 call · 60 ms", AgentChatView.CallsMeta([Call("code_read") with { Took = TimeSpan.FromMilliseconds(60) }]));
+        Assert.Equal("1 call · 1 ms", AgentChatView.CallsMeta([Call("code_read") with { Took = TimeSpan.Zero }]));
+    }
+
     [Theory]
     [InlineData("Where must I change?", "Where must I change?")]
     [InlineData("\n\n  ## Task: map it\nmore", "Task: map it")]
@@ -190,6 +216,14 @@ public sealed class AgentChatViewTests
     }
 
     [Fact]
+    public void AListCountedInTasksShowsEachTurn()
+    {
+        AgentTask[] failed = [AgentSamples.Task(id: 9) with { ThreadId = 3 }, AgentSamples.Task(id: 8) with { ThreadId = 3 }, AgentSamples.Task(id: 3)];
+
+        Assert.Equal(failed.Length, AgentChatView.Hits(failed, null, everyTurn: true).Count);
+    }
+
+    [Fact]
     public void TheExcerptIsAroundTheMatch()
     {
         var task = AgentSamples.Task(prompt: "Where?") with { Summary = new string('a', 300) + "\nthe LOAN flow", Error = "Boom." };
@@ -228,8 +262,9 @@ public sealed class AgentChatViewTests
         Assert.Equal("Off: 2 tasks wait", AgentChatView.Card(Overview(enabled: false, queued: 2), null, 0, Now).Text);
         Assert.Equal("Retired by Waymark", AgentChatView.Card(Overview(enabled: false, builtIn: new BuiltInAgentInfo("wm-x", 1, true)), null, 0, Now).Text);
         Assert.Equal(new AgentCardLine(StatusState.Attention, "No key."), AgentChatView.Card(Overview(queued: 1, waiting: "No key."), null, 0, Now));
-        Assert.Equal("1 task about to start", AgentChatView.Card(Overview(queued: 1), null, 0, Now).Text);
-        Assert.Equal("3 tasks about to start", AgentChatView.Card(Overview(queued: 3), null, 0, Now).Text);
+        Assert.Equal("1 task queued", AgentChatView.Card(Overview(queued: 1), null, 0, Now).Text);
+        Assert.Equal("3 tasks queued", AgentChatView.Card(Overview(queued: 3), null, 0, Now).Text);
+        Assert.Equal(new AgentCardLine(StatusState.Attention, "Budget spent until 05:30", Detail: "The whole reason."), AgentChatView.Card(Overview(waiting: "The whole reason.") with { Brief = "Budget spent until 05:30" }, null, 0, Now));
         Assert.Equal("Ready, nothing asked yet", AgentChatView.Card(Overview(), null, 0, Now).Text);
         Assert.Equal(new AgentCardLine(StatusState.Healthy, "Idle, last worked 4 min ago"), AgentChatView.Card(Overview(last: AgentTaskStatus.Succeeded, at: Now.AddMinutes(-4)), null, 0, Now));
         Assert.Equal(new AgentCardLine(StatusState.Failed, "Last run failed 4 min ago"), AgentChatView.Card(Overview(last: AgentTaskStatus.Failed, at: Now.AddMinutes(-4)), null, 0, Now));
@@ -252,6 +287,72 @@ public sealed class AgentChatViewTests
         Assert.Equal("12 s · 1 call · 1.5k tokens", AgentChatView.TurnMeta(task, Now));
         Assert.Equal("12 s · 4 calls", AgentChatView.TurnMeta(task with { ToolCalls = 4, Usage = AgentUsage.Zero }, Now));
         Assert.Equal(string.Empty, AgentChatView.TurnMeta(task with { StartedUtc = null, ToolCalls = 0, Usage = AgentUsage.Zero }, Now));
+    }
+
+    [Fact]
+    public void TheTokensOfAReplyAreTheOnesTheBudgetCounts()
+    {
+        var task = AgentSamples.Task(status: AgentTaskStatus.Succeeded) with { StartedUtc = null, Usage = new AgentUsage(1_000, 500, 150_000, 500), Model = "m" };
+
+        Assert.Equal("2k tokens", AgentChatView.TurnMeta(task, Now));
+        Assert.Equal("m. 150k more tokens were read from the cache; they do not count against the budget.", AgentChatView.TurnTitle(task));
+        Assert.Equal("m", AgentChatView.TurnTitle(task with { Usage = AgentUsage.Zero }));
+        Assert.Null(AgentChatView.TurnTitle(task with { Usage = AgentUsage.Zero, Model = null }));
+    }
+
+    [Theory]
+    [InlineData(AgentEndReason.CancelledByOwner, "Cancelled by the owner.", null)]
+    [InlineData(AgentEndReason.CancelledByOwner, "Cancelled before it started.", "It had not started.")]
+    [InlineData(AgentEndReason.CancelledWithParent, "Cancelled with the task that handed it on.", null)]
+    [InlineData(AgentEndReason.TurnLimit, "Reached the limit.", "Reached the limit.")]
+    [InlineData(null, null, null)]
+    public void TheReasonUnderAHeadlineNeverRepeatsIt(AgentEndReason? reason, string? error, string? expected) =>
+        Assert.Equal(expected, AgentChatView.FailureText(AgentSamples.Task(status: AgentTaskStatus.Cancelled) with { EndReason = reason, Error = error }));
+
+    [Fact]
+    public void ASingleRunThatFailedIsNotSaidToHaveDoneIt()
+    {
+        Assert.Contains("did this", AgentChatView.SingleRunText(Done("Ok.")), StringComparison.Ordinal);
+        Assert.DoesNotContain("did this", AgentChatView.SingleRunText(AgentSamples.Task(status: AgentTaskStatus.Failed)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AConversationShowsOnlyUnderItsOwnAgent()
+    {
+        var thread = new AgentThread(3, 1, "Shop", null, 1, 1, Now, Now);
+        var talk = new AgentConversationView(3, thread, [AgentSamples.Task()]);
+
+        Assert.Same(talk, AgentChatView.OwnTalk(talk, 1));
+        Assert.Null(AgentChatView.OwnTalk(talk, 5));
+        // Expired: only its turns still say whose it is.
+        Assert.Null(AgentChatView.OwnTalk(talk with { Thread = null }, 5));
+        Assert.Null(AgentChatView.OwnTalk(null, 1));
+    }
+
+    [Theory]
+    [InlineData("%", 0, null, true)] // one letter searches the agents only
+    [InlineData("%", 1, null, false)]
+    [InlineData("zq", 0, null, false)] // the work is still being searched
+    [InlineData("zq", 0, 0, true)]
+    [InlineData("zq", 0, 2, false)]
+    [InlineData(" ", 0, null, false)]
+    public void ASearchThatFindsNothingSaysSo(string query, int agents, int? hits, bool nothing)
+    {
+        var found = hits is { } count ? AgentChatView.Hits([.. Enumerable.Range(1, count).Select(id => AgentSamples.Task(id: id))], null) : null;
+
+        Assert.Equal(nothing, AgentChatView.NothingFound(query, agents, found));
+    }
+
+    [Fact]
+    public void AHalfTypedQuestionStaysWithItsConversation()
+    {
+        var drafts = new AgentDrafts();
+        drafts.Of(5, 3).Text = "half a";
+
+        Assert.Equal("half a", drafts.Of(5, 3).Text);
+        Assert.Equal(string.Empty, drafts.Of(5, 4).Text);
+        Assert.Equal(string.Empty, drafts.Of(5, null).Text);
+        Assert.Equal(string.Empty, drafts.Of(6, 3).Text);
     }
 
     [Fact]

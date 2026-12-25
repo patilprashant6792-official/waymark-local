@@ -20,7 +20,9 @@ public partial class AgentPage : LiveComponentBase
     private IReadOnlyList<AgentJob> _jobs = [];
     private IReadOnlyList<PendingAgentApproval> _approvals = [];
     private string? _error;
+    private AgentPlace _place = new();
     private bool _settingsOpened;
+    private bool _workOpened;
     private bool _notFound;
     private bool _busy;
 
@@ -87,11 +89,27 @@ public partial class AgentPage : LiveComponentBase
 
     protected override async Task OnParametersSetAsync()
     {
-        _settingsOpened |= Current == AgentSections.Settings;
-        if (_agent?.Id != Id)
+        var other = _agent?.Id != Id;
+        if (other)
         {
-            _settingsOpened = Current == AgentSections.Settings;
+            _settingsOpened = false;
+            _workOpened = false;
+            _place = new AgentPlace();
             _error = null;
+        }
+
+        if (Current == AgentSections.Work)
+        {
+            _workOpened = true;
+            _place = new AgentPlace(Chat, TaskId, New == true);
+        }
+        else
+        {
+            _settingsOpened = true;
+        }
+
+        if (other)
+        {
             await LoadAsync();
         }
     }
@@ -119,7 +137,9 @@ public partial class AgentPage : LiveComponentBase
         }
     }
 
-    private void Show(string slug) => Navigation.NavigateTo(AgentSections.Find(slug).Href(Id));
+    // Back to Work is back to what was open there, half-typed text included.
+    private void Show(string slug) =>
+        Navigation.NavigateTo(AgentSections.Find(slug) == AgentSections.Work ? AgentSections.WorkHref(Id, _place) : AgentSections.Settings.Href(Id));
 
     private Task SetEnabledAsync(bool enabled) =>
         ActAsync(async () =>

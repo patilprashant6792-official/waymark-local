@@ -13,6 +13,11 @@
             {
                 <i class="@ToolGroups.Css(ToolGroups.Of(call.Tool)) @(call.IsError ? "err" : null)"></i>
             }
+            @if (Calls.Count > MaxTicks)
+            {
+                @* More calls than there is room for: a faint last tick; the number is beside it. *@
+                <i class="more"></i>
+            }
         </span>
         <span class="wm-chat-fold-meta @(Working ? "running" : null)">@AgentChatView.CallsMeta(Calls)</span>
     </WmDisclosure>
@@ -32,12 +37,13 @@
                 else
                 {
                     @* On its way, or no longer in the audit trail: what the transcript says of it. *@
-                    <li @key="index" class="wm-seq-row @(call.Result is null ? "processing" : call.IsError ? "failed" : "done") @ToolGroups.Css(ToolGroups.Of(call.Tool)) @(_call == index ? "open" : null)">
+                    var (css, word) = AgentChatView.CallState(call, Waiting);
+                    <li @key="index" class="wm-seq-row @css @ToolGroups.Css(ToolGroups.Of(call.Tool)) @(_call == index ? "open" : null)">
                         <WmDisclosure CssClass="wm-chat-plain" Expanded="@(_call == index)" Controls="@($"{bodyId}-{index}")" OnClick="() => Toggle(index)">
                             <span class="wm-seq-cat"><MudIcon Icon="@ToolGroupView.Icon(ToolGroups.Of(call.Tool))" Size="Size.Small" /></span>
                             <span class="wm-seq-tool">@call.Tool</span>
                             <span class="wm-chat-plain-what">@(call.Intent ?? call.Text)</span>
-                            <span class="wm-seq-took @(call.Result is null ? "running" : null)">@(call.Result is null ? Waiting ? "waits for you" : "running" : call.IsError ? "failed" : null)</span>
+                            <span class="wm-seq-took @(AgentChatView.IsOnItsWay(call) ? "running" : null)">@word</span>
                         </WmDisclosure>
                         @if (_call == index)
                         {
@@ -74,7 +80,7 @@
     [Parameter]
     public bool Waiting { get; set; }
 
-    private bool Working => Calls.Any(call => call.Result is null);
+    private bool Working => Calls.Any(AgentChatView.IsOnItsWay);
 
     private void Toggle(int index) => _call = _call == index ? null : index;
 }

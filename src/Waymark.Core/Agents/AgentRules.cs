@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Waymark.Core.Agents;
@@ -10,6 +11,9 @@ namespace Waymark.Core.Agents;
 public static partial class AgentRules
 {
     public const string ClientPrefix = "agent:";
+
+    /// <summary>The one example of a name every message gives.</summary>
+    public const string NameExample = "memory-curator";
 
     public const int MaxNameLength = 40;
     public const int MaxDescriptionLength = 300;
@@ -58,7 +62,7 @@ public static partial class AgentRules
         var name = (input.Name ?? string.Empty).Trim().ToLowerInvariant();
         if (!IsValidName(name))
         {
-            errors.Add("The name must be 2 to 40 lower-case letters, digits or single hyphens, such as memory-curator.");
+            errors.Add($"The name must be 2 to {MaxNameLength} lower-case letters, digits or single hyphens, such as {NameExample}.");
         }
 
         var description = Clean(input.Description);
@@ -137,7 +141,7 @@ public static partial class AgentRules
 
         if (limits.TaskTimeoutSeconds is < MinTimeoutSeconds or > MaxTimeoutSeconds)
         {
-            errors.Add($"The time limit must be between {MinTimeoutSeconds} seconds and {MaxTimeoutSeconds / 3600} hours.");
+            errors.Add($"Time limit (minutes) must be between {(MinTimeoutSeconds / 60d).ToString("0.#", CultureInfo.InvariantCulture)} and {MaxTimeoutSeconds / 60}.");
         }
 
         if (limits.DailyTokenBudget is < 0 or > MaxDailyTokenBudget)

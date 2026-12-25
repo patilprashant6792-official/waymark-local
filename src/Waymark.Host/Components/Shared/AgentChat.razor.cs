@@ -31,7 +31,7 @@ public partial class AgentChat : LiveComponentBase
     private IReadOnlyList<PendingAgentApproval> _approvals = [];
     private AgentConversationView? _talk;
     private (long Agent, long? Thread, long? Task)? _shown;
-    private string? _draft;
+    private readonly AgentDrafts _drafts = new();
     private string? _error;
     private int _take = TurnsAtOnce;
     private int _earlier;
@@ -96,6 +96,8 @@ public partial class AgentChat : LiveComponentBase
 
     /// <summary>The box starts over with each conversation, so half a question never ends up in another one.</summary>
     private string BoxKey => string.Create(CultureInfo.InvariantCulture, $"{Agent.Id}-{ThreadId ?? 0}");
+
+    private AgentDraft Draft => _drafts.Of(Agent.Id, ThreadId);
 
     private AgentTask? OpenTask => _turns.Select(turn => turn.Task).FirstOrDefault(task => task.IsOpen);
 
@@ -179,7 +181,6 @@ public partial class AgentChat : LiveComponentBase
             _turns = [];
             _runs = [];
             _talk = null;
-            _draft = null;
             _loaded = false;
             _take = TurnsAtOnce;
             _earlier = 0;
@@ -228,7 +229,7 @@ public partial class AgentChat : LiveComponentBase
         {
             var workspaces = await Admin.WorkspacesAsync(Cancel);
             var recent = IsNew ? await Admin.RecentPromptsAsync(Agent.Id, Cancel) : [];
-            var talk = ThreadId is { } threadId ? await Admin.ConversationAsync(threadId, Cancel) : null;
+            var talk = AgentChatView.OwnTalk(ThreadId is { } threadId ? await Admin.ConversationAsync(threadId, Cancel) : null, Agent.Id);
             IReadOnlyList<AgentTask> all = talk?.Turns ?? (TaskId is { } taskId && await Admin.GetTaskAsync(taskId, Cancel) is { } single ? [single] : []);
             all = [.. all.Where(task => task.AgentId == Agent.Id)];
             var take = _take;
@@ -312,7 +313,14 @@ public partial class AgentChat : LiveComponentBase
 
     private void OpenRun(long taskId) => Navigation.NavigateTo(AgentSections.TaskHref(Agent.Id, taskId));
 
-    private void AskAgain(AgentTask task) => _draft = task.Prompt;
+    private Task AskAgain(AgentTask task) => FillAsync(task.Prompt);
+
+    /// <summary>Puts a question into the message box, over what is there, with the cursor in it.</summary>
+    private async Task FillAsync(string prompt)
+    {
+        Draft.Text = prompt;
+        await TypedText.FocusAsync(Js, AgentMessageBox.Field, Logger);
+    }
 
     /// <summary>Something new: a conversation, or one task. Its page opens as soon as it is in the queue.</summary>
     private Task<string?> StartAsync(string prompt, string? workspace) =>
@@ -337,7 +345,6 @@ public partial class AgentChat : LiveComponentBase
                 return outcome.Message;
             }
 
-            _draft = null;
             _toEnd = true;
             await LoadAsync();
             StateHasChanged();

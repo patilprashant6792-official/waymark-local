@@ -48,8 +48,9 @@ builder.WebHost.ConfigureKestrel(kestrel =>
 
 builder.Services.AddSingleton(edge);
 builder.Services.AddSingleton(Waymark.Host.Feedback.FeedbackOptions.FromConfiguration(builder.Configuration));
-builder.Services.AddRazorComponents().AddInteractiveServerComponents();
-builder.Services.AddMudServices();
+builder.Services.AddRazorComponents().AddInteractiveServerComponents().AddHubOptions(CircuitLimits.Apply);
+// Bottom left: at the top right a message covered the actions of the page it reported on, and at the bottom right a chat's Send button.
+builder.Services.AddMudServices(options => options.SnackbarConfiguration.PositionClass = MudBlazor.Defaults.Classes.Position.BottomLeft);
 var dataOptions = WaymarkDataOptions.FromConfiguration(builder.Configuration);
 builder.Services.AddWaymarkData(dataOptions);
 builder.Services.AddWaymarkWorkspaces(builder.Configuration);

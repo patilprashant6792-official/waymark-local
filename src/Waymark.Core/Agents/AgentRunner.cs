@@ -89,7 +89,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             catch (ModelProviderException ex)
             {
                 await observer.StepAsync(new AgentStep(AgentStepKind.Error, ex.Message), ct).ConfigureAwait(false);
-                return new AgentRunResult(AgentTaskStatus.Failed, lastText, ex.Message, usage, turns, toolCalls, ex.Failure, ex.RetryAfter, AgentEndReason.ProviderFailed);
+                return new AgentRunResult(AgentTaskStatus.Failed, lastText, ex.Message, usage, turns, toolCalls, ex.Failure, ex.RetryAfter, AgentEndReasons.OfFailure(ex.Failure));
             }
 
             usage = usage.Add(turn.Usage);
@@ -152,7 +152,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             await observer.ProgressAsync(usage, turns, toolCalls, ct).ConfigureAwait(false);
         }
 
-        return Failed($"Reached the limit of {plan.MaxTurns} turns before finishing. Raise 'Max turns' or split the task.", AgentEndReason.TurnLimit) with { History = HistoryNow() };
+        return Failed($"Reached the limit of {AgentWords.Count(plan.MaxTurns, "turn")} before finishing. Raise 'Max turns' or split the task.", AgentEndReason.TurnLimit) with { History = HistoryNow() };
 
         AgentRunResult Failed(string error, AgentEndReason reason) => new(AgentTaskStatus.Failed, lastText, error, usage, turns, toolCalls, EndReason: reason);
 

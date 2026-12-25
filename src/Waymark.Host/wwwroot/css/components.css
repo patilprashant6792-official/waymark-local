@@ -30,6 +30,7 @@
 .wm-panel .wm-table-wrap { border: 0; border-radius: 0; background: transparent; }
 
 .wm-calm { display: flex; align-items: center; gap: var(--wm-space-3); padding: var(--wm-space-5); color: var(--wm-muted); border: 1px dashed var(--wm-line-input); border-radius: var(--wm-r-card); }
+.wm-calm > div { min-width: 0; overflow-wrap: anywhere; }
 .wm-calm.slim { padding: var(--wm-space-3) var(--wm-space-4); border-style: solid; border-color: var(--wm-line); }
 .wm-calm.slim .mud-icon-root { color: var(--wm-ok); }
 .wm-calm.slim strong { color: var(--wm-text); font-weight: 600; }
@@ -143,8 +144,9 @@ textarea.wm-input { border-radius: var(--wm-r-card); }
 
 /* a toggle chip (console filters) */
 .wm-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: var(--wm-ctl-h-sm); padding: 4px 14px; font: inherit; color: var(--wm-muted); background: transparent; border: 1px solid var(--wm-line-input); border-radius: var(--wm-r-ctl); cursor: pointer; }
-.wm-toggle:hover { color: var(--wm-text); background: var(--wm-hover); }
-.wm-toggle.on { color: var(--wm-on-primary); font-weight: 600; background: var(--wm-primary); border-color: var(--wm-primary); }
+.wm-toggle:hover:not(:disabled) { color: var(--wm-text); background: var(--wm-hover); }
+.wm-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
+.wm-toggle.on, .wm-toggle.on:hover:not(:disabled) { color: var(--wm-on-primary); font-weight: 600; background: var(--wm-primary); border-color: var(--wm-primary); }
 .wm-toggle .mud-icon-root { font-size: 18px; }
 
 /* ---------- tabs (in-page) and sub navigation (route tabs) ---------- */

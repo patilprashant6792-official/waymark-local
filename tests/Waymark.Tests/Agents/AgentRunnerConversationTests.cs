@@ -111,9 +111,9 @@ public sealed class AgentRunnerConversationTests
         var twice = new ScriptedProvider(_ => throw new ModelProviderException(ModelFailure.BadRequest, "no"), _ => throw new ModelProviderException(ModelFailure.BadRequest, "no"));
         var plain = new ScriptedProvider(_ => throw new ModelProviderException(ModelFailure.BadRequest, "no"));
 
-        Assert.Equal(AgentEndReason.ProviderFailed, (await RunAsync(twice, Turn(history))).EndReason);
+        Assert.Equal(AgentEndReason.RequestRejected, (await RunAsync(twice, Turn(history))).EndReason);
         Assert.Equal(2, twice.Requests.Count);
-        Assert.Equal(AgentEndReason.ProviderFailed, (await RunAsync(plain, Turn(null))).EndReason);
+        Assert.Equal(AgentEndReason.RequestRejected, (await RunAsync(plain, Turn(null))).EndReason);
         Assert.Single(plain.Requests);
     }
 

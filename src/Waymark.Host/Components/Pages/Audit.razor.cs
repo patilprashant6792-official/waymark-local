@@ -62,6 +62,13 @@ public partial class Audit : LiveComponentBase
     [SupplyParameterFromQuery(Name = "view")]
     public string? View { get; set; }
 
+    /// <summary>What a link asks to see: a text and a kind to start the filters with (an agent's own calls).</summary>
+    [SupplyParameterFromQuery(Name = "q")]
+    public string? LinkedText { get; set; }
+
+    [SupplyParameterFromQuery(Name = "kind")]
+    public string? LinkedKind { get; set; }
+
     private bool ShowLive => string.Equals(View, "live", StringComparison.OrdinalIgnoreCase);
 
     private static readonly IReadOnlyList<WmTab> ViewTabs = [new("history", "History"), new("live", "Live")];
@@ -79,6 +86,14 @@ public partial class Audit : LiveComponentBase
     protected override async Task OnInitializedAsync()
     {
         Calls.Changed += OnCallsChanged;
+        if (!string.IsNullOrWhiteSpace(LinkedText))
+        {
+            // A link that names what to look for shows all of it that is kept, not only the last day.
+            _text = LinkedText.Trim();
+            _kind = LinkedKind is "tool" or "approval" or "auth" or "config" ? LinkedKind : string.Empty;
+            _range = "all";
+        }
+
         try
         {
             _tools = await Store.DistinctActionsAsync(AuditCategory.Tool, Cancel);

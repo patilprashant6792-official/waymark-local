@@ -8,11 +8,13 @@ using Waymark.Core.Workspaces;
 namespace Waymark.Host.Agents;
 
 /// <param name="Waiting">Why this agent's queued tasks do not start now, in words; null when they can.</param>
-public sealed record AgentOverviewRow(AgentDefinition Agent, AgentTaskSummary Summary, string? Waiting);
+/// <param name="Brief">The same in a few words, for a card's one line.</param>
+public sealed record AgentOverviewRow(AgentDefinition Agent, AgentTaskSummary Summary, string? Waiting, string? Brief = null);
 
 public sealed record AgentProviderView(IAgentModelProvider Provider, AgentKeyInfo Key, AgentProviderState State);
 
-public sealed record AgentSaveResult(AgentDefinition? Agent, IReadOnlyList<string> Errors)
+/// <param name="Stale">Refused because the agent was changed since the caller read it.</param>
+public sealed record AgentSaveResult(AgentDefinition? Agent, IReadOnlyList<string> Errors, bool Stale = false)
 {
     public bool Saved => Agent is not null && Errors.Count == 0;
 }
@@ -71,7 +73,8 @@ public sealed class AgentAdminService(
     AgentOptions options,
     ILogger<AgentAdminService> logger)
 {
-    public const int TranscriptLimit = 500;
+    /// <summary>Every step a transcript can hold (the store stops at this many), so a long run never hides its newest calls.</summary>
+    public const int TranscriptLimit = 2_000;
 
     public AgentOptions Options => options;
 
@@ -139,7 +142,8 @@ public sealed class AgentAdminService(
         foreach (var agent in all)
         {
             var summary = summaries.GetValueOrDefault(agent.Id) ?? new AgentTaskSummary(agent.Id, 0, 0, null, null, 0);
-            rows.Add(new AgentOverviewRow(agent, summary, Offline ?? await readiness.WaitReasonAsync(agent, summary.TokensToday, ct)));
+            var hold = Offline is null ? await readiness.HoldAsync(agent, summary.TokensToday, ct) : null;
+            rows.Add(new AgentOverviewRow(agent, summary, Offline ?? hold?.Owner, hold?.Brief));
         }
 
         return rows;
@@ -147,7 +151,8 @@ public sealed class AgentAdminService(
 
     public Task<AgentDefinition?> GetAsync(long id, CancellationToken ct) => agents.GetAsync(id, ct);
 
-    public async Task<AgentSaveResult> SaveAsync(long? id, AgentSettings settings, CancellationToken ct)
+    /// <param name="basedOn">When the agent was last changed as the caller read it; a newer change refuses the save. Null saves whatever happened since.</param>
+    public async Task<AgentSaveResult> SaveAsync(long? id, AgentSettings settings, CancellationToken ct, DateTimeOffset? basedOn = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         var errors = AgentRules.Normalize(settings, out var clean).ToList();
@@ -173,6 +178,13 @@ public sealed class AgentAdminService(
 
         // The agents it may call must exist and must not be itself; calling them takes the agents tool.
         var allAgents = (await agents.ListAsync(ct)).ToDictionary(agent => agent.Id);
+
+        // Saved in another tab, or by an update of Waymark, since these fields were read: writing them all would undo that without a word.
+        if (id is { } changedId && basedOn is { } read && allAgents.TryGetValue(changedId, out var current) && current.UpdatedUtc != read)
+        {
+            return new AgentSaveResult(null, ["Its settings were changed somewhere else since you opened them. Those changes are in the fields now, beside yours: check them, then save again."], Stale: true);
+        }
+
         var unknownDelegates = clean.Delegates.Where(delegateId => !allAgents.ContainsKey(delegateId)).ToList();
         if (unknownDelegates.Count > 0)
         {
@@ -268,7 +280,7 @@ public sealed class AgentAdminService(
     {
         if (await tasks.GetThreadAsync(threadId, ct) is not { } thread)
         {
-            return new EnqueueOutcome(EnqueueResult.ConversationClosed, null, $"Conversation {threadId} is no longer kept: conversations are removed {options.ThreadRetentionDays} days after their last use.");
+            return new EnqueueOutcome(EnqueueResult.ConversationClosed, null, $"Conversation {threadId} is no longer kept: conversations are removed {AgentWords.Count(options.ThreadRetentionDays, "day")} after their last use.");
         }
 
         var outcome = await queue.EnqueueAsync(
@@ -607,13 +619,43 @@ public sealed class AgentAdminService(
         return true;
     }
 
-    /// <summary>Queues a job's task now, as the owner's own run; the job's schedule is unchanged.</summary>
+    /// <summary>
+    /// Queues a job's work now, ahead of everything else, as a run of that job: it shows with the job's other runs. The schedule is unchanged. Like
+    /// a scheduled run it is skipped while the last one still waits or works, and a job of one of Waymark's agents that names no workspace queues
+    /// one task per workspace that lets them in.
+    /// </summary>
     public async Task<EnqueueOutcome> RunJobNowAsync(long jobId, CancellationToken ct)
     {
-        var job = await jobs.GetAsync(jobId, ct);
-        return job is null
-            ? new EnqueueOutcome(EnqueueResult.Invalid, null, "That job no longer exists.")
-            : await RunNowAsync(job.AgentId, job.Settings.Prompt, job.Settings.Workspace, ct);
+        if (await jobs.GetAsync(jobId, ct) is not { } job)
+        {
+            return new EnqueueOutcome(EnqueueResult.Invalid, null, "That job no longer exists.");
+        }
+
+        if (await agents.GetAsync(job.AgentId, ct) is not { } agent)
+        {
+            return new EnqueueOutcome(EnqueueResult.UnknownAgent, null, "That agent no longer exists.");
+        }
+
+        EnqueueOutcome? result = null;
+        var queued = 0;
+        foreach (var run in AgentJobRules.TasksOf(job, agent, await workspaces.ListAsync(ct)))
+        {
+            var outcome = await queue.EnqueueAsync(run with { Priority = AgentPriorities.Owner }, ct);
+            if (outcome is { Accepted: true, Task: { } task })
+            {
+                queued++;
+                await AuditAsync("agent.task.queued", agent.ClientId, $"#{task.Id}, job {job.Settings.Name}", ct);
+            }
+            else if (outcome is { Result: EnqueueResult.Duplicate, Task: { } open })
+            {
+                outcome = outcome with { Message = $"Its last run (task #{open.Id}) is still {open.Status.ToString().ToLowerInvariant()}, so it was not queued again." };
+            }
+
+            result = result is { Accepted: true } ? result : outcome;
+        }
+
+        result ??= new EnqueueOutcome(EnqueueResult.WorkspaceNotAllowed, null, BuiltInAgents.NoWorkspaceMessage(agent.Name));
+        return queued > 1 ? result with { Message = $"Queued {queued} tasks for '{agent.Name}', one per workspace." } : result;
     }
 
     /// <summary>The tasks one task asked other agents for, oldest first, for its page.</summary>

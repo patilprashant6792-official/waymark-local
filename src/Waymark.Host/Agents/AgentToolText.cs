@@ -41,7 +41,7 @@ public static class AgentToolText
             var workspaces = settings.Workspaces.Count == 0 ? "any workspace" : "workspaces: " + string.Join(", ", settings.Workspaces);
             var calls = settings.Tools.Contains(AgentPrompt.AgentToolName, StringComparer.Ordinal) ? ", can call agents" : string.Empty;
             var talks = settings.Kind == AgentKind.Conversation ? " · conversation" : string.Empty;
-            text.AppendLine(CultureInfo.InvariantCulture, $"  {settings.Model} · {workspaces} · {settings.Tools.Count} tools{calls}{talks} · {StateOf(item)}");
+            text.AppendLine(CultureInfo.InvariantCulture, $"  {settings.Model} · {workspaces} · {AgentWords.Count(settings.Tools.Count, "tool")}{calls}{talks} · {StateOf(item)}");
             if (item.Held is { } held && settings.Enabled)
             {
                 text.AppendLine("  cannot start work now: " + held);
@@ -90,10 +90,11 @@ public static class AgentToolText
                 break;
             case AgentTaskStatus.Running:
                 text.AppendLine(CultureInfo.InvariantCulture,
-                    $"running for {Duration(now - (task.StartedUtc ?? now))}, {task.Turns} turns and {task.ToolCalls} tool calls so far.");
+                    $"running for {Duration(now - (task.StartedUtc ?? now))}, {AgentWords.Count(task.Turns, "turn")} and {AgentWords.Count(task.ToolCalls, "tool call")} so far.");
                 break;
             case AgentTaskStatus.Succeeded:
-                text.AppendLine(CultureInfo.InvariantCulture, $"done in {Ran(task)}, {task.Turns} turns, {task.ToolCalls} tool calls, {AgentsView.Tokens(task.Usage.Total)} tokens.");
+                var cached = task.Usage.CacheReadTokens > 0 ? $" ({AgentsView.Tokens(task.Usage.CacheReadTokens)} more read from the cache)" : string.Empty;
+                text.AppendLine(CultureInfo.InvariantCulture, $"done in {Ran(task)}, {AgentWords.Count(task.Turns, "turn")}, {AgentWords.Count(task.ToolCalls, "tool call")}, {AgentsView.Tokens(task.Usage.Counted)} tokens{cached}.");
                 text.AppendLine("Answer:");
                 text.AppendLine(string.IsNullOrWhiteSpace(task.Summary) ? "(The agent ended without a final message.)" : task.Summary.Trim());
                 break;
@@ -131,7 +132,7 @@ public static class AgentToolText
         ArgumentNullException.ThrowIfNull(turns);
         var text = new StringBuilder();
         var agent = turns.Count > 0 ? turns[0].AgentName : "the agent";
-        text.AppendLine(CultureInfo.InvariantCulture, $"Conversation {thread.Id} with {agent}, {(thread.Workspace is null ? "any workspace" : $"workspace {thread.Workspace}")}, {thread.Turns} of at most {maxTurns} turns, oldest first:");
+        text.AppendLine(CultureInfo.InvariantCulture, $"Conversation {thread.Id} with {agent}, {(thread.Workspace is null ? "any workspace" : $"workspace {thread.Workspace}")}, {thread.Turns} of at most {AgentWords.Count(maxTurns, "turn")}, oldest first:");
         foreach (var turn in turns)
         {
             text.AppendLine(CultureInfo.InvariantCulture, $"- turn {turn.ThreadTurn}, #{turn.Id} · {turn.Status.ToString().ToLowerInvariant()} · {Utc(turn.CreatedUtc)} · {Short(turn.Prompt, MaxListAnswerChars)}{Outcome(turn)}");
@@ -160,7 +161,7 @@ public static class AgentToolText
 
         if (task.ThreadTurn >= maxTurns)
         {
-            return $"Conversation {id} has used its {maxTurns} turns. For more, start a new one with action run and say what this one settled.";
+            return $"Conversation {id} has used its {AgentWords.Count(maxTurns, "turn")}. For more, start a new one with action run and say what this one settled.";
         }
 
         var ask = $"agents(action='ask', conversationId={id}, prompt='<what is still open>', waitSeconds={AgentDelegation.MaxWaitSeconds})";
@@ -202,6 +203,7 @@ public static class AgentToolText
         return text.ToString();
     }
 
+    /// <summary>"34 s", "1 min 35 s", "3 h 10 min", from two days on "6 d 23 h".</summary>
     public static string Duration(TimeSpan span)
     {
         var seconds = Math.Max(0, (long)span.TotalSeconds);
@@ -209,7 +211,9 @@ public static class AgentToolText
         {
             < 60 => $"{seconds} s",
             < 3600 => $"{seconds / 60} min {seconds % 60} s",
-            _ => $"{seconds / 3600} h {seconds % 3600 / 60} min",
+            < 172_800 => $"{seconds / 3600} h {seconds % 3600 / 60} min",
+            _ when seconds % 86_400 < 3600 => $"{seconds / 86_400} d",
+            _ => $"{seconds / 86_400} d {seconds % 86_400 / 3600} h",
         };
     }
 
@@ -217,7 +221,14 @@ public static class AgentToolText
     {
         ArgumentNullException.ThrowIfNull(text);
         var line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return line.Length <= max ? line : line[..(max - 1)].TrimEnd() + "…";
+        return line.Length <= max ? line : Start(line, max - 1).TrimEnd() + "…";
+    }
+
+    /// <summary>At most the first characters of a text, never half of an emoji.</summary>
+    public static string Start(string text, int max)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return text.Length <= max ? text : text[..(max > 0 && char.IsHighSurrogate(text[max - 1]) ? max - 1 : max)];
     }
 
     private static string StateOf(AgentListItem item)

@@ -26,6 +26,8 @@ public partial class AgentNew : LiveComponentBase
     private bool _scheduled;
     private AgentJobForm? _jobForm;
     private IReadOnlyList<string> _errors = [];
+    private AgentForm? _refused;
+    private AgentJobForm? _refusedJob;
     private IReadOnlyList<string> _jobErrors = [];
     private bool _showTools;
     private bool _showLimits;
@@ -83,6 +85,9 @@ public partial class AgentNew : LiveComponentBase
     private bool ChangesFiles => _form is { } form && form.Tools.Any(tool => tool.StartsWith("file_", StringComparison.Ordinal) || tool.StartsWith("folder_", StringComparison.Ordinal));
 
     private long? BudgetValue => _form is { } form && long.TryParse(form.DailyTokenBudget.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : null;
+
+    /// <summary>What went wrong: the page did not load, or what the last Create refused while the fields are still as they were then.</summary>
+    private IReadOnlyList<string> Errors => _refused is null || (_form?.SameAs(_refused) == true && _jobForm == _refusedJob) ? _errors : [];
 
     private IReadOnlyList<SentencePart> Sentence
     {
@@ -209,6 +214,14 @@ public partial class AgentNew : LiveComponentBase
         }
     }
 
+    // What Create found wrong stays until the owner changes something: then it may no longer be true.
+    private void Refuse(IReadOnlyList<string> errors)
+    {
+        _errors = errors;
+        _refused = _form?.Copy();
+        _refusedJob = _jobForm is { } job ? job with { } : null;
+    }
+
     private async Task CreateAsync(bool giveWork)
     {
         if (_form is not { } form)
@@ -229,7 +242,7 @@ public partial class AgentNew : LiveComponentBase
 
         if (settings is null || errors.Count > 0)
         {
-            _errors = errors;
+            Refuse(errors);
             return;
         }
 
@@ -240,7 +253,7 @@ public partial class AgentNew : LiveComponentBase
             var result = await Admin.CreateAsync(settings, job, Cancel);
             if (!result.Created)
             {
-                _errors = result.Errors;
+                Refuse(result.Errors);
                 return;
             }
 
@@ -257,7 +270,7 @@ public partial class AgentNew : LiveComponentBase
         catch (Exception ex)
         {
             Logger.LogError(ex, "The agent could not be created");
-            _errors = ["The agent could not be created. The Live page has the details."];
+            Refuse(["The agent could not be created. The Live page has the details."]);
         }
         finally
         {

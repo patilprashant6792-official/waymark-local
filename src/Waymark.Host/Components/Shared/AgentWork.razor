@@ -49,9 +49,13 @@
                 {
                     <p class="wm-chat-note">Nothing yet. What you, Claude or a job asks of it shows here.</p>
                 }
+                @if (_conversations.Count >= _talkLimit && _talkLimit < MaxConversations)
+                {
+                    <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="MoreTalksAsync">Older conversations</WmButton>
+                }
                 @if (_asked.Count >= _askedLimit)
                 {
-                    <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="MoreAsync">Show more</WmButton>
+                    <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="MoreAsync">Older tasks</WmButton>
                 }
             }
         </div>

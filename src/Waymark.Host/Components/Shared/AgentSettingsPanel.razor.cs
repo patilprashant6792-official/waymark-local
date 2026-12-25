@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 using MudBlazor;
 using Waymark.Core.Agents;
 using Waymark.Core.Workspaces;
@@ -27,6 +28,9 @@ public partial class AgentSettingsPanel : LiveComponentBase
     private AgentJobForm? _jobForm;
     private IReadOnlyList<string> _jobErrors = [];
     private IReadOnlyList<string> _errors = [];
+    private AgentForm? _refused;
+    private string? _loadError;
+    private string? _revealed;
     private AgentNameStatus _nameStatus = AgentNameStatus.Free;
     private int _nameCheck;
     private long? _prefilledFrom;
@@ -65,11 +69,20 @@ public partial class AgentSettingsPanel : LiveComponentBase
     private TimeProvider Time { get; set; } = default!;
 
     [Inject]
+    private NavigationManager Navigation { get; set; } = default!;
+
+    [Inject]
+    private IJSRuntime Js { get; set; } = default!;
+
+    [Inject]
     private ILogger<AgentSettingsPanel> Logger { get; set; } = default!;
 
     private bool IsBuiltIn => Agent.IsBuiltIn;
 
     private bool Changed => _form is not null && _saved is not null && !_form.SameAs(_saved);
+
+    /// <summary>What the last save found wrong, while the fields are still as they were then.</summary>
+    private IReadOnlyList<string> Errors => _refused is not null && _form?.SameAs(_refused) == true ? _errors : [];
 
     private IReadOnlyList<WmOption<string>> ProviderOptions =>
         [.. Admin.Providers.Select(provider => new WmOption<string>(provider.Id, provider.DisplayName))];
@@ -115,20 +128,58 @@ public partial class AgentSettingsPanel : LiveComponentBase
         _others = [.. All.Where(other => other.Id != Agent.Id && other.BuiltIn is not { Retired: true }).OrderBy(other => other.Name, StringComparer.Ordinal)];
         var triggers = Agent.BuiltIn is { Retired: false } info && Catalog.Current.Find(info.Id) is { } manifest ? manifest.Triggers ?? [] : [];
         _wakes = AgentsView.Wakes(Agent, Jobs, triggers, All);
-        if (_from is null || _from.UpdatedUtc != Agent.UpdatedUtc)
+
+        // Saved elsewhere (another tab, an update of Waymark). Only a newer agent counts: right after a save here the page still holds the older one.
+        if (_from is null || Agent.UpdatedUtc > _from.UpdatedUtc)
         {
-            // Saved elsewhere (another tab, an update of Waymark): shown at once, unless the owner is in the middle of a change.
-            var typing = Changed;
-            _from = Agent;
-            _saved = FormOf(Agent);
-            if (!typing || _form is null)
-            {
-                _form = FormOf(Agent);
-                _nameStatus = AgentNameStatus.Free;
-            }
+            Take(Agent);
         }
 
         await PrefillJobAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // A link to one part of the settings: the part exists only once the form is drawn, later than the router looks for it.
+        var uri = Navigation.Uri;
+        if (_form is null || uri == _revealed)
+        {
+            return;
+        }
+
+        _revealed = uri;
+        var part = uri.IndexOf('#', StringComparison.Ordinal);
+        if (part < 0 || !uri.Contains("/" + AgentSections.Settings.Slug, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        try
+        {
+            await Js.InvokeVoidAsync("waymark.reveal", Cancel, uri[(part + 1)..]);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
+        {
+            Logger.LogDebug(ex, "The linked part of the settings could not be brought into view");
+        }
+    }
+
+    /// <summary>The agent as it is saved now: shown at once, except in the fields the owner is changing here.</summary>
+    private void Take(AgentDefinition agent)
+    {
+        var now = FormOf(agent);
+        if (_form is { } form && _saved is { } was && !form.SameAs(was))
+        {
+            form.Rebase(was, now);
+        }
+        else
+        {
+            _form = FormOf(agent);
+            _nameStatus = AgentNameStatus.Free;
+        }
+
+        _saved = now;
+        _from = agent;
     }
 
     private AgentForm FormOf(AgentDefinition agent)
@@ -147,6 +198,7 @@ public partial class AgentSettingsPanel : LiveComponentBase
             var open = await Admin.WorkspacesAsync(Cancel);
             _workspaces = [.. open.Select(workspace => workspace.Name)];
             _waymarkWorkspaces = [.. open.Where(BuiltInAgents.WorksIn)];
+            _loadError = null;
         }
         catch (OperationCanceledException)
         {
@@ -155,14 +207,21 @@ public partial class AgentSettingsPanel : LiveComponentBase
         catch (Exception ex)
         {
             Logger.LogError(ex, "The workspaces for agent {AgentId} could not be loaded", Agent.Id);
-            _errors = ["The workspaces could not be loaded."];
+            _loadError = "The workspaces could not be loaded.";
         }
     }
 
     /// <summary>"Make it a job": once per task, a new job with that task's text and workspace.</summary>
     private async Task PrefillJobAsync()
     {
-        if (FromTask is not { } taskId || _prefilledFrom == taskId)
+        if (FromTask is not { } taskId)
+        {
+            // Left behind: the same task opens the editor again when the owner comes back with it.
+            _prefilledFrom = null;
+            return;
+        }
+
+        if (_prefilledFrom == taskId)
         {
             return;
         }
@@ -239,10 +298,18 @@ public partial class AgentSettingsPanel : LiveComponentBase
 
     private void Undo()
     {
-        _form = FormOf(Agent);
-        _saved = FormOf(Agent);
+        var last = _from ?? Agent;
+        _form = FormOf(last);
+        _saved = FormOf(last);
         _errors = [];
         _nameStatus = AgentNameStatus.Free;
+    }
+
+    // What Save found wrong stays until the owner changes something: then it may no longer be true.
+    private void Refuse(IReadOnlyList<string> errors)
+    {
+        _errors = errors;
+        _refused = _form?.Copy();
     }
 
     private async Task SaveAsync()
@@ -257,7 +324,7 @@ public partial class AgentSettingsPanel : LiveComponentBase
         var (settings, formErrors) = form.ToSettings();
         if (settings is null)
         {
-            _errors = formErrors;
+            Refuse(formErrors);
             return;
         }
 
@@ -265,15 +332,21 @@ public partial class AgentSettingsPanel : LiveComponentBase
         _errors = [];
         try
         {
-            var result = await Admin.SaveAsync(Agent.Id, settings, Cancel);
+            var result = await Admin.SaveAsync(Agent.Id, settings, Cancel, _from?.UpdatedUtc);
             if (result is not { Agent: { } saved })
             {
-                _errors = result.Errors;
+                if (result.Stale && await Admin.GetAsync(Agent.Id, Cancel) is { } latest)
+                {
+                    Take(latest);
+                }
+
+                Refuse(result.Errors);
                 return;
             }
 
             _form = FormOf(saved);
             _saved = FormOf(saved);
+            _from = saved;
             Snackbar.Add($"Saved {saved.Name}.", Severity.Success);
         }
         catch (OperationCanceledException)
@@ -283,7 +356,7 @@ public partial class AgentSettingsPanel : LiveComponentBase
         catch (Exception ex)
         {
             Logger.LogError(ex, "Agent {AgentId} could not be saved", Agent.Id);
-            _errors = ["That did not work. The Live page has the details."];
+            Refuse(["That did not work. The Live page has the details."]);
         }
         finally
         {

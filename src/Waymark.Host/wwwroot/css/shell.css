@@ -34,7 +34,8 @@
 
 .wm-nav-foot { margin-top: auto; padding: var(--wm-space-3); font-size: var(--wm-text-xs); color: var(--wm-hint); }
 
-.wm-main { grid-area: main; position: relative; min-width: 0; min-height: 0; overflow-y: auto; }
+/* room for the scrollbar is always kept, so a page does not move sideways when it grows past the window */
+.wm-main { grid-area: main; position: relative; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 
 /* ---------- page frame ---------- */
 .wm-page { max-width: var(--wm-page-w); margin: 0 auto; padding: var(--wm-space-5) var(--wm-space-5) 64px; }
@@ -74,14 +75,20 @@
 
 /* ---------- narrow screens: the menu is a strip above the page ---------- */
 @media (max-width: 900px) {
-    .wm-shell { height: auto; grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; grid-template-areas: "header" "nav" "main"; }
+    .wm-shell { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; grid-template-areas: "header" "nav" "main"; }
     .wm-main { overflow-y: visible; }
     .wm-header { flex-wrap: wrap; height: auto; padding: var(--wm-space-2) var(--wm-space-4); }
+    .wm-header-actions { flex-wrap: wrap; max-width: 100%; }
     .wm-logo { min-width: 0; }
     .wm-nav { flex-direction: row; overflow-x: auto; padding: var(--wm-space-2) var(--wm-space-4); border-right: none; border-bottom: 1px solid var(--wm-line); }
     .wm-nav-group, .wm-nav-foot, .wm-nav-toggle { display: none; }
     .wm-nav-item { white-space: nowrap; }
     .wm-page { padding: var(--wm-space-4); }
+}
+/* a phone: the header's buttons move closer, and wrap rather than push the page wider than the window */
+@media (max-width: 480px) {
+    .wm-header, .wm-header-actions { gap: var(--wm-space-1); }
+    .wm-header { padding: var(--wm-space-2) var(--wm-space-3); }
 }
 
 /* ---------- keyboard shortcuts panel ---------- */

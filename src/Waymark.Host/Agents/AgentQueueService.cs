@@ -69,7 +69,7 @@ public sealed class AgentQueueService(
         {
             if (!AgentRules.AllowsWorkspace(agent.Settings.Workspaces, workspace))
             {
-                return new EnqueueOutcome(EnqueueResult.WorkspaceNotAllowed, null, $"The agent '{agent.Name}' may not work in '{workspace}'.");
+                return new EnqueueOutcome(EnqueueResult.WorkspaceNotAllowed, null, $"The agent '{agent.Name}' may not work in '{workspace}'. It works in {string.Join(", ", agent.Settings.Workspaces.Order(StringComparer.OrdinalIgnoreCase))}: name one of those, or leave the workspace out.");
             }
 
             var found = await workspaces.GetByNameAsync(workspace, ct).ConfigureAwait(false);
@@ -128,7 +128,7 @@ public sealed class AgentQueueService(
         }
 
         return thread.Turns >= _maxTurnsPerThread
-            ? (null, $"Conversation {threadId} has used its {_maxTurnsPerThread} turns. Start a new one and tell the agent what this one settled.")
+            ? (null, $"Conversation {threadId} has used its {AgentWords.Count(_maxTurnsPerThread, "turn")}. Start a new one and tell the agent what this one settled.")
             : (thread, string.Empty);
     }
     public async Task<bool> CancelAsync(long taskId, CancellationToken ct) =>

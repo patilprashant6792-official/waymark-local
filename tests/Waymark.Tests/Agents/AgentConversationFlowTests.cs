@@ -226,8 +226,10 @@ public sealed class AgentConversationFlowTests
         await OpenAsync(h);
         var task = await WorkAsync(h);
 
-        Assert.Contains("has used its 1 turns", await h.Delegation().StatusAsync(McpClient, task.Id, null, _ct), StringComparison.Ordinal);
-        Assert.Contains("has used its 1 turns", (await Assert.ThrowsAsync<AgentRefusedException>(() => AskAsync(h))).Message, StringComparison.Ordinal);
+        Assert.Contains("has used its 1 turn", await h.Delegation().StatusAsync(McpClient, task.Id, null, _ct), StringComparison.Ordinal);
+        var refused = (await Assert.ThrowsAsync<AgentRefusedException>(() => AskAsync(h))).Message;
+        Assert.Contains("has used its 1 turn", refused, StringComparison.Ordinal);
+        Assert.DoesNotContain("1 turns", refused, StringComparison.Ordinal);
     }
 
     [Fact]

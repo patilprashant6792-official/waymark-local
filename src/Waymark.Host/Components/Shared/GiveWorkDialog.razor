@@ -2,7 +2,8 @@
 @using Waymark.Host.Agents
 
 @* One dialog to give an agent work, wherever the owner starts from: an agent's Run, an agent's page, a workspace, or Ctrl K (agents?give=<id>). *@
-<MudDialog>
+@* No focus from the dialog itself: it would take the cursor out of Task again. *@
+<MudDialog DefaultFocus="MudBlazor.DefaultFocus.None">
     <DialogContent>
         <div class="wm-stack wm-give">
             @if (_error is not null)
@@ -32,7 +33,7 @@
                 }
             </div>
 
-            <WmTextField Label="Task" @bind-Value="_prompt" Lines="4" Immediate="true" Width="FieldWidth.Full" MaxLength="@AgentRules.MaxPromptLength"
+            <WmTextField Label="Task" @bind-Value="_prompt" Lines="4" Immediate="true" Width="FieldWidth.Full" MaxLength="@AgentRules.MaxPromptLength" data-wm-field="@TaskField"
                          HelperText="What to do, in plain words. The agent sees only this and its own instructions." />
             @if (_recent.Count > 0)
             {

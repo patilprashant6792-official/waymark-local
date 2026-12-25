@@ -9,11 +9,11 @@
         {
             var pulse = Pulse;
             <p class="wm-lead">
-                @pulse.On of @pulse.Total on · @pulse.Running working@(pulse.Queued > 0 ? $" · {pulse.Queued} queued" : string.Empty) ·
+                @($"{pulse.On} of {pulse.Total} on · {pulse.Running} working{(pulse.Queued > 0 ? $" · {pulse.Queued} queued" : string.Empty)} · ")
                 <span title="@(pulse.BudgetToday > 0 ? $"The agents that are on used {AgentsView.Tokens(pulse.BudgetUsedToday)} of the {AgentsView.Tokens(pulse.BudgetToday)} they may spend today" : null)">@AgentsView.Tokens(pulse.TokensToday) tokens today</span>
                 @if (pulse.NextJob is { } next)
                 {
-                    <span title="@AgentsView.NextRunText(next.Job, Time.GetUtcNow())">· next job <a href="@AgentSections.JobsHref(next.Job.AgentId)">@next.Job.Settings.Name</a> @AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span>
+                    <span title="@AgentsView.NextRunText(next.Job, Time.GetUtcNow())">@(" · next job ")<a href="@AgentSections.JobsHref(next.Job.AgentId)">@next.Job.Settings.Name</a> @AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span>
                 }
             </p>
         }
@@ -23,7 +23,7 @@
         {
             <WmToggle Pressed="_showFailed" OnClick="() => _showFailed = !_showFailed" title="The tasks that failed today">Failed today (@_failed.Count)</WmToggle>
         }
-        <input class="wm-input wm-agents-search" type="search" placeholder="Search agents and their work" aria-label="Search agents and their work" maxlength="@MaxQuery" value="@_query" @oninput="SearchAsync" />
+        <input id="@SearchId" class="wm-input wm-agents-search" type="search" placeholder="Search agents and their work" aria-label="Search agents and their work" maxlength="@MaxQuery" value="@_query" @oninput="SearchAsync" />
     </Actions>
     <ChildContent>
         @if (_error is not null)
@@ -91,7 +91,7 @@
         {
             <section class="wm-agents-group" aria-labelledby="agents-failed">
                 <div class="wm-agents-group-head"><h2 id="agents-failed">Failed today</h2></div>
-                <AgentHits Hits="AgentChatView.Hits(_failed, null)" Label="Tasks that failed today" Now="Time.GetUtcNow()" />
+                <AgentHits Hits="AgentChatView.Hits(_failed, null, everyTurn: true)" Label="Tasks that failed today" Now="Time.GetUtcNow()" />
             </section>
         }
         else
@@ -147,10 +147,11 @@
                 </section>
             }
 
-            @if (Searching && shown.Count == 0 && _hits is { Count: 0 })
+            @if (AgentChatView.NothingFound(_query, shown.Count, _hits))
             {
-                <EmptyState Icon="@Icons.Material.Outlined.SearchOff" Title="@($"No agent and no work matches “{_query.Trim()}”.")">
-                    <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="ClearSearch">Clear search</WmButton>
+                <EmptyState Icon="@Icons.Material.Outlined.SearchOff" Title="@(_query.Trim().Length < AgentChatView.MinQuery ? $"No agent matches “{_query.Trim()}”." : $"No agent and no work matches “{_query.Trim()}”.")"
+                            Text="@(_query.Trim().Length < AgentChatView.MinQuery ? "Type one more letter to search their work too." : null)">
+                    <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="ClearSearchAsync">Clear search</WmButton>
                 </EmptyState>
             }
         }

@@ -8,6 +8,9 @@ public sealed record AgentSection(string Slug, string Title)
     public string Href(long agentId) => Slug.Length == 0 ? AgentSections.Root(agentId) : $"{AgentSections.Root(agentId)}/{Slug}";
 }
 
+/// <summary>What the address names under Work: a conversation, a task, or an empty box for something new; nothing means the newest.</summary>
+public sealed record AgentPlace(long? Chat = null, long? TaskId = null, bool New = false);
+
 /// <summary>
 /// The two halves of an agent's page: Work (what was asked and what it answered) and Settings (who it is, when it works, what it may do). The
 /// addresses of the five tabs the page had before still work: links to them are in notes, tasks and browser histories.
@@ -16,6 +19,9 @@ public static class AgentSections
 {
     /// <summary>The id of the jobs part of Settings, for links that go straight there.</summary>
     public const string JobsAnchor = "agent-jobs";
+    public const string LimitsAnchor = "agent-far";
+    public const string ToolsAnchor = "agent-may";
+    public const string ModelAnchor = "agent-model";
 
     private const string OldInstructions = "instructions";
     private const string OldTools = "tools";
@@ -46,6 +52,29 @@ public static class AgentSections
 
     /// <summary>Settings with a new job filled in from a task.</summary>
     public static string JobFromTaskHref(long agentId, long taskId) => string.Create(CultureInfo.InvariantCulture, $"{Settings.Href(agentId)}?fromTask={taskId}#{JobsAnchor}");
+
+    /// <summary>The parts of Settings a failed run sends the owner to: its limits, its tools or its model.</summary>
+    public static string LimitsHref(long agentId) => $"{Settings.Href(agentId)}#{LimitsAnchor}";
+
+    public static string ToolsHref(long agentId) => $"{Settings.Href(agentId)}#{ToolsAnchor}";
+
+    public static string ModelHref(long agentId) => $"{Settings.Href(agentId)}#{ModelAnchor}";
+
+    /// <summary>The address of what was open under Work, to go back to it.</summary>
+    public static string WorkHref(long agentId, AgentPlace place)
+    {
+        ArgumentNullException.ThrowIfNull(place);
+        return place switch
+        {
+            { New: true } => NewHref(agentId),
+            { TaskId: { } task } => TaskHref(agentId, task),
+            { Chat: { } chat } => ConversationHref(agentId, chat),
+            _ => Work.Href(agentId),
+        };
+    }
+
+    /// <summary>The audit trail with one agent's tool calls only, all that are kept.</summary>
+    public static string CallsHref(string clientId) => $"audit?kind=tool&q={Uri.EscapeDataString(clientId)}";
 
     internal static string Root(long agentId) => string.Create(CultureInfo.InvariantCulture, $"agents/{agentId}");
 }

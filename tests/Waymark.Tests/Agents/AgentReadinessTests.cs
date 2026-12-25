@@ -3,7 +3,7 @@ using Waymark.Host.Agents;
 
 namespace Waymark.Tests.Agents;
 
-/// <summary>Whoever gives an agent work hears at once why it cannot start, in the words the Agents page uses.</summary>
+/// <summary>Whoever gives an agent work hears at once why it cannot start; the owner reads the same reason on the Agents page, on their own clock.</summary>
 public sealed class AgentReadinessTests
 {
     private const string BudgetSpent = "Today's token budget is spent (110 / 100): tasks wait until midnight UTC, or until the owner raises the budget on the agent's page.";
@@ -89,12 +89,32 @@ public sealed class AgentReadinessTests
     }
 
     [Fact]
-    public async Task TheListAndTheAgentsPageGiveTheSameReason()
+    public async Task TheToolAndTheOwnersPagesGiveTheSameReasonEachInItsOwnWords()
     {
         await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);
         await SpentAgentAsync(h);
 
         Assert.Contains("cannot start work now: " + BudgetSpent, await h.Delegation().ListAsync(Client, null, null, null, _ct), StringComparison.Ordinal);
-        Assert.Equal(BudgetSpent, Assert.Single(await h.Admin().OverviewAsync(_ct)).Waiting);
+        var row = Assert.Single(await h.Admin().OverviewAsync(_ct));
+        Assert.StartsWith("Today's token budget is spent (110 / 100). Its tasks wait until ", row.Waiting, StringComparison.Ordinal);
+        Assert.EndsWith("or until you raise the budget in its settings.", row.Waiting, StringComparison.Ordinal);
+        Assert.StartsWith("Budget spent until ", row.Brief, StringComparison.Ordinal);
+        Assert.DoesNotContain("the owner", row.Waiting, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ASpentBudgetEndsAtMidnightUtcOnTheOwnersClock()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);
+        var agent = await h.AgentAsync(_ct, WithBudget(100));
+        var readiness = new AgentReadiness(h.Providers, h.Keys, h.Health, new KolkataTime());
+
+        Assert.Equal("Budget spent until 05:30", (await readiness.HoldAsync(agent, 100, _ct))!.Brief);
+        Assert.Null(await readiness.HoldAsync(agent, 99, _ct));
+    }
+
+    private sealed class KolkataTime : TimeProvider
+    {
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
     }
 }

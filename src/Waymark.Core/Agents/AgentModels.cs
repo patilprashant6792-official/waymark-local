@@ -133,6 +133,11 @@ public sealed record AgentUsage(long InputTokens, long OutputTokens, long CacheR
     /// <summary>Every token the provider counted: fresh input, cached input (read and written) and output.</summary>
     public long Total => InputTokens + OutputTokens + CacheReadTokens + CacheWriteTokens;
 
+    /// <summary>
+    /// What a daily budget counts, and so what the pages show: cached input that was only read costs about a tenth and would swamp the figure.
+    /// </summary>
+    public long Counted => InputTokens + OutputTokens + CacheWriteTokens;
+
     public AgentUsage Add(AgentUsage other)
     {
         ArgumentNullException.ThrowIfNull(other);

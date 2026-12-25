@@ -25,7 +25,7 @@
         </WmMenu>
     </div>
     <p class="wm-agents-card-text" title="@settings.Description">@settings.Description</p>
-    <div class="wm-agents-card-state"><WmStatus State="Line.State" Text="@Line.Text" Live="Line.Live" Title="@Line.Text" /></div>
+    <div class="wm-agents-card-state"><WmStatus State="Line.State" Text="@Line.Text" Live="Line.Live" Title="@(Line.Detail ?? Line.Text)" /></div>
     <div class="wm-agents-card-foot">
         <div class="wm-agents-card-tokens" title="Tokens today against its daily budget">
             <span>@(budget > 0 ? $"{AgentsView.Tokens(Row.Summary.TokensToday)} of {AgentsView.Tokens(budget)} tokens" : $"{AgentsView.Tokens(Row.Summary.TokensToday)} tokens today")</span>

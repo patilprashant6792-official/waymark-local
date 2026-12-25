@@ -85,7 +85,8 @@ public sealed class AgentToolTextTests
     {
         var text = AgentToolText.Task(Task(AgentTaskStatus.Succeeded, summary: " Saved flow 174. "), null, Start, null);
 
-        Assert.Contains("done in 34 s, 9 turns, 17 tool calls, 255k tokens.", text, StringComparison.Ordinal);
+        // The figure the budget and the card count; what was only read from the cache is named apart.
+        Assert.Contains("done in 34 s, 9 turns, 17 tool calls, 5k tokens (250k more read from the cache).", text, StringComparison.Ordinal);
         Assert.EndsWith("Answer:" + Environment.NewLine + "Saved flow 174.", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Wait for it", text, StringComparison.Ordinal);
     }
@@ -130,6 +131,9 @@ public sealed class AgentToolTextTests
     [InlineData(59, "59 s")]
     [InlineData(61, "1 min 1 s")]
     [InlineData(3_660, "1 h 1 min")]
+    [InlineData(172_799, "47 h 59 min")]
+    [InlineData(604_799, "6 d 23 h")]
+    [InlineData(604_800, "7 d")]
     public void DurationsAreShort(int seconds, string text) => Assert.Equal(text, AgentToolText.Duration(TimeSpan.FromSeconds(seconds)));
 
     [Fact]
@@ -137,5 +141,25 @@ public sealed class AgentToolTextTests
     {
         Assert.Equal("a b c", AgentToolText.Short(" a\n b \t c ", 10));
         Assert.Equal("abcd…", AgentToolText.Short("abcdefghij", 5));
+    }
+
+    [Fact]
+    public void ACutNeverSplitsAnEmoji()
+    {
+        Assert.Equal("ab", AgentToolText.Start("ab😀cd", 3));
+        Assert.Equal("ab😀", AgentToolText.Start("ab😀cd", 4));
+        Assert.Equal("ab…", AgentToolText.Short("ab😀cd", 4));
+    }
+
+    [Fact]
+    public void OneOfAThingIsNotCalledSeveral()
+    {
+        var done = AgentToolText.Task(Task(AgentTaskStatus.Succeeded, summary: "Ok.") with { Turns = 1, ToolCalls = 1 }, null, Start, null);
+        var running = AgentToolText.Task(Task(AgentTaskStatus.Running) with { Turns = 1, ToolCalls = 0 }, null, Start, null);
+        var agent = AgentSamples.Definition(settings: AgentSamples.Settings(tools: ["code_read"]));
+
+        Assert.Contains(", 1 turn, 1 tool call, ", done, StringComparison.Ordinal);
+        Assert.Contains("1 turn and 0 tool calls so far.", running, StringComparison.Ordinal);
+        Assert.Contains(" · 1 tool · ", AgentToolText.List([new AgentListItem(agent, null, [])], 1, 1, 1, null, false), StringComparison.Ordinal);
     }
 }

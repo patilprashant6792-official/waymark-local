@@ -217,7 +217,7 @@ public sealed class AgentTaskExecutor(
                 await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Stopped because Waymark was paused. Queue it again after you resume.", model, AgentEndReason.Paused).ConfigureAwait(false);
                 break;
             case AgentStopReason.TimeLimit:
-                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"Stopped at the time limit of {timeLimit.TotalMinutes:0.#} minutes. Raise the agent's time limit or split the task.", model, AgentEndReason.TimeLimit).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"Stopped at the time limit of {(timeLimit.TotalMinutes == 1 ? "1 minute" : $"{timeLimit.TotalMinutes:0.#} minutes")}. Raise the agent's time limit or split the task.", model, AgentEndReason.TimeLimit).ConfigureAwait(false);
                 break;
             case AgentStopReason.ParentCancelled:
                 await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled with the task that handed it on.", model, AgentEndReason.CancelledWithParent).ConfigureAwait(false);

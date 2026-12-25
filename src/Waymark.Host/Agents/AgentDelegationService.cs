@@ -60,7 +60,7 @@ public sealed class AgentDelegationService(
         var number = page ?? 1;
         if (number < 1 || number > pages)
         {
-            throw new ArgumentException($"There {(pages == 1 ? "is 1 page" : $"are {pages} pages")} of agents; ask for page 1 to {pages}.");
+            throw new ArgumentException(pages == 1 ? "There is only 1 page of agents." : $"There are {pages} pages of agents; ask for page 1 to {pages}.");
         }
 
         var shown = visible.Skip((number - 1) * size).Take(size).ToList();
@@ -348,7 +348,7 @@ public sealed class AgentDelegationService(
 
         var thread = await tasks.GetThreadAsync(wanted, ct).ConfigureAwait(false);
         return thread is null || (caller.IsAgent && !string.Equals(thread.OpenedBy, caller.ClientId, StringComparison.Ordinal))
-            ? throw new KeyNotFoundException($"There is no conversation {wanted} you can continue. One is kept {options.ThreadRetentionDays} days after it was last used; after that, start a new one with action run and say what the agent needs to know.")
+            ? throw new KeyNotFoundException($"There is no conversation {wanted} you can continue. One is kept {AgentWords.Count(options.ThreadRetentionDays, "day")} after it was last used; after that, start a new one with action run and say what the agent needs to know.")
             : thread;
     }
 
@@ -416,12 +416,14 @@ public sealed class AgentDelegationService(
 
         using (waiting)
         {
-            using var ended = new SemaphoreSlim(0);
+            // Renewed before each read, so a change after the read always wakes the wait. Nothing here is disposed: an event may still arrive
+            // while this call returns.
+            var changed = NewSignal();
             using var subscription = events.Subscribe<AgentTaskChanged>(change =>
             {
                 if (change.TaskId == task.Id)
                 {
-                    ended.Release();
+                    Volatile.Read(ref changed).TrySetResult();
                 }
 
                 return ValueTask.CompletedTask;
@@ -431,6 +433,8 @@ public sealed class AgentDelegationService(
             var latest = task;
             while (true)
             {
+                var next = NewSignal();
+                Volatile.Write(ref changed, next);
                 latest = await tasks.GetAsync(task.Id, ct).ConfigureAwait(false) ?? latest;
                 var left = wait - time.GetElapsedTime(started);
                 if (latest.IsFinished || left <= TimeSpan.Zero)
@@ -438,10 +442,13 @@ public sealed class AgentDelegationService(
                     return (latest, null);
                 }
 
-                await ended.WaitAsync(left < PollInterval ? left : PollInterval, ct).ConfigureAwait(false);
+                await Task.WhenAny(next.Task, Task.Delay(left < PollInterval ? left : PollInterval, ct)).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
             }
         }
     }
+
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
     /// The workspace of delegated work. An agent limited to some workspaces passes on work only inside them: the pipeline already refused any other

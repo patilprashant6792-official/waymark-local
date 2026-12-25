@@ -49,6 +49,7 @@ public enum TranscriptKind
 /// <param name="Intent">What a call asked for, in a few words.</param>
 /// <param name="CallId">The call's row in the audit trail, once it came back.</param>
 /// <param name="Took">From asking to getting it back, a wait for the owner included.</param>
+/// <param name="Stopped">A call that never comes back: its task ended, or started again, first.</param>
 public sealed record TranscriptRow(
     TranscriptKind Kind,
     string Text,
@@ -58,7 +59,8 @@ public sealed record TranscriptRow(
     DateTimeOffset At,
     string? Intent = null,
     long? CallId = null,
-    TimeSpan? Took = null);
+    TimeSpan? Took = null,
+    bool Stopped = false);
 
 /// <summary>One agent in the chain of an agent's page: how deep it sits and the agent that may hand it work.</summary>
 public sealed record AgentChainLink(AgentDefinition Agent, int Level, long? From);
@@ -71,6 +73,9 @@ public sealed record AgentPaletteEntry(string Title, string Href, string Hint, s
 
 public static partial class AgentsView
 {
+    /// <summary>How the line begins that Waymark writes each time a task starts.</summary>
+    internal const string StartedNote = "Started with ";
+
     /// <summary>The trigger kinds of built-in agents, in words.</summary>
     public static string TriggerLabel(string on) => on switch
     {
@@ -165,11 +170,11 @@ public static partial class AgentsView
     /// because nothing moves until the owner decides.
     /// </summary>
     public static (StatusState State, string Text) StateOf(AgentOverviewRow row, int callsWaiting) =>
-        callsWaiting > 0 ? (StatusState.Attention, "Waiting for you") : StateOf(row);
+        callsWaiting > 0 ? (StatusState.Attention, "Needs you") : StateOf(row);
 
     /// <summary>
     /// The transcript as rows: each call joined with the result that follows it, what the model said, Waymark's notes and errors. A result with no
-    /// call before it (a transcript cut at its limit) still gets its own row.
+    /// call before it (a transcript cut at its limit) still gets its own row. A task that started again leaves the calls of its first try stopped.
     /// </summary>
     public static IReadOnlyList<TranscriptRow> Transcript(IReadOnlyList<StoredAgentStep> steps)
     {
@@ -179,6 +184,17 @@ public static partial class AgentsView
         foreach (var stored in steps.OrderBy(step => step.Seq))
         {
             var step = stored.Step;
+            if (step.Kind == AgentStepKind.Note && step.Text.StartsWith(StartedNote, StringComparison.Ordinal))
+            {
+                // Started again after Waymark stopped: calls of the first try get no answer any more, and must not take one of the second's.
+                foreach (var index in open.Values.SelectMany(waiting => waiting))
+                {
+                    rows[index] = rows[index] with { Stopped = true };
+                }
+
+                open.Clear();
+            }
+
             switch (step.Kind)
             {
                 case AgentStepKind.ToolCall:
@@ -274,7 +290,7 @@ public static partial class AgentsView
         };
         return outcome.Cancelled
             ? $"Task #{taskId} is cancelled{handedOn}."
-            : outcome.HandedOn > 0 ? $"Task #{taskId} had already ended; {outcome.HandedOn} task(s) it handed on were cancelled." : $"Task #{taskId} had already ended.";
+            : outcome.HandedOn > 0 ? $"Task #{taskId} had already ended; {AgentWords.Count(outcome.HandedOn, "task")} it handed on {(outcome.HandedOn == 1 ? "was" : "were")} cancelled." : $"Task #{taskId} had already ended.";
     }
 
     /// <summary>The words of a fix button.</summary>
@@ -283,6 +299,7 @@ public static partial class AgentsView
         AgentEndFix.RaiseLimits => "Raise the limits",
         AgentEndFix.AddKey => "Check the key",
         AgentEndFix.ChangeTools => "Give it tools",
+        AgentEndFix.ChangeModel => "Check the model",
         AgentEndFix.Resume => "Run again after resuming",
         AgentEndFix.AllowWorkspace => "Allow Waymark agents there",
         _ => "Run again",
@@ -342,7 +359,7 @@ public static partial class AgentsView
         ArgumentNullException.ThrowIfNull(options);
         if (view.Thread is not { } thread)
         {
-            return $"This conversation is no longer kept: {options.ThreadRetentionDays} days after its last use only its turns stay, to read.";
+            return $"This conversation is no longer kept: {AgentWords.Count(options.ThreadRetentionDays, "day")} after its last use only its turns stay, to read.";
         }
 
         if (agent?.Settings.Kind != AgentKind.Conversation)
@@ -360,7 +377,7 @@ public static partial class AgentsView
             return "It is working on a turn. You can ask more when it has answered.";
         }
 
-        return thread.Turns >= options.MaxTurnsPerThread ? $"It has used its {options.MaxTurnsPerThread} turns. Start a new conversation to go on." : null;
+        return thread.Turns >= options.MaxTurnsPerThread ? $"It has used its {AgentWords.Count(options.MaxTurnsPerThread, "turn")}. Start a new conversation to go on." : null;
     }
     /// <summary>
     /// The workspaces Give work offers for an agent: open workspaces its own list allows and, for one of Waymark's agents, only those that let
@@ -470,8 +487,8 @@ public static partial class AgentsView
         AgentNameStatus.Free => $"Free. Its calls show as {AgentRules.ClientIdOf(name.Trim().ToLowerInvariant())} in the audit trail.",
         AgentNameStatus.Taken => "Another agent has this name.",
         AgentNameStatus.Reserved => $"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark's built-in agents.",
-        AgentNameStatus.Invalid => "2 to 40 lower-case letters, digits or single hyphens, such as release-notes.",
-        _ => "Lower-case words joined by hyphens, such as release-notes.",
+        AgentNameStatus.Invalid => $"2 to {AgentRules.MaxNameLength} lower-case letters, digits or single hyphens, such as {AgentRules.NameExample}.",
+        _ => $"Lower-case words joined by hyphens, such as {AgentRules.NameExample}.",
     };
 
     /// <summary>
@@ -565,7 +582,7 @@ public static partial class AgentsView
 
         return verbs.Count switch
         {
-            0 => $"uses {tools.Count} tools",
+            0 => $"uses {AgentWords.Count(tools.Count, "tool")}",
             1 => verbs[0],
             _ => string.Join(", ", verbs.Take(verbs.Count - 1)) + " and " + verbs[^1],
         };

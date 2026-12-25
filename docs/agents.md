@@ -85,6 +85,8 @@ Open a card for the two halves of an agent:
 - **Work** reads like a chat. On the left are its conversations, what it was **Asked for** once, and what it does **On its own** (one line per job). On the right is the one you picked: who asked, the answer, and its tool calls folded into one line. Those open to the same lines as on Home, each with its full input and output while Waymark keeps them (10 days); after that the transcript's shortened copy stays.
 - **Settings** has four parts: who it is, what it may do, when it works, and how far it goes. A lock marks what Waymark keeps for its own agents. **Save** appears once you change something.
 
+You can go from one to the other and back: a half-written message and unsaved settings stay while the agent's page is open.
+
 A call that needs your approval waits in the bell; the agent's card and chat only say that it waits. A link to a task (from the bell, the audit trail or a note) opens it in its agent's chat.
 
 ## Built-in agents
@@ -272,7 +274,7 @@ A job is an agent's routine work: a prompt, an optional workspace, and a schedul
 - **Daylight saving is handled:** a time skipped by a clock change runs at the first moment after it, and a time that happens twice runs once.
 - **Never piles up:** while a job's last task still waits or runs, it skips that time. A job that was due while Waymark was off runs once when it's back, then continues from then.
 - **Lowest priority:** a job's task runs at priority 0, behind anything you, Claude or another agent asked for.
-- **A switch per job:** switch one off and it queues nothing until you switch it on again. **Run now** queues it once, on demand. At most 20 jobs per agent.
+- **A switch per job:** switch one off and it queues nothing until you switch it on again. **Run now** queues one run of the job at once, ahead of other work; it shows with the job's other runs, and its schedule stays as it was. While the last run is still open it is not queued again. At most 20 jobs per agent.
 
 ### Job ideas
 
@@ -337,7 +339,7 @@ You review changes for correctness. Tools: code_changes_since, code_outline, cod
 | Approvals | Ask me first waits for you for 10 minutes (`Waymark:Agents:ApprovalTimeoutMinutes`, 1 to 60), then refuses |
 | History | task records are kept 30 days (`Waymark:Agents:RetentionDays`, 1 to 365) |
 
-**Cost.** Every run spends tokens with your provider, billed to your key. Each agent's card shows its tokens today against its budget, and each answer in its chat the tokens it took. Cheaper models such as Haiku suit steady background work; repeated prompts are cached, which brings the cost of a run down.
+**Cost.** Every run spends tokens with your provider, billed to your key. Each agent's card shows its tokens today against its budget, and each answer in its chat the tokens it took. Both count what the budget counts: input, output and what is written to the cache. Tokens only read from the cache cost far less and are named apart. Cheaper models such as Haiku suit steady background work; repeated prompts are cached, which brings the cost of a run down.
 
 **Safety.** An agent is a client like any other, with less power, not more:
 
@@ -358,3 +360,6 @@ You review changes for correctness. Tools: code_changes_since, code_outline, cod
 | "still works on turn" when asking more | One turn at a time: wait for the answer, then ask. |
 | A job never runs | It's switched off, its agent is off, or its workspace was switched off. The agent's **Settings** show each job's next run, or Off. |
 | A task failed | Open it in the agent's chat: the reason is under the answer, with a button for what to do next. Open its calls to see their full input and output; they are also in **Audit** under `agent:<name>`. |
+| "The provider did not accept the key" | Save a working key on **Setup > Agent providers** and press **Test**. |
+| "The provider refused the request" | Most often a model id it does not know: **Check the model** opens that setting. |
+| "Its settings were changed somewhere else" when saving | Another tab or an update of Waymark saved the agent after you opened it. Those changes are in the fields now, beside yours: check them and save again. |

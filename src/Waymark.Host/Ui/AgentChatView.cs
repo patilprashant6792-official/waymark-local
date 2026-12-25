@@ -42,16 +42,19 @@ public sealed record AgentWorkRow(
 public sealed record AgentWorkHit(long TaskId, string Href, string Title, string Agent, string Excerpt, StatusState State, string StateText, DateTimeOffset At);
 
 /// <summary>The one status line of an agent's card.</summary>
-public sealed record AgentCardLine(StatusState State, string Text, bool Live = false);
+/// <param name="Detail">The whole reason, for the tooltip, when the text is only its short form.</param>
+public sealed record AgentCardLine(StatusState State, string Text, bool Live = false, string? Detail = null);
 
 /// <summary>How an agent's work reads as a chat and as cards. Pure, so it is tested on its own.</summary>
 public static class AgentChatView
 {
-    public const int TitleChars = 72;
+    public const int TitleChars = 200;
     public const string UnknownClient = "An AI app";
 
-    // The two lines Waymark writes before the model starts: how the run was set up. They say nothing about the answer.
-    private const string StartedNote = "Started with ";
+    /// <summary>From this many letters on a search also looks through the work.</summary>
+    public const int MinQuery = 2;
+
+    // The second line Waymark writes before the model starts, after AgentsView.StartedNote: how the run was set up says nothing about the answer.
     private const string ConversationNote = "Conversation ";
 
     private const int ExcerptBefore = 40;
@@ -67,6 +70,10 @@ public static class AgentChatView
     {
         ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(rows);
+        if (task.IsFinished)
+        {
+            rows = [.. rows.Select(row => row is { Kind: TranscriptKind.Call, Result: null } ? row with { Stopped = true } : row)];
+        }
         var parts = new List<ChatPart>();
         var calls = new List<TranscriptRow>();
         foreach (var row in rows)
@@ -111,11 +118,19 @@ public static class AgentChatView
         }
     }
 
-    /// <summary>What a run of calls did, for its folded line: "Searched the code 4 times, read code twice".</summary>
+    /// <summary>
+    /// What a run of calls did, for its folded line: "Searched the code 4 times, read code twice". A call that was stopped did nothing the owner
+    /// can rely on, so it is not named as done.
+    /// </summary>
     public static string CallsLabel(IReadOnlyList<TranscriptRow> calls)
     {
         ArgumentNullException.ThrowIfNull(calls);
-        var deeds = calls.GroupBy(call => Deed(call.Tool), StringComparer.Ordinal).Select(group => group.Key + Times(group.Count())).ToList();
+        if (calls.Count > 0 && calls.All(call => call.Stopped))
+        {
+            return calls.Count == 1 ? "Stopped before its call came back" : "Stopped before its calls came back";
+        }
+
+        var deeds = calls.Where(call => !call.Stopped).GroupBy(call => Deed(call.Tool), StringComparer.Ordinal).Select(group => group.Key + Times(group.Count())).ToList();
         if (deeds.Count == 0)
         {
             return string.Empty;
@@ -125,21 +140,61 @@ public static class AgentChatView
         return Capital(text);
     }
 
-    /// <summary>The figures of a folded line: "6 calls · 3 s", with how many failed; "working" while the last one has not come back.</summary>
+    /// <summary>The figures of a folded line: "6 calls · 3 s", with how many failed or were stopped; "working" while the last one has not come back.</summary>
     public static string CallsMeta(IReadOnlyList<TranscriptRow> calls)
     {
         ArgumentNullException.ThrowIfNull(calls);
-        var parts = new List<string>(3) { calls.Count == 1 ? "1 call" : string.Create(CultureInfo.InvariantCulture, $"{calls.Count} calls") };
+        var parts = new List<string>(4) { AgentWords.Count(calls.Count, "call") };
         if (calls.Count(call => call.IsError) is > 0 and var failed)
         {
             parts.Add(string.Create(CultureInfo.InvariantCulture, $"{failed} failed"));
         }
 
-        parts.Add(calls.Any(call => call.Result is null) ? "working" : AgentToolText.Duration(TimeSpan.FromTicks(calls.Sum(call => (call.Took ?? TimeSpan.Zero).Ticks))));
+        if (calls.Count(call => call.Stopped) is > 0 and var stopped)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"{stopped} stopped"));
+        }
+
+        if (calls.Any(IsOnItsWay))
+        {
+            parts.Add("working");
+        }
+        else if (calls.Any(call => !call.Stopped))
+        {
+            parts.Add(Took(TimeSpan.FromTicks(calls.Sum(call => (call.Took ?? TimeSpan.Zero).Ticks))));
+        }
+
         return string.Join(" · ", parts);
     }
 
-    /// <summary>A question as a title: its first line that says something, without list or heading marks, cut to one line.</summary>
+    /// <summary>A call that has not come back and still can.</summary>
+    public static bool IsOnItsWay(TranscriptRow call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        return call.Result is null && !call.Stopped;
+    }
+
+    /// <summary>How a call without its line from the audit trail looks: its row's style and the word at its end.</summary>
+    public static (string Css, string? Word) CallState(TranscriptRow call, bool waitsForOwner)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        return call switch
+        {
+            { Stopped: true } => ("done", "stopped"),
+            { Result: null } => ("processing", waitsForOwner ? "waits for you" : "running"),
+            { IsError: true } => ("failed", "failed"),
+            _ => ("done", null),
+        };
+    }
+
+    // Most calls take well under a second: "0 s" would say nothing.
+    private static string Took(TimeSpan span) =>
+        span < TimeSpan.FromSeconds(1) ? string.Create(CultureInfo.InvariantCulture, $"{Math.Max(1, (int)span.TotalMilliseconds)} ms") : AgentToolText.Duration(span);
+
+    /// <summary>
+    /// A question as a title: its first line that says something, without list or heading marks. The pages cut it to the room they have; the limit
+    /// here only keeps a whole page of text out of one line.
+    /// </summary>
     public static string Title(string prompt)
     {
         ArgumentNullException.ThrowIfNull(prompt);
@@ -276,14 +331,15 @@ public static class AgentChatView
             ? rows
             : [.. rows.Where(row => words.All(word => row.Agent.Name.Contains(word, StringComparison.OrdinalIgnoreCase) || row.Agent.Settings.Description.Contains(word, StringComparison.OrdinalIgnoreCase)))];
     }
-    /// <summary>The tasks a search found, newest first, one line per conversation.</summary>
-    public static IReadOnlyList<AgentWorkHit> Hits(IReadOnlyList<AgentTask> tasks, string? query)
+
+    /// <summary>The tasks a search found, newest first, one line per conversation: its other turns are in the chat the line opens.</summary>
+    /// <param name="everyTurn">One line per task instead, for a list whose number is counted in tasks.</param>
+    public static IReadOnlyList<AgentWorkHit> Hits(IReadOnlyList<AgentTask> tasks, string? query, bool everyTurn = false)
     {
         ArgumentNullException.ThrowIfNull(tasks);
         return
         [
-            .. tasks
-                .DistinctBy(task => task.ThreadId is { } thread ? (true, thread) : (false, task.Id))
+            .. (everyTurn ? tasks : tasks.DistinctBy(task => task.ThreadId is { } thread ? (true, thread) : (false, task.Id)))
                 .Select(task =>
                 {
                     var (state, text) = AgentsView.TaskState(task);
@@ -304,6 +360,7 @@ public static class AgentChatView
                 if (text is not null && text.IndexOf(wanted, StringComparison.OrdinalIgnoreCase) is >= 0 and var at)
                 {
                     var from = Math.Max(0, at - ExcerptBefore);
+                    from = from > 0 && char.IsLowSurrogate(text[from]) ? from - 1 : from;
                     return (from > 0 ? "…" : string.Empty) + AgentToolText.Short(text[from..], ExcerptChars);
                 }
             }
@@ -340,12 +397,12 @@ public static class AgentChatView
 
         if (row.Waiting is { } why)
         {
-            return new AgentCardLine(StatusState.Attention, why);
+            return new AgentCardLine(StatusState.Attention, row.Brief ?? why, Detail: row.Brief is null ? null : why);
         }
 
         if (summary.Queued > 0)
         {
-            return new AgentCardLine(StatusState.Working, summary.Queued == 1 ? "1 task about to start" : string.Create(CultureInfo.InvariantCulture, $"{summary.Queued} tasks about to start"));
+            return new AgentCardLine(StatusState.Working, $"{AgentWords.Count(summary.Queued, "task")} queued");
         }
 
         return summary.LastFinishedUtc is not { } last
@@ -388,12 +445,57 @@ public static class AgentChatView
             parts.Add(task.ToolCalls == 1 ? "1 call" : string.Create(CultureInfo.InvariantCulture, $"{task.ToolCalls} calls"));
         }
 
-        if (task.Usage.Total > 0)
+        if (task.Usage.Counted > 0)
         {
-            parts.Add($"{AgentsView.Tokens(task.Usage.Total)} tokens");
+            parts.Add($"{AgentsView.Tokens(task.Usage.Counted)} tokens");
         }
 
         return string.Join(" · ", parts);
+    }
+
+    /// <summary>The model of a reply and, when it read from the provider's cache, how much: that is not in the figure beside it, nor in the budget.</summary>
+    public static string? TurnTitle(AgentTask task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        var cached = task.Usage.CacheReadTokens > 0 ? $"{AgentsView.Tokens(task.Usage.CacheReadTokens)} more tokens were read from the cache; they do not count against the budget" : null;
+        return (task.Model, cached) switch
+        {
+            (null, null) => null,
+            ({ } model, { } more) => $"{model}. {more}.",
+            _ => task.Model ?? cached,
+        };
+    }
+
+    /// <summary>Why a task ended, under its headline; null when that would only say the headline again.</summary>
+    public static string? FailureText(AgentTask task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return (task.EndReason, task.Error) switch
+        {
+            (AgentEndReason.CancelledByOwner, "Cancelled by the owner.") => null,
+            (AgentEndReason.CancelledByOwner, "Cancelled before it started.") => "It had not started.",
+            (AgentEndReason.CancelledWithParent, _) => null,
+            _ => task.Error,
+        };
+    }
+
+    /// <summary>What stands at the foot of a single run instead of a message box.</summary>
+    public static string SingleRunText(AgentTask task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return task.Status == AgentTaskStatus.Succeeded ? "A single run: it did this and forgot it." : "A single run: it remembers nothing of this.";
+    }
+
+    /// <summary>A conversation as one agent's page may show it: null when it belongs to another agent, so its message box never opens there.</summary>
+    public static AgentConversationView? OwnTalk(AgentConversationView? talk, long agentId) =>
+        talk is null || (talk.Thread is { } thread && thread.AgentId != agentId) || talk.Turns.Any(turn => turn.AgentId != agentId) ? null : talk;
+
+    /// <summary>Whether a search found nothing at all; one letter searches the agents only, as it would match nearly every task.</summary>
+    /// <param name="hits">What was found in the work; null while it was not looked for yet.</param>
+    public static bool NothingFound(string? query, int agents, IReadOnlyList<AgentWorkHit>? hits)
+    {
+        var length = query?.Trim().Length ?? 0;
+        return length > 0 && agents == 0 && (length < MinQuery || hits is { Count: 0 });
     }
 
     /// <summary>The workspace a new question starts with: the only one it may work in, for an agent that must name one; otherwise the owner picks.</summary>
@@ -436,7 +538,7 @@ public static class AgentChatView
 
     private static bool IsSetup(TranscriptRow row) =>
         row.Kind == TranscriptKind.Note
-        && (row.Text.StartsWith(StartedNote, StringComparison.Ordinal) || row.Text.StartsWith(ConversationNote, StringComparison.Ordinal));
+        && (row.Text.StartsWith(AgentsView.StartedNote, StringComparison.Ordinal) || row.Text.StartsWith(ConversationNote, StringComparison.Ordinal));
 
     private static bool SameStart(string shown, string whole)
     {

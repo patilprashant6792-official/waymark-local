@@ -944,7 +944,7 @@
 .wm-err-text { color: var(--wm-err); }
 
 /* The Agents page: one card per agent, in two groups. Colours come only from theme tokens; the agents family colour marks what belongs to agents. */
-.wm-agents-search { width: min(320px, 100%); margin: 0; }
+.wm-agents-search { flex: none; width: 20rem; max-width: 100%; margin: 0; }
 .wm-agents-group { margin-bottom: var(--wm-space-5); }
 .wm-agents-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--wm-space-3); margin-bottom: var(--wm-space-3); font-size: var(--wm-text-sm); }
 .wm-agents-group-head h2 { margin: 0; font-size: var(--wm-text-lg); font-weight: 600; }
@@ -1005,7 +1005,10 @@
 .wm-agents-kept { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wm-space-2) var(--wm-space-3); margin-bottom: var(--wm-space-3); padding: var(--wm-space-2) var(--wm-space-4); font-size: var(--wm-text-sm); border: 1px solid var(--wm-line); border-radius: var(--wm-r-card); }
 .wm-agents-kept > span { flex: 1 1 24rem; }
 .wm-agents-kept > .mud-icon-root { font-size: 16px; color: var(--wm-muted); }
-.wm-agents-savebar { position: sticky; bottom: var(--wm-space-3); z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: var(--wm-space-2); width: fit-content; margin: var(--wm-space-3) 0 0 auto; padding: var(--wm-space-2) var(--wm-space-2) var(--wm-space-2) var(--wm-space-4); font-size: var(--wm-text-sm); background: var(--wm-surface); border: 1px solid var(--wm-line-input); border-radius: var(--wm-r-ctl); box-shadow: var(--wm-elev-2); }
+.wm-agents-savebar { position: sticky; bottom: var(--wm-space-3); z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--wm-space-2); width: fit-content; max-width: 100%; margin: var(--wm-space-3) 0 0 auto; padding: var(--wm-space-2) var(--wm-space-2) var(--wm-space-2) var(--wm-space-4); font-size: var(--wm-text-sm); background: var(--wm-surface); border: 1px solid var(--wm-line-input); border-radius: var(--wm-r-ctl); box-shadow: var(--wm-elev-2); }
+.wm-agents-savebar.bad { max-width: min(100%, 40rem); padding: var(--wm-space-3) var(--wm-space-4); border-color: var(--wm-err); border-radius: var(--wm-r-card); }
+.wm-agents-savebar.bad strong { flex: 1 1 100%; color: var(--wm-err); }
+.wm-agents-savebar.bad ul { flex: 1 1 100%; max-height: 30vh; margin: 0; padding-left: 1.2rem; overflow-y: auto; }
 .wm-agents-wake { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 1px 8px; border-radius: var(--wm-r-ctl); border: 1px solid var(--wm-line); font-size: var(--wm-text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wm-agents-wake a { color: inherit; }
 .wm-agents-wake.event { border-color: color-mix(in srgb, var(--wm-g-agents, var(--wm-primary)) 50%, var(--wm-line)); color: var(--wm-g-agents, var(--wm-primary)); }
@@ -1035,13 +1038,16 @@
 .wm-chat-row-sub { padding-left: 16px; overflow: hidden; font-size: var(--wm-text-xs); text-overflow: ellipsis; white-space: nowrap; color: var(--wm-muted); }
 .wm-chat-list .wm-agents-hits { background: transparent; border: 0; border-radius: 0; }
 .wm-chat-list .wm-agents-hits li { gap: var(--wm-space-2); padding: 6px var(--wm-space-2); }
-.wm-chat-list .wm-agents-hits .wm-status { display: none; }
+/* the dot alone, as in the list above it; its word stays for screen readers */
+.wm-chat-list .wm-agents-hits .wm-status { flex: none; gap: 0; font-size: 0; }
 
 .wm-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.wm-chat-head { display: flex; flex: none; align-items: center; gap: var(--wm-space-3); min-height: 52px; padding: var(--wm-space-2) var(--wm-space-4); border-bottom: 1px solid var(--wm-line); }
+/* tall enough for the Stop button and the Run choice, so the chat below never moves when one comes or goes */
+.wm-chat-head { display: flex; flex: none; align-items: center; gap: var(--wm-space-3); min-height: 62px; padding: 4px var(--wm-space-4); border-bottom: 1px solid var(--wm-line); }
+.wm-chat-runs { flex: 0 1 16rem; min-width: 0; }
 .wm-chat-title { flex: 1 1 auto; min-width: 0; font-size: var(--wm-text-xs); }
 .wm-chat-title h2 { margin: 0; overflow: hidden; font-size: var(--wm-text-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.wm-chat-log { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--wm-space-5); min-height: 0; padding: var(--wm-space-4); overflow-y: auto; }
+.wm-chat-log { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--wm-space-5); min-height: 0; padding: var(--wm-space-4); overflow-y: auto; scrollbar-gutter: stable; }
 .wm-chat-log:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -2px; }
 .wm-chat-log > * { flex: none; width: 100%; max-width: 860px; margin-inline: auto; }
 .wm-chat-turn { display: flex; flex-direction: column; gap: var(--wm-space-3); }
@@ -1050,7 +1056,7 @@
 .wm-chat-ask { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .wm-chat-bubble { max-width: min(640px, 85%); padding: var(--wm-space-2) var(--wm-space-3); line-height: 1.5; background: var(--wm-selected); border-radius: 14px 14px 4px 14px; }
 .wm-chat-reply { display: flex; flex-direction: column; gap: var(--wm-space-2); min-width: 0; }
-.wm-chat-note { margin: 0; font-size: var(--wm-text-xs); color: var(--wm-muted); }
+.wm-chat-note { margin: 0; font-size: var(--wm-text-xs); overflow-wrap: anywhere; color: var(--wm-muted); }
 .wm-chat-note.wm-err-text { color: var(--wm-err); }
 .wm-chat-list .wm-chat-note { padding: var(--wm-space-2); }
 .wm-chat-failed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--wm-space-2) var(--wm-space-4); padding: var(--wm-space-2) var(--wm-space-3); font-size: var(--wm-text-sm); border: 1px solid color-mix(in srgb, var(--wm-err) 40%, var(--wm-line)); border-radius: var(--wm-r-sm); }
@@ -1076,13 +1082,14 @@
 .wm-chat-ticks { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-left: 4px; }
 .wm-chat-ticks i { width: 3px; height: 11px; background: var(--wm-group, var(--wm-hint)); border-radius: 1px; }
 .wm-chat-ticks i.err { height: 15px; background: var(--wm-err); }
+.wm-chat-ticks i.more { width: 8px; opacity: 0.35; }
 .wm-chat-fold-meta { flex: none; margin-left: auto; font-size: var(--wm-text-xs); font-variant-numeric: tabular-nums; }
 .wm-chat-fold-meta.running { color: var(--wm-info); animation: wm-blink 1.6s ease-in-out infinite; }
 .wm-disclosure.wm-chat-plain { width: 100%; min-height: 30px; padding: 0 var(--wm-space-3) 0 var(--wm-space-2); font-size: 12.5px; border-radius: 0; box-shadow: inset 3px 0 0 var(--wm-group, transparent); }
 .wm-chat-plain-what { flex: 1 1 auto; min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; color: var(--wm-muted); }
 
-/* The foot of the chat: the message box, or why there is none */
-.wm-chat-foot { flex: none; padding: 0 var(--wm-space-4) var(--wm-space-3); }
+/* The foot of the chat: the message box, or why there is none. It keeps the same room for a scrollbar as the log above, so the two stay in line. */
+.wm-chat-foot { flex: none; padding: var(--wm-space-2) var(--wm-space-4) var(--wm-space-3); overflow: hidden; scrollbar-gutter: stable; }
 .wm-chat-foot > * { width: 100%; max-width: 860px; margin-inline: auto; }
 .wm-chat-box { display: flex; flex-direction: column; gap: var(--wm-space-2); }
 .wm-chat-box-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wm-space-2) var(--wm-space-3); }
@@ -1094,14 +1101,20 @@
 .wm-chat-start h2, .wm-chat-start p { margin: 0; }
 .wm-chat-start p { max-width: 60ch; }
 .wm-chat-recent { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-.wm-chat-recent .wm-toggle { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-chat-recent .wm-toggle { max-width: min(100%, 32rem); }
+.wm-chat-recent .wm-toggle > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1000px) {
     .wm-chat-frame { grid-template-columns: minmax(0, 1fr); height: auto; overflow: visible; }
-    .wm-chat-list { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--wm-line); }
+    /* the frame does not clip here, so the list rounds its own top corners to leave the frame's border whole */
+    .wm-chat-list { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--wm-line); border-radius: calc(var(--wm-r-card) - 1px) calc(var(--wm-r-card) - 1px) 0 0; }
     .wm-chat { height: 80vh; }
     .wm-chat-calls { --wm-seq-cols: minmax(0, 1fr) 32px minmax(0, 0.6fr); }
     .wm-chat-calls .wm-line-io { grid-template-columns: minmax(0, 1fr); }
+    /* the list is as tall as its rows, up to its limit: with a base of 0 it would shrink to its head and show none */
+    .wm-chat-list-body { flex: 1 1 auto; }
 }
+/* a phone has no room for a call's words beside its name and time: its line opens to all of them */
+@media (max-width: 600px) { .wm-chat-calls .wm-seq-why, .wm-chat-calls .wm-seq-what, .wm-chat-calls .wm-chat-plain-what { display: none; } }
 @media (prefers-reduced-motion: reduce) { .wm-chat-fold-meta.running { animation: none; } }
 @media (forced-colors: active) { .wm-chat-row.on { outline: 2px solid Highlight; outline-offset: -2px; } }
 
@@ -1115,7 +1128,8 @@
 .wm-page > .wm-panel:not(:last-child) { margin-bottom: var(--wm-space-4); }
 
 /* New agent: the live sentence, the numbered steps and the template cards */
-.wm-agents-sentence { margin: 0; padding: var(--wm-space-3) var(--wm-space-4); border-radius: var(--wm-r-card); border: 1px solid color-mix(in srgb, var(--wm-g-agents, var(--wm-primary)) 35%, var(--wm-line)); background: color-mix(in srgb, var(--wm-g-agents, var(--wm-primary)) 6%, var(--wm-surface)); font-size: var(--wm-text-md); line-height: 1.6; }
+.wm-page > .mud-alert + .wm-agents-sentence { margin-top: var(--wm-space-4); }
+.wm-agents-sentence { margin: 0 0 var(--wm-space-4); padding: var(--wm-space-3) var(--wm-space-4); border-radius: var(--wm-r-card); border: 1px solid color-mix(in srgb, var(--wm-g-agents, var(--wm-primary)) 35%, var(--wm-line)); background: color-mix(in srgb, var(--wm-g-agents, var(--wm-primary)) 6%, var(--wm-surface)); font-size: var(--wm-text-md); line-height: 1.6; }
 .wm-agents-sentence strong { color: var(--wm-g-agents, var(--wm-primary)); }
 .wm-agents-stepno { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; margin-right: var(--wm-space-2); border-radius: 50%; background: var(--wm-g-agents, var(--wm-primary)); color: var(--wm-on-primary); font-size: var(--wm-text-xs); vertical-align: middle; }
 .wm-agents-template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--wm-space-2); }

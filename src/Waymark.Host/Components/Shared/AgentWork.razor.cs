@@ -11,11 +11,13 @@ namespace Waymark.Host.Components.Shared;
 /// </summary>
 public partial class AgentWork : LiveComponentBase
 {
-    private const int ConversationLimit = 50;
+    private const int ConversationStep = 50;
+
+    /// <summary>The store lists no more; the search finds the older ones.</summary>
+    private const int MaxConversations = 200;
     private const int AskedStep = 30;
     private const int HitLimit = 30;
     private const int MaxQuery = 100;
-    private const int MinQuery = 2;
     private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(250);
 
     private readonly Dictionary<string, string> _clients = new(StringComparer.Ordinal);
@@ -30,6 +32,7 @@ public partial class AgentWork : LiveComponentBase
     private long? _threadId;
     private long? _taskId;
     private int _askedLimit = AskedStep;
+    private int _talkLimit = ConversationStep;
     private int _find;
     private bool _loaded;
     private bool _picked;
@@ -95,6 +98,7 @@ public partial class AgentWork : LiveComponentBase
             _query = string.Empty;
             _hits = null;
             _askedLimit = AskedStep;
+            _talkLimit = ConversationStep;
             _loaded = false;
         }
 
@@ -111,7 +115,7 @@ public partial class AgentWork : LiveComponentBase
     {
         try
         {
-            var conversations = await Admin.ListConversationsAsync(Agent.Id, ConversationLimit, Cancel);
+            var conversations = await Admin.ListConversationsAsync(Agent.Id, _talkLimit, Cancel);
             var asked = await Admin.ListTasksAsync(new AgentTaskQuery(AgentId: Agent.Id, AskedOnly: true, Limit: _askedLimit), Cancel);
             var routines = await Admin.ListRoutinesAsync(Agent.Id, Cancel);
             await NameClientsAsync(conversations.SelectMany(talk => talk.Askers).Concat(asked.Select(task => new AgentAsker(task.Source, task.RequestedBy))));
@@ -182,11 +186,16 @@ public partial class AgentWork : LiveComponentBase
         await LoadAsync();
     }
 
+    private async Task MoreTalksAsync()
+    {
+        _talkLimit = Math.Min(MaxConversations, _talkLimit + ConversationStep);
+        await LoadAsync();
+    }
     private async Task FindAsync(ChangeEventArgs change)
     {
         _query = change.Value?.ToString() ?? string.Empty;
         var find = ++_find;
-        if (_query.Trim().Length < MinQuery)
+        if (_query.Trim().Length < AgentChatView.MinQuery)
         {
             _hits = null;
             return;

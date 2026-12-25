@@ -71,6 +71,7 @@ public sealed class AgentDelegationServiceTests
         Assert.StartsWith("Agents, page 2 of 3", second, StringComparison.Ordinal);
         Assert.Contains("agents(action='list', page=3)", second, StringComparison.Ordinal);
         await Assert.ThrowsAsync<ArgumentException>(() => delegation.ListAsync(McpClient, null, 4, 1, _ct));
+        Assert.Contains("There is only 1 page of agents.", (await Assert.ThrowsAsync<ArgumentException>(() => delegation.ListAsync(McpClient, null, 2, null, _ct))).Message, StringComparison.Ordinal);
         await Assert.ThrowsAsync<ArgumentException>(() => delegation.ListAsync(McpClient, null, 0, 1, _ct));
     }
 
@@ -269,6 +270,24 @@ public sealed class AgentDelegationServiceTests
         Assert.True(DateTime.UtcNow - started >= TimeSpan.FromSeconds(0.9));
         Assert.Contains("queued", text, StringComparison.Ordinal);
         Assert.Contains("agents(action='status', taskId=", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task EventsThatArriveWhileAWaitEndsHarmNothing()
+    {
+        await using var t = await TeamAsync();
+        var delegation = t.H.Delegation();
+        var id = TaskIdIn(await delegation.RunAsync(McpClient, "curator", "x", null, null, 0, _ct));
+
+        var waiting = delegation.StatusAsync(McpClient, id, 1, _ct);
+        while (!waiting.IsCompleted)
+        {
+            await t.H.Events.PublishAsync(new AgentTaskChanged(id, t.Curator.Id, AgentTaskStatus.Queued));
+            await Task.Delay(1, _ct);
+        }
+
+        Assert.Contains("queued", await waiting, StringComparison.Ordinal);
+        await t.H.Events.PublishAsync(new AgentTaskChanged(id, t.Curator.Id, AgentTaskStatus.Queued));
     }
 
     [Fact]

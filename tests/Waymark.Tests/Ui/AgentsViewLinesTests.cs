@@ -114,7 +114,7 @@ public sealed class AgentsViewLinesTests
     {
         var row = Row(Agent(1, "busy"), running: 1);
 
-        Assert.Equal((StatusState.Attention, "Waiting for you"), AgentsView.StateOf(row, 1));
+        Assert.Equal((StatusState.Attention, "Needs you"), AgentsView.StateOf(row, 1));
         Assert.Equal(AgentsView.StateOf(row), AgentsView.StateOf(row, 0));
     }
 
@@ -156,6 +156,23 @@ public sealed class AgentsViewLinesTests
         Assert.Equal(("Find “x”", 41L, TimeSpan.FromSeconds(3)), (rows[0].Intent, rows[0].CallId, rows[0].Took));
         Assert.Equal((null, 42L, (TimeSpan?)null), (rows[1].Intent, rows[1].CallId, rows[1].Took));
     }
+
+    [Fact]
+    public void ACallOfTheFirstTryNeverTakesAnAnswerOfTheSecond()
+    {
+        var rows = AgentsView.Transcript(
+        [
+            Step(1, AgentStepKind.Note, "Started with Fake fake-model; 3 tools."),
+            Step(2, AgentStepKind.ToolCall, "{\"first\":1}", "code_read"),
+            Step(3, AgentStepKind.Note, "Started with Fake fake-model; 3 tools."),
+            Step(4, AgentStepKind.ToolCall, "{\"second\":2}", "code_read"),
+            Step(5, AgentStepKind.ToolResult, "ok", "code_read"),
+        ]);
+
+        Assert.Equal((null, true), (rows[1].Result, rows[1].Stopped));
+        Assert.Equal(("ok", false), (rows[3].Result, rows[3].Stopped));
+    }
+
     [Fact]
     public void WhatATaskChangedCountsOnlyCallsThatWorked()
     {
@@ -199,7 +216,8 @@ public sealed class AgentsViewLinesTests
     [InlineData(true, 1, "Task #7 is cancelled, with 1 task it handed on.")]
     [InlineData(true, 3, "Task #7 is cancelled, with 3 tasks it handed on.")]
     [InlineData(false, 0, "Task #7 had already ended.")]
-    [InlineData(false, 2, "Task #7 had already ended; 2 task(s) it handed on were cancelled.")]
+    [InlineData(false, 1, "Task #7 had already ended; 1 task it handed on was cancelled.")]
+    [InlineData(false, 2, "Task #7 had already ended; 2 tasks it handed on were cancelled.")]
     public void TheCancelTextSaysWhatWent(bool cancelled, int handedOn, string expected) =>
         Assert.Equal(expected, AgentsView.CancelText(7, new AgentCancelOutcome(cancelled, handedOn)));
 
@@ -208,6 +226,7 @@ public sealed class AgentsViewLinesTests
     [InlineData(AgentEndFix.AddKey, "Check the key")]
     [InlineData(AgentEndFix.ChangeTools, "Give it tools")]
     [InlineData(AgentEndFix.Resume, "Run again after resuming")]
+    [InlineData(AgentEndFix.ChangeModel, "Check the model")]
     [InlineData(AgentEndFix.RunAgain, "Run again")]
     public void EachFixHasItsButton(AgentEndFix fix, string label) =>
         Assert.Equal(label, AgentsView.FixLabel(fix));
@@ -284,6 +303,15 @@ public sealed class AgentsViewLinesTests
         Assert.Equal(expected, AgentsView.NameStatusText(status, " Release-Scribe "));
 
     [Fact]
+    public void EveryMessageGivesTheSameExampleOfAName()
+    {
+        Assert.Contains(AgentRules.NameExample, AgentsView.NameStatusText(AgentNameStatus.Invalid, "X"), StringComparison.Ordinal);
+        Assert.Contains(AgentRules.NameExample, AgentsView.NameStatusText(AgentNameStatus.Empty, ""), StringComparison.Ordinal);
+        Assert.Contains(AgentRules.Normalize(AgentSamples.Settings(name: "Test Talker!"), out _), error => error.Contains(AgentRules.NameExample, StringComparison.Ordinal));
+        Assert.True(AgentRules.IsValidName(AgentRules.NameExample));
+    }
+
+    [Fact]
     public void TheSentenceSaysWhatWillBeCreated()
     {
         var form = AgentForm.From(AgentSamples.Settings(name: "Release-Scribe", tools: ["code_read", "file_write"], workspaces: ["Shop"], mode: AgentApprovalMode.Ask, limits: AgentRules.DefaultLimits with { DailyTokenBudget = 300_000 }));
@@ -311,7 +339,7 @@ public sealed class AgentsViewLinesTests
     [InlineData(new[] { "code_read", "pkg_find" }, "reads code and packages")]
     [InlineData(new[] { "code_read", "memory_save" }, "reads code and keeps memory")]
     [InlineData(new[] { "code_read", "file_write", "cmd_shell", "agents" }, "reads code, edits files, runs commands and hands work on")]
-    [InlineData(new[] { "waymark_guide" }, "uses 1 tools")]
+    [InlineData(new[] { "waymark_guide" }, "uses 1 tool")]
     public void WhatToolsLetAnAgentDo(string[] tools, string expected) =>
         Assert.Equal(expected, AgentsView.DoesText(tools));
 
@@ -358,6 +386,19 @@ public sealed class AgentsViewLinesTests
         Assert.Equal("agents/5?new=true", AgentSections.NewHref(5));
         Assert.Equal("agents/5/settings?fromTask=12#agent-jobs", AgentSections.JobFromTaskHref(5, 12));
         Assert.Equal(2, AgentSections.All.Count);
+        Assert.Equal("agents/5/settings#agent-far", AgentSections.LimitsHref(5));
+        Assert.Equal("agents/5/settings#agent-may", AgentSections.ToolsHref(5));
+        Assert.Equal("agents/5/settings#agent-model", AgentSections.ModelHref(5));
+        Assert.Equal("audit?kind=tool&q=agent%3Ascribe", AgentSections.CallsHref("agent:scribe"));
+    }
+
+    [Fact]
+    public void GoingBackToWorkOpensWhatWasOpenThere()
+    {
+        Assert.Equal("agents/5?chat=3", AgentSections.WorkHref(5, new AgentPlace(Chat: 3)));
+        Assert.Equal("agents/5?task=12", AgentSections.WorkHref(5, new AgentPlace(TaskId: 12)));
+        Assert.Equal("agents/5?new=true", AgentSections.WorkHref(5, new AgentPlace(New: true)));
+        Assert.Equal("agents/5", AgentSections.WorkHref(5, new AgentPlace()));
     }
 
     [Fact]

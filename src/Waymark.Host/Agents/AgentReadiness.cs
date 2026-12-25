@@ -1,43 +1,70 @@
+using System.Globalization;
 using Waymark.Core.Agents;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Agents;
 
+/// <summary>Why an agent's queued tasks do not start now, for each of its readers.</summary>
+/// <param name="Reason">In full, for the client that gave the work.</param>
+/// <param name="Owner">In full, for the owner on Waymark's pages, with times of this computer.</param>
+/// <param name="Brief">A few words, for the one line of a card.</param>
+public sealed record AgentHold(string Reason, string Owner, string Brief)
+{
+    public static AgentHold Of(string reason) => new(reason, reason, reason);
+}
+
 /// <summary>
 /// Why an agent's queued tasks do not start now, in one place: the Agents page shows it to the owner and the agents tool tells it to the client
-/// that gave the work, in the same words. A busy agent has no reason here: its next task starts when the current one ends.
+/// that gave the work. A busy agent has no reason here: its next task starts when the current one ends.
 /// </summary>
-public sealed class AgentReadiness(IAgentProviders providers, AgentKeyStore keys, AgentProviderHealth health)
+public sealed class AgentReadiness(IAgentProviders providers, AgentKeyStore keys, AgentProviderHealth health, TimeProvider? time = null)
 {
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    /// <summary>The reason as a client reads it, or null when the agent's tasks can start.</summary>
+    /// <param name="tokensToday">What the agent's tasks of this UTC day count against its budget.</param>
+    public async Task<string?> WaitReasonAsync(AgentDefinition agent, long tokensToday, CancellationToken ct) =>
+        (await HoldAsync(agent, tokensToday, ct).ConfigureAwait(false))?.Reason;
+
     /// <param name="tokensToday">What the agent's tasks of this UTC day count against its budget.</param>
     /// <returns>The reason, or null when its tasks can start.</returns>
-    public async Task<string?> WaitReasonAsync(AgentDefinition agent, long tokensToday, CancellationToken ct)
+    public async Task<AgentHold?> HoldAsync(AgentDefinition agent, long tokensToday, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(agent);
         if (!agent.Settings.Enabled)
         {
-            return "Switched off: queued tasks wait.";
+            return AgentHold.Of("Switched off: queued tasks wait.");
         }
 
         var provider = providers.Find(agent.Settings.Provider);
         if (provider is null)
         {
-            return $"The provider '{agent.Settings.Provider}' is not available.";
+            return AgentHold.Of($"The provider '{agent.Settings.Provider}' is not available.");
         }
 
         if (await keys.GetAsync(provider.Id, ct).ConfigureAwait(false) is null)
         {
-            return $"No {provider.DisplayName} key: add one on the Setup page.";
+            return AgentHold.Of($"No {provider.DisplayName} key: add one on the Setup page.");
         }
 
         if (health.BlockReason(provider.Id) is { } blocked)
         {
-            return blocked;
+            return AgentHold.Of(blocked);
         }
 
         var budget = agent.Settings.Limits.DailyTokenBudget;
-        return budget > 0 && tokensToday >= budget
-            ? $"Today's token budget is spent ({AgentsView.Budget(tokensToday, budget)}): tasks wait until midnight UTC, or until the owner raises the budget on the agent's page."
-            : null;
+        if (budget <= 0 || tokensToday < budget)
+        {
+            return null;
+        }
+
+        // Budgets follow the UTC day; the owner reads when that ends on their own clock.
+        var midnight = new DateTimeOffset(_time.GetUtcNow().UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
+        var clock = TimeZoneInfo.ConvertTime(midnight, _time.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture);
+        var spent = AgentsView.Budget(tokensToday, budget);
+        return new AgentHold(
+            $"Today's token budget is spent ({spent}): tasks wait until midnight UTC, or until the owner raises the budget on the agent's page.",
+            $"Today's token budget is spent ({spent}). Its tasks wait until {clock}, or until you raise the budget in its settings.",
+            $"Budget spent until {clock}");
     }
 }

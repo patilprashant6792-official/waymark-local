@@ -26,7 +26,7 @@
                       Tooltip="@(retired ? "Retired by Waymark: it stays off" : agent.Settings.Enabled ? "On: it takes work" : "Off: its queued tasks wait")" />
             <WmMenu Label="More actions" Disabled="_busy">
                 <WmMenuItem Icon="@Icons.Material.Outlined.ContentCopy" OnClick="DuplicateAsync">@(agent.IsBuiltIn ? "Duplicate as my own" : "Duplicate")</WmMenuItem>
-                <WmMenuItem Icon="@Icons.Material.Outlined.History" Href="audit">Its calls in the Audit trail</WmMenuItem>
+                <WmMenuItem Icon="@Icons.Material.Outlined.History" Href="@AgentSections.CallsHref(agent.ClientId)">Its calls in the Audit trail</WmMenuItem>
                 @if (!agent.IsBuiltIn)
                 {
                     <WmMenuItem Icon="@Icons.Material.Outlined.DeleteOutline" Danger="true" OnClick="DeleteAsync">Delete</WmMenuItem>
@@ -44,13 +44,15 @@
         {
             <EmptyState Icon="@Icons.Material.Outlined.SmartToy" Title="No such agent" Text="It may have been deleted." />
         }
-        else if (_agent is { } agent)
+        else if (_agent is { } agent && agent.Id == Id)
         {
-            @if (Current == AgentSections.Work)
+            @* Once opened, each half stays on the page while the other is shown, so nothing typed or picked in it is lost. *@
+            @if (_workOpened)
             {
-                <AgentWork Agent="agent" Chat="Chat" TaskId="TaskId" New="@(New == true)" Jobs="_jobs" Held="@_row?.Waiting" OnDuplicate="DuplicateAsync" />
+                <div hidden="@(Current != AgentSections.Work)">
+                    <AgentWork @key="agent.Id" Agent="agent" Chat="_place.Chat" TaskId="_place.TaskId" New="_place.New" Jobs="_jobs" Held="@_row?.Waiting" OnDuplicate="DuplicateAsync" />
+                </div>
             }
-            @* Once opened, the settings stay on the page while the work is shown, so nothing typed there is lost. *@
             @if (_settingsOpened)
             {
                 <div hidden="@(Current != AgentSections.Settings)">

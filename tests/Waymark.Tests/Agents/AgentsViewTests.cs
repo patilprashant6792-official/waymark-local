@@ -84,6 +84,99 @@ public sealed class AgentsViewTests
         Assert.True(form.SameAs(saved));
     }
 
+    [Fact]
+    public void ANumberWrittenAnotherWayIsNoChange()
+    {
+        var saved = AgentForm.From(AgentSamples.Settings());
+        var form = saved.Copy();
+
+        form.MaxTurns = "030";
+        form.DailyTokenBudget = "2,000,000";
+        form.TimeLimitMinutes = "15.0";
+        Assert.True(form.SameAs(saved));
+
+        form.MaxTurns = "abc";
+        Assert.False(form.SameAs(saved));
+    }
+
+    [Fact]
+    public void EveryNumberThatIsWrongIsNamedAtOnceWithItsRange()
+    {
+        var form = AgentForm.From(AgentSamples.Settings());
+        form.MaxTurns = "0";
+        form.MaxOutputTokens = "-5";
+        form.TimeLimitMinutes = "0.1";
+        form.DailyTokenBudget = "1.5e3";
+
+        var (settings, errors) = form.ToSettings();
+
+        Assert.Null(settings);
+        Assert.Equal(
+            ["Daily token budget must be a whole number.", "Max turns must be between 1 and 100.", "Max output tokens must be between 256 and 64,000.", "Time limit (minutes) must be between 0.5 and 120."],
+            errors);
+    }
+
+    [Theory]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("")]
+    public void ATimeThatIsNoNumberIsNamed(string text)
+    {
+        var form = AgentForm.From(AgentSamples.Settings());
+        form.TimeLimitMinutes = text;
+
+        Assert.Equal("Time limit (minutes) must be a number, such as 15.", Assert.Single(form.ToSettings().Errors));
+    }
+
+    [Fact]
+    public void AHugeNumberIsOutOfRangeNotAnotherNumber()
+    {
+        var form = AgentForm.From(AgentSamples.Settings());
+        form.MaxTurns = "4294967326"; // 30 once its upper half is cut off
+
+        Assert.Equal(int.MaxValue, form.ToSettings().Settings!.Limits.MaxTurns);
+    }
+
+    [Fact]
+    public void AChangeSavedElsewhereReachesTheFieldsTheOwnerLeftAlone()
+    {
+        var before = AgentSamples.Settings(tools: ["code_read"], workspaces: ["Shop"]);
+        var elsewhere = before with { Limits = before.Limits with { MaxTurns = 9 }, Tools = ["code_read", "code_grep"], Description = "Theirs." };
+        var form = AgentForm.From(before);
+        form.Description = "Mine.";
+        form.Workspaces.Add("Api");
+
+        form.Rebase(AgentForm.From(before), AgentForm.From(elsewhere));
+
+        Assert.Equal(("Mine.", "9"), (form.Description, form.MaxTurns));
+        Assert.Equal(["code_grep", "code_read"], form.Tools.Order());
+        Assert.Equal(["Api", "Shop"], form.Workspaces.Order());
+    }
+
+    [Fact]
+    public void ACopyOfAFormIsTheSameUntilTheFormChanges()
+    {
+        var form = AgentForm.From(AgentSamples.Settings(tools: ["code_read"], delegates: [4]) with { Kind = AgentKind.Conversation });
+        var refused = form.Copy();
+        Assert.True(form.SameAs(refused));
+
+        form.Tools.Add("code_grep");
+
+        Assert.False(form.SameAs(refused));
+    }
+
+    [Fact]
+    public void AJobFormIsTheSameUntilAFieldChanges()
+    {
+        var form = new AgentJobForm { Name = "nightly" };
+        var refused = form with { };
+        Assert.Equal(refused, form);
+
+        form.Cron = "0 8 * * *";
+
+        Assert.NotEqual(refused, form);
+    }
+
     public static TheoryData<string> FormChanges => ["name", "description", "provider", "model", "instructions", "approvals", "kind", "turns", "output", "time", "budget", "workspaces", "delegates"];
 
     [Theory]
@@ -114,18 +207,19 @@ public sealed class AgentsViewTests
     [Fact]
     public void StatesSayWhatTheAgentIsDoing()
     {
-        Assert.Equal((StatusState.Working, "Running"), AgentsView.StateOf(Row(running: 1, waiting: "x")));
+        Assert.Equal((StatusState.Working, "Working"), AgentsView.StateOf(Row(running: 1, waiting: "x")));
         Assert.Equal((StatusState.Off, "Off"), AgentsView.StateOf(Row(enabled: false, queued: 2)));
         Assert.Equal((StatusState.Working, "2 queued"), AgentsView.StateOf(Row(queued: 2)));
         Assert.Equal((StatusState.Attention, "2 waiting"), AgentsView.StateOf(Row(queued: 2, waiting: "No key")));
         Assert.Equal((StatusState.Attention, "Not ready"), AgentsView.StateOf(Row(waiting: "No key")));
         Assert.Equal((StatusState.Failed, "Last run failed"), AgentsView.StateOf(Row(last: AgentTaskStatus.Failed)));
-        Assert.Equal((StatusState.Healthy, "Ready"), AgentsView.StateOf(Row(last: AgentTaskStatus.Succeeded)));
+        Assert.Equal((StatusState.Healthy, "Idle"), AgentsView.StateOf(Row(last: AgentTaskStatus.Succeeded)));
+        Assert.Equal((StatusState.Healthy, "Ready"), AgentsView.StateOf(Row()));
     }
 
     [Theory]
     [InlineData(AgentTaskStatus.Queued, "Queued")]
-    [InlineData(AgentTaskStatus.Running, "Running")]
+    [InlineData(AgentTaskStatus.Running, "Working")]
     [InlineData(AgentTaskStatus.Succeeded, "Done")]
     [InlineData(AgentTaskStatus.Failed, "Failed")]
     [InlineData(AgentTaskStatus.Cancelled, "Cancelled")]
@@ -204,12 +298,15 @@ public sealed class AgentsViewTests
     }
 
     [Fact]
-    public void AnIntervalJobsNextRunIsShownInUtc()
+    public void AnIntervalJobsNextRunIsShownOnThisComputersClock()
     {
         var now = new DateTimeOffset(2026, 12, 14, 1, 0, 0, TimeSpan.Zero);
-        var job = Job(1, AgentSamples.Job(cron: null, every: 30, timeZone: "Asia/Kolkata"), next: now.AddMinutes(5));
+        var job = Job(1, AgentSamples.Job(cron: null, every: 30, timeZone: "UTC"), next: now.AddMinutes(5));
+        var kolkata = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
 
-        Assert.Equal("Mon 01:05 UTC · in 5 min", AgentsView.NextRunText(job, now));
+        Assert.Equal("Mon 06:35 Asia/Kolkata · in 5 min", AgentsView.NextRunText(job, now, kolkata));
+        // A week away the weekday alone would read as today.
+        Assert.Equal("Mon 21 Dec 06:30 Asia/Kolkata · in 7 d", AgentsView.NextRunText(job with { NextRunUtc = now.AddDays(7) }, now, kolkata));
     }
 
     [Fact]
