@@ -5,7 +5,7 @@ namespace Waymark.Host.Updates;
 
 public enum UpdateAnswer
 {
-    /// <summary>GitHub could not be asked, or main's build is still running or failed: nothing new is known.</summary>
+    /// <summary>GitHub could not be asked, or its answer could not be read: nothing new is known.</summary>
     Unknown,
 
     /// <summary>This build has everything main has, or has commits of its own that main lacks.</summary>
@@ -22,7 +22,7 @@ public interface IUpdateChecker
 
 /// <summary>
 /// Asks GitHub's public API, without signing in, whether main is ahead of the commit this Waymark was built from. Nothing about the user is
-/// sent. A main whose build is running or failed is not announced; a main without any build is, because GitHub sometimes starts none for a merge.
+/// sent. Main's build on GitHub is not looked at: GitHub sometimes starts none or cancels one, and users would then never hear of the commit.
 /// </summary>
 public sealed class UpdateChecker(IHttpClientFactory clients, ILogger<UpdateChecker> logger) : IUpdateChecker
 {
@@ -31,38 +31,35 @@ public sealed class UpdateChecker(IHttpClientFactory clients, ILogger<UpdateChec
     public async Task<UpdateAnswer> CheckAsync(BuildSource source, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var repository = $"repos/{Uri.EscapeDataString(source.Owner)}/{Uri.EscapeDataString(source.Name)}";
         try
         {
             using var client = clients.CreateClient(HttpClientName);
 
             // GitHub lists the changed files, with their patches, on the first page only: the second page keeps the answer small.
-            using var compared = await client.GetAsync($"{repository}/compare/{source.Commit}...main?per_page=1&page=2", ct);
-            if (compared.StatusCode == HttpStatusCode.NotFound)
+            using var response = await client.GetAsync(
+                $"repos/{Uri.EscapeDataString(source.Owner)}/{Uri.EscapeDataString(source.Name)}/compare/{source.Commit}...main?per_page=1&page=2", ct);
+            if (response.StatusCode == HttpStatusCode.NotFound)
             {
                 // A commit GitHub does not have: built from local work, so there is nothing to compare.
                 return UpdateAnswer.Current;
             }
 
-            if (!IsAnswered(compared))
+            if (!response.IsSuccessStatusCode)
             {
+                logger.LogDebug("GitHub answered the update check with {Status}; it will be tried again", (int)response.StatusCode);
                 return UpdateAnswer.Unknown;
             }
 
-            var status = await ReadStatusAsync(compared, ct);
-            if (status is null)
+            switch (ReadStatus(await response.Content.ReadAsByteArrayAsync(ct)))
             {
-                logger.LogDebug("GitHub's comparison had no status; the update check will be tried again");
-                return UpdateAnswer.Unknown;
+                case "ahead":
+                    return UpdateAnswer.Newer;
+                case null:
+                    logger.LogDebug("GitHub's comparison had no status; the update check will be tried again");
+                    return UpdateAnswer.Unknown;
+                default:
+                    return UpdateAnswer.Current;
             }
-
-            if (status != "ahead")
-            {
-                return UpdateAnswer.Current;
-            }
-
-            using var checks = await client.GetAsync($"{repository}/commits/main/check-runs?per_page=100", ct);
-            return IsAnswered(checks) && await AllPassedAsync(checks, ct) ? UpdateAnswer.Newer : UpdateAnswer.Unknown;
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
@@ -72,34 +69,11 @@ public sealed class UpdateChecker(IHttpClientFactory clients, ILogger<UpdateChec
         }
     }
 
-    private bool IsAnswered(HttpResponseMessage response)
+    private static string? ReadStatus(byte[] body)
     {
-        if (response.IsSuccessStatusCode)
-        {
-            return true;
-        }
-
-        logger.LogDebug("GitHub answered the update check with {Status}; it will be tried again", (int)response.StatusCode);
-        return false;
-    }
-
-    private static async Task<string?> ReadStatusAsync(HttpResponseMessage response, CancellationToken ct)
-    {
-        using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
-        return Text(json.RootElement, "status");
-    }
-
-    private static async Task<bool> AllPassedAsync(HttpResponseMessage response, CancellationToken ct)
-    {
-        using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
-        return json.RootElement.ValueKind == JsonValueKind.Object
-            && json.RootElement.TryGetProperty("check_runs", out var runs)
-            && runs.ValueKind == JsonValueKind.Array
-            && runs.EnumerateArray().All(run => Text(run, "conclusion") is "success" or "neutral" or "skipped");
-    }
-
-    private static string? Text(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
+        using var json = JsonDocument.Parse(body);
+        return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String
+            ? status.GetString()
             : null;
+    }
 }

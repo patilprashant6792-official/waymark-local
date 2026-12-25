@@ -368,7 +368,7 @@ Waymark is already running after you sign in. Open the admin page with the **Way
 
 In Command Prompt, use `powershell -File "%LOCALAPPDATA%\Waymark\waymark.ps1" stop`. Status also shows the installed version. Update runs `git pull --ff-only` in your clone, so keep the clone where it is and commit or stash local changes first. Removing data asks you to type DELETE.
 
-When `main` has something newer, a blue icon appears at the top right of the admin page. Waymark checks every 15 minutes, and a new commit counts once its build on GitHub has passed. It is only a notice: nothing updates until you run the command above. The setting `Waymark:Updates:Check=false` switches it off.
+When `main` has something newer, a blue icon appears at the top right of the admin page (Waymark checks every 15 minutes). It is only a notice: nothing updates until you run the command above. The setting `Waymark:Updates:Check=false` switches it off.
 
 </details>
 
@@ -449,7 +449,7 @@ src/
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
 └── Waymark.Connectors(.Abstractions)
-tests/Waymark.Tests                 5,612 xunit tests, run on Windows and macOS in CI
+tests/Waymark.Tests                 5,603 xunit tests, run on Windows and macOS in CI
 ```
 
 ## Documentation
@@ -527,7 +527,7 @@ Yes, in a **terminal**: `cmd_project` run / watch / py_run / node_run, or `cmd_s
 Yes: **background agents**, on the Agents page. Each is a Claude model (with an Anthropic API key saved on Setup) with instructions the owner writes for it, chosen tools and workspaces, approvals for file changes and a daily token budget. Work comes from the owner (Run), from any connected client through the `agents` tool, from scheduled jobs, or from other agents the owner allowed under **May call** (no self-calls or loops, at most three levels). Agents don't read Waymark's guides or the host prompt; the owner teaches them in their own instructions. They don't run in `--stdio` mode. Details: [docs/agents.md](docs/agents.md).
 
 **Is it stable?**
-It's early software (v0.x): tools and options may change between versions. It has 5,612 automated tests that run on Windows and macOS in CI.
+It's early software (v0.x): tools and options may change between versions. It has 5,603 automated tests that run on Windows and macOS in CI.
 
 ### Helping a user install it
 

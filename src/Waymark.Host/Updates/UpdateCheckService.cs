@@ -12,7 +12,7 @@ public sealed class UpdateCheckService(
     // Start-up has enough to do, and at sign-in the network is often not up yet.
     private static readonly TimeSpan FirstDelay = TimeSpan.FromSeconds(10);
 
-    // One or two small calls a time: at most 8 an hour of the 60 GitHub allows an address that does not sign in.
+    // One small call a time: 4 an hour of the 60 GitHub allows an address that does not sign in.
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(15);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

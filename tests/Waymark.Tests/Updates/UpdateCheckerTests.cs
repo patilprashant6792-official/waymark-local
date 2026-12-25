@@ -20,35 +20,15 @@ public sealed class UpdateCheckerTests
     private static Func<HttpRequestMessage, HttpResponseMessage> Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
         _ => StubHttpHandler.Json(status, body);
 
+    // One call: main's build is not asked about, so a build GitHub cancelled or never started cannot hide a commit.
     [Fact]
-    public async Task MainAheadWithAPassedBuildIsNewer()
+    public async Task MainAheadIsNewerAfterOneCall()
     {
-        var (answer, paths) = await CheckAsync(
-            Json(Ahead),
-            Json("""{"check_runs":[{"status":"completed","conclusion":"success"},{"status":"completed","conclusion":"skipped"},{"status":"completed","conclusion":"neutral"}]}"""));
+        var (answer, paths) = await CheckAsync(Json(Ahead));
 
         Assert.Equal(UpdateAnswer.Newer, answer);
-        Assert.Equal(
-            [$"/repos/octo/waymark/compare/{Source.Commit}...main?per_page=1&page=2", "/repos/octo/waymark/commits/main/check-runs?per_page=100"],
-            paths);
+        Assert.Equal([$"/repos/octo/waymark/compare/{Source.Commit}...main?per_page=1&page=2"], paths);
     }
-
-    // GitHub sometimes starts no build for a merge; that commit must still reach the users.
-    [Fact]
-    public async Task MainAheadWithoutAnyBuildIsNewer() =>
-        Assert.Equal(UpdateAnswer.Newer, (await CheckAsync(Json(Ahead), Json("""{"total_count":0,"check_runs":[]}"""))).Answer);
-
-    [Theory]
-    [InlineData("""{"check_runs":[{"status":"in_progress","conclusion":null}]}""")]
-    [InlineData("""{"check_runs":[{"status":"completed","conclusion":"success"},{"status":"completed","conclusion":"failure"}]}""")]
-    [InlineData("""{"check_runs":[{"status":"completed","conclusion":"cancelled"}]}""")]
-    [InlineData("""{"check_runs":[1]}""")]
-    [InlineData("""{"check_runs":5}""")]
-    [InlineData("{}")]
-    [InlineData("[]")]
-    [InlineData("not json")]
-    public async Task ABuildThatHasNotPassedIsNotAnnounced(string checks) =>
-        Assert.Equal(UpdateAnswer.Unknown, (await CheckAsync(Json(Ahead), Json(checks))).Answer);
 
     [Theory]
     [InlineData("identical")]
@@ -70,11 +50,8 @@ public sealed class UpdateCheckerTests
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.TooManyRequests)]
     [InlineData(HttpStatusCode.InternalServerError)]
-    public async Task ARefusedCallIsUnknown(HttpStatusCode status)
-    {
+    public async Task ARefusedCallIsUnknown(HttpStatusCode status) =>
         Assert.Equal(UpdateAnswer.Unknown, (await CheckAsync(Json("{}", status))).Answer);
-        Assert.Equal(UpdateAnswer.Unknown, (await CheckAsync(Json(Ahead), Json("{}", status))).Answer);
-    }
 
     [Theory]
     [InlineData("")]
