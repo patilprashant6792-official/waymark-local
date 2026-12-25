@@ -81,6 +81,7 @@
             <WmIconButton Icon="@(_dark ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
                           Label="@(_dark ? "Switch to the light theme" : "Switch to the dark theme")"
                           OnClick="ToggleThemeAsync" />
+            <UpdateNotice />
             <ApprovalBell />
             @if (Status.Paused)
             {

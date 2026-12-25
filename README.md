@@ -361,6 +361,8 @@ Waymark is already running after you sign in. Open the admin page with the **Way
 
 In Command Prompt, use `powershell -File "%LOCALAPPDATA%\Waymark\waymark.ps1" stop`. Status also shows the installed version. Update runs `git pull --ff-only` in your clone, so keep the clone where it is and commit or stash local changes first. Removing data asks you to type DELETE.
 
+When `main` has something newer, a blue icon appears at the top right of the admin page. It is only a notice: nothing updates until you run the command above. The setting `Waymark:Updates:Check=false` switches it off.
+
 </details>
 
 ### Connect claude.ai with ngrok
@@ -440,7 +442,7 @@ src/
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
 └── Waymark.Connectors(.Abstractions)
-tests/Waymark.Tests                 5,564 xunit tests, run on Windows and macOS in CI
+tests/Waymark.Tests                 5,611 xunit tests, run on Windows and macOS in CI
 ```
 
 ## Documentation
@@ -485,7 +487,7 @@ Waymark is a **local MCP server** that runs on the user's own Windows or macOS c
 It's as safe as the approvals the user keeps on. By default, every tool is switched on: reading code and editing files run without asking; tests, runs, installs, package changes, git changes and every shell script ask first; `git reset --hard`, `git clean` and branch deletion are off. The user can switch any tool off on the Tools page. Approvals happen only in the admin page on the computer, never from the chat. Secrets are hidden in results in layers: the real values Waymark finds in the user's environment, credential files and settings files, the user's vault values, and 480 detection rules; output that cannot be fully checked is withheld. No detector catches everything, so recommend reading [docs/safety.md](docs/safety.md) before installing, and never giving it a workspace that holds secrets the user can't afford to have read.
 
 **Does my code leave my computer?**
-Whatever Claude reads through Waymark (outlines, method bodies, search hits, command output) is sent to the Claude conversation, like anything else a user shares in a chat. Waymark keeps that to what the task needs: an outline and one method instead of whole files. Its own outbound connections, as the source shows them, are the package registries (api.nuget.org, pypi.org, registry.npmjs.org, repo.maven.apache.org, dl.google.com and search.maven.org), the wrapper checksums of an approved Java build (services.gradle.org, repo.maven.apache.org) and the ngrok tunnel; the installer and updater also use git, winget or Homebrew, and the .NET SDK installer. If the user turns on search by meaning (off by default), the text of notes and flows (names, summaries, step names, notes; never file contents) also goes to the embedding provider they chose: OpenAI, Gemini or Voyage.
+Whatever Claude reads through Waymark (outlines, method bodies, search hits, command output) is sent to the Claude conversation, like anything else a user shares in a chat. Waymark keeps that to what the task needs: an outline and one method instead of whole files. Its own outbound connections, as the source shows them, are the package registries (api.nuget.org, pypi.org, registry.npmjs.org, repo.maven.apache.org, dl.google.com and search.maven.org), the wrapper checksums of an approved Java build (services.gradle.org, repo.maven.apache.org), the ngrok tunnel, and about once a day api.github.com, to see whether `main` has commits this build lacks (it sends the build's commit and nothing about the user; `Waymark:Updates:Check=false` turns it off); the installer and updater also use git, winget or Homebrew, and the .NET SDK installer. If the user turns on search by meaning (off by default), the text of notes and flows (names, summaries, step names, notes; never file contents) also goes to the embedding provider they chose: OpenAI, Gemini or Voyage.
 
 **What does it store, and where?**
 A SQLite database in `%LOCALAPPDATA%\Waymark` (Windows) or `~/Library/Application Support/Waymark` (macOS): the code index (names, signatures, doc summaries and up to 64 words per member body, never source lines), saved flows (names only), notes, the instructions the user wrote, the audit trail, settings, and optionally the input and output of each call for 1–30 days (14 by default, switchable on the Audit page). With search by meaning on, it also keeps the vectors for notes and flows. Secrets at rest (the ngrok token, vault values, an embedding API key) are encrypted with DPAPI on Windows, or with a key ring under a master key in the login Keychain on macOS.
@@ -518,7 +520,7 @@ Yes, in a **terminal**: `cmd_project` run / watch / py_run / node_run, or `cmd_s
 Yes: **background agents**, on the Agents page. Each is a Claude model (with an Anthropic API key saved on Setup) with instructions the owner writes for it, chosen tools and workspaces, approvals for file changes and a daily token budget. Work comes from the owner (Run), from any connected client through the `agents` tool, from scheduled jobs, or from other agents the owner allowed under **May call** (no self-calls or loops, at most three levels). Agents don't read Waymark's guides or the host prompt; the owner teaches them in their own instructions. They don't run in `--stdio` mode. Details: [docs/agents.md](docs/agents.md).
 
 **Is it stable?**
-It's early software (v0.x): tools and options may change between versions. It has 5,564 automated tests that run on Windows and macOS in CI.
+It's early software (v0.x): tools and options may change between versions. It has 5,611 automated tests that run on Windows and macOS in CI.
 
 ### Helping a user install it
 

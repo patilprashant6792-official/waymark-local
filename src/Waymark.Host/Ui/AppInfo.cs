@@ -20,6 +20,9 @@ public static class AppInfo
     /// <summary>The release plus the short commit the build came from, when the SDK stamped one: "0.4.0 (eb7f7da)".</summary>
     public static string VersionWithBuild { get; } = Describe(Informational);
 
+    /// <summary>The full commit the build came from, or null when the SDK stamped none (a build outside a git checkout).</summary>
+    public static string? Commit { get; } = CommitOf(Informational);
+
     /// <summary>The SDK writes the informational version as the release, then '+' and the commit ("0.4.0+eb7f7da...").</summary>
     internal static string ReleaseOf(string? informationalVersion)
     {
@@ -33,16 +36,15 @@ public static class AppInfo
         return release.Length == 0 ? Unknown : release;
     }
 
+    internal static string? CommitOf(string? informationalVersion)
+    {
+        var plus = informationalVersion?.IndexOf('+', StringComparison.Ordinal) ?? -1;
+        return informationalVersion is null || plus < 0 || plus == informationalVersion.Length - 1 ? null : informationalVersion[(plus + 1)..];
+    }
+
     internal static string Describe(string? informationalVersion)
     {
         var release = ReleaseOf(informationalVersion);
-        var plus = informationalVersion?.IndexOf('+', StringComparison.Ordinal) ?? -1;
-        if (informationalVersion is null || plus < 0 || plus == informationalVersion.Length - 1)
-        {
-            return release;
-        }
-
-        var commit = informationalVersion[(plus + 1)..];
-        return release + " (" + commit[..Math.Min(7, commit.Length)] + ")";
+        return CommitOf(informationalVersion) is { } commit ? release + " (" + commit[..Math.Min(7, commit.Length)] + ")" : release;
     }
 }

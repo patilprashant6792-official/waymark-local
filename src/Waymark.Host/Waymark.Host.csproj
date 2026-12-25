@@ -6,6 +6,8 @@
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
     <!-- The Waymark logo on Waymark.Host.exe, so the Start menu shortcut (which points at the exe's first icon) and Task Manager show it. -->
     <ApplicationIcon>wwwroot\favicon.ico</ApplicationIcon>
+    <!-- Stamps the clone's GitHub address (its origin) into the assembly: the update notice compares this build's commit with main there. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
   </PropertyGroup>
   <ItemGroup><InternalsVisibleTo Include="Waymark.Tests" /></ItemGroup>
   <ItemGroup>
