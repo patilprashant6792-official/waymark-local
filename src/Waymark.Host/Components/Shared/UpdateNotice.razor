@@ -1,0 +1,59 @@
+@using Microsoft.AspNetCore.Components.Web
+@using Waymark.Host.Updates
+@implements IDisposable
+@inject UpdateStatus Updates
+
+@* The update icon in the header. It is drawn only while a newer Waymark is known; a click shows one short message and nothing else. *@
+@if (Updates.Available)
+{
+    <div class="wm-update" @onkeydown="OnKeyDown">
+        <button type="button" class="wm-update-btn" aria-label="Update available" title="Update available" aria-expanded="@(_open ? "true" : "false")" aria-controls="wm-update-pop" @onclick="Toggle">
+            <MudIcon Icon="@Icons.Material.Outlined.SystemUpdateAlt" Size="Size.Small" />
+        </button>
+        @if (_open)
+        {
+            <div class="wm-update-scrim" aria-hidden="true" @onclick="Close"></div>
+            <div id="wm-update-pop" class="wm-update-pop" role="status">
+                <strong>Update available</strong>
+                <p>You're using an older version of Waymark. Please update to get the latest changes.</p>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private bool _open;
+
+    protected override void OnInitialized() => Updates.Changed += OnChanged;
+
+    private void Toggle() => _open = !_open;
+
+    private void Close() => _open = false;
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            _open = false;
+        }
+    }
+
+    // Raised from the background check, so it is moved to the page's own thread.
+    private void OnChanged()
+    {
+        try
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The circuit ended while the change was in flight.
+        }
+    }
+
+    public void Dispose()
+    {
+        Updates.Changed -= OnChanged;
+        GC.SuppressFinalize(this);
+    }
+}

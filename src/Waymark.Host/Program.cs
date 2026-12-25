@@ -18,6 +18,7 @@ using Waymark.Host.Safety;
 using Waymark.Logging;
 using Waymark.Host.Ui;
 using Waymark.Host.Memory;
+using Waymark.Host.Updates;
 using Waymark.Modules.Code;
 using Waymark.Modules.Commands;
 using Waymark.Modules.Files;
@@ -60,6 +61,9 @@ builder.Services.AddWaymarkDataProtection(Path.Combine(Path.GetDirectoryName(dat
 builder.Services.AddWaymarkEdge();
 builder.Services.AddWaymarkAuth();
 builder.Services.AddWaymarkUi();
+
+// The update icon in the header: asks GitHub about once a day whether main has moved on. Off with Waymark:Updates:Check=false.
+builder.Services.AddWaymarkUpdates(builder.Configuration, runChecks: !isStdio);
 
 // Secret hiding: keeps the known secret values of this computer (credential files, user secrets, workspace settings files, environment) and the
 // owner's custom redaction rules current, in memory only. Off with Waymark:Safety:RedactSecrets or Waymark:Safety:HarvestKnownValues.
