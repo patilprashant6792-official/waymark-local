@@ -1,0 +1,114 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+<section class="wm-chat" aria-label="@($"Chat with {Agent.Name}")">
+    @if (IsNew)
+    {
+        <div class="wm-chat-log">
+            <div class="wm-chat-start">
+                <span class="wm-agents-mark big" aria-hidden="true">@AgentChatView.Initials(Agent.Name)</span>
+                <h2>@(IsConversation ? $"What should {Agent.Name} find out?" : $"What should {Agent.Name} do?")</h2>
+                <p class="wm-muted">@Agent.Settings.Description</p>
+                @if (_recent.Count > 0)
+                {
+                    <div class="wm-chat-recent" role="group" aria-label="Asked before">
+                        @foreach (var prompt in _recent)
+                        {
+                            <WmToggle OnClick="() => FillAsync(prompt)" title="@prompt">@AgentChatView.Title(prompt)</WmToggle>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else
+    {
+        @if (_turns.Count > 0 || !_loaded)
+        {
+            <header class="wm-chat-head">
+                <div class="wm-chat-title">
+                    <h2 title="@Title">@Title</h2>
+                    <span class="wm-muted">@Meta</span>
+                </div>
+                @if (_runs.Count > 1 && _turns.Count == 1)
+                {
+                    <div class="wm-chat-runs"><WmSelect TValue="long" Label="Run" Options="RunOptions" Value="_turns[0].Task.Id" ValueChanged="OpenRun" Width="FieldWidth.Full" /></div>
+                }
+                @if (OpenTask is not null)
+                {
+                    <WmButton Kind="ButtonKind.Danger" Small="true" Icon="@Icons.Material.Outlined.Stop" Disabled="_busy" OnClick="StopAsync">Stop</WmButton>
+                }
+            </header>
+        }
+        <div id="@LogId" class="wm-chat-log" tabindex="0" role="log" aria-label="Questions and answers">
+            @if (_error is not null)
+            {
+                <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+            }
+            else if (!_loaded)
+            {
+                <p class="wm-chat-note" role="status">Loading...</p>
+            }
+            else if (_turns.Count == 0)
+            {
+                <EmptyState Icon="@Icons.Material.Outlined.Inbox" Title="There is no such work here" Text="@($"It may have been removed: finished work is kept for {AgentWords.Count(Admin.Options.RetentionDays, "day")}.")">
+                    <WmButton Kind="ButtonKind.Ghost" Small="true" Href="@AgentSections.NewHref(Agent.Id)">@(IsConversation ? "New conversation" : "Give it work")</WmButton>
+                </EmptyState>
+            }
+            @if (_earlier > 0)
+            {
+                <WmButton Kind="ButtonKind.Ghost" Small="true" Icon="@Icons.Material.Outlined.ExpandLess" OnClick="ShowEarlierAsync">@($"Show earlier ({_earlier})")</WmButton>
+            }
+            @foreach (var turn in _turns)
+            {
+                var current = turn;
+                <AgentTurn @key="current.Task.Id" Turn="current" Agent="Agent" Lines="_lines" Clients="Clients" Now="Time.GetUtcNow()" CallWaits="@Waits(current.Task.Id)" Held="@Held"
+                           WorkspaceHref="@WorkspaceHref(current.Task)" Busy="_busy" OnAgain="@(CanAskAgain ? EventCallback.Factory.Create<AgentTask>(this, AskAgain) : default)" OnDuplicate="OnDuplicate" />
+            }
+        </div>
+    }
+
+    <footer class="wm-chat-foot">
+        @if (IsNew)
+        {
+            @if (!Agent.Settings.Enabled)
+            {
+                <p class="wm-chat-closed">It is switched off. Switch it on, at the top, to give it work.</p>
+            }
+            else if (Agent.IsBuiltIn && NewWorkspaces.Count == 0)
+            {
+                <p class="wm-chat-closed">No workspace lets Waymark's agents in yet, so it has nowhere to work. <a href="workspaces">Open a workspace</a> and switch on Waymark agents.</p>
+            }
+            else
+            {
+                <AgentMessageBox @key="BoxKey" Placeholder="@(IsConversation ? $"Ask {Agent.Name}" : $"Tell {Agent.Name} what to do")" Action="@(IsConversation ? "Ask" : "Give it work")"
+                                 Hint="@(IsConversation ? "It remembers what you say here, so you can ask more." : "It works alone, then forgets: say everything it needs to know.")"
+                                 Workspaces="NewWorkspaces" FirstWorkspace="@AgentChatView.FirstWorkspace(Agent, _allowed)" Draft="Draft" OnSend="StartAsync" />
+            }
+        }
+        else if (_talk is { Turns.Count: > 0 } talk)
+        {
+            @if (AgentsView.ConversationClosed(talk, Agent, Admin.Options) is { } closed)
+            {
+                <p class="wm-chat-closed">@closed @if (OpenTask is null && Agent.Settings.Enabled) { <a href="@AgentSections.NewHref(Agent.Id)">New conversation</a> }</p>
+            }
+            else
+            {
+                <AgentMessageBox @key="BoxKey" Placeholder="@($"Ask {Agent.Name} more")" Action="Ask" Hint="It knows everything above: write only what is still open."
+                                 FixedWorkspace="@talk.Thread?.Workspace" Draft="Draft" OnSend="AskMoreAsync" />
+            }
+        }
+        else if (_turns.Count > 0 && OpenTask is null)
+        {
+            <div class="wm-chat-closed">
+                <span>@AgentChatView.SingleRunText(_turns[0].Task)</span>
+                <WmButton Small="true" Disabled="@(_busy || !Agent.Settings.Enabled)" OnClick="RunAgainAsync">Run again</WmButton>
+                @if (_turns[0].Task.Source != AgentTaskSources.Schedule)
+                {
+                    <WmButton Small="true" Kind="ButtonKind.Ghost" Href="@AgentSections.JobFromTaskHref(Agent.Id, _turns[0].Task.Id)">Make it a job</WmButton>
+                }
+            </div>
+        }
+    </footer>
+</section>

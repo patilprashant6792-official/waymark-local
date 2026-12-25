@@ -2,26 +2,44 @@
 @using Waymark.Core.Tools
 @using Waymark.Host.Agents
 
-@* The tools an agent may call: a preset, or a pick by family. Waymark enforces the list on its side. *@
+@* The tools an agent may call: a preset, or whole families, with their single tools one click away. Waymark enforces the list on its side. *@
 <WmSegmented TValue="string" Label="Tool preset" Options="PresetOptions" Value="Preset" ValueChanged="ApplyPreset" Disabled="Disabled" />
 <p class="wm-muted wm-setup-small">@PresetDescription</p>
-@foreach (var (group, tools) in AgentsView.Families(Tools))
-{
-    <div class="wm-agent-family">
-        <h4>@ToolGroups.Title(group)</h4>
-        <div class="wm-chips">
-            @foreach (var tool in tools)
+<div class="wm-agent-families">
+    @foreach (var (group, tools) in AgentsView.Families(Tools))
+    {
+        var family = group;
+        var members = tools;
+        var on = members.Count(tool => Form.Tools.Contains(tool.Name));
+        var open = _open.Contains(family);
+        <div class="wm-agent-family @ToolGroups.Css(family)">
+            <div class="wm-agent-family-head">
+                <WmDisclosure Expanded="open" Controls="@($"family-{family}")" OnClick="() => ToggleOpen(family)">
+                    <MudIcon Icon="@(open ? Icons.Material.Outlined.ExpandMore : Icons.Material.Outlined.ChevronRight)" Size="Size.Small" />
+                    <span class="wm-agent-family-name">@ToolGroups.Title(family)</span>
+                    <span class="wm-muted">@(on == 0 ? "none" : on == members.Count ? $"all {members.Count}" : $"{on} of {members.Count}")</span>
+                </WmDisclosure>
+                <WmToggle Pressed="@(on == members.Count)" OnClick="() => ToggleFamilyAsync(members)" Disabled="Disabled" title="@(on == members.Count ? "Take all of them away" : "Give all of them")" aria-label="@($"All of {ToolGroups.Title(family)}")">All</WmToggle>
+            </div>
+            @if (open)
             {
-                var name = tool.Name;
-                <WmToggle Pressed="@Form.Tools.Contains(name)" OnClick="() => Toggle(name)" Disabled="Disabled" title="@(tool.Gate == ToolGate.Confirm ? "Changes files or runs commands" : "Only reads")">@name@(tool.Gate == ToolGate.Confirm ? " ✎" : string.Empty)</WmToggle>
+                <div id="@($"family-{family}")" class="wm-chips">
+                    @foreach (var tool in members)
+                    {
+                        var name = tool.Name;
+                        <WmToggle Pressed="@Form.Tools.Contains(name)" OnClick="() => ToggleAsync(name)" Disabled="Disabled" title="@(tool.Gate == ToolGate.Confirm ? "Changes files or runs commands" : "Only reads")">@name@(tool.Gate == ToolGate.Confirm ? " ✎" : string.Empty)</WmToggle>
+                    }
+                </div>
             }
         </div>
-    </div>
-}
+    }
+</div>
 <p class="wm-muted wm-setup-small">✎ marks tools that change files or run commands. Command gates you set on the Commands page still apply to agents, and a tool you switch off on the Tools page is off for agents too.</p>
 
 @code {
     private const string CustomPreset = "custom";
+
+    private readonly HashSet<ToolGroup> _open = [];
 
     [Parameter, EditorRequired]
     public AgentForm Form { get; set; } = default!;
@@ -46,6 +64,14 @@
 
     private string PresetDescription => AgentToolProfiles.All.FirstOrDefault(profile => profile.Id == Preset)?.Description ?? "Your own pick of tools.";
 
+    private void ToggleOpen(ToolGroup family)
+    {
+        if (!_open.Remove(family))
+        {
+            _open.Add(family);
+        }
+    }
+
     private async Task ApplyPreset(string preset)
     {
         if (preset == CustomPreset)
@@ -58,7 +84,13 @@
         await OnChanged.InvokeAsync();
     }
 
-    private async Task Toggle(string name)
+    private async Task ToggleFamilyAsync(IReadOnlyList<ToolDescriptor> family)
+    {
+        AgentChatView.ToggleFamily(Form.Tools, family);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task ToggleAsync(string name)
     {
         if (!Form.Tools.Remove(name))
         {

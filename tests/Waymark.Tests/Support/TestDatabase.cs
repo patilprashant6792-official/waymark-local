@@ -116,9 +116,27 @@ internal sealed class TestDatabase : IAsyncDisposable
         await ExecuteAsync("ALTER TABLE agent_tasks DROP COLUMN end_reason; PRAGMA user_version = 33;", ct);
     }
 
-    /// <summary>Takes the schema back to before migration 035 (a workspace's opt-in for Waymark's agents), so a test can run it again.</summary>
-    public Task UndoWaymarkAgentsMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync("ALTER TABLE workspaces DROP COLUMN waymark_agents; PRAGMA user_version = 34;", ct);
+    /// <summary>Takes the schema back to before migration 035 (a workspace's opt-in for Waymark's agents), so a test can run it again. Migration 037 is undone first.</summary>
+    public async Task UndoWaymarkAgentsMigrationAsync(CancellationToken ct)
+    {
+        await UndoConversationsMigrationAsync(ct);
+        await ExecuteAsync("ALTER TABLE workspaces DROP COLUMN waymark_agents; PRAGMA user_version = 34;", ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 037 (conversations with agents), so a test can run it again. The threads table stays. Migration 038 is undone first.</summary>
+    public async Task UndoConversationsMigrationAsync(CancellationToken ct)
+    {
+        await UndoStepCallsMigrationAsync(ct);
+        await ExecuteAsync(
+            "DROP INDEX IF EXISTS ux_agent_tasks_thread_open; DROP INDEX IF EXISTS ux_agent_tasks_thread_turn; " +
+            "ALTER TABLE agent_tasks DROP COLUMN thread_turn; ALTER TABLE agent_tasks DROP COLUMN thread_id; " +
+            "ALTER TABLE agents DROP COLUMN kind; PRAGMA user_version = 36;",
+            ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 038 (what a transcript line asked for and its audit row), so a test can run it again.</summary>
+    public Task UndoStepCallsMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync("ALTER TABLE agent_task_steps DROP COLUMN intent; ALTER TABLE agent_task_steps DROP COLUMN call_id; PRAGMA user_version = 37;", ct);
 
     public async ValueTask DisposeAsync()
     {

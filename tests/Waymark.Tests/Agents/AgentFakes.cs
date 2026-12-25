@@ -102,6 +102,10 @@ internal sealed class ScriptedProvider(params Func<ModelRequest, ModelTurn>[] sc
 
     public string KeyUrl => "https://example.test/keys";
 
+    /// <summary>Whether it summarizes long conversations itself, as Anthropic does for its newer models.</summary>
+    public bool Compacts { get; set; }
+
+    public bool CompactsConversations(string model) => Compacts;
     public ModelKeyCheck Check { get; set; } = new(true, "ok", ["fake-model"]);
 
     /// <summary>Runs before every answer: a test uses it to cancel or wait.</summary>

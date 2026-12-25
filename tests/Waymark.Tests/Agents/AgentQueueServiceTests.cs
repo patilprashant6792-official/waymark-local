@@ -101,6 +101,7 @@ public sealed class AgentQueueServiceTests
         var outcome = await s.Queue.EnqueueAsync(new NewAgentTask(await AgentAsync(s, workspaces: ["Shop"]), "Do it.", "Api", AgentTaskSources.Manual), _ct);
 
         Assert.Equal(EnqueueResult.WorkspaceNotAllowed, outcome.Result);
+        Assert.EndsWith("It works in Shop: name one of those, or leave the workspace out.", outcome.Message, StringComparison.Ordinal);
     }
 
     [Theory]

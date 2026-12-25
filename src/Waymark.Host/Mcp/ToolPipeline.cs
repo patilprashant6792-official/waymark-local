@@ -242,7 +242,9 @@ public sealed class ToolPipeline(
             }
         }
 
-        await RecordAsync(context, tool, client, started, outcome, bytes, tokens, error, outputText, hidden, facts, running);
+        var callId = await RecordAsync(context, tool, client, started, outcome, bytes, tokens, error, outputText, hidden, facts, running);
+        Waymark.Host.Agents.AgentCallMeta.Stamp(agentGrants, context.User, result, callId);
+
         return result;
     }
 
@@ -370,7 +372,8 @@ public sealed class ToolPipeline(
     private static string ReadOutput(CallToolResult result) =>
         string.Join("\n\n", result.Content.OfType<TextContentBlock>().Select(block => block.Text ?? string.Empty).Where(text => text.Length > 0));
 
-    private async Task RecordAsync(
+    /// <summary>The id of the call's audit row, or null when it could not be written.</summary>
+    private async Task<long?> RecordAsync(
         RequestContext<CallToolRequestParams> context,
         string tool,
         string client,
@@ -459,6 +462,8 @@ public sealed class ToolPipeline(
             // The Home line draws the new call; a failing listener is logged by the bus and never fails the call.
             await events.PublishAsync(new ToolCallRecorded(id, tool, target, outcome, runId, hidden?.Count ?? 0));
         }
+
+        return callId;
     }
 
     // The input and output kept for the call's details page: null when preparing it failed.

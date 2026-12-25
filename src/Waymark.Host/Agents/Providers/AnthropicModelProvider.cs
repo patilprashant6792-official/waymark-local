@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Waymark.Core.Agents;
 using Waymark.Core.Security;
 
@@ -47,12 +48,33 @@ public sealed record AnthropicOptions(Uri BaseUrl, string ApiVersion, int MaxAtt
 /// system prompt, the tool list and the newest message carry cache breakpoints (a tool loop resends the same prefix every turn), and failures are
 /// retried as the API documents: x-should-retry first, then retry-after, else back-off for 408, 409, 429 and 5xx. A 429 without retry-after is a
 /// spend limit and is not retried. Neither the key nor the request is ever logged or put in an error.
+/// <para>
+/// The model's thinking blocks go back exactly as they came, as the API requires for tool loops; without them the model loses its reasoning. In a
+/// conversation the API summarizes the older part itself (compaction, a beta) once the input passes the request's trigger.
+/// </para>
 /// </summary>
-public sealed class AnthropicModelProvider(IHttpClientFactory http, AnthropicOptions options, ILogger<AnthropicModelProvider> logger) : IAgentModelProvider
+public sealed partial class AnthropicModelProvider(IHttpClientFactory http, AnthropicOptions options, ILogger<AnthropicModelProvider> logger) : IAgentModelProvider
 {
     public const string ProviderId = "anthropic";
     public const string HttpClientName = "Waymark.Agents.Anthropic";
 
+    /// <summary>The beta that lets the API summarize a long conversation at a token threshold.</summary>
+    public const string CompactionBeta = "compact-2026-01-12";
+
+    /// <summary>
+    /// How the API writes the summary. It replaces the API's own instructions, so it says everything: the frame the API expects, no tool calls (a
+    /// model that calls one leaves no summary), and what an agent needs to go on answering.
+    /// </summary>
+    public const string CompactionInstructions =
+        "Summarize the conversation so far inside <summary></summary> tags, for yourself: afterwards you see only this summary. Do not call any tools while writing it; answer with text only. " +
+        "Keep, in this order: what the asker wants and every question asked, with the answer you gave; decisions, constraints and corrections, in the asker's words where they matter; " +
+        "facts you established, each with its exact file path, member, line, id, name, number or time range, and the call or query that showed it; " +
+        "what you changed; what you checked and what you did not; what is still open and the next step. " +
+        "Copy identifiers, counts and times exactly, and write every path in full from the workspace root, never a file name alone: you would guess its folder later. Leave out raw tool output, but say how to get it again.";
+
+    private const string ThinkingBlock = "thinking";
+    private const string RedactedThinkingBlock = "redacted_thinking";
+    private const string CompactionBlock = "compaction";
     private const int MaxErrorChars = 300;
     private const int MaxModels = 100;
     private static readonly TimeSpan MaxRetryWait = TimeSpan.FromSeconds(60);
@@ -67,6 +89,23 @@ public sealed class AnthropicModelProvider(IHttpClientFactory http, AnthropicOpt
 
     public string KeyUrl => "https://platform.claude.com/settings/keys";
 
+    public bool CompactsConversations(string model) => SupportsCompaction(model);
+
+    /// <summary>
+    /// Whether the API can compact for this model: the fifth generation and newer, and 4.6 to 4.8. The API refuses the request on an older one.
+    /// </summary>
+    public static bool SupportsCompaction(string model)
+    {
+        var match = ModelVersion().Match(model ?? string.Empty);
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        var major = int.Parse(match.Groups["major"].ValueSpan, CultureInfo.InvariantCulture);
+        var minor = match.Groups["minor"].Success ? int.Parse(match.Groups["minor"].ValueSpan, CultureInfo.InvariantCulture) : 0;
+        return major >= 5 || (major == 4 && minor >= 6);
+    }
     public async Task<ModelKeyCheck> CheckKeyAsync(string apiKey, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -141,6 +180,10 @@ public sealed class AnthropicModelProvider(IHttpClientFactory http, AnthropicOpt
                 Content = new StringContent(body, Encoding.UTF8, "application/json"),
             };
             AddHeaders(message, apiKey);
+            if (UsesCompaction(request))
+            {
+                message.Headers.TryAddWithoutValidation("anthropic-beta", CompactionBeta);
+            }
 
             HttpResponseMessage response;
             try
@@ -207,6 +250,19 @@ public sealed class AnthropicModelProvider(IHttpClientFactory http, AnthropicOpt
             body["tools"] = tools;
         }
 
+        var compacts = SupportsCompaction(request.Model);
+        if (compacts && request.CompactionTriggerTokens is { } trigger)
+        {
+            body["context_management"] = new JsonObject
+            {
+                ["edits"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "compact_20260112",
+                    ["trigger"] = new JsonObject { ["type"] = "input_tokens", ["value"] = trigger },
+                    ["instructions"] = CompactionInstructions,
+                }),
+            };
+        }
         var messages = new JsonArray();
         foreach (var message in request.Messages)
         {
@@ -236,6 +292,13 @@ public sealed class AnthropicModelProvider(IHttpClientFactory http, AnthropicOpt
                             ["is_error"] = result.IsError,
                         });
                         break;
+                    case ModelOpaque { Use: ModelOpaqueUse.Summary } summary when !compacts:
+                        // The owner moved the agent to a model that cannot read the block: the summary itself still counts.
+                        content.Add(new JsonObject { ["type"] = "text", ["text"] = "Summary of this conversation so far:\n" + SummaryText(summary.Json) });
+                        break;
+                    case ModelOpaque opaque:
+                        content.Add(JsonNode.Parse(opaque.Json.GetRawText()));
+                        break;
                 }
             }
 
@@ -248,10 +311,18 @@ public sealed class AnthropicModelProvider(IHttpClientFactory http, AnthropicOpt
             messages.Add(new JsonObject { ["role"] = message.Role == ModelRole.User ? "user" : "assistant", ["content"] = content });
         }
 
-        // The newest message closes the cached prefix, so the next turn reads everything before it from the cache.
-        if (messages.Count > 0 && ((JsonObject)messages[^1]!)["content"] is JsonArray last && last.Count > 0)
+        // Without compaction a conversation must open with a user message; one that starts at a summary starts with a reply.
+        if (!compacts && messages.Count > 0 && (string?)messages[0]!["role"] == "assistant")
         {
-            ((JsonObject)last[^1]!)["cache_control"] = Ephemeral();
+            messages.Insert(0, new JsonObject { ["role"] = "user", ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "Go on from your summary of our conversation." }) });
+        }
+
+        // The newest message closes the cached prefix, so the next turn reads everything before it from the cache. A thinking block cannot carry the mark.
+        if (messages.Count > 0
+            && ((JsonObject)messages[^1]!)["content"] is JsonArray last
+            && last.LastOrDefault(block => (string?)block!["type"] is not (ThinkingBlock or RedactedThinkingBlock)) is JsonObject closing)
+        {
+            closing["cache_control"] = Ephemeral();
         }
 
         body["messages"] = messages;
@@ -277,7 +348,17 @@ public sealed class AnthropicModelProvider(IHttpClientFactory http, AnthropicOpt
                     parts.Add(new ModelToolCall(block.GetProperty("id").GetString()!, block.GetProperty("name").GetString()!, input));
                 }
 
-                // Thinking and server-tool blocks are not used by Waymark's agents and are left out.
+                else if (type is ThinkingBlock or RedactedThinkingBlock)
+                {
+                    parts.Add(new ModelOpaque(type, ModelOpaqueUse.Reasoning, block.Clone()));
+                }
+                else if (type == CompactionBlock && SummaryText(block).Length > 0)
+                {
+                    // Without text the summary failed; the API then ignores the block and the messages before it still count.
+                    parts.Add(new ModelOpaque(type, ModelOpaqueUse.Summary, block.Clone()));
+                }
+
+                // Server-tool blocks are not used by Waymark's agents and are left out.
             }
         }
 
@@ -285,7 +366,15 @@ public sealed class AnthropicModelProvider(IHttpClientFactory http, AnthropicOpt
         var usage = AgentUsage.Zero;
         if (root.TryGetProperty("usage", out var u) && u.ValueKind == JsonValueKind.Object)
         {
-            usage = new AgentUsage(Long(u, "input_tokens"), Long(u, "output_tokens"), Long(u, "cache_read_input_tokens"), Long(u, "cache_creation_input_tokens"));
+            usage = UsageOf(u);
+
+            // The totals leave out what writing a summary took, though it is billed; it is only in the list of iterations.
+            if (u.TryGetProperty("iterations", out var iterations) && iterations.ValueKind == JsonValueKind.Array)
+            {
+                usage = iterations.EnumerateArray()
+                    .Where(iteration => iteration.TryGetProperty("type", out var kind) && kind.ValueKind == JsonValueKind.String && kind.GetString() == CompactionBlock)
+                    .Aggregate(usage, (total, iteration) => total.Add(UsageOf(iteration)));
+            }
         }
 
         return new ModelTurn(parts, StopOf(raw), usage, raw);
@@ -302,6 +391,20 @@ public sealed class AnthropicModelProvider(IHttpClientFactory http, AnthropicOpt
         _ => ModelStop.Other,
     };
 
+    private static AgentUsage UsageOf(JsonElement usage) =>
+        new(Long(usage, "input_tokens"), Long(usage, "output_tokens"), Long(usage, "cache_read_input_tokens"), Long(usage, "cache_creation_input_tokens"));
+
+    private static string SummaryText(JsonElement block) =>
+        block.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String ? content.GetString() ?? string.Empty : string.Empty;
+
+    /// <summary>The beta header is needed to ask for a summary, and to send one back.</summary>
+    private static bool UsesCompaction(ModelRequest request) =>
+        SupportsCompaction(request.Model)
+        && (request.CompactionTriggerTokens is not null || request.Messages.Any(message => message.Parts.Any(part => part is ModelOpaque { Use: ModelOpaqueUse.Summary })));
+
+    // claude-haiku-5-5, claude-opus-5, claude-opus-4-8, also with a date behind it (claude-haiku-4-5-20251001): a date is no minor version.
+    [GeneratedRegex("^claude-[a-z]+-(?<major>[0-9]{1,2})(?:-(?<minor>[0-9]{1,2}))?(?:-|$)", RegexOptions.CultureInvariant)]
+    private static partial Regex ModelVersion();
     private void AddHeaders(HttpRequestMessage request, string apiKey)
     {
         request.Headers.TryAddWithoutValidation("x-api-key", apiKey);

@@ -95,7 +95,15 @@ public static partial class AgentJobRules
         var zoneId = string.IsNullOrWhiteSpace(input.TimeZone) ? DefaultTimeZone : input.TimeZone.Trim();
         if (!TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out _))
         {
-            errors.Add($"'{zoneId}' is not a time zone this computer knows, such as Asia/Calcutta or UTC.");
+            // An interval ignores the zone, and the editor hides its field then: a leftover from the other kind must not block the save.
+            if (cron is null && every is not null)
+            {
+                zoneId = DefaultTimeZone;
+            }
+            else
+            {
+                errors.Add($"'{zoneId}' is not a time zone this computer knows, such as Asia/Calcutta or UTC.");
+            }
         }
 
         if (cron is null == every is null)
@@ -104,7 +112,7 @@ public static partial class AgentJobRules
         }
         else if (every is { } minutes && minutes is < MinMinutes or > MaxEveryMinutes)
         {
-            errors.Add($"A job runs every {MinMinutes} minutes at the most often and once a week at the least.");
+            errors.Add($"Choose from {MinMinutes} minutes to a week ({MaxEveryMinutes:N0} minutes).");
         }
         else if (cron is not null)
         {

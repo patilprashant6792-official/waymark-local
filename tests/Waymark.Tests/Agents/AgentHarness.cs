@@ -28,7 +28,7 @@ internal sealed class AgentHarness : IAsyncDisposable
         Events = new EventBus(NullLogger<EventBus>.Instance);
         Factory = new FakeToolHostFactory(Grants);
         Workspaces = new InMemoryWorkspaceStore(new Workspace(1, "Shop", "/code/shop", true, DateTimeOffset.UnixEpoch, null));
-        Queue = new AgentQueueService(Agents, Tasks, Workspaces, Runs, Signal, Events, TimeProvider.System);
+        Queue = new AgentQueueService(Agents, Tasks, Workspaces, Runs, Signal, Events, TimeProvider.System, options);
         Executor = new AgentTaskExecutor(
             Agents, Tasks, Providers, Keys, Health, Grants, Factory, Approvals, new FakeToolRegistry(AgentSamples.Registry), Runs, Signal, Events, TimeProvider.System, options,
             Workspaces, NullLogger<AgentTaskExecutor>.Instance);

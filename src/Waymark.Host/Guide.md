@@ -15,7 +15,7 @@ A question about the computer itself (which monitors are connected, hardware, OS
 
 A group's guide covers its tools, their order and their pitfalls. Ask for it once, when you first use the group; a group you never use costs nothing. `waymark_guide` returns this overview again with a fresh live setup; a call that succeeds also shows that Waymark is reachable.
 
-The owner may also run background agents in Waymark: each has its own model, instructions, tools and workspaces, and some run jobs on a schedule. The `agents` tool lists them and hands one a task: wait for the answer (up to 45 seconds a call, then `status` again) or go on and check later. Use it for self-contained work an agent's description fits, so you keep your own context for the user's task. Two of them keep the memory of a workspace: see "The agents that keep it".
+The owner may also run background agents in Waymark: each has its own model, instructions, tools and workspaces, and some run jobs on a schedule. The `agents` tool lists them and hands one a task: wait for the answer (up to 45 seconds a call, then `status` again) or go on and check later. Some hold a conversation, so you can ask more: see "Talking with an agent". Use them for self-contained work an agent's description fits, so you keep your own context for the user's task. Two of them keep the memory of a workspace: see "The agents that keep it".
 
 ## Workspaces have their own guides
 
@@ -64,6 +64,25 @@ A flow shows what happens after one trigger. Workspace notes show how the whole 
 
 Before you plan a change, search for its guide (`memory_recall(ws, action='list', query='how to add <thing>')`), then its area and its flows. Check what you use against the code. A place the guide missed goes into your next brief.
 
+## Talking with an agent
+
+`agents(action='list')` marks some agents `conversation`. Their answers come with a **conversation id**, and they remember everything they were told and read in it. You do the thinking, the agent does the reading: keep asking until you can act.
+
+1. **Open it.** `agents(action='run', agent='<name>', workspace='<ws>', prompt='...', waitSeconds=45)`. The agent sees nothing of your chat, so say the goal, what you know already, and what a useful answer holds.
+2. **Wait.** Not done yet: `agents(action='status', conversationId=12, waitSeconds=45)`, again while it runs, or go on with other work and look later.
+3. **Judge the answer** before you use it. Does it answer the question? Is each claim backed by a path, a member or a number? What does it say it did not check? Open a place or two yourself.
+4. **Ask what is missing** in the same conversation: `agents(action='ask', conversationId=12, prompt='...', waitSeconds=45)`. Name the gap ("you list the store but not its migration: is there one?"), not "tell me more". Put several open points in one ask. When it asks you something, answer it the same way; ask the owner first when only they can know.
+5. **Stop** when you can act. Nothing needs closing.
+
+| Situation | Do |
+|---|---|
+| An unrelated subject | A new `run`: old context costs tokens and misleads |
+| Two asks gave no better answer | Do that part yourself, or tell the owner what stays open |
+| `ask` is refused because it still works | Wait with `status`, then ask |
+| `ask` is refused because the conversation is used up or no longer kept | A new `run` that says what the old one settled |
+| You lost the thread, or another chat began it | `agents(action='tasks', conversationId=12)` lists its turns |
+| The agent is not marked `conversation` | It forgets when it ends: each `run` must say everything |
+
 ## The agents that keep it
 
 `wm-cartographer` reads code and writes flows; `wm-memory-steward` writes and places notes. They also work in the background, but they see nothing of this conversation. You are the only one who hears the owner: what was decided, why, and what was rejected is lost when the conversation ends, unless you pass it on. The workspace's guide says whether they work there.
@@ -71,7 +90,7 @@ Before you plan a change, search for its guide (`memory_recall(ws, action='list'
 | When | Do |
 |---|---|
 | The owner settles a decision, a rule or a direction; you finish a change whose reasons or reach matter later; you learn a trap, or find memory wrong | Brief `wm-memory-steward` with `waitSeconds: 0` and go on |
-| You need every place a change must reach, or how features work together, and memory does not say; a large feature is not mapped | Ask `wm-cartographer`, go on with other work and look again with `status`. Its answer is a lead: check the places you change |
+| You need every place a change must reach, or how features work together, and memory does not say; a large feature is not mapped | Ask `wm-cartographer`, go on with other work and look again with `status`. It holds a conversation: ask it more while places are missing or unproven. Its answer is a lead: check the places you change |
 | A few reads answer it, or you traced or changed the flow yourself | Do it yourself, and save the flow |
 
 Brief once per settled matter, when it is settled, not at the end of a long conversation that may stop early. Leave out routine edits and ideas still under discussion. The agent knows only what you write:
@@ -86,7 +105,7 @@ Changing it later also means changing: <places that must stay in step>.
 Unsure: <what you did not confirm>.')
 ```
 
-Keep what the owner said apart from what you concluded, and write no secrets. If the task is refused or the agents do not work there, save it yourself with `memory_save(action='add_note')`, one idea per note. Tell the owner in one line what you passed on. Before your final answer, look at its `status` once: pass on a question it has for the owner, and correct a claim it refused.
+Keep what the owner said apart from what you concluded, and write no secrets. If the task is refused or the agents do not work there, save it yourself with `memory_save(action='add_note')`, one idea per note. Tell the owner in one line what you passed on. Before your final answer, look at its `status` once: pass on a question it has for the owner, and correct a claim it refused. The steward takes single tasks, so a correction is a new brief that stands on its own.
 
 Moving or duplicating code is copying, not retyping: `file_edit_lines` and `file_write` take `from` (lines, a file or a folder tree, also from another workspace) so you write none of it. To move code between codebases: orient in both workspaces with `code_skeleton`, take line ranges from `code_outline`, preview with `dryRun`, copy, then build the target. Details are in the files guide.
 

@@ -17,6 +17,9 @@ public interface IAuditStore
     /// <summary>One entry by its id; null when it does not exist (or has been removed by the retention period).</summary>
     Task<StoredAuditEntry?> GetAsync(long id, CancellationToken ct);
 
+    /// <summary>The entries with these ids that still exist, at most 500 at a time, in no particular order.</summary>
+    Task<IReadOnlyList<StoredAuditEntry>> ListByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct);
+
     /// <summary>The kept input of a call and the facts about its output, without the output text; null when nothing was kept.</summary>
     Task<StoredToolPayload?> GetPayloadAsync(long id, CancellationToken ct);
 

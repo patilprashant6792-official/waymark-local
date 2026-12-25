@@ -38,6 +38,14 @@ public sealed class CallIntentTests
     }
 
     [Fact]
+    public void FilesGivenAsJsonAreNamedAlsoFromACutCopy()
+    {
+        Assert.Equal("Write held.txt", Describe("file_write", ("workspace", "Lab"), ("filesJson", "[{\"relativeFilePath\":\"notes/held.txt\",\"content\":\"hello\"}]")));
+        Assert.Equal("Write a.cs, b.cs", Describe("file_write", ("filesJson", "[{\"relativeFilePath\": \"x/a.cs\",\"content\":\"\"},{\"relativeFilePath\":\"b.cs\",\"content\":\"cut he")));
+        Assert.Equal("Write Lab", Describe("file_write", ("workspace", "Lab"), ("filesJson", "[]")));
+    }
+
+    [Fact]
     public void SecretsNeverReachTheWords()
     {
         Assert.Null(Describe("code_read", ("api_key", "sk-123")));

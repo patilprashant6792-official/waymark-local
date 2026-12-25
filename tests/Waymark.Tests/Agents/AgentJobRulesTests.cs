@@ -98,6 +98,19 @@ public sealed class AgentJobRulesTests
         Assert.Contains(Errors(AgentSamples.Job(timeZone: "Mars/Olympus")), e => e.Contains("not a time zone", StringComparison.Ordinal));
 
     [Fact]
+    public void AnIntervalJobTakesNoNoticeOfALeftoverTimeZone()
+    {
+        var errors = AgentJobRules.Normalize(AgentSamples.Job(cron: null, every: 10_080, timeZone: "Mars/Base"), [], Now, out var clean);
+
+        Assert.Empty(errors);
+        Assert.Equal(AgentJobRules.DefaultTimeZone, clean.TimeZone);
+    }
+
+    [Fact]
+    public void AnIntervalOutOfRangeSaysTheRange() =>
+        Assert.Equal("Choose from 5 minutes to a week (10,080 minutes).", Assert.Single(Errors(AgentSamples.Job(cron: null, every: 3))));
+
+    [Fact]
     public void TheTaskMustSaySomething() =>
         Assert.Contains(Errors(AgentSamples.Job(prompt: "  ")), e => e.StartsWith("Job task:", StringComparison.Ordinal));
 

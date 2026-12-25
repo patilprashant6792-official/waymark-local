@@ -39,7 +39,7 @@
     }
     else if (_rows.Count == 0)
     {
-        <p class="wm-muted wm-flush">No agent of yours may work here. Pick this workspace on an agent's Tools tab, or <a href="agents/new">create one</a>.</p>
+        <p class="wm-muted wm-flush">No agent of yours may work here. Pick this workspace in an agent's settings, or <a href="agents/new">create one</a>.</p>
     }
     else
     {
@@ -50,7 +50,7 @@
                 var agent = current.Agent;
                 var state = AgentsView.StateOf(current, 0);
                 <li class="wm-agents-line @(agent.Settings.Enabled ? null : "is-off")" @key="agent.Id">
-                    <a class="wm-agents-line-agent" href="@AgentSections.Overview.Href(agent.Id)"><strong>@agent.Name</strong></a>
+                    <a class="wm-agents-line-agent" href="@AgentSections.Work.Href(agent.Id)"><strong>@agent.Name</strong></a>
                     <span class="wm-agents-line-text wm-muted" title="@agent.Settings.Description">@agent.Settings.Description</span>
                     <span class="wm-agents-line-from">
                         @if (agent.IsBuiltIn)

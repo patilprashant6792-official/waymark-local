@@ -123,15 +123,118 @@ public sealed class AnthropicModelProviderTests
     }
 
     [Fact]
-    public void UnknownBlocksAreLeftOut()
+    public void ThinkingIsKeptAndUnknownBlocksAreLeftOut()
     {
-        using var document = JsonDocument.Parse("{\"content\":[{\"type\":\"thinking\",\"thinking\":\"x\"},{\"type\":\"text\",\"text\":\"hi\"}],\"stop_reason\":\"end_turn\"}");
+        using var document = JsonDocument.Parse(
+            "{\"content\":[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"sig==\"},{\"type\":\"redacted_thinking\",\"data\":\"x\"},{\"type\":\"server_tool_use\"},{\"type\":\"text\",\"text\":\"hi\"}],\"stop_reason\":\"end_turn\"}");
 
         var turn = AnthropicModelProvider.ParseTurn(document.RootElement);
 
-        Assert.Equal("hi", Assert.IsType<ModelText>(Assert.Single(turn.Parts)).Text);
+        Assert.Equal(["thinking", "redacted_thinking"], turn.Parts.OfType<ModelOpaque>().Select(part => part.Kind));
+        Assert.All(turn.Parts.OfType<ModelOpaque>(), part => Assert.Equal(ModelOpaqueUse.Reasoning, part.Use));
+        Assert.Equal("hi", Assert.Single(turn.Parts.OfType<ModelText>()).Text);
+        Assert.Equal(3, turn.Parts.Count);
         Assert.Equal(AgentUsage.Zero, turn.Usage);
     }
+
+    [Fact]
+    public void ThinkingGoesBackUnchangedInItsPlace()
+    {
+        const string Thinking = "{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"a+b/c==\"}";
+        var body = AnthropicModelProvider.BuildBody(Request(
+            new ModelMessage(ModelRole.User, [new ModelText("Go.")]),
+            new ModelMessage(ModelRole.Assistant, [new ModelOpaque("thinking", ModelOpaqueUse.Reasoning, AgentSamples.Json(Thinking)), new ModelToolCall("t1", "code_read", AgentSamples.Json("{}"))]),
+            new ModelMessage(ModelRole.User, [new ModelToolResult("t1", "ok", false)])));
+
+        var reply = body["messages"]!.AsArray()[1]!["content"]!.AsArray();
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Thinking), reply[0]));
+        Assert.Equal("tool_use", (string?)reply[1]!["type"]);
+    }
+
+    [Fact]
+    public void TheCacheMarkNeverSitsOnThinking()
+    {
+        // A paused turn is sent back as it is, so the newest message can be the model's own and end on thinking.
+        var body = AnthropicModelProvider.BuildBody(Request(
+            new ModelMessage(ModelRole.User, [new ModelText("Go.")]),
+            new ModelMessage(ModelRole.Assistant, [new ModelText("Hm."), new ModelOpaque("thinking", ModelOpaqueUse.Reasoning, AgentSamples.Json("{\"type\":\"thinking\",\"signature\":\"s\"}"))])));
+
+        var last = body["messages"]!.AsArray()[^1]!["content"]!.AsArray();
+        Assert.NotNull(last[0]!["cache_control"]);
+        Assert.Null(last[1]!["cache_control"]);
+    }
+
+    [Fact]
+    public async Task AConversationAsksForCompactionWithItsBetaHeader()
+    {
+        var handler = Handler(Answer(HttpStatusCode.OK, OkTurn), Answer(HttpStatusCode.OK, OkTurn));
+        var provider = Provider(handler);
+
+        await provider.CompleteAsync(Request() with { CompactionTriggerTokens = 80_000 }, "k", _ct);
+        await provider.CompleteAsync(Request(), "k", _ct);
+
+        Assert.Equal(AnthropicModelProvider.CompactionBeta, handler.Requests[0].Request.Headers.GetValues("anthropic-beta").Single());
+        var edit = JsonNode.Parse(handler.Requests[0].Body!)!["context_management"]!["edits"]!.AsArray()[0]!;
+        Assert.Equal("compact_20260112", (string?)edit["type"]);
+        Assert.Equal(80_000, (int?)edit["trigger"]!["value"]);
+        Assert.Contains("<summary>", (string?)edit["instructions"], StringComparison.Ordinal);
+        Assert.Contains("Do not call any tools", (string?)edit["instructions"], StringComparison.Ordinal);
+        Assert.Contains("never a file name alone", (string?)edit["instructions"], StringComparison.Ordinal);
+        Assert.False(handler.Requests[1].Request.Headers.Contains("anthropic-beta"));
+        Assert.DoesNotContain("context_management", handler.Requests[1].Body, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASummaryIsKeptAndItsTokensAreCounted()
+    {
+        using var document = JsonDocument.Parse(
+            "{\"content\":[{\"type\":\"compaction\",\"content\":\"<summary>so far</summary>\"},{\"type\":\"text\",\"text\":\"hi\"}],\"stop_reason\":\"end_turn\"," +
+            "\"usage\":{\"input_tokens\":23,\"output_tokens\":10,\"iterations\":[{\"type\":\"compaction\",\"input_tokens\":180,\"output_tokens\":35},{\"type\":\"message\",\"input_tokens\":23,\"output_tokens\":10}]}}");
+
+        var turn = AnthropicModelProvider.ParseTurn(document.RootElement);
+
+        Assert.Equal(ModelOpaqueUse.Summary, Assert.Single(turn.Parts.OfType<ModelOpaque>()).Use);
+        Assert.Equal(new AgentUsage(203, 45, 0, 0), turn.Usage);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("\"\"")]
+    public void AFailedSummaryIsIgnoredSoTheMessagesStay(string content)
+    {
+        using var document = JsonDocument.Parse($"{{\"content\":[{{\"type\":\"compaction\",\"content\":{content}}},{{\"type\":\"text\",\"text\":\"hi\"}}],\"stop_reason\":\"end_turn\"}}");
+
+        Assert.IsType<ModelText>(Assert.Single(AnthropicModelProvider.ParseTurn(document.RootElement).Parts));
+    }
+
+    [Fact]
+    public void AModelThatCannotReadASummaryBlockGetsItAsText()
+    {
+        var summary = new ModelOpaque("compaction", ModelOpaqueUse.Summary, AgentSamples.Json("{\"type\":\"compaction\",\"content\":\"Six places.\"}"));
+        var messages = new[] { new ModelMessage(ModelRole.Assistant, [summary]), new ModelMessage(ModelRole.User, [new ModelText("And tests?")]) };
+
+        var old = AnthropicModelProvider.BuildBody(Request(messages) with { Model = "claude-haiku-4-5", CompactionTriggerTokens = 80_000 });
+        var current = AnthropicModelProvider.BuildBody(Request(messages));
+
+        Assert.False(old.ContainsKey("context_management"));
+        Assert.Equal(["user", "assistant", "user"], old["messages"]!.AsArray().Select(m => (string?)m!["role"]));
+        Assert.Contains("Six places.", (string?)old["messages"]!.AsArray()[1]!["content"]!.AsArray()[0]!["text"], StringComparison.Ordinal);
+        Assert.Equal("compaction", (string?)current["messages"]!.AsArray()[0]!["content"]!.AsArray()[0]!["type"]);
+    }
+
+    [Theory]
+    [InlineData("claude-haiku-5-5", true)]
+    [InlineData("claude-sonnet-5-6", true)]
+    [InlineData("claude-opus-5", true)]
+    [InlineData("claude-opus-4-8", true)]
+    [InlineData("claude-sonnet-4-6", true)]
+    [InlineData("claude-haiku-4-5", false)]
+    [InlineData("claude-haiku-4-5-20251001", false)]
+    [InlineData("claude-sonnet-4-20250514", false)]
+    [InlineData("claude-3-5-haiku-20241022", false)]
+    [InlineData("some-gateway-model", false)]
+    [InlineData("", false)]
+    public void OnlyModelsTheApiCompactsAreAsked(string model, bool supported) => Assert.Equal(supported, AnthropicModelProvider.SupportsCompaction(model));
 
     [Theory]
     [InlineData("end_turn", ModelStop.EndTurn)]

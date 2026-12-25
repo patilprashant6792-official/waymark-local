@@ -12,11 +12,11 @@
                   title="Creates it, then opens Give work for it">Create and give it work</WmButton>
     </Actions>
     <ChildContent>
-        @if (_errors.Count > 0)
+        @if (Errors is { Count: > 0 } errors)
         {
             <InlineAlert Severity="Severity.Error" Title="Fix these first">
                 <ul class="wm-flush">
-                    @foreach (var error in _errors)
+                    @foreach (var error in errors)
                     {
                         <li>@error</li>
                     }
@@ -82,6 +82,13 @@
                         <WmTextField Label="Model id" @bind-Value="form.Model" MaxLength="@AgentRules.MaxModelLength" Width="FieldWidth.Full" />
                     </div>
                 </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>How it answers</h3><p>Whether whoever gave it work can go on asking.</p></div>
+                    <div class="wm-setting-body">
+                        <WmSegmented TValue="AgentKind" Label="How it answers" Options="KindOptions" Value="form.Kind" ValueChanged="form.ChooseKind" />
+                        <p class="wm-muted wm-setup-small wm-flush">@AgentsView.KindText(form.Kind)</p>
+                    </div>
+                </div>
                 <div class="wm-setup-body">
                     <WmTextField Label="Instructions" @bind-Value="form.Instructions" Lines="10" MaxLength="@AgentRules.MaxInstructionsLength" Width="FieldWidth.Full"
                                  HelperText="@($"How it should work and use its tools; agents never read Waymark's guides, so teach it here. {form.Instructions.Length:N0} of {AgentRules.MaxInstructionsLength:N0} characters.")" />
@@ -118,14 +125,14 @@
                         <div class="wm-setting-label"><h3>File changes</h3><p>Reading tools and memory never ask.</p></div>
                         <div class="wm-setting-body">
                             <WmSegmented TValue="AgentApprovalMode" Label="Approvals" Options="ApprovalOptions" Value="form.ApprovalMode" ValueChanged="mode => form.ApprovalMode = mode" />
-                            <p class="wm-muted wm-setup-small wm-flush">@(form.ApprovalMode == AgentApprovalMode.Ask ? "Each file-changing call waits in the bell and on the Agents page until you decide." : "File-changing calls run at once, like the reading ones.")</p>
+                    <p class="wm-muted wm-setup-small wm-flush">@(form.ApprovalMode == AgentApprovalMode.Ask ? "Each file-changing call waits in the bell until you decide." : "File-changing calls run at once, like the reading ones.")</p>
                         </div>
                     </div>
                 }
                 @if (form.Tools.Contains(AgentPrompt.AgentToolName) || form.Delegates.Count > 0)
                 {
                     <div class="wm-setting">
-                        <div class="wm-setting-label"><h3>May hand work to</h3><p>The agents it may give work to and wait for, at most @AgentDelegation.MaxDepth levels deep.</p></div>
+                        <div class="wm-setting-label"><h3>May hand work to</h3><p>The agents it may give work to and wait for: @AgentsView.DepthText(Admin.Options.MaxDepth).</p></div>
                         <div class="wm-setting-body">
                             @if (_agents.Count == 0)
                             {
@@ -178,7 +185,7 @@
                         <WmSegmented TValue="bool" Label="When it works" Options="WhenOptions" Value="_scheduled" ValueChanged="SetScheduled" />
                         @if (_jobForm is { } jobForm)
                         {
-                            <AgentJobEditor Form="jobForm" Heading="false" Errors="_jobErrors" WorkspaceOptions="JobWorkspaceOptions" Now="Time.GetUtcNow()" />
+                            <AgentJobEditor Form="jobForm" Heading="false" Errors="_jobErrors" WorkspaceOptions="JobWorkspaceOptions" Now="Time.GetUtcNow()" OnChanged="StateHasChanged" />
                         }
                     </div>
                 </div>

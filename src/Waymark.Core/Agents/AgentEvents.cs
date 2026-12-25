@@ -6,6 +6,8 @@ public sealed record AgentsChanged(long? AgentId);
 /// <summary>A task was queued, started, made progress, ended or was cancelled.</summary>
 public sealed record AgentTaskChanged(long TaskId, long AgentId, AgentTaskStatus Status);
 
+/// <summary>A running task's transcript grew by a line: the model said something, made a call, or got its result back.</summary>
+public sealed record AgentStepAdded(long TaskId, long AgentId);
 /// <summary>An agent call started or stopped waiting for the owner's approval.</summary>
 public sealed record AgentApprovalsChanged;
 

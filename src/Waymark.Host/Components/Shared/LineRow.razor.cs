@@ -16,6 +16,8 @@ public partial class LineRow : LiveComponentBase
     /// <summary>Characters of the output shown in the line; the call's page shows all of it.</summary>
     public const int ShownOutputChars = 20_000;
 
+    private const string Claude = "Claude";
+
     private string? _input;
     private IReadOnlyList<MarkupPart> _output = [];
     private bool _outputCut;
@@ -40,6 +42,21 @@ public partial class LineRow : LiveComponentBase
     [Parameter]
     public bool ShowWorkspace { get; set; }
 
+    /// <summary>Who made the call: Claude on the Home line, an agent's name in its chat.</summary>
+    [Parameter]
+    public string Caller { get; set; } = Claude;
+
+    /// <summary>False where a held command is only shown: it is decided in the bell and on Home.</summary>
+    [Parameter]
+    public bool CanDecide { get; set; } = true;
+
+    /// <summary>What to show when the whole input and output are no longer kept: an agent's transcript has a shortened copy for longer.</summary>
+    [Parameter]
+    public RenderFragment? Shortened { get; set; }
+
+    private string InputTitle => Caller == Claude ? "Input from Claude" : "It asked";
+
+    private string OutputTitle => Caller == Claude ? "Output to Claude" : "This machine answered";
     // The category icons match the side menu: Workspaces, Packages and Console use the same pictures.
     private static string CategoryIcon(LineCategory kind) => kind switch
     {
@@ -163,7 +180,7 @@ public partial class LineRow : LiveComponentBase
 
         if (Item.Tokens is { } tokens)
         {
-            yield return $"{DisplayFormat.Count(tokens)} tokens to Claude";
+            yield return $"{DisplayFormat.Count(tokens)} tokens to {Caller}";
         }
 
         var scope = LineView.Scope(Item);
@@ -194,13 +211,14 @@ public partial class LineRow : LiveComponentBase
     private string Note => Item switch
     {
         { Hidden: > 0 } => $"{(Item.Hidden == 1 ? "1 secret was" : $"{Item.Hidden} secrets were")} hidden before the result left this computer ({Item.HiddenKinds})." + (_outputCut ? " Only the start is shown here." : string.Empty),
-        { Verdict: LineVerdict.Refused } => "Refused by a rule: what Claude asked never reached your files or programs.",
-        { Verdict: LineVerdict.Denied } => "You denied it: nothing ran, and Claude was told.",
+        { Verdict: LineVerdict.Refused } => $"Refused by a rule: what {Caller} asked never reached your files or programs.",
+        { Verdict: LineVerdict.Denied } => $"You denied it: nothing ran, and {Caller} was told.",
         _ when _outputCut => "Only the start of the output is shown here.",
         _ => string.Empty,
     };
+
     // The waiting command of a held line, as the bell shows it (its title, where, and whether it must be read before approving).
-    private PendingDecision? Decision => Item.Verdict == LineVerdict.Held && Item.Run is { Status: CommandRunStatus.WaitingApproval } run
+    private PendingDecision? Decision => CanDecide && Item.Verdict == LineVerdict.Held && Item.Run is { Status: CommandRunStatus.WaitingApproval } run
         ? PendingDecisionList.FromRun(run, CommandOptions.ApprovalTimeout)
         : null;
 

@@ -52,14 +52,28 @@ public sealed class AgentEndReasonRunTests
         Assert.Equal(AgentEndReason.NoTools, result.EndReason);
     }
 
-    [Fact]
-    public async Task AProviderFailureIsProviderFailed()
+    [Theory]
+    [InlineData(ModelFailure.Unauthorized, AgentEndReason.KeyRejected)]
+    [InlineData(ModelFailure.BadRequest, AgentEndReason.RequestRejected)] // a model id it does not know
+    [InlineData(ModelFailure.RateLimited, AgentEndReason.ProviderFailed)]
+    [InlineData(ModelFailure.Transient, AgentEndReason.ProviderFailed)]
+    public async Task AProviderFailureSaysWhatWasWrong(ModelFailure failure, AgentEndReason reason)
     {
-        var provider = new ScriptedProvider(_ => throw new ModelProviderException(ModelFailure.Unauthorized, "Fake answered 401."));
+        var provider = new ScriptedProvider(_ => throw new ModelProviderException(failure, "Fake said no."));
 
         var result = await Runner(provider).RunAsync(AgentSamples.Plan(), FakeToolHost.With("code_read"), new FakeApprovalGate(), new RecordingObserver(), _ct);
 
-        Assert.Equal(AgentEndReason.ProviderFailed, result.EndReason);
+        Assert.Equal(reason, result.EndReason);
+    }
+
+    [Fact]
+    public async Task ALimitOfOneTurnIsNotCalledTurns()
+    {
+        var provider = ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "code_read", "{}")));
+
+        var result = await Runner(provider).RunAsync(AgentSamples.Plan(maxTurns: 1), FakeToolHost.With("code_read"), new FakeApprovalGate(), new RecordingObserver(), _ct);
+
+        Assert.StartsWith("Reached the limit of 1 turn before", result.Error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -96,14 +110,14 @@ public sealed class AgentEndReasonRunTests
     }
 
     [Fact]
-    public async Task TheExecutorStoresProviderFailedFromTheRunner()
+    public async Task TheExecutorStoresARejectedKeyFromTheRunner()
     {
         await using var h = await AgentHarness.CreateAsync(new ScriptedProvider(_ => throw new ModelProviderException(ModelFailure.Unauthorized, "Fake answered 401.")), _ct);
         var task = await h.ClaimedTaskAsync(await h.AgentAsync(_ct), _ct);
 
         await h.Executor.RunAsync(task, _ct);
 
-        Assert.Equal(AgentEndReason.ProviderFailed, (await h.Tasks.GetAsync(task.Id, _ct))!.EndReason);
+        Assert.Equal(AgentEndReason.KeyRejected, (await h.Tasks.GetAsync(task.Id, _ct))!.EndReason);
     }
 
     [Fact]

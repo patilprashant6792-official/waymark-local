@@ -107,6 +107,40 @@ public sealed class LineServiceTests
     }
 
     [Fact]
+    public async Task ChosenCallsAreDrawnAsTheLineDrawsThem()
+    {
+        await using var h = await CreateAsync();
+        h.Runs.Runs.Add(FakeCommandRuns.Run(4, CommandRunStatus.Failed, Now.AddMinutes(-7), exitCode: 2));
+        const string Input = "{\"relativeFilePath\":\"src/A.cs\"}";
+        var read = await h.Audit.AppendToolCallAsync(Call("code_read", 9, source: "src/A.cs") with { Purpose = null }, new ToolPayload(Input, false, Input.Length, "text", false, 4), _ct);
+        await h.Audit.AppendToolCallAsync(Call("code_grep", 8), null, _ct);
+        var run = await h.Audit.AppendToolCallAsync(Call("cmd_project", 7, runId: 4), null, _ct);
+
+        var lines = await h.Lines.ForCallsAsync([read, run, run, 9_999], _ct);
+
+        Assert.Equal(new[] { read, run }.Order(), lines.Keys.Order());
+        Assert.Equal(("code_read", read), (lines[read].Tool, lines[read].CallId));
+        Assert.Contains("A.cs", lines[read].Intent, StringComparison.Ordinal);
+        Assert.Equal(4, lines[run].Run!.Id);
+        Assert.Null(lines[run].Intent);
+        var line = (await h.Lines.LoadAsync(LineFilter.Code, 10, _ct)).Items.Single(item => item.CallId == read);
+        Assert.Equal((line.Key, line.What, line.Intent, line.Result), (lines[read].Key, lines[read].What, lines[read].Intent, lines[read].Result));
+    }
+
+    [Fact]
+    public async Task ManyChosenCallsAreReadInParts()
+    {
+        await using var h = await CreateAsync();
+        await h.Audit.AppendBatchAsync([.. Enumerable.Range(0, 620).Select(_ => Call("code_read", 1))], _ct);
+        var ids = (await h.Audit.QueryAsync(new AuditQuery(AuditCategory.Tool, Limit: 500), _ct)).Select(call => call.Id).ToList();
+        var all = Enumerable.Range(0, 620).Select(i => ids[0] - i).ToList();
+
+        Assert.Equal(620, (await h.Lines.ForCallsAsync(all, _ct)).Count);
+        Assert.Empty(await h.Lines.ForCallsAsync([], _ct));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => h.Audit.ListByIdsAsync(all, _ct));
+        Assert.Empty(await h.Audit.ListByIdsAsync([], _ct));
+    }
+    [Fact]
     public async Task TheFiltersKeepTheirLines()
     {
         await using var h = await CreateAsync();

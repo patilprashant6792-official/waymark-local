@@ -35,9 +35,6 @@ public sealed record AgentsPulse(
     (AgentJob Job, string AgentName)? NextJob,
     long BudgetUsedToday = 0);
 
-/// <summary>One line of the activity list: a task and how far it is indented under the task that handed it on.</summary>
-public sealed record AgentActivityRow(AgentTask Task, int Level);
-
 public enum TranscriptKind
 {
     Note,
@@ -46,18 +43,24 @@ public enum TranscriptKind
     Error
 }
 
-public enum TranscriptFilter
-{
-    All,
-    Said,
-    Calls,
-    Errors
-}
-
 /// <summary>One row of a task's transcript: a call and what came back are one row, so the transcript reads as what happened.</summary>
 /// <param name="Text">What was said, the note, or the call's arguments.</param>
 /// <param name="Result">What a call got back; null while it runs, or for anything that is not a call.</param>
-public sealed record TranscriptRow(TranscriptKind Kind, string Text, string? Tool, string? Result, bool IsError, DateTimeOffset At);
+/// <param name="Intent">What a call asked for, in a few words.</param>
+/// <param name="CallId">The call's row in the audit trail, once it came back.</param>
+/// <param name="Took">From asking to getting it back, a wait for the owner included.</param>
+/// <param name="Stopped">A call that never comes back: its task ended, or started again, first.</param>
+public sealed record TranscriptRow(
+    TranscriptKind Kind,
+    string Text,
+    string? Tool,
+    string? Result,
+    bool IsError,
+    DateTimeOffset At,
+    string? Intent = null,
+    long? CallId = null,
+    TimeSpan? Took = null,
+    bool Stopped = false);
 
 /// <summary>One agent in the chain of an agent's page: how deep it sits and the agent that may hand it work.</summary>
 public sealed record AgentChainLink(AgentDefinition Agent, int Level, long? From);
@@ -70,6 +73,9 @@ public sealed record AgentPaletteEntry(string Title, string Href, string Hint, s
 
 public static partial class AgentsView
 {
+    /// <summary>How the line begins that Waymark writes each time a task starts.</summary>
+    internal const string StartedNote = "Started with ";
+
     /// <summary>The trigger kinds of built-in agents, in words.</summary>
     public static string TriggerLabel(string on) => on switch
     {
@@ -164,53 +170,11 @@ public static partial class AgentsView
     /// because nothing moves until the owner decides.
     /// </summary>
     public static (StatusState State, string Text) StateOf(AgentOverviewRow row, int callsWaiting) =>
-        callsWaiting > 0 ? (StatusState.Attention, "Waiting for you") : StateOf(row);
-
-    /// <summary>
-    /// The activity list with handed-on work under the task that handed it on. A task whose parent is on the page goes under it (oldest first);
-    /// one whose parent is not stays a top line and says "from #n". The order of the top lines is the page's (newest first).
-    /// </summary>
-    public static IReadOnlyList<AgentActivityRow> ActivityRows(IReadOnlyList<AgentTask> tasks)
-    {
-        ArgumentNullException.ThrowIfNull(tasks);
-        var onPage = tasks.Select(task => task.Id).ToHashSet();
-        var children = tasks
-            .Where(task => task.ParentTaskId is { } parent && parent != task.Id && onPage.Contains(parent))
-            .GroupBy(task => task.ParentTaskId!.Value)
-            .ToDictionary(group => group.Key, group => group.OrderBy(task => task.Id).ToList());
-        var rows = new List<AgentActivityRow>(tasks.Count);
-        var placed = new HashSet<long>();
-        foreach (var task in tasks.Where(task => task.ParentTaskId is not { } parent || parent == task.Id || !onPage.Contains(parent)))
-        {
-            Add(task, 0);
-        }
-
-        // A loop of parent links (never written by Waymark, but a damaged row could) leaves tasks unplaced: show them flat rather than lose them.
-        foreach (var task in tasks.Where(task => !placed.Contains(task.Id)))
-        {
-            Add(task, 0);
-        }
-
-        return rows;
-
-        void Add(AgentTask task, int level)
-        {
-            if (!placed.Add(task.Id))
-            {
-                return;
-            }
-
-            rows.Add(new AgentActivityRow(task, level));
-            foreach (var child in children.GetValueOrDefault(task.Id) ?? [])
-            {
-                Add(child, Math.Min(level + 1, AgentDelegation.MaxDepth));
-            }
-        }
-    }
+        callsWaiting > 0 ? (StatusState.Attention, "Needs you") : StateOf(row);
 
     /// <summary>
     /// The transcript as rows: each call joined with the result that follows it, what the model said, Waymark's notes and errors. A result with no
-    /// call before it (a transcript cut at its limit) still gets its own row.
+    /// call before it (a transcript cut at its limit) still gets its own row. A task that started again leaves the calls of its first try stopped.
     /// </summary>
     public static IReadOnlyList<TranscriptRow> Transcript(IReadOnlyList<StoredAgentStep> steps)
     {
@@ -220,6 +184,17 @@ public static partial class AgentsView
         foreach (var stored in steps.OrderBy(step => step.Seq))
         {
             var step = stored.Step;
+            if (step.Kind == AgentStepKind.Note && step.Text.StartsWith(StartedNote, StringComparison.Ordinal))
+            {
+                // Started again after Waymark stopped: calls of the first try get no answer any more, and must not take one of the second's.
+                foreach (var index in open.Values.SelectMany(waiting => waiting))
+                {
+                    rows[index] = rows[index] with { Stopped = true };
+                }
+
+                open.Clear();
+            }
+
             switch (step.Kind)
             {
                 case AgentStepKind.ToolCall:
@@ -230,14 +205,14 @@ public static partial class AgentsView
                     }
 
                     waiting.Enqueue(rows.Count);
-                    rows.Add(new TranscriptRow(TranscriptKind.Call, step.Text, step.Tool, null, false, stored.CreatedUtc));
+                    rows.Add(new TranscriptRow(TranscriptKind.Call, step.Text, step.Tool, null, false, stored.CreatedUtc, step.Intent));
                     break;
                 case AgentStepKind.ToolResult when step.Tool is { } name && open.TryGetValue(name, out var calls) && calls.Count > 0:
                     var index = calls.Dequeue();
-                    rows[index] = rows[index] with { Result = step.Text, IsError = step.IsError };
+                    rows[index] = rows[index] with { Result = step.Text, IsError = step.IsError, CallId = step.CallId, Took = stored.CreatedUtc - rows[index].At };
                     break;
                 case AgentStepKind.ToolResult:
-                    rows.Add(new TranscriptRow(TranscriptKind.Call, string.Empty, step.Tool, step.Text, step.IsError, stored.CreatedUtc));
+                    rows.Add(new TranscriptRow(TranscriptKind.Call, string.Empty, step.Tool, step.Text, step.IsError, stored.CreatedUtc, CallId: step.CallId));
                     break;
                 case AgentStepKind.Text:
                     rows.Add(new TranscriptRow(TranscriptKind.Said, step.Text, null, null, false, stored.CreatedUtc));
@@ -252,18 +227,6 @@ public static partial class AgentsView
         }
 
         return rows;
-    }
-
-    public static IReadOnlyList<TranscriptRow> Filter(IReadOnlyList<TranscriptRow> rows, TranscriptFilter filter)
-    {
-        ArgumentNullException.ThrowIfNull(rows);
-        return filter switch
-        {
-            TranscriptFilter.Said => [.. rows.Where(row => row.Kind == TranscriptKind.Said)],
-            TranscriptFilter.Calls => [.. rows.Where(row => row.Kind == TranscriptKind.Call)],
-            TranscriptFilter.Errors => [.. rows.Where(row => row.IsError || row.Kind == TranscriptKind.Error)],
-            _ => rows,
-        };
     }
 
     /// <summary>
@@ -327,43 +290,16 @@ public static partial class AgentsView
         };
         return outcome.Cancelled
             ? $"Task #{taskId} is cancelled{handedOn}."
-            : outcome.HandedOn > 0 ? $"Task #{taskId} had already ended; {outcome.HandedOn} task(s) it handed on were cancelled." : $"Task #{taskId} had already ended.";
+            : outcome.HandedOn > 0 ? $"Task #{taskId} had already ended; {AgentWords.Count(outcome.HandedOn, "task")} it handed on {(outcome.HandedOn == 1 ? "was" : "were")} cancelled." : $"Task #{taskId} had already ended.";
     }
 
-    /// <summary>
-    /// The figures at the end of a task's line: a queued task's priority; a running one's time, calls and tokens; an ended one's age, then its time
-    /// and tokens only when it ran (a task cancelled before it started has neither).
-    /// </summary>
-    public static string TaskLineMeta(AgentTask task, DateTimeOffset now)
-    {
-        ArgumentNullException.ThrowIfNull(task);
-        switch (task.Status)
-        {
-            case AgentTaskStatus.Queued:
-                return $"priority {task.Priority.ToString(CultureInfo.InvariantCulture)}";
-            case AgentTaskStatus.Running:
-                return $"{Duration(task, now)} · {(task.ToolCalls == 1 ? "1 call" : $"{task.ToolCalls.ToString(CultureInfo.InvariantCulture)} calls")} · {Tokens(task.Usage.Total)}";
-        }
-
-        var parts = new List<string>(3) { DisplayFormat.Ago(task.FinishedUtc ?? task.CreatedUtc, now) };
-        if (task.StartedUtc is not null)
-        {
-            parts.Add(Duration(task, now));
-        }
-
-        if (task.Usage.Total > 0)
-        {
-            parts.Add(Tokens(task.Usage.Total));
-        }
-
-        return string.Join(" · ", parts);
-    }
     /// <summary>The words of a fix button.</summary>
     public static string FixLabel(AgentEndFix fix) => fix switch
     {
         AgentEndFix.RaiseLimits => "Raise the limits",
         AgentEndFix.AddKey => "Check the key",
         AgentEndFix.ChangeTools => "Give it tools",
+        AgentEndFix.ChangeModel => "Check the model",
         AgentEndFix.Resume => "Run again after resuming",
         AgentEndFix.AllowWorkspace => "Allow Waymark agents there",
         _ => "Run again",
@@ -373,7 +309,8 @@ public static partial class AgentsView
     /// The agents this one may hand work to, and the ones those may hand work to, as deep as a chain may go; an agent already on the path is not
     /// repeated, as the agents tool would refuse that call.
     /// </summary>
-    public static IReadOnlyList<AgentChainLink> Chain(AgentDefinition agent, IReadOnlyList<AgentDefinition> all)
+    /// <param name="maxDepth">How many levels deep the owner lets agents hand on work.</param>
+    public static IReadOnlyList<AgentChainLink> Chain(AgentDefinition agent, IReadOnlyList<AgentDefinition> all, int maxDepth = AgentDelegation.DefaultMaxDepth)
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(all);
@@ -384,7 +321,7 @@ public static partial class AgentsView
 
         void Walk(AgentDefinition from, int level, HashSet<long> path)
         {
-            if (level > AgentDelegation.MaxDepth)
+            if (level > maxDepth)
             {
                 return;
             }
@@ -402,6 +339,46 @@ public static partial class AgentsView
         }
     }
 
+    /// <summary>What an agent's kind means for whoever gives it work, under the choice in the editor.</summary>
+    public static string KindText(AgentKind kind) => kind == AgentKind.Conversation
+        ? "Whoever asked can ask more: it remembers what was said and what it read. For questions, research and anything that takes a few rounds. Its scheduled jobs stay single tasks."
+        : "It decides alone, finishes and forgets. For jobs, upkeep and work that is done when it is done.";
+
+    /// <summary>"at most 3 levels deep", or that it is switched off, for the pages that show whom an agent may hand work to.</summary>
+    public static string DepthText(int maxDepth) => maxDepth switch
+    {
+        0 => "switched off in this Waymark (Waymark:Agents:MaxDepth is 0)",
+        1 => "at most 1 level deep",
+        _ => $"at most {maxDepth} levels deep",
+    };
+
+    /// <summary>Why the owner cannot go on in a conversation now, or null when they can.</summary>
+    public static string? ConversationClosed(AgentConversationView view, AgentDefinition? agent, AgentOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        ArgumentNullException.ThrowIfNull(options);
+        if (view.Thread is not { } thread)
+        {
+            return $"This conversation is no longer kept: {AgentWords.Count(options.ThreadRetentionDays, "day")} after its last use only its turns stay, to read.";
+        }
+
+        if (agent?.Settings.Kind != AgentKind.Conversation)
+        {
+            return "This agent takes single tasks now, so the conversation cannot go on.";
+        }
+
+        if (!agent.Settings.Enabled)
+        {
+            return "The agent is switched off. Switch it on to go on.";
+        }
+
+        if (view.Turns.Any(turn => turn.IsOpen))
+        {
+            return "It is working on a turn. You can ask more when it has answered.";
+        }
+
+        return thread.Turns >= options.MaxTurnsPerThread ? $"It has used its {AgentWords.Count(options.MaxTurnsPerThread, "turn")}. Start a new conversation to go on." : null;
+    }
     /// <summary>
     /// The workspaces Give work offers for an agent: open workspaces its own list allows and, for one of Waymark's agents, only those that let
     /// Waymark's agents in (the same rule the queue applies).
@@ -491,7 +468,7 @@ public static partial class AgentsView
         {
             entries.Add(new AgentPaletteEntry(
                 $"Open job {job.Settings.Name}",
-                $"agents/{job.AgentId.ToString(CultureInfo.InvariantCulture)}/{AgentSections.Automation.Slug}",
+                AgentSections.JobsHref(job.AgentId),
                 $"Job of {names[job.AgentId]} · {AgentJobRules.ShortDescribe(job.Settings)}",
                 "job schedule cron " + names[job.AgentId]));
         }
@@ -510,8 +487,8 @@ public static partial class AgentsView
         AgentNameStatus.Free => $"Free. Its calls show as {AgentRules.ClientIdOf(name.Trim().ToLowerInvariant())} in the audit trail.",
         AgentNameStatus.Taken => "Another agent has this name.",
         AgentNameStatus.Reserved => $"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark's built-in agents.",
-        AgentNameStatus.Invalid => "2 to 40 lower-case letters, digits or single hyphens, such as release-notes.",
-        _ => "Lower-case words joined by hyphens, such as release-notes.",
+        AgentNameStatus.Invalid => $"2 to {AgentRules.MaxNameLength} lower-case letters, digits or single hyphens, such as {AgentRules.NameExample}.",
+        _ => $"Lower-case words joined by hyphens, such as {AgentRules.NameExample}.",
     };
 
     /// <summary>
@@ -605,7 +582,7 @@ public static partial class AgentsView
 
         return verbs.Count switch
         {
-            0 => $"uses {tools.Count} tools",
+            0 => $"uses {AgentWords.Count(tools.Count, "tool")}",
             1 => verbs[0],
             _ => string.Join(", ", verbs.Take(verbs.Count - 1)) + " and " + verbs[^1],
         };

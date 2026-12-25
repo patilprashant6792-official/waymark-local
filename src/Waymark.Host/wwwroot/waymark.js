@@ -20,6 +20,46 @@ window.waymark = {
     copy: async function (text) {
         await navigator.clipboard.writeText(text);
     },
+    // A text field is found by its data-wm-field: MudBlazor gives its inputs ids of their own.
+    field: function (name) {
+        return document.querySelector('textarea[data-wm-field="' + name + '"], input[data-wm-field="' + name + '"]');
+    },
+    // What the field shows now, which can be newer than what the server last heard; null when it is not on the page.
+    fieldText: function (name) {
+        const field = this.field(name);
+        return field ? field.value : null;
+    },
+    // After the next frame, because the page may still be drawing the field or its new text.
+    focusField: function (name) {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            const field = this.field(name);
+            if (field) {
+                field.focus();
+                field.setSelectionRange(field.value.length, field.value.length);
+            }
+        }));
+    },
+    // Brings the part of a page a link names to the top, once the page has settled.
+    reveal: function (id) {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            const part = document.getElementById(id);
+            if (part) {
+                part.scrollIntoView({ block: 'start' });
+            }
+        }));
+    },
+    // On a narrow window the menu is a strip: scrolls it, and only it, until the open page's entry shows.
+    showCurrentNav: function () {
+        setTimeout(function () {
+            const nav = document.getElementById('main-nav');
+            const current = nav && nav.querySelector('.wm-nav-item.active');
+            if (current && nav.scrollWidth > nav.clientWidth) {
+                const box = nav.getBoundingClientRect();
+                const item = current.getBoundingClientRect();
+                nav.scrollLeft += item.left - box.left - (box.width - item.width) / 2;
+            }
+        }, 80);
+    },
     toggleShortcuts: function () {
         const panel = document.getElementById('wm-shortcuts');
         if (panel) {
@@ -165,6 +205,56 @@ window.wmConsole = {
     }
 };
 
+// An agent's chat: it follows new lines while the reader is at the bottom, and leaves them where they are once they scroll up or open a call.
+window.wmChat = {
+    stuck: new WeakMap(),
+    watch: function (element) {
+        if (this.stuck.has(element)) {
+            return;
+        }
+        const stuck = this.stuck;
+        stuck.set(element, true);
+        element.addEventListener('scroll', function () {
+            // Hidden (the agent's settings are shown), it has no height to judge by.
+            if (element.clientHeight > 0) {
+                stuck.set(element, element.scrollHeight - element.scrollTop - element.clientHeight < 60);
+            }
+        }, { passive: true });
+        // Shown again, or resized by the box under it: a reader who was at the bottom stays there.
+        new ResizeObserver(function () {
+            if (stuck.get(element) && element.clientHeight > 0) {
+                element.scrollTop = element.scrollHeight;
+            }
+        }).observe(element);
+        element.addEventListener('click', function (event) {
+            if (event.target.closest('[aria-expanded], .wm-seq-hit')) {
+                stuck.set(element, false);
+            }
+        });
+    },
+    follow: function (id, force) {
+        const element = document.getElementById(id);
+        if (!element) {
+            return;
+        }
+        this.watch(element);
+        if (force || this.stuck.get(element)) {
+            element.scrollTop = element.scrollHeight;
+            this.stuck.set(element, true);
+        }
+    },
+    // Brings one turn to the top of the chat, for a link to that turn.
+    show: function (id, turnId) {
+        const element = document.getElementById(id);
+        const turn = document.getElementById(turnId);
+        if (!element || !turn) {
+            return;
+        }
+        this.watch(element);
+        this.stuck.set(element, false);
+        element.scrollTop += turn.getBoundingClientRect().top - element.getBoundingClientRect().top - 12;
+    }
+};
 // The Ctrl+K palette: the component registers itself here, and the shortcut asks it to open or close. While it is open, Tab stays in its search box.
 window.wmPalette = {
     handler: null,
@@ -202,12 +292,13 @@ window.wmPalette = {
     };
 
     document.addEventListener('keydown', function (event) {
-        if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) {
+        // While a dialog is open its keys are its own: a letter typed before its field has the cursor must not act on the page behind it.
+        if (event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target) || document.querySelector('.mud-dialog')) {
             return;
         }
 
         if (event.key === '/') {
-            const search = ['audit-search', 'tools-search', 'wm-term-search', 'wm-live-search']
+            const search = ['audit-search', 'tools-search', 'agents-search', 'wm-term-search', 'wm-live-search']
                 .map(function (id) { return document.getElementById(id); })
                 .find(function (element) { return element !== null; });
             if (search) {

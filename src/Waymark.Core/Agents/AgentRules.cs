@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Waymark.Core.Agents;
@@ -10,6 +11,9 @@ namespace Waymark.Core.Agents;
 public static partial class AgentRules
 {
     public const string ClientPrefix = "agent:";
+
+    /// <summary>The one example of a name every message gives.</summary>
+    public const string NameExample = "memory-curator";
 
     public const int MaxNameLength = 40;
     public const int MaxDescriptionLength = 300;
@@ -32,6 +36,12 @@ public static partial class AgentRules
     /// <summary>30 turns, 4,096 output tokens a reply, 15 minutes a task, 2 million tokens a day.</summary>
     public static AgentLimits DefaultLimits { get; } = new(30, 4_096, 900, 2_000_000);
 
+    /// <summary>
+    /// The output tokens the editor suggests for a conversation agent: a model's reasoning and the summary of a long conversation both count as
+    /// output, and a summary needs about this many.
+    /// </summary>
+    public const int ConversationOutputTokens = 16_000;
+
     public static string ClientIdOf(string name) => ClientPrefix + name;
 
     /// <summary>Lower-case letters, digits and single hyphens, 2 to 40 characters, starting and ending with a letter or digit: memory-curator.</summary>
@@ -52,7 +62,7 @@ public static partial class AgentRules
         var name = (input.Name ?? string.Empty).Trim().ToLowerInvariant();
         if (!IsValidName(name))
         {
-            errors.Add("The name must be 2 to 40 lower-case letters, digits or single hyphens, such as memory-curator.");
+            errors.Add($"The name must be 2 to {MaxNameLength} lower-case letters, digits or single hyphens, such as {NameExample}.");
         }
 
         var description = Clean(input.Description);
@@ -131,7 +141,7 @@ public static partial class AgentRules
 
         if (limits.TaskTimeoutSeconds is < MinTimeoutSeconds or > MaxTimeoutSeconds)
         {
-            errors.Add($"The time limit must be between {MinTimeoutSeconds} seconds and {MaxTimeoutSeconds / 3600} hours.");
+            errors.Add($"Time limit (minutes) must be between {(MinTimeoutSeconds / 60d).ToString("0.#", CultureInfo.InvariantCulture)} and {MaxTimeoutSeconds / 60}.");
         }
 
         if (limits.DailyTokenBudget is < 0 or > MaxDailyTokenBudget)
@@ -145,7 +155,12 @@ public static partial class AgentRules
             errors.Add($"An agent can call at most {MaxDelegates} other agents.");
         }
 
-        normalized = new AgentSettings(name, description, provider, model, instructions, tools, workspaces, input.ApprovalMode, limits, delegates, input.Enabled);
+        if (!Enum.IsDefined(input.Kind))
+        {
+            errors.Add("Choose whether the agent takes single tasks or holds conversations.");
+        }
+
+        normalized = new AgentSettings(name, description, provider, model, instructions, tools, workspaces, input.ApprovalMode, limits, delegates, input.Enabled, input.Kind);
         return errors;
     }
 

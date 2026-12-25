@@ -76,8 +76,13 @@ public sealed class AgentDelegationTests
     [Fact]
     public void WorkIsPassedOnAtMostThreeLevelsDeep()
     {
-        Assert.Null(AgentDelegation.RunRefusal(Planner, Chain(AgentDelegation.MaxDepth - 1), Curator, 0, NameOf));
-        Assert.Contains("at most 3 levels deep", AgentDelegation.RunRefusal(Planner, Chain(AgentDelegation.MaxDepth), Curator, 0, NameOf), StringComparison.Ordinal);
+        Assert.Null(AgentDelegation.RunRefusal(Planner, Chain(AgentDelegation.DefaultMaxDepth - 1), Curator, 0, NameOf));
+        Assert.Contains("at most 3 levels deep", AgentDelegation.RunRefusal(Planner, Chain(AgentDelegation.DefaultMaxDepth), Curator, 0, NameOf), StringComparison.Ordinal);
+        Assert.Null(AgentDelegation.RunRefusal(Planner, Chain(7), Curator, 0, NameOf, AgentDelegation.HighestMaxDepth));
+        Assert.Contains("at most 8 levels deep", AgentDelegation.RunRefusal(Planner, Chain(8), Curator, 0, NameOf, AgentDelegation.HighestMaxDepth), StringComparison.Ordinal);
+        Assert.Contains("MaxDepth is 0", AgentDelegation.RunRefusal(Planner, Chain(0), Curator, 0, NameOf, 0), StringComparison.Ordinal);
+        // The limit is on agents calling agents: a client always reaches level 0.
+        Assert.Null(AgentDelegation.RunRefusal(null, null, Curator, 0, NameOf, 0));
     }
 
     [Fact]

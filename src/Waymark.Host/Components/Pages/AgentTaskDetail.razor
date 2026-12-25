@@ -1,252 +1,58 @@
 @page "/agents/tasks/{Id:long}"
 @inherits LiveComponentBase
-@using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-<PageFrame Title="@($"Task #{Id}")" Back="@BackLink">
-    <LeadContent>
-        @if (_task is { } head)
+@* A task's lasting address (the bell, the audit trail, notes and other tasks link here). The task itself reads in its agent's chat. *@
+@if (_problem is not null)
+{
+    <PageFrame Title="@($"Task #{Id}")" Back="@(new PageFrame.PageBack("agents", "Agents"))">
+        <ChildContent>
+            <EmptyState Icon="@Icons.Material.Outlined.Inbox" Title="@_problem" Text="Finished tasks are kept for a while, then removed." />
+        </ChildContent>
+    </PageFrame>
+}
+
+@code {
+    private string? _problem;
+
+    [Parameter]
+    public long Id { get; set; }
+
+    [Inject]
+    private AgentAdminService Admin { get; set; } = default!;
+
+    [Inject]
+    private NavigationManager Nav { get; set; } = default!;
+
+    [Inject]
+    private ILogger<AgentTaskDetail> Logger { get; set; } = default!;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Waymark.Core.Agents.AgentTask? task;
+        try
         {
-            var headState = AgentsView.TaskState(head);
-            <div class="wm-row wm-ws-meta">
-                <WmStatus State="@(CallsWaiting.Count > 0 ? StatusState.Attention : headState.State)" Text="@(CallsWaiting.Count > 0 ? "Waiting for you" : AgentEndReasons.Headline(head.Status, head.EndReason))" Live="@(head.Status == AgentTaskStatus.Running && CallsWaiting.Count == 0)" />
-                <span class="wm-muted">@AgentsView.Duration(head, Time.GetUtcNow())</span>
-                <a href="@AgentSections.Overview.Href(head.AgentId)"><strong>@head.AgentName</strong></a>
-                @if (head.Model is { } model)
-                {
-                    <span class="wm-mono wm-muted">@model</span>
-                }
-            </div>
+            task = await Admin.GetTaskAsync(Id, Cancel);
         }
-    </LeadContent>
-    <Actions>
-        <WmButton Href="audit" Icon="@Icons.Material.Outlined.History">Open the Audit trail</WmButton>
-        @if (_task is { IsFinished: false })
+        catch (OperationCanceledException)
         {
-            <WmButton Kind="ButtonKind.Danger" Disabled="_busy" OnClick="CancelAsync">Cancel task</WmButton>
+            // The page was closed.
+            return;
         }
-    </Actions>
-    <ChildContent>
-        @if (_error is not null)
+        catch (Exception ex)
         {
-            <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+            Logger.LogError(ex, "Agent task {TaskId} could not be read", Id);
+            _problem = "The task could not be loaded";
+            return;
         }
 
-        @if (_task is null)
+        if (task is null)
         {
-            @if (_loaded)
-            {
-                <EmptyState Icon="@Icons.Material.Outlined.Inbox" Title="No such task" Text="Finished tasks are kept for a while, then removed." />
-            }
+            _problem = "No such task";
+            return;
         }
-        else
-        {
-            var task = _task;
-            @if (task.IsFinished)
-            {
-                var fix = AgentEndReasons.FixOf(task.EndReason);
-                var changes = AgentsView.TaskChanges(_rows);
-                <section class="wm-panel wm-agents-outcome @OutcomeClass(task)" aria-labelledby="task-outcome">
-                    <div class="wm-agents-outcome-head">
-                        <h2 id="task-outcome">@AgentEndReasons.Headline(task.Status, task.EndReason)</h2>
-                        @if (changes is not null)
-                        {
-                            <span class="wm-muted">Changed: @changes</span>
-                        }
-                        <span class="wm-agents-spacer"></span>
-                        @if (task.Status == AgentTaskStatus.Succeeded)
-                        {
-                            <WmButton Small="true" Disabled="@(_busy || _agent?.Settings.Enabled != true)" OnClick="RunAgainAsync" title="@(_agent?.Settings.Enabled == true ? null : "Switch the agent on first")">Run again</WmButton>
-                            <WmButton Small="true" Kind="ButtonKind.Primary" Href="@MakeJobHref(task)">Make it a job</WmButton>
-                        }
-                        else
-                        {
-                            var keptByWaymark = _agent?.IsBuiltIn == true && fix is AgentEndFix.RaiseLimits or AgentEndFix.ChangeTools;
-                            @if (keptByWaymark)
-                            {
-                                <WmButton Small="true" Disabled="_busy" OnClick="DuplicateAgentAsync" title="Waymark keeps this agent's limits and tools: change them on your own copy">Duplicate to change it</WmButton>
-                            }
-                            else
-                            {
-                                @switch (fix)
-                                {
-                                    case AgentEndFix.RaiseLimits:
-                                        <WmButton Small="true" Href="@AgentSections.Tools.Href(task.AgentId)">@AgentsView.FixLabel(fix)</WmButton>
-                                        break;
-                                    case AgentEndFix.AddKey:
-                                        <WmButton Small="true" Href="setup#setup-agents">@AgentsView.FixLabel(fix)</WmButton>
-                                        break;
-                                    case AgentEndFix.ChangeTools:
-                                        <WmButton Small="true" Href="@AgentSections.Tools.Href(task.AgentId)">@AgentsView.FixLabel(fix)</WmButton>
-                                        break;
-                                    case AgentEndFix.AllowWorkspace:
-                                        <WmButton Small="true" Href="@WorkspaceHref(task)">@AgentsView.FixLabel(fix)</WmButton>
-                                        break;
-                                }
-                            }
-                            <WmButton Small="true" Kind="ButtonKind.Primary" Disabled="@(_busy || _agent?.Settings.Enabled != true)" OnClick="RunAgainAsync" title="@(_agent?.Settings.Enabled == true ? null : "Switch the agent on first")">Run again</WmButton>
-                        }
-                    </div>
-                    @if (task.Error is { } failure)
-                    {
-                        <p class="wm-agents-outcome-why wm-prewrap">@failure</p>
-                    }
-                    @if (task.Summary is { } summary)
-                    {
-                        <div class="wm-agents-outcome-body">
-                            <div class="wm-agents-cap">@(task.Status == AgentTaskStatus.Succeeded ? "Summary" : "Last words")</div>
-                            <AgentProseView Text="@summary" />
-                        </div>
-                    }
-                </section>
-            }
 
-            @if (CallsWaiting.Count > 0)
-            {
-                <section class="wm-panel" aria-label="Calls of this task waiting for you">
-                    <AgentApprovalBand Approvals="CallsWaiting" Now="Time.GetUtcNow()" Busy="_busy" ShowArguments="true" OnDecide="DecideAsync" />
-                </section>
-            }
-
-            @if (_chain is { } chain && (chain.Above.Count > 0 || chain.Below.Count > 0 || chain.MissingParent is not null || chain.JobName is not null))
-            {
-                <section class="wm-panel" aria-labelledby="task-chain">
-                    <div class="wm-agents-roster-head">
-                        <h2 id="task-chain">Where it sits</h2>
-                        <span class="wm-muted">@ChainNote(chain)</span>
-                    </div>
-                    <ol class="wm-agents-chain" aria-label="The chain of tasks">
-                        <li class="wm-agents-node start">
-                            <span class="wm-agents-cap">Started by</span>
-                            <strong>@StartedBy(chain)</strong>
-                        </li>
-                        @if (chain.MissingParent is { } gone)
-                        {
-                            <li class="wm-agents-node">
-                                <span class="wm-agents-cap">Above</span>
-                                <span class="wm-muted">Task #@gone, no longer kept</span>
-                            </li>
-                        }
-                        @foreach (var above in chain.Above)
-                        {
-                            <ChainTaskNode Task="above" Note="@WaitNote(above)" />
-                        }
-                        <ChainTaskNode Task="chain.Task" Current="true" Note="@WaitNote(chain.Task)" />
-                        @if (chain.Below.Count > 0)
-                        {
-                            <li class="wm-agents-node-group">
-                                <ol>
-                                    @foreach (var below in chain.Below)
-                                    {
-                                        <ChainTaskNode Task="below" />
-                                    }
-                                </ol>
-                            </li>
-                        }
-                    </ol>
-                </section>
-            }
-
-            <section class="wm-panel" aria-label="Task facts">
-                <dl class="wm-strip">
-                    <div>
-                        <dt>Workspace</dt>
-                        <dd>@(task.Workspace ?? "any") <span class="wm-muted">· priority @task.Priority</span></dd>
-                    </div>
-                    <div>
-                        <dt>Asked by</dt>
-                        <dd>@AgentsView.AskedBy(task) <span class="wm-muted">@(task.Depth > 0 ? $"· level {task.Depth}" : string.Empty)</span></dd>
-                    </div>
-                    <div>
-                        <dt>Time</dt>
-                        <dd>@AgentsView.Duration(task, Time.GetUtcNow()) <span class="wm-muted">@(_agent is { } limits ? $"of {limits.Settings.Limits.TaskTimeoutSeconds / 60} min" : string.Empty)</span></dd>
-                    </div>
-                    <div>
-                        <dt>Turns</dt>
-                        <dd>@task.Turns <span class="wm-muted">@(_agent is { } max ? $"of {max.Settings.Limits.MaxTurns}" : string.Empty) · @task.ToolCalls tool calls</span></dd>
-                    </div>
-                    <div title="input · output · cache read">
-                        <dt>Tokens</dt>
-                        <dd>@AgentsView.Tokens(task.Usage.Total) <span class="wm-muted">· @AgentsView.Tokens(task.Usage.CacheReadTokens) cached</span></dd>
-                    </div>
-                </dl>
-                <div class="wm-agents-prompt">
-                    <div class="wm-agents-cap">Task</div>
-                    <p class="wm-prewrap wm-flush">@task.Prompt</p>
-                    <div class="wm-muted wm-setup-small">Queued @DisplayFormat.DateAndClock(task.CreatedUtc)@(task.Attempts > 1 ? $" · attempt {task.Attempts}" : string.Empty)</div>
-                </div>
-            </section>
-
-            <section class="wm-panel" aria-labelledby="task-transcript">
-                <div class="wm-agents-roster-head">
-                    <h2 id="task-transcript">Transcript</h2>
-                    @if (task.Status == AgentTaskStatus.Running)
-                    {
-                        <WmStatus State="StatusState.Working" Live="true" Text="Live" />
-                    }
-                    <WmSegmented TValue="TranscriptFilter" Label="Show" Options="TranscriptOptions" Value="_show" ValueChanged="SetShow" />
-                    <span class="wm-muted wm-agents-head-note">Newest first. Shortened; the full input and output of every call are in the Audit trail.</span>
-                </div>
-                @{
-                    var shown = AgentsView.Filter(_rows, _show);
-                }
-                @if (shown.Count == 0)
-                {
-                    <div class="wm-agents-empty">
-                        <EmptyState Icon="@Icons.Material.Outlined.Notes" Title="@(task.Status == AgentTaskStatus.Queued ? "Not started yet" : "Nothing to show")" />
-                    </div>
-                }
-                else
-                {
-                    @* Newest at the top. Rows are numbered in the order they happened, so a row keeps its number (and stays open) while new ones arrive above it. *@
-                    <ol class="wm-agents-steps" reversed>
-                        @for (var i = shown.Count - 1; i >= 0; i--)
-                        {
-                            var row = shown[i];
-                            var index = i;
-                            var open = _open.Contains(index);
-                            <li class="wm-agents-step @StepClass(row)" @key="index">
-                                <span class="wm-mono wm-muted wm-agents-step-at">@DisplayFormat.Clock(row.At)</span>
-                                <span class="wm-agents-step-kind" title="@StepLabel(row)">@StepLabel(row)</span>
-                                <div class="wm-agents-step-body">
-                                    @if (row.Kind == TranscriptKind.Call)
-                                    {
-                                        <div class="wm-agents-step-call">
-                                            <code class="wm-agents-step-args" title="@row.Text">@AgentToolText.Short(row.Text, 160)</code>
-                                            @if (row.Result is not null)
-                                            {
-                                                <WmIconButton Icon="@(open ? Icons.Material.Outlined.UnfoldLess : Icons.Material.Outlined.UnfoldMore)" Label="@(open ? "Fold the call" : "Show the whole call and its result")"
-                                                              OnClick="() => Toggle(index)" aria-expanded="@(open ? "true" : "false")" />
-                                            }
-                                        </div>
-                                        @if (row.Result is null)
-                                        {
-                                            <WmStatus State="StatusState.Working" Live="true" Text="Waiting for the result" />
-                                        }
-                                        else if (open)
-                                        {
-                                            <pre class="wm-code wm-prewrap">@row.Text</pre>
-                                            <pre class="wm-code wm-prewrap @(row.IsError ? "wm-err-text" : null)">@row.Result</pre>
-                                        }
-                                        else
-                                        {
-                                            <span class="wm-agents-step-result @(row.IsError ? "wm-err-text" : "wm-muted")">→ @AgentToolText.Short(row.Result.ReplaceLineEndings(" "), 160)</span>
-                                        }
-                                    }
-                                    else if (row.Kind == TranscriptKind.Said)
-                                    {
-                                        <AgentProseView Text="@row.Text" />
-                                    }
-                                    else
-                                    {
-                                        <p class="wm-prewrap wm-flush">@row.Text</p>
-                                    }
-                                </div>
-                            </li>
-                        }
-                    </ol>
-                }
-            </section>
-        }
-    </ChildContent>
-</PageFrame>
+        // Replaced, so the back button returns to where the link was.
+        Nav.NavigateTo(AgentSections.TaskHref(task.AgentId, task.Id), replace: true);
+    }
+}

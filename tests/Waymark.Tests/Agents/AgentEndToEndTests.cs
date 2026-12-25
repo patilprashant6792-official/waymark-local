@@ -31,6 +31,7 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
     private TestDatabase? _db;
     private WebApplication? _app;
     private McpAgentToolHostFactory? _factory;
+    private long? _callId;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -71,7 +72,9 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
                     // As ToolPipeline does: the agent behind the call is on the flow while the tool runs.
                     using (_callers.Enter(_grants.FromUser(context.User).Grant))
                     {
-                        return await next(context, ct);
+                        var result = await next(context, ct);
+                        AgentCallMeta.Stamp(_grants, context.User, result, _callId);
+                        return result;
                     }
                 }));
 
@@ -169,6 +172,46 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
         Assert.Null(_callers.Grant);
     }
 
+    [Fact]
+    public async Task AnAgentLearnsTheAuditRowOfItsCallOverTheWire()
+    {
+        var (bearer, _) = _grants.Issue(1, "memory-curator", 7, ["echo_text"], null, TimeSpan.FromMinutes(5));
+        await using var tools = await _factory!.ConnectAsync(bearer, "agent:memory-curator", Ct);
+
+        _callId = 4_242_424_242;
+        var recorded = await tools.CallAsync("echo_text", AgentSamples.Json("{\"text\":\"a\"}"), Ct);
+        _callId = null;
+        var unrecorded = await tools.CallAsync("echo_text", AgentSamples.Json("{\"text\":\"a\"}"), Ct);
+
+        Assert.Equal(4_242_424_242, recorded.CallId);
+        Assert.Equal("echo:a:agent:memory-curator", recorded.Text);
+        Assert.Null(unrecorded.CallId);
+    }
+
+    [Fact]
+    public void OnlyAnAgentsResultCarriesTheNumber()
+    {
+        var (_, grant) = _grants.Issue(1, "memory-curator", 7, ["echo_text"], null, TimeSpan.FromMinutes(5));
+        var forAgent = new CallToolResult();
+        var forClient = new CallToolResult();
+        var nobody = new CallToolResult();
+
+        AgentCallMeta.Stamp(_grants, AgentGrants.ToPrincipal(grant), forAgent, 9);
+        AgentCallMeta.Stamp(_grants, new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test")), forClient, 9);
+        AgentCallMeta.Stamp(_grants, null, nobody, 9);
+
+        Assert.Equal(9, AgentCallMeta.Read(forAgent));
+        Assert.Null(forClient.Meta);
+        Assert.Null(nobody.Meta);
+    }
+
+    [Theory]
+    [InlineData("{\"waymark/callId\":\"9\"}")]
+    [InlineData("{\"waymark/callId\":0}")]
+    [InlineData("{\"waymark/callId\":{}}")]
+    [InlineData("{\"other\":9}")]
+    public void ANumberThatIsNoneIsLeftOut(string meta) =>
+        Assert.Null(AgentCallMeta.Read(new CallToolResult { Meta = System.Text.Json.Nodes.JsonNode.Parse(meta)!.AsObject() }));
     [McpServerToolType]
     public sealed class EndToEndTools
     {

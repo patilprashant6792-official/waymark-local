@@ -1,0 +1,117 @@
+@using Microsoft.JSInterop
+@using Waymark.Core.Agents
+@inject IJSRuntime Js
+@inject ILogger<AgentMessageBox> Logger
+
+@* Where the owner writes to an agent. What was typed is kept by the chat, so it stays when this box leaves the page or the queue refuses it. *@
+<div class="wm-chat-box">
+    @if (_refused is not null)
+    {
+        <p class="wm-chat-refused" role="alert">@_refused</p>
+    }
+    <WmTextField Placeholder="@Placeholder" Value="@Draft.Text" ValueChanged="text => Draft.Text = text" Immediate="true" Lines="3" MaxLength="@AgentRules.MaxPromptLength" Width="FieldWidth.Full"
+                 Disabled="_sending" OnKeyDown="KeyAsync" aria-label="@Placeholder" data-wm-field="@Field" />
+    <div class="wm-chat-box-foot">
+        @if (Workspaces.Count > 0)
+        {
+            <WmSelect TValue="string" Label="Workspace" Options="Workspaces" @bind-Value="Draft.Workspace" Width="FieldWidth.Medium" />
+        }
+        else if (FixedWorkspace is { } name)
+        {
+            <WmTag Text="@name" Title="The workspace of this conversation" />
+        }
+        <span class="wm-muted wm-chat-hint">@Hint</span>
+        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Send" Disabled="@(!CanSend)" OnClick="SendAsync" title="Ctrl or Cmd and Enter">@Action</WmButton>
+    </div>
+</div>
+
+@code {
+    /// <summary>The name the page's scripts find the text field by.</summary>
+    public const string Field = "agent-message";
+
+    private string? _refused;
+    private bool _sending;
+    private bool _reading;
+
+    [Parameter]
+    public string Placeholder { get; set; } = "Write a message";
+
+    [Parameter]
+    public string? Hint { get; set; }
+
+    [Parameter]
+    public string Action { get; set; } = "Send";
+
+    /// <summary>The workspaces to pick from for new work; empty in a conversation, which stays where it began.</summary>
+    [Parameter]
+    public IReadOnlyList<WmOption<string>> Workspaces { get; set; } = [];
+
+    /// <summary>The workspace picked at first.</summary>
+    [Parameter]
+    public string FirstWorkspace { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? FixedWorkspace { get; set; }
+
+    /// <summary>What is being written. The chat owns it and may fill it, with a question to ask again for example.</summary>
+    [Parameter, EditorRequired]
+    public AgentDraft Draft { get; set; } = default!;
+
+    /// <summary>Sends the text to the workspace picked (null for any); the reason when it was refused, null when it was taken.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, string?, Task<string?>> OnSend { get; set; } = default!;
+
+    private bool CanSend => !_sending && AgentRules.PromptError(Draft.Text) is null;
+
+    protected override void OnParametersSet()
+    {
+        // The first choice stands until the owner picks another that is still offered.
+        if (Draft.Workspace is null || Workspaces.All(option => option.Value != Draft.Workspace))
+        {
+            Draft.Workspace = FirstWorkspace;
+        }
+    }
+
+    private Task KeyAsync(KeyboardEventArgs key) => key is { Key: "Enter" } && (key.CtrlKey || key.MetaKey) ? SendAsync() : Task.CompletedTask;
+
+    private async Task SendAsync()
+    {
+        if (!CanSend || _reading)
+        {
+            return;
+        }
+
+        // Sending opens another chat: this draft is the one that was sent, whatever the box holds then.
+        var draft = Draft;
+        _refused = null;
+        _reading = true;
+        var typed = await TypedText.ReadAsync(Js, Field, draft.Text, Logger);
+        _reading = false;
+        if (typed is null)
+        {
+            _refused = TypedText.Unreadable;
+            return;
+        }
+
+        draft.Text = typed;
+        if (AgentRules.PromptError(typed) is { } problem)
+        {
+            _refused = problem;
+            return;
+        }
+
+        _sending = true;
+        try
+        {
+            _refused = await OnSend(typed, string.IsNullOrEmpty(draft.Workspace) ? null : draft.Workspace);
+            if (_refused is null)
+            {
+                draft.Text = string.Empty;
+            }
+        }
+        finally
+        {
+            _sending = false;
+        }
+    }
+}

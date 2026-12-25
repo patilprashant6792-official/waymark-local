@@ -17,6 +17,7 @@
               ReadOnly="@ReadOnly"
               InputType="@InputType"
               OnKeyUp="OnKeyUp"
+              OnKeyDown="OnKeyDown"
               UserAttributes="@Attributes" />
 
 @code {
@@ -60,6 +61,9 @@
     [Parameter]
     public EventCallback<Microsoft.AspNetCore.Components.Web.KeyboardEventArgs> OnKeyUp { get; set; }
 
+    /// <summary>Raised as a key goes down: a shortcut with Cmd never reports the key going up on macOS.</summary>
+    [Parameter]
+    public EventCallback<Microsoft.AspNetCore.Components.Web.KeyboardEventArgs> OnKeyDown { get; set; }
     [Parameter(CaptureUnmatchedValues = true)]
     public Dictionary<string, object> Attributes { get; set; } = new();
 

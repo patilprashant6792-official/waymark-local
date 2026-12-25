@@ -5,6 +5,29 @@
     <SectionHeader Title="@Title" Lead="@Lead" LeadContent="@LeadContent" Actions="@Actions" />
     @ChildContent
 }
+else if (Slim)
+{
+    <PageTitle>@Title - Waymark</PageTitle>
+
+    <div class="wm-page wide slim">
+        <header class="wm-slim-head">
+            @if (Back is not null)
+            {
+                <a class="wm-back" href="@Back.Href">
+                    <MudIcon Icon="@Icons.Material.Outlined.ArrowBack" Size="Size.Small" />
+                    <span>@Back.Label</span>
+                </a>
+            }
+            <h1 class="wm-slim-title">@Title</h1>
+            @LeadContent
+            @if (Actions is not null)
+            {
+                <div class="wm-actions">@Actions</div>
+            }
+        </header>
+        @ChildContent
+    </div>
+}
 else
 {
     <PageTitle>@Title - Waymark</PageTitle>
@@ -54,6 +77,9 @@ else
     [Parameter]
     public bool Wide { get; set; }
 
+    /// <summary>Back link, name, state and actions on one line, for a page whose content fills the window.</summary>
+    [Parameter]
+    public bool Slim { get; set; }
     /// <summary>True when the page is a section of another page: only a section heading is drawn.</summary>
     [Parameter]
     public bool Embedded { get; set; }

@@ -21,12 +21,31 @@ public sealed record ModelToolCall(string Id, string Name, JsonElement Arguments
 /// <summary>What a tool returned, sent back in the next user message under the call's id.</summary>
 public sealed record ModelToolResult(string CallId, string Text, bool IsError) : ModelPart;
 
+/// <summary>What a part only its provider understands is for.</summary>
+public enum ModelOpaqueUse
+{
+    /// <summary>The model's own reasoning. It may be left out (the model then goes on without it), but never changed.</summary>
+    Reasoning,
+
+    /// <summary>A summary the provider made of everything before it, which it replaces.</summary>
+    Summary
+}
+
+/// <summary>A part of a reply only the provider understands, kept and sent back exactly as it came. Kind is the provider's own name for it.</summary>
+public sealed record ModelOpaque(string Kind, ModelOpaqueUse Use, JsonElement Json) : ModelPart;
 public sealed record ModelMessage(ModelRole Role, IReadOnlyList<ModelPart> Parts);
 
 /// <summary>A tool as the model sees it: the name, the description and the JSON schema of its input, exactly as tools/list gave them.</summary>
 public sealed record ModelToolSpec(string Name, string Description, JsonElement InputSchema);
 
-public sealed record ModelRequest(string Model, string System, IReadOnlyList<ModelMessage> Messages, IReadOnlyList<ModelToolSpec> Tools, int MaxOutputTokens);
+/// <param name="CompactionTriggerTokens">Above this many input tokens the provider summarizes what came before; null for no summaries.</param>
+public sealed record ModelRequest(
+    string Model,
+    string System,
+    IReadOnlyList<ModelMessage> Messages,
+    IReadOnlyList<ModelToolSpec> Tools,
+    int MaxOutputTokens,
+    int? CompactionTriggerTokens = null);
 
 /// <summary>Why the model stopped. Paused: a long turn the provider paused; send the conversation back as it is to let it continue.</summary>
 public enum ModelStop
@@ -92,6 +111,8 @@ public interface IAgentModelProvider
     /// <summary>Where the owner gets a key.</summary>
     string KeyUrl { get; }
 
+    /// <summary>Whether the provider can summarize a long conversation of this model itself (<see cref="ModelRequest.CompactionTriggerTokens"/>).</summary>
+    bool CompactsConversations(string model) => false;
     /// <summary>Checks the key without spending tokens where the provider allows it. Never throws for a rejected key: Ok is false.</summary>
     Task<ModelKeyCheck> CheckKeyAsync(string apiKey, CancellationToken ct);
 

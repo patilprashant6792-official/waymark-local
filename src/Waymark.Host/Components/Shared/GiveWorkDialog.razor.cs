@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 using MudBlazor;
 using Waymark.Core.Agents;
 using Waymark.Host.Agents;
@@ -16,6 +17,7 @@ public sealed record GiveWorkResult(AgentTask Task, bool Watch, string Message);
 public partial class GiveWorkDialog
 {
     private const int BudgetShownFrom = 1;
+    private const string TaskField = "give-work-task";
 
     private AgentDefinition? _agent;
     private string _prompt = string.Empty;
@@ -48,6 +50,9 @@ public partial class GiveWorkDialog
 
     [Inject]
     private AgentAdminService Admin { get; set; } = default!;
+
+    [Inject]
+    private IJSRuntime Js { get; set; } = default!;
 
     [Inject]
     private ILogger<GiveWorkDialog> Logger { get; set; } = default!;
@@ -160,6 +165,14 @@ public partial class GiveWorkDialog
         }
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await TypedText.FocusAsync(Js, TaskField, Logger);
+        }
+    }
+
     private async Task PickAsync(long agentId)
     {
         _agent = Agents.FirstOrDefault(agent => agent.Id == agentId);
@@ -207,6 +220,13 @@ public partial class GiveWorkDialog
         _error = null;
         try
         {
+            if (await TypedText.ReadAsync(Js, TaskField, _prompt, Logger) is not { } typed)
+            {
+                _error = TypedText.Unreadable;
+                return;
+            }
+
+            _prompt = typed;
             var outcome = await Admin.RunNowAsync(agent.Id, _prompt, _workspace.Length == 0 ? null : _workspace, CancellationToken.None);
             if (outcome.Task is { } task && (outcome.Accepted || outcome.Result == EnqueueResult.Duplicate))
             {

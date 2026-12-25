@@ -24,7 +24,7 @@ public enum AgentEndReason
     /// <summary>The model stopped in a way the runner does not expect.</summary>
     ModelError,
 
-    /// <summary>The provider refused or failed (rate limit, overload, a bad key).</summary>
+    /// <summary>The provider was busy, out of reach or failed; trying again later may work.</summary>
     ProviderFailed,
 
     /// <summary>None of the agent's tools are available: switched off in Waymark or not allowed for it.</summary>
@@ -62,6 +62,15 @@ public enum AgentEndReason
 
     /// <summary>A built-in agent's task named a workspace where Waymark agents are off (switched off while it waited).</summary>
     WorkspaceOff,
+
+    /// <summary>The conversation it continues could not be read back: it expired, or this computer's key for it changed.</summary>
+    ConversationLost,
+
+    /// <summary>The provider refused the key.</summary>
+    KeyRejected,
+
+    /// <summary>The provider refused the request itself, such as a model id it does not know: the same request fails again.</summary>
+    RequestRejected,
 }
 
 /// <summary>The one thing a task's page offers after it ended, besides reading the transcript.</summary>
@@ -87,17 +96,28 @@ public enum AgentEndFix
 
     /// <summary>Allow Waymark's agents in the task's workspace (on the workspace's page), then queue it again.</summary>
     AllowWorkspace,
+
+    /// <summary>Pick a model the provider knows.</summary>
+    ChangeModel,
 }
 
 /// <summary>What each ending means for the owner. Pure.</summary>
 public static class AgentEndReasons
 {
+    /// <summary>Which ending a provider's failure is: the key, the request, or the provider itself.</summary>
+    public static AgentEndReason OfFailure(ModelFailure failure) => failure switch
+    {
+        ModelFailure.Unauthorized => AgentEndReason.KeyRejected,
+        ModelFailure.BadRequest => AgentEndReason.RequestRejected,
+        _ => AgentEndReason.ProviderFailed,
+    };
     public static AgentEndFix FixOf(AgentEndReason? reason) => reason switch
     {
         null => AgentEndFix.RunAgain,
         AgentEndReason.Done or AgentEndReason.CancelledByOwner or AgentEndReason.CancelledWithParent => AgentEndFix.None,
         AgentEndReason.TurnLimit or AgentEndReason.OutputLimit or AgentEndReason.TimeLimit => AgentEndFix.RaiseLimits,
-        AgentEndReason.NoKey or AgentEndReason.ProviderFailed => AgentEndFix.AddKey,
+        AgentEndReason.NoKey or AgentEndReason.KeyRejected => AgentEndFix.AddKey,
+        AgentEndReason.RequestRejected => AgentEndFix.ChangeModel,
         AgentEndReason.NoTools => AgentEndFix.ChangeTools,
         AgentEndReason.Paused => AgentEndFix.Resume,
         AgentEndReason.WorkspaceOff => AgentEndFix.AllowWorkspace,
@@ -117,6 +137,8 @@ public static class AgentEndReasons
         (_, AgentEndReason.ModelRefused) => "The model declined to go on",
         (_, AgentEndReason.ModelError) => "The model stopped unexpectedly",
         (_, AgentEndReason.ProviderFailed) => "The model provider refused or failed",
+        (_, AgentEndReason.KeyRejected) => "The provider did not accept the key",
+        (_, AgentEndReason.RequestRejected) => "The provider refused the request",
         (_, AgentEndReason.NoTools) => "No tools were available to it",
         (_, AgentEndReason.NoKey) => "No provider key is saved",
         (_, AgentEndReason.ProviderMissing) => "Its provider is not available",
@@ -124,6 +146,7 @@ public static class AgentEndReasons
         (_, AgentEndReason.AgentDeleted) => "The agent was deleted",
         (_, AgentEndReason.Paused) => "Stopped because Waymark was paused",
         (_, AgentEndReason.WorkspaceOff) => "Waymark agents are off in this workspace",
+        (_, AgentEndReason.ConversationLost) => "Its conversation could not be read",
         (_, AgentEndReason.CancelledByOwner) => "Cancelled by you",
         (_, AgentEndReason.CancelledWithParent) => "Cancelled with the task that handed it on",
         (_, AgentEndReason.Interrupted) => "Waymark stopped while it ran",

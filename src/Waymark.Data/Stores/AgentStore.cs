@@ -10,7 +10,7 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
 {
     private const string Columns =
         "id, name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, max_output_tokens, " +
-        "task_timeout_seconds, daily_token_budget, delegates_json, enabled, created_utc, updated_utc, changed_by, builtin_id, builtin_version, builtin_retired";
+        "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by, builtin_id, builtin_version, builtin_retired";
 
     public async Task<IReadOnlyList<AgentDefinition>> ListAsync(CancellationToken ct)
     {
@@ -48,9 +48,9 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             var parameters = Parameters(settings, changedBy, now);
             var id = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
                 "INSERT INTO agents (name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
-                "max_output_tokens, task_timeout_seconds, daily_token_budget, delegates_json, enabled, created_utc, updated_utc, changed_by) " +
+                "max_output_tokens, task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by) " +
                 "VALUES (@name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @maxOutputTokens, @timeout, " +
-                "@budget, @delegates, @enabled, @now, @now, @changedBy) " +
+                "@budget, @delegates, @enabled, @kind, @now, @now, @changedBy) " +
                 "RETURNING id",
                 parameters,
                 tx,
@@ -75,7 +75,7 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             var changed = await connection.ExecuteAsync(new CommandDefinition(
                 "UPDATE agents SET name = @name, description = @description, provider = @provider, model = @model, instructions = @instructions, " +
                 "tools_json = @tools, workspaces_json = @workspaces, approval_mode = @mode, max_turns = @maxTurns, max_output_tokens = @maxOutputTokens, " +
-                "task_timeout_seconds = @timeout, daily_token_budget = @budget, delegates_json = @delegates, enabled = @enabled, updated_utc = @now, " +
+                "task_timeout_seconds = @timeout, daily_token_budget = @budget, delegates_json = @delegates, enabled = @enabled, kind = @kind, updated_utc = @now, " +
                 "changed_by = @changedBy WHERE id = @id",
                 parameters,
                 tx,
@@ -124,7 +124,7 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
                 var changed = await connection.ExecuteAsync(new CommandDefinition(
                     "UPDATE agents SET name = @name, description = @description, provider = @provider, model = @model, instructions = @instructions, " +
                     "tools_json = @tools, workspaces_json = @workspaces, approval_mode = @mode, max_turns = @maxTurns, max_output_tokens = @maxOutputTokens, " +
-                    "task_timeout_seconds = @timeout, daily_token_budget = @budget, delegates_json = @delegates, enabled = @enabled, updated_utc = @now, " +
+                    "task_timeout_seconds = @timeout, daily_token_budget = @budget, delegates_json = @delegates, enabled = @enabled, kind = @kind, updated_utc = @now, " +
                     "changed_by = @changedBy, builtin_id = @builtinId, builtin_version = @builtinVersion, builtin_retired = @builtinRetired WHERE id = @id",
                     parameters,
                     tx,
@@ -140,10 +140,10 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             {
                 target = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
                     "INSERT INTO agents (name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
-                    "max_output_tokens, task_timeout_seconds, daily_token_budget, delegates_json, enabled, created_utc, updated_utc, changed_by, " +
+                    "max_output_tokens, task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by, " +
                     "builtin_id, builtin_version, builtin_retired) " +
                     "VALUES (@name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @maxOutputTokens, @timeout, " +
-                    "@budget, @delegates, @enabled, @now, @now, @changedBy, @builtinId, @builtinVersion, @builtinRetired) " +
+                    "@budget, @delegates, @enabled, @kind, @now, @now, @changedBy, @builtinId, @builtinVersion, @builtinRetired) " +
                     "RETURNING id",
                     parameters,
                     tx,
@@ -183,6 +183,7 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
         budget = settings.Limits.DailyTokenBudget,
         delegates = JsonSerializer.Serialize(settings.Delegates),
         enabled = settings.Enabled ? 1 : 0,
+        kind = EnumText.ToDb(settings.Kind),
         now = Timestamp.Format(now),
         changedBy,
     };
@@ -200,7 +201,8 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             EnumText.FromDb<AgentApprovalMode>(row.ApprovalMode),
             new AgentLimits((int)row.MaxTurns, (int)row.MaxOutputTokens, (int)row.TaskTimeoutSeconds, row.DailyTokenBudget),
             ReadList<long>(row.DelegatesJson),
-            row.Enabled != 0);
+            row.Enabled != 0,
+            EnumText.FromDb<AgentKind>(row.Kind));
         var builtIn = row.BuiltinId is { Length: > 0 } builtInId ? new BuiltInAgentInfo(builtInId, (int)(row.BuiltinVersion ?? 0), row.BuiltinRetired != 0) : null;
         return new AgentDefinition(row.Id, settings, Timestamp.Parse(row.CreatedUtc), Timestamp.Parse(row.UpdatedUtc), row.ChangedBy, builtIn);
     }
@@ -250,6 +252,7 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
 
         public long Enabled { get; set; }
 
+        public string Kind { get; set; } = "task";
         public string CreatedUtc { get; set; } = string.Empty;
 
         public string UpdatedUtc { get; set; } = string.Empty;

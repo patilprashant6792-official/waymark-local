@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace Waymark.Core.Agents;
 
 /// <summary>What one tool call returned, as text for the model.</summary>
-public sealed record AgentToolOutput(string Text, bool IsError);
+/// <param name="CallId">The call's row in the audit trail; null when it never got that far.</param>
+public sealed record AgentToolOutput(string Text, bool IsError, long? CallId = null);
 
 /// <summary>
 /// The tools of one running task. The host's implementation is an MCP client on Waymark's own endpoint, signed in with the task's credential, so
@@ -43,6 +44,8 @@ public interface IAgentRunObserver
 
 /// <summary>Everything one run needs, resolved before it starts.</summary>
 /// <param name="ConfirmTools">Tools that change files or run commands; with <see cref="AgentApprovalMode.Ask"/> each call to one waits for the owner.</param>
+/// <param name="Conversation">Set for a turn of a conversation: what was said before, and when to summarize it. Null for a task that stands alone.</param>
+/// <param name="DescribeCall">What a call asks for, in a few words for its transcript line, from the tool and its arguments.</param>
 public sealed record AgentRunPlan(
     long TaskId,
     long AgentId,
@@ -55,10 +58,17 @@ public sealed record AgentRunPlan(
     AgentApprovalMode ApprovalMode,
     IReadOnlySet<string> ConfirmTools,
     int MaxTurns,
-    int MaxOutputTokens);
+    int MaxOutputTokens,
+    AgentConversationPlan? Conversation = null,
+    Func<string, JsonElement, string?>? DescribeCall = null);
+
+/// <param name="History">The conversation so far; null on its first turn.</param>
+/// <param name="CompactionTriggerTokens">Above this many input tokens a provider that can summarizes the older part.</param>
+public sealed record AgentConversationPlan(AgentHistory? History, int CompactionTriggerTokens);
 
 /// <param name="ProviderFailure">Set when the run ended because the provider refused or failed, so the worker can stop picking up work for it a while.</param>
 /// <param name="EndReason">Why the run ended, recorded with the task.</param>
+/// <param name="History">The conversation to save: set when a conversation's turn ended whole (done, or at its turn limit), else null.</param>
 public sealed record AgentRunResult(
     AgentTaskStatus Status,
     string? Summary,
@@ -68,7 +78,8 @@ public sealed record AgentRunResult(
     int ToolCalls,
     ModelFailure? ProviderFailure = null,
     TimeSpan? RetryAfter = null,
-    AgentEndReason? EndReason = null);
+    AgentEndReason? EndReason = null,
+    AgentHistory? History = null);
 
 /// <summary>Sizes that keep a long run inside the model's context and the transcript readable.</summary>
 /// <param name="MaxToolResultChars">A longer tool result is cut before the model sees it.</param>

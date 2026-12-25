@@ -11,12 +11,18 @@ public abstract class LiveComponentBase : ComponentBase, IDisposable
 {
     private readonly List<IDisposable> _subscriptions = [];
     private readonly CancellationTokenSource _cancellation = new();
+    private readonly CancellationToken _cancel;
+
+    protected LiveComponentBase() => _cancel = _cancellation.Token;
 
     [Inject]
     protected IEventBus Events { get; set; } = default!;
 
-    /// <summary>Cancelled when the component is disposed; pass it to every awaited call.</summary>
-    protected CancellationToken Cancel => _cancellation.Token;
+    /// <summary>
+    /// Cancelled when the component is disposed; pass it to every awaited call. Kept from the start, because a load still under way may ask for it
+    /// after the component is gone, when its source would throw.
+    /// </summary>
+    protected CancellationToken Cancel => _cancel;
 
     /// <summary>Runs the reload and re-renders whenever the event is published.</summary>
     protected void RefreshOn<TEvent>(Func<Task> reload)
@@ -45,7 +51,6 @@ public abstract class LiveComponentBase : ComponentBase, IDisposable
             }
         }));
     }
-
 
     public virtual void Dispose()
     {

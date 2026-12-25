@@ -135,8 +135,20 @@ public sealed class ToolDescriptionFactsTests
         Assert.Contains($"clamped to 0-{AgentDelegation.MaxWaitSeconds}", text, StringComparison.Ordinal);
         Assert.Contains($"a {Ordinal(AgentDelegation.MaxOpenPerClient + 1)} open task of one client", text, StringComparison.Ordinal);
         Assert.Contains($"({Ordinal(AgentDelegation.MaxOpenPerTask + 1)} of one agent task)", text, StringComparison.Ordinal);
-        Assert.Equal(3, AgentDelegation.MaxDepth);
-        Assert.Contains("a fourth level", text, StringComparison.Ordinal);
+        // The number of levels is the owner's setting, so the text names the limit, never a number that could be wrong here.
+        Assert.Contains("deeper than the owner's limit of levels", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("fourth level", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AgentsTeachesTheWholeConversationLoop()
+    {
+        var text = DescriptionOf(typeof(AgentTools), "agents");
+        Assert.Contains("conversationId", text, StringComparison.Ordinal);
+        Assert.Contains("Judge the answer", text, StringComparison.Ordinal);
+        Assert.Contains("instead of a new run", text, StringComparison.Ordinal);
+        Assert.Contains("Stop when you can act", text, StringComparison.Ordinal);
+        Assert.Contains(ToolMethod(typeof(AgentTools), "agents").GetParameters(), parameter => parameter.Name == "conversationId");
     }
 
     [Theory]

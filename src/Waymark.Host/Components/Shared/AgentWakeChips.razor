@@ -7,7 +7,7 @@
         <MudIcon Icon="@WakeIcon(wake.Kind)" Size="Size.Small" />
         @if (wake.AgentId is { } callerId)
         {
-            <a href="@AgentSections.Overview.Href(callerId)">@wake.Label</a>
+            <a href="@AgentSections.Work.Href(callerId)">@wake.Label</a>
         }
         else
         {

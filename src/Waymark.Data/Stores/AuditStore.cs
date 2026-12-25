@@ -419,6 +419,26 @@ public sealed class AuditStore(ISqliteConnectionFactory connections, IWriteQueue
         return row is null ? null : ToStored(row);
     }
 
+    public async Task<IReadOnlyList<StoredAuditEntry>> ListByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count > 500)
+        {
+            throw new ArgumentOutOfRangeException(nameof(ids), "At most 500 calls at a time.");
+        }
+
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        await using var connection = await connections.OpenAsync(ct);
+        var rows = await connection.QueryAsync<AuditRow>(new CommandDefinition(
+            SelectColumns + "WHERE id IN @ids",
+            new { ids = ids.Distinct().ToArray() },
+            cancellationToken: ct));
+        return [.. rows.Select(ToStored)];
+    }
     public async Task<StoredToolPayload?> GetPayloadAsync(long id, CancellationToken ct)
     {
         await using var connection = await connections.OpenAsync(ct);

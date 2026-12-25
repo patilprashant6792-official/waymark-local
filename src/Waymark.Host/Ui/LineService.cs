@@ -101,6 +101,7 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
 
     private const int RecentRuns = 200;
     private const int MaxNotices = 100;
+    private const int MaxCallsAtOnce = 500;
     private const int MaxWhatChars = 160;
 
     /// <summary>The tool-name prefixes a filter keeps, one tool family each (<see cref="ToolGroups"/>); empty for the filters that do not look at the tool.</summary>
@@ -140,33 +141,14 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
             hasOlder = calls.Count > limit;
             var page = calls.Take(limit).ToList();
             var known = await RunsOfAsync(page, pending, ct);
-            var operations = await audit.OperationsOfAsync([.. page.Select(call => call.Id)], ct);
-
-            // A call that gave no reason is described from its own arguments, read from its kept input.
-            var unexplained = page.Where(call => string.IsNullOrWhiteSpace(call.Entry.Purpose)).Select(call => call.Id).ToList();
-            var arguments = unexplained.Count == 0
-                ? new Dictionary<long, IReadOnlyDictionary<string, string>>()
-                : await audit.ArgumentsOfAsync(unexplained, CallIntent.Names, ct);
-
-            // A call that came back is summed up from the start of its kept output ("6 files · 10 matching lines").
-            var returned = page.Where(call => call.Entry.Outcome == AuditOutcome.Ok).Select(call => call.Id).ToList();
-            var heads = returned.Count == 0
-                ? new Dictionary<long, string>()
-                : await audit.OutputHeadsOfAsync(returned, CallResult.HeadChars, ct);
-            foreach (var call in page)
+            foreach (var line in await DescribeAsync(page, known, ct))
             {
-                var run = call.Entry.RunId is { } id && known.TryGetValue(id, out var found) ? found : null;
-                if (run is not null)
+                if (line.Run is { } run)
                 {
                     shownRuns.Add(run.Id);
                 }
 
-                items.Add(FromCall(call, run) with
-                {
-                    Operation = operations.GetValueOrDefault(call.Id),
-                    Intent = arguments.TryGetValue(call.Id, out var asked) ? CallIntent.Describe(call.Entry.Action, asked) : null,
-                    Result = heads.TryGetValue(call.Id, out var head) ? CallResult.Summarize(head) : null,
-                });
+                items.Add(line);
             }
         }
 
@@ -236,6 +218,53 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
         return new LinePage(ordered, hasOlder, pending.Count);
     }
 
+    /// <summary>
+    /// The lines of chosen calls by their id, as the Home line draws them; a call the audit no longer has is left out. An agent's transcript shows its
+    /// calls this way.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<long, LineItem>> ForCallsAsync(IReadOnlyCollection<long> ids, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var lines = new Dictionary<long, LineItem>();
+        foreach (var chunk in ids.Distinct().Chunk(MaxCallsAtOnce))
+        {
+            var calls = await audit.ListByIdsAsync(chunk, ct);
+            var known = calls.Any(call => call.Entry.RunId is not null) ? await RunsOfAsync(calls, [], ct) : [];
+            foreach (var line in await DescribeAsync(calls, known, ct))
+            {
+                lines[line.CallId!.Value] = line;
+            }
+        }
+
+        return lines;
+    }
+
+    // Stored calls as lines, with what each asked for and what came back in a few words, read from their kept input and output.
+    private async Task<IReadOnlyList<LineItem>> DescribeAsync(IReadOnlyList<StoredAuditEntry> calls, Dictionary<long, CommandRun> known, CancellationToken ct)
+    {
+        var operations = await audit.OperationsOfAsync([.. calls.Select(call => call.Id)], ct);
+
+        // A call that gave no reason is described from its own arguments, read from its kept input.
+        var unexplained = calls.Where(call => string.IsNullOrWhiteSpace(call.Entry.Purpose)).Select(call => call.Id).ToList();
+        var arguments = unexplained.Count == 0
+            ? new Dictionary<long, IReadOnlyDictionary<string, string>>()
+            : await audit.ArgumentsOfAsync(unexplained, CallIntent.Names, ct);
+
+        // A call that came back is summed up from the start of its kept output ("6 files · 10 matching lines").
+        var returned = calls.Where(call => call.Entry.Outcome == AuditOutcome.Ok).Select(call => call.Id).ToList();
+        var heads = returned.Count == 0
+            ? new Dictionary<long, string>()
+            : await audit.OutputHeadsOfAsync(returned, CallResult.HeadChars, ct);
+        return
+        [
+            .. calls.Select(call => FromCall(call, call.Entry.RunId is { } id ? known.GetValueOrDefault(id) : null) with
+            {
+                Operation = operations.GetValueOrDefault(call.Id),
+                Intent = arguments.TryGetValue(call.Id, out var asked) ? CallIntent.Describe(call.Entry.Action, asked) : null,
+                Result = heads.TryGetValue(call.Id, out var head) ? CallResult.Summarize(head) : null,
+            }),
+        ];
+    }
     // The runs the calls started: the waiting ones from the list, the rest from the recent runs, one read each only for what is older still.
     private async Task<Dictionary<long, CommandRun>> RunsOfAsync(IReadOnlyList<StoredAuditEntry> calls, IReadOnlyList<CommandRun> pending, CancellationToken ct)
     {

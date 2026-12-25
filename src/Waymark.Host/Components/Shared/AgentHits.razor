@@ -1,0 +1,28 @@
+@* The tasks a search found: what was asked, the words around the match, and how it ended. *@
+<ul class="wm-agents-hits" aria-label="@Label">
+    @foreach (var hit in Hits)
+    {
+        <li @key="hit.TaskId">
+            <a href="@hit.Href">
+                <strong>@hit.Title</strong>
+                <span class="wm-agents-hit-text">@(ShowAgent ? $"{hit.Agent} · {hit.Excerpt}" : hit.Excerpt)</span>
+            </a>
+            <WmStatus State="hit.State" Text="@hit.StateText" />
+            <span class="wm-muted wm-agents-hit-at">@DisplayFormat.Ago(hit.At, Now)</span>
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentWorkHit> Hits { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool ShowAgent { get; set; } = true;
+
+    [Parameter, EditorRequired]
+    public DateTimeOffset Now { get; set; }
+}

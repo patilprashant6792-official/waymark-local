@@ -37,11 +37,37 @@ public sealed class AgentOptionsTests
         Assert.Equal(TimeSpan.FromMinutes(3), options.ApprovalTimeout);
     }
 
+    [Fact]
+    public void TheConversationLimitsHaveDefaultsAndCanBeSet()
+    {
+        var defaults = AgentOptions.Defaults();
+        var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Waymark:Agents:MaxDepth"] = "0",
+                ["Waymark:Agents:MaxTurnsPerThread"] = "5",
+                ["Waymark:Agents:ThreadRetentionDays"] = "2",
+                ["Waymark:Agents:CompactionTriggerTokens"] = "50000",
+            })
+            .Build();
+
+        var options = AgentOptions.FromConfiguration(configuration, mcpAvailable: true);
+
+        Assert.Equal((3, 30, 7, 80_000), (defaults.MaxDepth, defaults.MaxTurnsPerThread, defaults.ThreadRetentionDays, defaults.CompactionTriggerTokens));
+        Assert.Equal((0, 5, 2, 50_000), (options.MaxDepth, options.MaxTurnsPerThread, options.ThreadRetentionDays, options.CompactionTriggerTokens));
+    }
     [Theory]
     [InlineData("MaxConcurrent", "0")]
     [InlineData("MaxConcurrent", "99")]
     [InlineData("RetentionDays", "lots")]
     [InlineData("Enabled", "maybe")]
+    [InlineData("MaxDepth", "-1")]
+    [InlineData("MaxDepth", "9")]
+    [InlineData("MaxTurnsPerThread", "0")]
+    [InlineData("MaxTurnsPerThread", "201")]
+    [InlineData("ThreadRetentionDays", "0")]
+    [InlineData("CompactionTriggerTokens", "49999")]
+    [InlineData("CompactionTriggerTokens", "800001")]
     public void ABadValueStopsStartUp(string key, string value)
     {
         var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
