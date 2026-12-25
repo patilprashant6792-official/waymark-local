@@ -368,7 +368,7 @@ Waymark is already running after you sign in. Open the admin page with the **Way
 
 In Command Prompt, use `powershell -File "%LOCALAPPDATA%\Waymark\waymark.ps1" stop`. Status also shows the installed version. Update runs `git pull --ff-only` in your clone, so keep the clone where it is and commit or stash local changes first. Removing data asks you to type DELETE.
 
-When `main` has something newer, a blue icon appears at the top right of the admin page. It is only a notice: nothing updates until you run the command above. The setting `Waymark:Updates:Check=false` switches it off.
+When `main` has something newer, a blue icon appears at the top right of the admin page. Waymark checks every 15 minutes, and a new commit counts once its build on GitHub has passed. It is only a notice: nothing updates until you run the command above. The setting `Waymark:Updates:Check=false` switches it off.
 
 </details>
 
