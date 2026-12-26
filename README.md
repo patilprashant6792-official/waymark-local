@@ -58,7 +58,7 @@ Waymark is a local [MCP](https://modelcontextprotocol.io) server that runs on yo
 
 - **Connectors: an agent for each app.** Give Claude a real browser, a phone simulator or current documentation with one click, without an account, key or sign-in for the app. Each app gets an agent of its own, or several, that only look unless you allow changes. See [docs/connectors.md](docs/connectors.md).
 - **Agents at work, live on Home.** The Agents tab shows which agent is running, what it was asked and what it does now. Open its line to follow it call by call, up to its answer.
-- **An update notice.** When `main` has something your copy doesn't, a blue icon appears at the top right of the admin page within about 15 minutes. Nothing installs by itself: run `update.cmd` (Windows) or `bash update.sh` (macOS) when it suits you.
+- **An update notice.** When `main` has something your copy doesn't, a blue icon appears at the top right of the admin page within about 15 minutes. Nothing installs by itself: a click shows the command for your system, and which prompts and skills to copy into your Claude again.
 - **Agents hold conversations.** You and Claude can ask an agent follow-up questions, and it remembers what it was told and what it read. The history is saved encrypted and kept for 7 days after its last use.
 - **A new Agents page.** Agents are shown as cards with a search over them and their work, and each agent has a live chat where every tool call opens to its full input and output.
 - **Memory agents work as a team.** One reads code and writes flows, the other writes notes. Claude hands them the decisions you make in a chat, so the reasons are there for the next one.
@@ -465,7 +465,7 @@ src/
 ├── Waymark.Modules.Files           edits, copies, replace
 ├── Waymark.Modules.Commands        typed command recipes, runs, shell
 └── Waymark.Connectors(.Abstractions)  connected apps: the shipped list and the way to their MCP servers
-tests/Waymark.Tests                 6,005 xunit tests, run on Windows and macOS in CI
+tests/Waymark.Tests                 6,010 xunit tests, run on Windows and macOS in CI
 ```
 
 ## Documentation
@@ -544,7 +544,7 @@ Yes, in a **terminal**: `cmd_project` run / watch / py_run / node_run, or `cmd_s
 Yes: **background agents**, on the Agents page. Each is a Claude model (with an Anthropic API key saved on Setup) with instructions the owner writes for it, chosen tools and workspaces, approvals for file changes and a daily token budget. Work comes from the owner (Run), from any connected client through the `agents` tool, from scheduled jobs, or from other agents the owner allowed under **May call** (no self-calls or loops, at most three levels). Agents don't read Waymark's guides or the host prompt; the owner teaches them in their own instructions. They don't run in `--stdio` mode. Details: [docs/agents.md](docs/agents.md).
 
 **Is it stable?**
-It's early software (v0.x): tools and options may change between versions. It has 6,005 automated tests that run on Windows and macOS in CI.
+It's early software (v0.x): tools and options may change between versions. It has 6,010 automated tests that run on Windows and macOS in CI.
 
 ### Helping a user install it
 

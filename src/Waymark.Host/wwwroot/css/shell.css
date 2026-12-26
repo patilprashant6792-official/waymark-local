@@ -150,11 +150,16 @@
 .wm-update-btn:hover { background: color-mix(in srgb, var(--wm-info) 85%, var(--wm-text)); }
 .wm-update-btn:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: 5px; }
 .wm-update-scrim { position: fixed; inset: 0; z-index: 1390; }
-.wm-update-pop { position: absolute; top: calc(100% + 14px); right: -8px; z-index: 1400; width: 300px; padding: var(--wm-space-4); color: var(--wm-text); background: var(--wm-surface); border: 1px solid var(--wm-line-input); border-radius: var(--wm-r-card); box-shadow: var(--wm-elev-2); }
-.wm-update-pop strong { font-size: var(--wm-text-lg); font-weight: 600; }
+.wm-update-pop { position: absolute; top: calc(100% + 14px); right: -8px; z-index: 1400; width: 380px; max-height: calc(100dvh - 88px); overflow-y: auto; padding: var(--wm-space-4); color: var(--wm-text); background: var(--wm-surface); border: 1px solid var(--wm-line-input); border-radius: var(--wm-r-card); box-shadow: var(--wm-elev-2); }
+.wm-update-pop > strong { font-size: var(--wm-text-lg); font-weight: 600; }
 .wm-update-pop p { margin: var(--wm-space-1) 0 0; color: var(--wm-muted); }
+.wm-update-steps { display: grid; gap: var(--wm-space-3); margin: var(--wm-space-3) 0 0; padding: var(--wm-space-3) 0 0 20px; color: var(--wm-muted); border-top: 1px solid var(--wm-line); }
+.wm-update-steps strong { font-weight: 600; color: var(--wm-text); }
+.wm-update-steps .wm-snippet { margin-top: var(--wm-space-2); color: var(--wm-text); }
+.wm-update-steps ul { margin: var(--wm-space-1) 0; padding-left: 18px; }
+.wm-update-steps :not(.wm-snippet) > code { font-family: var(--wm-mono); font-size: var(--wm-text-xs); color: var(--wm-text); overflow-wrap: anywhere; }
 @keyframes wm-update-ring { from { transform: scale(1); opacity: 0.7; } to { transform: scale(1.9); opacity: 0; } }
 /* narrow: the header wraps, so the message sits at the bottom of the window instead of running off its side */
-@media (max-width: 600px) { .wm-update-pop { position: fixed; top: auto; left: 12px; right: 12px; bottom: 12px; width: auto; } }
+@media (max-width: 900px) { .wm-update-pop { position: fixed; top: auto; right: 12px; bottom: 12px; width: min(380px, calc(100% - 24px)); max-height: calc(100dvh - 24px); } }
 @media (prefers-reduced-motion: reduce) { .wm-update::before { animation: none; } }
 @media (forced-colors: active) { .wm-update-btn { border: 2px solid Highlight; } .wm-update-pop { border: 1px solid CanvasText; } }

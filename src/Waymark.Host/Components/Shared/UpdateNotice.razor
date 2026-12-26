@@ -3,7 +3,7 @@
 @implements IDisposable
 @inject UpdateStatus Updates
 
-@* The update icon in the header. It is drawn only while a newer Waymark is known; a click shows one short message and nothing else. *@
+@* The update icon in the header. It is drawn only while a newer Waymark is known; a click says so and shows the two steps, for this computer's system. *@
 @if (Updates.Available)
 {
     <div class="wm-update" @onkeydown="OnKeyDown">
@@ -13,15 +13,33 @@
         @if (_open)
         {
             <div class="wm-update-scrim" aria-hidden="true" @onclick="Close"></div>
-            <div id="wm-update-pop" class="wm-update-pop" role="status">
+            <div id="wm-update-pop" class="wm-update-pop" role="dialog" aria-label="Update available">
                 <strong>Update available</strong>
                 <p>You're using an older version of Waymark. Please update to get the latest changes.</p>
+                <ol class="wm-update-steps">
+                    <li>
+                        <strong>Update Waymark.</strong> Open @Guide.Terminal in your Waymark folder (the one you cloned) and run:
+                        <div class="wm-snippet">
+                            <code class="wm-code">@Guide.Commands</code>
+                            <CopyButton Text="@Guide.Commands" Label="Copy the update command" Compact="true" />
+                        </div>
+                    </li>
+                    <li>
+                        <strong>Then update your own Claude.</strong> It keeps the old prompts until you copy the new ones from the same folder:
+                        <ul>
+                            <li><code>@Guide.Prompt</code> into your Claude instructions</li>
+                            <li><code>@Guide.Skills</code> into your Claude skills</li>
+                        </ul>
+                        <code>@Guide.Help</code> shows how.
+                    </li>
+                </ol>
             </div>
         }
     </div>
 }
 
 @code {
+    private static readonly UpdateGuide Guide = UpdateGuide.ForThisComputer;
     private bool _open;
 
     protected override void OnInitialized() => Updates.Changed += OnChanged;
