@@ -66,6 +66,9 @@ public partial class AgentChat : LiveComponentBase
     [Parameter]
     public EventCallback OnDuplicate { get; set; }
 
+    /// <summary>The id of the connector the agent works in, from its page; null for an agent of no app.</summary>
+    [CascadingParameter(Name = "App")]
+    public string? App { get; set; }
     [Inject]
     private AgentAdminService Admin { get; set; } = default!;
 

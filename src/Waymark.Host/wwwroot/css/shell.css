@@ -44,6 +44,8 @@
 .wm-page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--wm-space-4); margin-bottom: var(--wm-space-5); }
 .wm-page-head > div:first-child { flex: 1 1 360px; min-width: 0; }
 .wm-title { margin: 0 0 var(--wm-space-1); font-size: var(--wm-text-title); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+.wm-title-row { display: flex; align-items: center; gap: var(--wm-space-3); margin-bottom: var(--wm-space-1); }
+.wm-title-row .wm-title { margin: 0; }
 .wm-lead { max-width: 68ch; margin: 0; color: var(--wm-muted); }
 .wm-page-head .wm-lead { margin-bottom: 0; }
 .wm-page > .wm-lead { margin-bottom: var(--wm-space-5); }

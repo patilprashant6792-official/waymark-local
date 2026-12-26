@@ -4,6 +4,12 @@
 @using Waymark.Host.Connectors
 
 <PageFrame Title="@(_row?.Connector.Name ?? "Connector")" Back="@(new PageFrame.PageBack(ConnectorLinks.All, "Connectors"))">
+    <Mark>
+        @if (_row is { } marked)
+        {
+            <ConnectorMark Slug="@marked.Connector.Slug" Letters="@ConnectorsView.Mark(marked.Connector, Connect.Catalog.Find(marked.Connector.Slug))" />
+        }
+    </Mark>
     <LeadContent>
         @if (_row is { } head)
         {

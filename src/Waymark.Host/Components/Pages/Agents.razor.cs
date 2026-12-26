@@ -29,6 +29,7 @@ public partial class Agents : LiveComponentBase
     private IReadOnlyList<AgentJob> _jobs = [];
     private IReadOnlyDictionary<long, AgentNow> _now = new Dictionary<long, AgentNow>();
     private IReadOnlyDictionary<long, string> _apps = new Dictionary<long, string>();
+    private IReadOnlyDictionary<long, string> _slugs = new Dictionary<long, string>();
     private IReadOnlyList<string> _waymarkWorkspaces = [];
     private IReadOnlyList<AgentWorkHit>? _hits;
     private string _query = string.Empty;
@@ -129,6 +130,7 @@ public partial class Agents : LiveComponentBase
         try
         {
             _apps = await Connect.NamesAsync(Cancel);
+            _slugs = await Connect.SlugsAsync(Cancel);
             _rows = await Admin.OverviewAsync(Cancel);
             _jobs = await Admin.ListJobsAsync(null, Cancel);
             _now = (await Admin.ListNowAsync(Cancel)).GroupBy(now => now.AgentId).ToDictionary(group => group.Key, group => group.Last());

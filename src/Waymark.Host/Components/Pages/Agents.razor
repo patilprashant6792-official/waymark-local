@@ -174,6 +174,6 @@
 
 @code {
     private RenderFragment CardOf(AgentOverviewRow row) =>
-        @<AgentCard @key="row.Agent.Id" Row="row" Line="LineOf(row)" Text="@ConnectorsView.CardLine(row.Agent, _apps)" Busy="_busy" OnEnabled="on => SetEnabledAsync(row.Agent, on)"
+        @<AgentCard @key="row.Agent.Id" Row="row" Line="LineOf(row)" App="@(row.Agent.ConnectorId is { } app ? _slugs.GetValueOrDefault(app) : null)" Text="@ConnectorsView.CardLine(row.Agent, _apps)" Busy="_busy" OnEnabled="on => SetEnabledAsync(row.Agent, on)"
                     OnDuplicate="() => DuplicateAsync(row.Agent)" OnDelete="() => DeleteAsync(row.Agent)" />;
 }

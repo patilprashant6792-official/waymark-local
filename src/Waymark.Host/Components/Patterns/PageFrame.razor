@@ -18,6 +18,7 @@ else if (Slim)
                     <span>@Back.Label</span>
                 </a>
             }
+            @Mark
             <h1 class="wm-slim-title">@Title</h1>
             @LeadContent
             @if (Actions is not null)
@@ -42,7 +43,14 @@ else
         }
         <header class="wm-page-head">
             <div>
-                <h1 class="wm-title">@Title</h1>
+                @if (Mark is not null)
+                {
+                    <div class="wm-title-row">@Mark<h1 class="wm-title">@Title</h1></div>
+                }
+                else
+                {
+                    <h1 class="wm-title">@Title</h1>
+                }
                 @if (!string.IsNullOrEmpty(Lead))
                 {
                     <p class="wm-lead">@Lead</p>
@@ -69,6 +77,10 @@ else
     /// <summary>Richer lead text, when a plain sentence is not enough.</summary>
     [Parameter]
     public RenderFragment? LeadContent { get; set; }
+
+    /// <summary>The picture of what the page is about, in front of its title.</summary>
+    [Parameter]
+    public RenderFragment? Mark { get; set; }
 
     /// <summary>The page's actions, top right. At most one of them is Primary.</summary>
     [Parameter]

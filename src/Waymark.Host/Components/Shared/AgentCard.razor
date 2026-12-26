@@ -11,7 +11,7 @@
 @* One agent as a card: who it is, whether it is on, what it does now, what it spent today, and the way into its work. *@
 <article class="wm-agents-card @(settings.Enabled ? null : "is-off")" aria-label="@agent.Name">
     <div class="wm-agents-card-head">
-        <span class="wm-agents-mark" aria-hidden="true">@AgentChatView.Initials(agent.Name)</span>
+        <ConnectorMark Slug="@App" Letters="@AgentChatView.Initials(agent.Name)" />
         <a class="wm-agents-card-name" href="@AgentSections.Work.Href(agent.Id)" title="@agent.Name">@agent.Name</a>
         <WmSwitch Value="settings.Enabled" ValueChanged="OnEnabled" Disabled="@(Busy || retired)" Label="@($"Agent {agent.Name} on")"
                   Tooltip="@(retired ? "Retired by Waymark: it stays off" : settings.Enabled ? "On: it takes work" : "Off: its queued tasks wait")" />
@@ -56,6 +56,11 @@
     /// <summary>What it is for, when the card says it in other words than its description.</summary>
     [Parameter]
     public string? Text { get; set; }
+
+    /// <summary>The id of the connector it works in, for the app's icon; null for an agent of no app.</summary>
+    [Parameter]
+    public string? App { get; set; }
+
     [Parameter]
     public bool Busy { get; set; }
 

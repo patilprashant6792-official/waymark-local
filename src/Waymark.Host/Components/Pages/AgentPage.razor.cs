@@ -4,6 +4,7 @@ using Waymark.Core.Agents;
 using Waymark.Host.Agents;
 using Waymark.Host.Components.Shared;
 using Waymark.Host.Components.Ui;
+using Waymark.Host.Connectors;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Pages;
@@ -20,6 +21,9 @@ public partial class AgentPage : LiveComponentBase
     private IReadOnlyList<AgentJob> _jobs = [];
     private IReadOnlyList<PendingAgentApproval> _approvals = [];
     private string? _error;
+
+    /// <summary>The id of the connector it works in.</summary>
+    private string? _app;
     private AgentPlace _place = new();
     private bool _settingsOpened;
     private bool _workOpened;
@@ -52,6 +56,8 @@ public partial class AgentPage : LiveComponentBase
     [Inject]
     private AgentAdminService Admin { get; set; } = default!;
 
+    [Inject]
+    private ConnectorAdminService Connect { get; set; } = default!;
     [Inject]
     private NavigationManager Navigation { get; set; } = default!;
 
@@ -123,6 +129,7 @@ public partial class AgentPage : LiveComponentBase
             _all = [.. rows.Select(row => row.Agent)];
             _row = rows.FirstOrDefault(row => row.Agent.Id == Id);
             _agent = _row?.Agent;
+            _app = _agent?.ConnectorId is { } connectorId ? (await Connect.SlugsAsync(Cancel)).GetValueOrDefault(connectorId) : null;
             _approvals = Admin.PendingApprovals;
             _notFound = _agent is null;
         }

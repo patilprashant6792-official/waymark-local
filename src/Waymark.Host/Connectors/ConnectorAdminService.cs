@@ -121,6 +121,9 @@ public sealed class ConnectorAdminService(
     /// <summary>The names of the apps by their id, also of disconnected ones, whose agents are kept.</summary>
     public async Task<IReadOnlyDictionary<long, string>> NamesAsync(CancellationToken ct) => (await store.ListAsync(ct)).ToDictionary(connector => connector.Id, connector => connector.Name);
 
+    /// <summary>The short names of the apps by their id, also of disconnected ones: they lead to the apps' icons.</summary>
+    public async Task<IReadOnlyDictionary<long, string>> SlugsAsync(CancellationToken ct) => (await store.ListAsync(ct)).ToDictionary(connector => connector.Id, connector => connector.Slug);
+
     public Task<Connector?> FindAsync(string slug, CancellationToken ct) => store.GetBySlugAsync(slug, ct);
 
     /// <summary>The version of an installed app this Waymark was tested with, when it is another one than the owner has; null otherwise.</summary>

@@ -4,6 +4,12 @@
 @using Waymark.Host.Connectors
 
 <PageFrame Title="@Title" Back="@(new PageFrame.PageBack(BackTo, Again ? Name : "Connectors"))" Lead="@_manifest?.Line">
+    <Mark>
+        @if (_manifest is { } marked)
+        {
+            <ConnectorMark Slug="@marked.Id" Letters="@marked.Mark" />
+        }
+    </Mark>
     <ChildContent>
         @if (_loadError is not null)
         {

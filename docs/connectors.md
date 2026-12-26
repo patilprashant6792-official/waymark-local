@@ -142,6 +142,7 @@ Claude is told an app's name, what it is for and whether it may change things: n
 One JSON file in `src/Waymark.Connectors/Manifests` per app, read strictly: an unknown field or a broken rule leaves that app out, with the reason in the log. The fields are documented on the records in `src/Waymark.Core/Connectors/ConnectorManifest.cs`.
 
 - Only open apps (`"signIn": { "kind": "none" }`) for now. Try its server without any credentials first: its tool list **and** one call.
+- Give it a picture: its logo through `tools/connector-logos/generate.mjs` when Simple Icons has it, otherwise a symbol in `ConnectorIcons.cs`.
 - Name every tool under `tools` with its kind. Many servers do not say that a tool only reads, and one nobody describes counts as a change.
 
 **An app that runs here** has a `local` part instead of an `address` (the record `LocalApp`):

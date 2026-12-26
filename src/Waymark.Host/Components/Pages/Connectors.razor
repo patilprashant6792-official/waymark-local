@@ -89,7 +89,7 @@
         var only = row.Agents.Count == 1 ? row.Agents[0].Agent : null;
         return
             @<li class="wm-apps-row @(row.On ? null : "is-off")" @key="app.Id">
-                <span class="wm-agents-mark" aria-hidden="true">@ConnectorsView.Mark(app, Connect.Catalog.Find(app.Slug))</span>
+                <ConnectorMark Slug="@app.Slug" Letters="@ConnectorsView.Mark(app, Connect.Catalog.Find(app.Slug))" />
                 <div class="wm-apps-what">
                     <a class="wm-apps-link" href="@ConnectorLinks.Item(app.Id)">@app.Name</a>
                     <span class="wm-muted wm-setup-small" title="@app.Does">@app.Does</span>
@@ -126,7 +126,7 @@
                         @foreach (var manifest in apps)
                         {
                             <a class="wm-apps-tile" href="@ConnectorLinks.Connect(manifest.Id)" title="@manifest.Does" @key="manifest.Id">
-                                <span class="wm-agents-mark" aria-hidden="true">@manifest.Mark</span>
+                                <ConnectorMark Slug="@manifest.Id" Letters="@manifest.Mark" />
                                 <span class="wm-apps-what">
                                     <span class="wm-apps-name">
                                         <strong>@manifest.Name</strong>

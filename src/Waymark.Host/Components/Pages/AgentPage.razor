@@ -5,6 +5,12 @@
 @using Waymark.Host.Agents
 
 <PageFrame Title="@(_agent?.Name ?? "Agent")" Slim="true" Back="@(new PageFrame.PageBack("agents", "Agents"))">
+    <Mark>
+        @if (_app is not null && _agent is { } marked)
+        {
+            <ConnectorMark Slug="@_app" Letters="@AgentChatView.Initials(marked.Name)" />
+        }
+    </Mark>
     <LeadContent>
         @if (_agent is { } head)
         {
@@ -57,7 +63,9 @@
             @if (_workOpened)
             {
                 <div hidden="@(Current != AgentSections.Work)">
-                    <AgentWork @key="agent.Id" Agent="agent" Chat="_place.Chat" TaskId="_place.TaskId" New="_place.New" Jobs="_jobs" Held="@_row?.Waiting" OnDuplicate="DuplicateAsync" />
+                    <CascadingValue Name="App" Value="_app">
+                        <AgentWork @key="agent.Id" Agent="agent" Chat="_place.Chat" TaskId="_place.TaskId" New="_place.New" Jobs="_jobs" Held="@_row?.Waiting" OnDuplicate="DuplicateAsync" />
+                    </CascadingValue>
                 </div>
             }
             @if (_settingsOpened)

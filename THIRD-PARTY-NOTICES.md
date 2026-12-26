@@ -32,6 +32,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Simple Icons and the logos of connected apps
+
+The logos in `src/Waymark.Host/Ui/ConnectorLogos.g.cs` are taken unchanged from [Simple Icons](https://github.com/simple-icons/simple-icons) 16.41.0
+(CC0 1.0) by `tools/connector-logos/generate.mjs`: Angular (CC BY 4.0, [angular.dev/press-kit](https://angular.dev/press-kit)), Astro, Bun, Cloudflare,
+Google Chrome, Hugging Face, MDN Web Docs and Svelte.
+
+They are trademarks of their owners. Waymark shows them only to say which app a connector works with; it is not affiliated with these projects or
+endorsed by them.
+
 ## tree-sitter grammars (Java included)
 
 Python, TypeScript, JavaScript and Java source is parsed with the grammars that the `TreeSitter.DotNet` NuGet package ships as native libraries, the
