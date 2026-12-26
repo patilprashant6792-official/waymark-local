@@ -36,6 +36,7 @@ public sealed class LocalAppsTests : IDisposable
         const rl = require('readline').createInterface({ input: process.stdin });
         const say = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
         if (process.argv.includes('--broken')) { console.error('Error: It needs a browser.\n    at start (cli.js:1)\n\nNode.js v20.9.0'); process.exit(3); }
+        if (process.argv.includes('--silent')) { process.stdin.resume(); setInterval(() => {}, 1000); return; }
         rl.on('close', () => process.exit(0));
         rl.on('line', line => {
           const m = JSON.parse(line);
@@ -45,7 +46,8 @@ public sealed class LocalAppsTests : IDisposable
         });
         """;
 
-    private readonly string _root = Directory.CreateTempSubdirectory("waymark-apps-").FullName;
+    // With a space, as the home folder of many people on Windows has.
+    private readonly string _root = Directory.CreateTempSubdirectory("waymark apps-").FullName;
     private readonly ExecutableLocator _executables = new();
     private readonly ConnectorManifest _manifest;
 
@@ -290,6 +292,44 @@ public sealed class LocalAppsTests : IDisposable
         Assert.Contains("It needs a browser.", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>On Windows a shell between Waymark and the app would change these, or not find the program at all.</summary>
+    [Fact]
+    public async Task TheAppGetsItsArgumentsUnchanged()
+    {
+        string[] sent = ["--a=one two", "--b=%PATH% & more", "--c=x&y^z|w", "--d=say \"hi\"", "--e=C:\\with space\\"];
+        var manifest = With(_manifest.Local! with { Args = sent });
+        var apps = Apps();
+        await apps.InstallAsync(manifest, Ct);
+
+        await using var session = await Gateway().OpenAsync(Target(manifest, await apps.LaunchAsync("browser", manifest.Address, false, Ct)), Ct);
+        var told = JsonDocument.Parse((await session.CallAsync("look", null, Ct)).Text).RootElement;
+
+        Assert.Equal(sent, told.GetProperty("args").EnumerateArray().Select(arg => arg.GetString()!));
+    }
+
+    [Fact]
+    public async Task AProgramThatNeverAnswersIsGivenUp()
+    {
+        var manifest = With(_manifest.Local! with { Args = ["--silent"] });
+        var apps = Apps();
+        await apps.InstallAsync(manifest, Ct);
+        var program = await apps.LaunchAsync("browser", manifest.Address, false, Ct);
+
+        var error = await Assert.ThrowsAsync<ConnectorUnavailableException>(() => Gateway(TimeSpan.FromSeconds(1)).OpenAsync(Target(manifest, program), Ct).WaitAsync(TimeSpan.FromSeconds(30), Ct));
+
+        Assert.Contains("did not answer in time", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AProgramThatCannotBeStartedSaysSo()
+    {
+        var program = new ConnectorProgram(Tool("no-such-program"), [], _root, new Dictionary<string, string>());
+
+        var error = await Assert.ThrowsAsync<ConnectorUnavailableException>(() => Gateway().OpenAsync(Target(_manifest, program), Ct));
+
+        Assert.StartsWith("Its program did not start", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task AnOlderVersionStaysUntilTheNewOneIsKept()
     {
@@ -328,7 +368,7 @@ public sealed class LocalAppsTests : IDisposable
 
     private static ConnectorManifest With(LocalApp app) => ConnectorSamples.Installed() with { Local = app, Address = LocalAppRules.AddressOf(app) };
 
-    private static McpConnectorGateway Gateway() => new("1.0", NullLoggerFactory.Instance);
+    private static McpConnectorGateway Gateway(TimeSpan? openTimeout = null) => new("1.0", NullLoggerFactory.Instance, openTimeout: openTimeout);
 
     private static ConnectorTarget Target(ConnectorManifest manifest, ConnectorProgram program) => new(
         new Uri(manifest.Address), ConnectorSignIn.None, new Dictionary<string, string>(), [], new Dictionary<string, string>(), new Uri("http://localhost/x"), new NoSecrets(), Program: program);

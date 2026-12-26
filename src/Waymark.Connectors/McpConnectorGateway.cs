@@ -84,37 +84,35 @@ public sealed class McpConnectorGateway(
         var log = loggers.CreateLogger<McpConnectorGateway>();
         // What it said about its end: the line that names an error, which Node.js follows with a stack and its own version.
         string? said = null;
-        var transport = new StdioClientTransport(
-            new StdioClientTransportOptions
+        var running = AppProcess.Start(
+            program,
+            line =>
             {
-                Name = ClientName,
-                Command = program.File,
-                Arguments = [.. program.Arguments],
-                WorkingDirectory = program.Folder,
-                InheritEnvironmentVariables = false,
-                EnvironmentVariables = program.Environment.ToDictionary(pair => pair.Key, pair => (string?)pair.Value),
-                ShutdownTimeout = ProgramEnd,
-                StandardErrorLines = line =>
+                if (!string.IsNullOrWhiteSpace(line))
                 {
-                    if (!string.IsNullOrWhiteSpace(line))
-                    {
-                        said = said?.Contains("Error", StringComparison.Ordinal) == true && !line.Contains("Error", StringComparison.Ordinal) ? said : line;
-                        log.LogDebug("{Program}: {Line}", Path.GetFileName(program.Arguments.FirstOrDefault()), line);
-                    }
-                },
+                    said = said?.Contains("Error", StringComparison.Ordinal) == true && !line.Contains("Error", StringComparison.Ordinal) ? said : line;
+                    log.LogDebug("{Program}: {Line}", Path.GetFileName(program.Arguments.FirstOrDefault()), line);
+                }
             },
-            loggers);
+            ProgramEnd);
         try
         {
             var client = await McpClient.CreateAsync(
-                transport,
+                new StreamClientTransport(running.Input, running.Output, loggers),
                 new McpClientOptions { ClientInfo = new Implementation { Name = ClientName, Version = version }, InitializationTimeout = _openTimeout },
                 loggers,
                 ct).ConfigureAwait(false);
-            return new Session(client, null, _openTimeout);
+            return new Session(client, null, _openTimeout, running);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex)
         {
+            // Ended before its reason is read, so that all of it has arrived.
+            await running.DisposeAsync().ConfigureAwait(false);
+            if (ex is OperationCanceledException && ct.IsCancellationRequested)
+            {
+                throw;
+            }
+
             throw said is null ? Translate(ex) : new ConnectorUnavailableException("Its program did not start: " + ConnectorRules.OneLine(said, MaxErrorChars), ex);
         }
     }
@@ -264,7 +262,7 @@ public sealed class McpConnectorGateway(
         return options;
     }
 
-    private sealed class Session(McpClient client, HttpClientTransport? transport, TimeSpan listTimeout) : IConnectorSession
+    private sealed class Session(McpClient client, HttpClientTransport? transport, TimeSpan listTimeout, AppProcess? program = null) : IConnectorSession
     {
         public async Task<IReadOnlyList<RemoteConnectorTool>> ListToolsAsync(CancellationToken ct)
         {
@@ -302,6 +300,12 @@ public sealed class McpConnectorGateway(
 
         public async ValueTask DisposeAsync()
         {
+            // The program first: its end is what lets the client finish reading.
+            if (program is not null)
+            {
+                await program.DisposeAsync().ConfigureAwait(false);
+            }
+
             await client.DisposeAsync().ConfigureAwait(false);
             if (transport is not null)
             {

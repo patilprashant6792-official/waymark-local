@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
@@ -31,6 +30,8 @@ public sealed class LocalApps(string root, IReadOnlyCollection<int> ownPorts, No
     private const string UserSettings = "npmrc-user";
     private const string GlobalSettings = "npmrc-global";
     private const int MaxErrorChars = 300;
+    private const int DeleteTries = 20;
+    private static readonly TimeSpan DeletePause = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan NpmLimit = TimeSpan.FromMinutes(8);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly string[] ProxyVariables = ["HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "NODE_EXTRA_CA_CERTS"];
@@ -83,7 +84,7 @@ public sealed class LocalApps(string root, IReadOnlyCollection<int> ownPorts, No
         }
         finally
         {
-            Delete(staging);
+            await DeleteStoppedAsync(staging).ConfigureAwait(false);
         }
     }
 
@@ -215,29 +216,7 @@ public sealed class LocalApps(string root, IReadOnlyCollection<int> ownPorts, No
     private static async Task<(int Code, string Output, string Error)> RunAsync(
         string file, IReadOnlyList<string> arguments, string folder, IReadOnlyDictionary<string, string> environment, TimeSpan limit, CancellationToken ct)
     {
-        var info = new ProcessStartInfo(file)
-        {
-            WorkingDirectory = folder,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-        };
-        foreach (var argument in arguments)
-        {
-            info.ArgumentList.Add(argument);
-        }
-
-        info.Environment.Clear();
-        foreach (var (name, value) in environment)
-        {
-            info.Environment[name] = value;
-        }
-
-        using var process = new Process { StartInfo = info };
+        using var process = new Process { StartInfo = AppProcess.InfoOf(file, arguments, folder, environment) };
         try
         {
             process.Start();
@@ -259,24 +238,9 @@ public sealed class LocalApps(string root, IReadOnlyCollection<int> ownPorts, No
         }
         catch (OperationCanceledException)
         {
-            await StopAsync(process).ConfigureAwait(false);
+            await AppProcess.KillAsync(process).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             throw new ConnectorUnavailableException("It took too long. Check the internet connection, then try again.");
-        }
-    }
-
-    // Waits for the end, or its files could not be deleted.
-    private static async Task StopAsync(Process process)
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-            using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await process.WaitForExitAsync(wait.Token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception)
-        {
-            // Already gone, or it does not end: nothing more can be done from here.
         }
     }
 
@@ -291,6 +255,24 @@ public sealed class LocalApps(string root, IReadOnlyCollection<int> ownPorts, No
             logger.LogWarning(ex, "The folder {Folder} could not be read", home);
             return [];
         }
+    }
+
+    // Windows holds the folder of a program for a moment after it was stopped, so one try is not enough.
+    private async Task DeleteStoppedAsync(string folder)
+    {
+        for (var tries = 1; tries < DeleteTries && Directory.Exists(folder); tries++)
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                await Task.Delay(DeletePause).ConfigureAwait(false);
+            }
+        }
+
+        Delete(folder);
     }
 
     // What cannot be deleted now (a file still open on Windows) goes the next time the app is installed or updated.
