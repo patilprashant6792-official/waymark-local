@@ -20,19 +20,27 @@
 .wm-nav-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; color: var(--wm-muted); background: none; border: 0; border-radius: var(--wm-r-ctl); cursor: pointer; }
 .wm-nav-toggle:hover { color: var(--wm-text); background: var(--wm-hover); }
 
-.wm-nav { grid-area: nav; display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: var(--wm-space-4) var(--wm-space-2); overflow-y: auto; background: var(--wm-bg); border-right: 1px solid var(--wm-line); }
-.wm-nav-group { margin: var(--wm-space-4) var(--wm-space-3) var(--wm-space-1); font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--wm-hint); }
-.wm-nav-group:first-child { margin-top: 0; }
+/* The menu has no scrollbar: on a low window its rows and headings give up height together, down to 24px a row, the smallest comfortable target.
+   Only a window too low even for that scrolls it, without a bar, so the last entries can still be reached. */
+.wm-nav { grid-area: nav; display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: var(--wm-space-3) var(--wm-space-2) var(--wm-space-2); overflow: hidden auto; scrollbar-width: none; background: var(--wm-bg); border-right: 1px solid var(--wm-line); }
+.wm-nav::-webkit-scrollbar { display: none; } /* Safari before 18.2 */
+.wm-nav-group { flex: 0 1 34px; display: flex; align-items: flex-end; min-height: 20px; padding: 0 var(--wm-space-3) 3px; font-size: 0.75rem; line-height: 1.2; font-weight: 600; color: var(--wm-hint); }
 
-.wm-nav-item { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px var(--wm-space-3); border-radius: var(--wm-r-ctl); color: var(--wm-muted); font-weight: 500; text-decoration: none; }
+.wm-nav-item { position: relative; flex: 0 1 36px; display: flex; align-items: center; gap: 10px; min-height: 24px; padding: 0 var(--wm-space-3); border-radius: var(--wm-r-ctl); color: var(--wm-muted); font-weight: 500; line-height: 1.4; text-decoration: none; }
 .wm-nav-item .mud-icon-root { font-size: 18px; }
 .wm-nav-item:hover { color: var(--wm-text); background: var(--wm-hover); }
 .wm-nav-item.active { color: var(--wm-text); background: var(--wm-selected); font-weight: 600; }
 .wm-nav-item.disabled { color: var(--wm-hint); pointer-events: none; }
+/* A page that is part of the one above it: set in, and joined to that one's icon by a line. */
+.wm-nav-item.child { margin-left: 34px; }
+.wm-nav-item.child::before { content: ""; position: absolute; top: -7px; left: -13px; width: 11px; height: calc(50% + 7px); border: solid var(--wm-line-input); border-width: 0 0 1px 1px; border-bottom-left-radius: 8px; pointer-events: none; }
 
 .wm-badge { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: var(--wm-r-ctl); text-align: center; font-size: 0.75rem; font-weight: 700; line-height: 20px; color: var(--mud-palette-warning-text); background: var(--wm-warn); }
 
-.wm-nav-foot { margin-top: auto; padding: var(--wm-space-3); font-size: var(--wm-text-xs); color: var(--wm-hint); }
+/* Setup and the version stay at the bottom, under a line. */
+.wm-nav-rule { flex: none; height: 1px; margin: auto var(--wm-space-3) 5px; background: var(--wm-line); }
+.wm-nav-foot { flex: none; padding: var(--wm-space-1) var(--wm-space-3); font-size: var(--wm-text-xs); color: var(--wm-hint); }
+@media (max-height: 640px) { .wm-nav { gap: 0; padding-block: var(--wm-space-1); } .wm-nav-foot { display: none; } }
 
 /* room for the scrollbar is always kept, so a page does not move sideways when it grows past the window */
 .wm-main { grid-area: main; position: relative; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
@@ -65,12 +73,12 @@
     .wm-shell.nav-anim { transition: grid-template-columns var(--wm-dur-med) var(--wm-ease); }
     .wm-shell.nav-anim .wm-logo { transition: min-width var(--wm-dur-med) var(--wm-ease); }
     .wm-shell.nav-collapsed { --wm-nav-w: 64px; }
-    .nav-collapsed .wm-nav { overflow-x: hidden; }
-    .nav-collapsed .wm-nav-item { position: relative; justify-content: center; padding: 8px 0; }
+    .nav-collapsed .wm-nav-item, .nav-collapsed .wm-nav-item.child { justify-content: center; margin-left: 0; padding: 0; }
     /* The names stay in the page for screen readers; only the icon is drawn. */
     .nav-collapsed .wm-nav-item > span:not(.wm-badge) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-    .nav-collapsed .wm-nav-group { height: 1px; margin: 10px 12px; padding: 0; overflow: hidden; font-size: 0; background: var(--wm-line); }
-    .nav-collapsed .wm-nav-group:first-child { margin-top: 0; background: none; }
+    .nav-collapsed .wm-nav-group { flex: none; height: 1px; min-height: 0; margin: 6px 12px; padding: 0; overflow: hidden; font-size: 0; background: var(--wm-line); }
+    /* a child hangs from the icon above it */
+    .nav-collapsed .wm-nav-item.child::before { top: -8px; left: 50%; width: 0; height: 14px; border-bottom: 0; border-radius: 0; }
     .nav-collapsed .wm-badge { position: absolute; top: 0; right: 4px; min-width: 16px; margin: 0; padding: 0 4px; font-size: 10px; line-height: 16px; }
     .nav-collapsed .wm-nav-foot { display: none; }
 }
@@ -84,9 +92,12 @@
     .wm-header-chips { flex: 1 1 auto; }
     .wm-header-actions { flex-wrap: wrap; max-width: 100%; }
     .wm-logo { min-width: 0; }
-    .wm-nav { flex-direction: row; overflow-x: auto; padding: var(--wm-space-2) var(--wm-space-4); border-right: none; border-bottom: 1px solid var(--wm-line); }
-    .wm-nav-group, .wm-nav-foot, .wm-nav-toggle { display: none; }
-    .wm-nav-item { white-space: nowrap; }
+    /* Icons that wrap, with the name beside the open page's only: every page stays in sight and nothing scrolls sideways. */
+    .wm-nav { flex-flow: row wrap; gap: var(--wm-space-1); overflow: visible; padding: var(--wm-space-2) var(--wm-space-3); border-right: none; border-bottom: 1px solid var(--wm-line); }
+    .wm-nav-group, .wm-nav-rule, .wm-nav-foot, .wm-nav-toggle { display: none; }
+    .wm-nav-item, .wm-nav-item.child { flex: none; height: 36px; margin: 0; padding: 0 9px; white-space: nowrap; }
+    .wm-nav-item.child::before { display: none; }
+    .wm-nav-item:not(.active) > span:not(.wm-badge) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .wm-page { padding: var(--wm-space-4); }
 }
 /* a phone: the header's buttons move closer, and wrap rather than push the page wider than the window */

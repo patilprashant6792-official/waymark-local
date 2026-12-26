@@ -95,12 +95,19 @@
     </header>
 
     <nav id="main-nav" class="wm-nav" aria-label="Main">
-        @foreach (var group in NavCatalog.Visible.GroupBy(entry => entry.Group))
+        @foreach (var group in NavCatalog.Menu.GroupBy(entry => entry.Group))
         {
-            <div class="wm-nav-group">@NavCatalog.GroupLabel(group.Key)</div>
+            if (NavCatalog.GroupLabel(group.Key) is { } label)
+            {
+                <div class="wm-nav-group">@label</div>
+            }
+            else if (group.Key == NavGroup.Setup)
+            {
+                <div class="wm-nav-rule" aria-hidden="true"></div>
+            }
             @foreach (var entry in group)
             {
-                <NavLink class="wm-nav-item" ActiveClass="active" href="@entry.Href" Match="@(entry.Exact ? NavLinkMatch.All : NavLinkMatch.Prefix)" title="@Tip(entry.Title)">
+                <NavLink class="@(entry.Child ? "wm-nav-item child" : "wm-nav-item")" ActiveClass="active" href="@entry.Href" Match="@(entry.Exact ? NavLinkMatch.All : NavLinkMatch.Prefix)" title="@($"{entry.Title}: {entry.Hint}")">
                     <MudIcon Icon="@entry.Icon" Size="Size.Small" /><span>@entry.Title</span>
                     @if (BadgeFor(entry) is { } badge)
                     {

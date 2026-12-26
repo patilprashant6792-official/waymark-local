@@ -90,9 +90,6 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
 
     private string ShellClass => (_navCollapsed ? " nav-collapsed" : string.Empty) + (_navAnimate ? " nav-anim" : string.Empty);
 
-    // A collapsed menu shows only icons, so each item gets a tooltip with its name.
-    private string? Tip(string label) => _navCollapsed ? label : null;
-
     private (int Count, string Text)? BadgeFor(NavEntry entry) => entry.Badge switch
     {
         NavBadge.Approvals when WaitingTotal > 0 => (WaitingTotal, ApprovalText),
@@ -140,7 +137,6 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
             Logger.LogDebug(ex, "The saved theme and menu width could not be read; the defaults are used");
         }
 
-        await ShowCurrentNavAsync();
         await SyncAlertAsync();
     }
 
@@ -293,25 +289,7 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
 
     // A page that failed to draw is replaced by a notice; going to another page starts clean.
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
-        _ = InvokeAsync(async () =>
-        {
-            RecoverPage();
-            await ShowCurrentNavAsync();
-        });
-
-    // On a narrow window the menu is a strip that scrolls sideways: the page that is open must be in view.
-    private async Task ShowCurrentNavAsync()
-    {
-        try
-        {
-            await Js.InvokeVoidAsync("waymark.showCurrentNav");
-        }
-        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or ObjectDisposedException or OperationCanceledException)
-        {
-            Logger.LogDebug(ex, "The menu could not be scrolled to the current page");
-        }
-    }
-
+        _ = InvokeAsync(RecoverPage);
     private void RecoverPage() => _boundary?.Recover();
 
     public void Dispose()

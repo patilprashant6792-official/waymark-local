@@ -48,18 +48,6 @@ window.waymark = {
             }
         }));
     },
-    // On a narrow window the menu is a strip: scrolls it, and only it, until the open page's entry shows.
-    showCurrentNav: function () {
-        setTimeout(function () {
-            const nav = document.getElementById('main-nav');
-            const current = nav && nav.querySelector('.wm-nav-item.active');
-            if (current && nav.scrollWidth > nav.clientWidth) {
-                const box = nav.getBoundingClientRect();
-                const item = current.getBoundingClientRect();
-                nav.scrollLeft += item.left - box.left - (box.width - item.width) / 2;
-            }
-        }, 80);
-    },
     toggleShortcuts: function () {
         const panel = document.getElementById('wm-shortcuts');
         if (panel) {
