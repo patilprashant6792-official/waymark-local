@@ -1,0 +1,24 @@
+@* The square in front of an app or its agent: its icon, or two letters for an app Waymark does not know. The name stands beside it, so it is hidden from screen readers. *@
+<span class="wm-agents-mark @(Big ? "big" : null)" aria-hidden="true">
+    @if (ConnectorIcons.Of(Slug) is { } icon)
+    {
+        <MudIcon Icon="@icon" />
+    }
+    else
+    {
+        @Letters
+    }
+</span>
+
+@code {
+    /// <summary>The connector's id; null for an agent that belongs to no app.</summary>
+    [Parameter, EditorRequired]
+    public string? Slug { get; set; }
+
+    /// <summary>What stands there without an icon.</summary>
+    [Parameter, EditorRequired]
+    public string Letters { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool Big { get; set; }
+}
