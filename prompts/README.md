@@ -23,8 +23,9 @@ Copy the whole of [expert-programmer.md](expert-programmer.md) and paste it wher
 
 The last section, **Tools**, is what makes Claude reach for Waymark. If you trim the rest, keep it:
 
-- **Your computer.** Questions about this machine (monitors, hardware, OS settings, installed apps, processes, files) go to Waymark's `cmd_shell`. Without that line claude.ai can answer "this chat isn't linked to your computer" before it ever looks at Waymark, because it checks its own desktop-app link first.
-- **Package signatures.** Waymark's `pkg_*` tools show what a package really exposes at the version your project pins, so Claude does not web search or guess names and parameters. Web search is only for how to use a package.
+- **Your computer.** Questions about this machine and errands on it (open a file or folder, find something, collect logs, diagnose a problem) go to Waymark's `cmd_shell`, without you having to ask for Waymark. Without that part claude.ai can answer "this chat isn't linked to your computer", or hand you a copy in the chat, before it ever looks at Waymark.
+- **Connected apps.** Claude asks the agents of the apps you connected (documentation, web search, a browser) before it uses its own search. Each run spends tokens on the agent's model.
+- **Package signatures.** Waymark's `pkg_*` tools show what a package really exposes at the version your project pins, so Claude does not search or guess names and parameters. Documentation and search are only for how to use a package.
 - **Start with `waymark_guide`**, and verify changes with Waymark's build and test commands.
 
 ## Install the skills
