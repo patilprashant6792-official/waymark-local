@@ -1062,6 +1062,7 @@
 
 /* An agent's settings: four panels in two columns, a lock on what Waymark keeps, and a bar with Save once something changed */
 .wm-agents-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wm-space-3); align-items: start; }
+.wm-agents-settings-col { display: flex; flex-direction: column; gap: var(--wm-space-3); min-width: 0; }
 .wm-agents-settings .wm-setting { grid-template-columns: minmax(0, 1fr); gap: var(--wm-space-2); padding: var(--wm-space-3) var(--wm-space-4); }
 .wm-agents-settings .wm-setting-label h3 { display: flex; align-items: center; gap: 6px; }
 .wm-agents-lock { display: inline-flex; color: var(--wm-hint); }

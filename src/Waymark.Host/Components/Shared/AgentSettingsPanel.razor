@@ -19,7 +19,10 @@
 
 @if (_form is { } form)
 {
+    @* Two columns that each stack their own panels, so a short one leaves no hole beside a tall one. An app's agent has little to say about its
+       tools, so its schedule goes to that side. *@
     <div class="wm-agents-settings">
+        <div class="wm-agents-settings-col">
         <section class="wm-panel" aria-labelledby="agent-who">
             <div class="wm-panel-head"><h2 id="agent-who">Who it is</h2></div>
             <div class="wm-setting">
@@ -61,6 +64,12 @@
             </div>
         </section>
 
+        @if (!Agent.IsConnector)
+        {
+            @WhenItWorks
+        }
+        </div>
+        <div class="wm-agents-settings-col">
         @if (Agent.ConnectorId is { } connectorId)
         {
             <section class="wm-panel" aria-labelledby="@AgentSections.ToolsAnchor">
@@ -129,63 +138,10 @@
         </section>
         }
 
-        <section class="wm-panel" aria-labelledby="agent-when">
-            <div class="wm-panel-head"><h2 id="agent-when">When it works</h2></div>
-            <div class="wm-setting">
-                <div class="wm-setting-label"><h3>What starts it</h3></div>
-                <div class="wm-setting-body"><div class="wm-chips"><AgentWakeChips Wakes="_wakes" /></div></div>
-            </div>
-            <div class="wm-setting" id="@AgentSections.JobsAnchor">
-                <div class="wm-setting-label">
-                    <h3>Jobs</h3>
-                    <p>Regular work on a schedule. While the last run of a job waits or works, it skips a time; a time missed while Waymark was off runs once when it is back.</p>
-                </div>
-                <div class="wm-setting-body">
-                    @if (Jobs.Count == 0 && _jobForm is null)
-                    {
-                        <p class="wm-muted wm-setup-small wm-flush">No jobs: it works only when someone gives it work.</p>
-                    }
-                    @foreach (var job in Jobs)
-                    {
-                        var current = job;
-                        <div class="wm-agent-job" @key="current.Id">
-                            <div class="wm-agent-job-main">
-                                <strong>@current.Settings.Name</strong>
-                                <span class="wm-muted" title="@AgentJobRules.Describe(current.Settings)">@AgentJobRules.ShortDescribe(current.Settings)@(current.Settings.Workspace is { } ws ? $" · {ws}" : string.Empty) · next @AgentsView.NextRunText(current, Time.GetUtcNow())</span>
-                                <span class="wm-agent-job-prompt">@AgentToolText.Short(current.Settings.Prompt, 160)</span>
-                            </div>
-                            <div class="wm-agent-job-actions">
-                                <WmSwitch Value="current.Settings.Enabled" ValueChanged="on => SetJobEnabledAsync(current, on)" Label="@($"Job {current.Settings.Name} on")" Tooltip="@(current.Settings.Enabled ? "On: it queues work on its schedule" : "Off: it queues nothing")" />
-                                <WmMenu Label="@($"More actions for the job {current.Settings.Name}")" Disabled="_busy">
-                                    <WmMenuItem Icon="@Icons.Material.Outlined.PlayArrow" OnClick="() => RunJobNowAsync(current)">Run now</WmMenuItem>
-                                    @if (!current.BuiltIn)
-                                    {
-                                        <WmMenuItem Icon="@Icons.Material.Outlined.Edit" OnClick="() => EditJob(current)">Edit</WmMenuItem>
-                                        <WmMenuItem Icon="@Icons.Material.Outlined.DeleteOutline" Danger="true" OnClick="() => DeleteJobAsync(current)">Delete</WmMenuItem>
-                                    }
-                                </WmMenu>
-                                @if (current.BuiltIn)
-                                {
-                                    <span title="Comes with this agent: switch it on or off; Waymark keeps its schedule and task up to date."><MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" /></span>
-                                }
-                            </div>
-                        </div>
-                    }
-                    @if (_jobForm is { } jobForm)
-                    {
-                        <AgentJobEditor Form="jobForm" Errors="_jobErrors" WorkspaceOptions="JobWorkspaceOptions" Now="Time.GetUtcNow()" Busy="_busy" OnSave="SaveJobAsync" OnCancel="CloseJob" />
-                    }
-                    else
-                    {
-                        @if (_jobErrors.Count > 0)
-                        {
-                            <InlineAlert Severity="Severity.Error">@string.Join(" ", _jobErrors)</InlineAlert>
-                        }
-                        <div class="wm-row"><WmButton Small="true" Icon="@Icons.Material.Outlined.Add" Disabled="_busy" OnClick="NewJob">Add job</WmButton></div>
-                    }
-                </div>
-            </div>
-        </section>
+        @if (Agent.IsConnector)
+        {
+            @WhenItWorks
+        }
 
         <section class="wm-panel" aria-labelledby="@AgentSections.LimitsAnchor">
             <div class="wm-panel-head"><h2 id="@AgentSections.LimitsAnchor">How far it goes</h2></div>
@@ -249,6 +205,7 @@
             </div>
             }
         </section>
+        </div>
     </div>
 
     @if (Changed)
@@ -286,4 +243,65 @@
 
     // How it answers and whom it may ask are fixed for every agent of a connected app, also for one the owner added.
     private RenderFragment? FixedLock => Fixed ? @<span class="wm-agents-lock" title="@KeptBy" role="img" aria-label="@KeptBy"><MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" /></span> : null;
+
+    // What starts it and its jobs: in one column or the other, see above.
+    private RenderFragment WhenItWorks => @<text>
+        <section class="wm-panel" aria-labelledby="agent-when">
+            <div class="wm-panel-head"><h2 id="agent-when">When it works</h2></div>
+            <div class="wm-setting">
+                <div class="wm-setting-label"><h3>What starts it</h3></div>
+                <div class="wm-setting-body"><div class="wm-chips"><AgentWakeChips Wakes="_wakes" /></div></div>
+            </div>
+            <div class="wm-setting" id="@AgentSections.JobsAnchor">
+                <div class="wm-setting-label">
+                    <h3>Jobs</h3>
+                    <p>Regular work on a schedule. While the last run of a job waits or works, it skips a time; a time missed while Waymark was off runs once when it is back.</p>
+                </div>
+                <div class="wm-setting-body">
+                    @if (Jobs.Count == 0 && _jobForm is null)
+                    {
+                        <p class="wm-muted wm-setup-small wm-flush">No jobs: it works only when someone gives it work.</p>
+                    }
+                    @foreach (var job in Jobs)
+                    {
+                        var current = job;
+                        <div class="wm-agent-job" @key="current.Id">
+                            <div class="wm-agent-job-main">
+                                <strong>@current.Settings.Name</strong>
+                                <span class="wm-muted" title="@AgentJobRules.Describe(current.Settings)">@AgentJobRules.ShortDescribe(current.Settings)@(current.Settings.Workspace is { } ws ? $" · {ws}" : string.Empty) · next @AgentsView.NextRunText(current, Time.GetUtcNow())</span>
+                                <span class="wm-agent-job-prompt">@AgentToolText.Short(current.Settings.Prompt, 160)</span>
+                            </div>
+                            <div class="wm-agent-job-actions">
+                                <WmSwitch Value="current.Settings.Enabled" ValueChanged="on => SetJobEnabledAsync(current, on)" Label="@($"Job {current.Settings.Name} on")" Tooltip="@(current.Settings.Enabled ? "On: it queues work on its schedule" : "Off: it queues nothing")" />
+                                <WmMenu Label="@($"More actions for the job {current.Settings.Name}")" Disabled="_busy">
+                                    <WmMenuItem Icon="@Icons.Material.Outlined.PlayArrow" OnClick="() => RunJobNowAsync(current)">Run now</WmMenuItem>
+                                    @if (!current.BuiltIn)
+                                    {
+                                        <WmMenuItem Icon="@Icons.Material.Outlined.Edit" OnClick="() => EditJob(current)">Edit</WmMenuItem>
+                                        <WmMenuItem Icon="@Icons.Material.Outlined.DeleteOutline" Danger="true" OnClick="() => DeleteJobAsync(current)">Delete</WmMenuItem>
+                                    }
+                                </WmMenu>
+                                @if (current.BuiltIn)
+                                {
+                                    <span title="Comes with this agent: switch it on or off; Waymark keeps its schedule and task up to date."><MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" /></span>
+                                }
+                            </div>
+                        </div>
+                    }
+                    @if (_jobForm is { } jobForm)
+                    {
+                        <AgentJobEditor Form="jobForm" Errors="_jobErrors" WorkspaceOptions="JobWorkspaceOptions" Now="Time.GetUtcNow()" Busy="_busy" OnSave="SaveJobAsync" OnCancel="CloseJob" />
+                    }
+                    else
+                    {
+                        @if (_jobErrors.Count > 0)
+                        {
+                            <InlineAlert Severity="Severity.Error">@string.Join(" ", _jobErrors)</InlineAlert>
+                        }
+                        <div class="wm-row"><WmButton Small="true" Icon="@Icons.Material.Outlined.Add" Disabled="_busy" OnClick="NewJob">Add job</WmButton></div>
+                    }
+                </div>
+            </div>
+        </section>
+    </text>;
 }
