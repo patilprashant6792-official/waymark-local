@@ -8,6 +8,6 @@
 	<AnalysisLevel>latest</AnalysisLevel>
 	<Deterministic>true</Deterministic>
 	<!-- The release. Bump it here only: the admin menu, feedback emails and the MCP server info read it through AppInfo. -->
-	<Version>0.6.0</Version>
+	<Version>0.7.0</Version>
   </PropertyGroup>
 </Project>
