@@ -1,5 +1,7 @@
 @inherits LiveComponentBase
+@using Waymark.Core.Agents
 @using Waymark.Core.Connectors
+@using Waymark.Host.Agents
 @using Waymark.Host.Connectors
 
 @* How one try to connect goes: talking to the app, waiting for the owner on the app's page, done or failed. *@
@@ -24,7 +26,12 @@
                 {
                     <p class="wm-flush">Its agent is <strong>@main.Agent.Name</strong>. What Claude is told about it, and nothing more:</p>
                     <p class="wm-code wm-prewrap">@ConnectorRules.ToldLine(row.Connector, main.Agent)</p>
-                    @if (TryAsking.Count > 0)
+                    var keyless = main.Fix == AgentHoldFix.AddKey;
+                    @if (main.Why is { } why)
+                    {
+                        <InlineAlert Severity="Severity.Warning" Title="Its agent cannot work yet">@why What it is asked waits until then.</InlineAlert>
+                    }
+                    @if (TryAsking.Count > 0 && main.Why is null)
                     {
                         <p class="wm-flush">Try asking Claude:</p>
                         <ul class="wm-list">
@@ -35,7 +42,11 @@
                         </ul>
                     }
                     <div class="wm-row">
-                        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Forum" Href="@AgentSections.NewHref(main.Agent.Id)">Ask it yourself</WmButton>
+                        @if (keyless)
+                        {
+                            <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.VpnKey" Href="setup#setup-agents">Add a key</WmButton>
+                        }
+                        <WmButton Kind="@(keyless ? ButtonKind.Secondary : ButtonKind.Primary)" Icon="@Icons.Material.Outlined.Forum" Href="@AgentSections.NewHref(main.Agent.Id)">Ask it yourself</WmButton>
                         <WmButton Href="@ConnectorLinks.Tab(row.Connector.Id, ConnectorLinks.ToolsTab)">See what it may do</WmButton>
                     </div>
                 }
@@ -56,7 +67,7 @@
         default:
             <div class="wm-panel-head"><h2 id="connect-progress">@(Attempt.Step is null ? $"Connecting to {Name}" : $"Setting up {Name}")</h2></div>
             <div class="wm-setup-body">
-                <p class="wm-flush">@(Attempt.Step ?? "Waymark talks to the app. This takes a few seconds.")</p>
+                <p class="wm-flush">@(Attempt.Step ?? "Waymark talks to the app. This takes a few seconds, and half a minute at most when it does not answer.")</p>
                 <div class="wm-row"><WmButton Kind="ButtonKind.Ghost" OnClick="() => OnAgain.InvokeAsync()">Cancel</WmButton></div>
             </div>
             break;
@@ -89,6 +100,7 @@
     {
         // Subscribed first: the attempt already runs and may move on while this page is drawn.
         RefreshOn<ConnectorAttemptChanged>(change => change.AttemptId == Attempt.Id ? LoadAsync() : Task.CompletedTask);
+        RefreshOn<AgentProviderChanged>(LoadAsync);
         await LoadAsync();
     }
 

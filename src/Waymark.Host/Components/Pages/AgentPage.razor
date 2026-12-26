@@ -27,9 +27,11 @@
         @if (_agent is { } agent)
         {
             var retired = agent.BuiltIn is { Retired: true };
+            // Its app was disconnected and switched it off: on alone would not let it work. One that is still on can always be switched off.
+            var appGone = !agent.Settings.Enabled && _row?.Fix == AgentHoldFix.ConnectApp;
             <WmSegmented TValue="string" Label="Show" Options="SectionOptions" Value="@Current.Slug" ValueChanged="Show" />
-            <WmSwitch Value="agent.Settings.Enabled" ValueChanged="SetEnabledAsync" Disabled="@(_busy || retired)" Label="Agent on"
-                      Tooltip="@(retired ? "Retired by Waymark: it stays off" : agent.Settings.Enabled ? "On: it takes work" : "Off: its queued tasks wait")" />
+            <WmSwitch Value="agent.Settings.Enabled" ValueChanged="SetEnabledAsync" Disabled="@(_busy || retired || appGone)" Label="Agent on"
+                      Tooltip="@(retired ? "Retired by Waymark: it stays off" : appGone ? "Its app is not connected: connect it first" : agent.Settings.Enabled ? "On: it takes work" : "Off: its queued tasks wait")" />
             <WmMenu Label="More actions" Disabled="_busy">
                 @if (agent.ConnectorId is { } connectorId)
                 {
@@ -64,7 +66,7 @@
             {
                 <div hidden="@(Current != AgentSections.Work)">
                     <CascadingValue Name="App" Value="_app">
-                        <AgentWork @key="agent.Id" Agent="agent" Chat="_place.Chat" TaskId="_place.TaskId" New="_place.New" Jobs="_jobs" Held="@_row?.Waiting" OnDuplicate="DuplicateAsync" />
+                        <AgentWork @key="agent.Id" Agent="agent" Chat="_place.Chat" TaskId="_place.TaskId" New="_place.New" Jobs="_jobs" Held="@_row?.Waiting" HeldFix="@(_row?.Fix ?? AgentHoldFix.None)" OnDuplicate="DuplicateAsync" />
                     </CascadingValue>
                 </div>
             }

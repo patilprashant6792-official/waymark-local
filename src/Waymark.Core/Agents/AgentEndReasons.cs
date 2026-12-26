@@ -71,6 +71,9 @@ public enum AgentEndReason
 
     /// <summary>The provider refused the request itself, such as a model id it does not know: the same request fails again.</summary>
     RequestRejected,
+
+    /// <summary>The client or the agent that had asked for it cancelled it.</summary>
+    CancelledByCaller,
 }
 
 /// <summary>The one thing a task's page offers after it ended, besides reading the transcript.</summary>
@@ -114,7 +117,7 @@ public static class AgentEndReasons
     public static AgentEndFix FixOf(AgentEndReason? reason) => reason switch
     {
         null => AgentEndFix.RunAgain,
-        AgentEndReason.Done or AgentEndReason.CancelledByOwner or AgentEndReason.CancelledWithParent => AgentEndFix.None,
+        AgentEndReason.Done or AgentEndReason.CancelledByOwner or AgentEndReason.CancelledByCaller or AgentEndReason.CancelledWithParent => AgentEndFix.None,
         AgentEndReason.TurnLimit or AgentEndReason.OutputLimit or AgentEndReason.TimeLimit => AgentEndFix.RaiseLimits,
         AgentEndReason.NoKey or AgentEndReason.KeyRejected => AgentEndFix.AddKey,
         AgentEndReason.RequestRejected => AgentEndFix.ChangeModel,
@@ -148,6 +151,7 @@ public static class AgentEndReasons
         (_, AgentEndReason.WorkspaceOff) => "Waymark agents are off in this workspace",
         (_, AgentEndReason.ConversationLost) => "Its conversation could not be read",
         (_, AgentEndReason.CancelledByOwner) => "Cancelled by you",
+        (_, AgentEndReason.CancelledByCaller) => "Cancelled by whoever asked for it",
         (_, AgentEndReason.CancelledWithParent) => "Cancelled with the task that handed it on",
         (_, AgentEndReason.Interrupted) => "Waymark stopped while it ran",
         (AgentTaskStatus.Cancelled, _) => "Cancelled",

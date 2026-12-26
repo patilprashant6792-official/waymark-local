@@ -14,7 +14,10 @@ public enum AgentStopReason
     Paused,
 
     /// <summary>The task that handed this one on was cancelled.</summary>
-    ParentCancelled
+    ParentCancelled,
+
+    /// <summary>The client or agent that asked for it took it back.</summary>
+    Caller
 }
 
 /// <summary>

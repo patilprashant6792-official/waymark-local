@@ -15,7 +15,10 @@ namespace Waymark.Host.Connectors;
 /// <summary>One agent of a connected app as the pages show it.</summary>
 /// <param name="Tools">The app's tools with this agent's choices.</param>
 /// <param name="Hold">Why it cannot work now, in a few words; null when it can.</param>
-public sealed record ConnectorAgentRow(AgentDefinition Agent, AgentTaskSummary? Summary, IReadOnlyList<ConnectorTool> Tools, int Waiting, string? Hold)
+/// <param name="Fix">What the owner can do about that.</param>
+/// <param name="Why">The same reason in full.</param>
+public sealed record ConnectorAgentRow(
+    AgentDefinition Agent, AgentTaskSummary? Summary, IReadOnlyList<ConnectorTool> Tools, int Waiting, string? Hold, AgentHoldFix Fix = AgentHoldFix.None, string? Why = null)
 {
     public bool On => Agent.Settings.Enabled;
 
@@ -105,8 +108,9 @@ public sealed class ConnectorAdminService(
             foreach (var agent in all[connector.Id].OrderBy(agent => agent.IsConnectorMain ? 0 : 1).ThenBy(agent => agent.Name, StringComparer.Ordinal))
             {
                 var summary = summaries.GetValueOrDefault(agent.Id);
-                var hold = (await readiness.HoldAsync(agent, summary?.TokensToday ?? 0, ct))?.Brief;
-                mine.Add(new ConnectorAgentRow(agent, summary, await store.ListToolsAsync(agent.Id, ct), waiting.Count(call => call.Request.AgentId == agent.Id), hold));
+                var hold = await readiness.HoldAsync(agent, summary?.TokensToday ?? 0, ct);
+                mine.Add(new ConnectorAgentRow(
+                    agent, summary, await store.ListToolsAsync(agent.Id, ct), waiting.Count(call => call.Request.AgentId == agent.Id), hold?.Brief, hold?.Fix ?? AgentHoldFix.None, hold?.Owner));
             }
 
             rows.Add(new ConnectorRow(connector, mine));
@@ -408,7 +412,7 @@ public sealed class ConnectorAdminService(
 
             if (remote.Count == 0)
             {
-                await attempt.FailedAsync($"{plan.Name} answered, but offers no tools to this account.");
+                await attempt.FailedAsync(plan.SignIn == ConnectorSignIn.None ? $"{plan.Name} answered, but offers no tools." : $"{plan.Name} answered, but offers no tools to this account.");
                 return;
             }
 
@@ -452,7 +456,8 @@ public sealed class ConnectorAdminService(
         catch (OperationCanceledException)
         {
             await attempt.FailedAsync(attempt.Cancellation.IsCancellationRequested ? "You cancelled it."
-                : plan.Manifest?.Local is null ? "Nobody finished the sign-in in time. Start again." : "It took too long. Check the internet connection, then try again.");
+                : plan.Manifest?.Local is not null ? "It took too long. Check the internet connection, then try again."
+                : plan.SignIn == ConnectorSignIn.None ? "The app did not answer in time." : "Nobody finished the sign-in in time. Start again.");
         }
         catch (Exception ex) when (ex is ConnectorSignedOutException or ConnectorUnavailableException)
         {

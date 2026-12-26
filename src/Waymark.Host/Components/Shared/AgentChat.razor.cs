@@ -63,6 +63,10 @@ public partial class AgentChat : LiveComponentBase
     [Parameter]
     public string? Held { get; set; }
 
+    /// <summary>What the owner can do about that.</summary>
+    [Parameter]
+    public AgentHoldFix HeldFix { get; set; }
+
     [Parameter]
     public EventCallback OnDuplicate { get; set; }
 
@@ -104,7 +108,9 @@ public partial class AgentChat : LiveComponentBase
 
     private AgentTask? OpenTask => _turns.Select(turn => turn.Task).FirstOrDefault(task => task.IsOpen);
 
-    private bool CanAskAgain => _talk is { } talk && AgentsView.ConversationClosed(talk, Agent, Admin.Options) is null;
+    private bool CanAskAgain => Closed is null && _talk is not null;
+
+    private string? Closed => _talk is { } talk ? AgentsView.ConversationClosed(talk, Agent, Admin.Options, Held, HeldFix) : null;
 
     private string Title => _turns.Count == 0 ? string.Empty
         : _turns[0].Task is { ThreadId: null, Source: AgentTaskSources.Schedule or AgentTaskSources.Event } own ? AgentChatView.RoutineTitle(own.Source, own.JobId, Jobs)
@@ -250,7 +256,7 @@ public partial class AgentChat : LiveComponentBase
             var turns = new List<AgentChatTurn>();
             foreach (var task in all.Skip(skipped))
             {
-                turns.Add(_ended.TryGetValue(task.Id, out var ended) ? ended : await ReadAsync(task));
+                turns.Add(_ended.TryGetValue(task.Id, out var ended) ? ended : await AgentTurnReader.ReadAsync(Admin, Line, task, _lines, Cancel));
             }
 
             var runs = all is [{ ThreadId: null, Source: AgentTaskSources.Schedule or AgentTaskSources.Event } own]
@@ -289,20 +295,6 @@ public partial class AgentChat : LiveComponentBase
             _error = "This could not be loaded. The Live page has the details.";
             _loaded = true;
         }
-    }
-
-    private async Task<AgentChatTurn> ReadAsync(AgentTask task)
-    {
-        var rows = AgentsView.Transcript(await Admin.ListStepsAsync(task.Id, Cancel));
-        var chain = task.ParentTaskId is not null || task.JobId is not null || rows.Any(row => row.Tool == AgentPrompt.AgentToolName)
-            ? await Admin.ChainAsync(task.Id, Cancel)
-            : null;
-        foreach (var (id, line) in await Line.ForCallsAsync([.. rows.Where(row => row.CallId is not null).Select(row => row.CallId!.Value)], Cancel))
-        {
-            _lines[id] = line;
-        }
-
-        return new AgentChatTurn(task, AgentChatView.Parts(task, rows), chain, task.IsFinished ? AgentsView.TaskChanges(rows) : null);
     }
 
     private async Task ShowEarlierAsync()

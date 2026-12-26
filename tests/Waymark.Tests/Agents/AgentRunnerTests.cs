@@ -303,6 +303,17 @@ public sealed class AgentRunnerTests
         Assert.Contains("400 more characters", text, StringComparison.Ordinal);
     }
 
+    // Waymark's pipeline had cut it already: counting only the second cut told the agent that a few thousand of three million were missing.
+    [Fact]
+    public async Task AResultCutTwiceSaysHowMuchIsMissingOfTheWhole()
+    {
+        var provider = ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "code_read", "{}")), AgentSamples.TextTurn("done"));
+        var tools = new FakeToolHost([AgentSamples.Spec("code_read")], (_, _) => new AgentToolOutput(new string('x', 500), false, FullChars: 3_190_023));
+
+        await Runner(provider, new AgentRunnerOptions(MaxToolResultChars: 100)).RunAsync(AgentSamples.Plan(), tools, new FakeApprovalGate(), new RecordingObserver(), _ct);
+
+        Assert.EndsWith("[Cut: 3,189,923 more characters.]", Assert.IsType<ModelToolResult>(provider.Requests[1].Messages[2].Parts[0]).Text, StringComparison.Ordinal);
+    }
     [Fact]
     public async Task AnEmptyToolResultIsSaidToBeEmpty()
     {

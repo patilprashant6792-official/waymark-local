@@ -132,6 +132,37 @@ public static class ConnectorsView
         return row.ToReview > 0 ? (StatusState.Attention, ReviewText(row.ToReview), false) : (StatusState.Healthy, "Ready", false);
     }
 
+    /// <summary>Why the button and the page to add an agent offer nothing.</summary>
+    public static string FullText { get; } = $"An app can have at most {ConnectorAdminService.MaxAgents} agents. Delete one you no longer need first.";
+
+    /// <summary>What the owner reads after adding an agent.</summary>
+    /// <param name="why">Why it cannot work yet; null when it can.</param>
+    public static string AddedText(string name, string? why) => why is null ? $"{name} is ready. Claude can ask it now." : $"{name} is added, but it cannot work yet. {why}";
+
+    /// <summary>The whole reason behind a row's state, for its tooltip.</summary>
+    public static string StateDetail(ConnectorRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row.Connector.StateDetail ?? row.Agents.FirstOrDefault(agent => agent.On && agent.Why is not null)?.Why ?? State(row).Text;
+    }
+
+    /// <summary>
+    /// Whether the set-up page has nothing to offer for an app: it is connected, asks for no sign-in and has no program to install again. Going back to
+    /// that page then leads to the app itself.
+    /// </summary>
+    public static bool IsSetUp(Connector? connector) => connector is { State: ConnectorState.Connected, SignIn: ConnectorSignIn.None, IsProgram: false };
+
+    /// <summary>The title of the page that connects an app.</summary>
+    /// <param name="again">It is connected or signed out, and the owner's choices stay.</param>
+    public static string SetupTitle(string name, ConnectorSignIn signIn, bool installed, bool again) => (installed, again) switch
+    {
+        (true, true) => $"Install {name} again",
+        (true, false) => $"Install {name}",
+        (false, true) when signIn != ConnectorSignIn.None => $"Sign in to {name} again",
+        (false, true) => $"Connect {name} again",
+        _ => $"Connect {name}",
+    };
+
     /// <summary>What a connected app's row says about its agents: what the only one may do, in a few words, or how many there are.</summary>
     public static string RowText(ConnectorRow row)
     {

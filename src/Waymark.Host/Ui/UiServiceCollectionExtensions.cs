@@ -15,6 +15,7 @@ public static class UiServiceCollectionExtensions
         services.AddScoped<DecisionActions>();
         services.AddSingleton<ToolCatalog>();
         // The Home line and the Stats page: read-only views over the audit trail, the command runs and the terminal events.
+        services.AddSingleton<AgentLines>();
         services.AddSingleton<LineService>();
         services.AddSingleton<StatsService>();
         services.AddSingleton<HomeFactsService>();

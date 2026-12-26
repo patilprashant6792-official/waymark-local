@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using Waymark.Core.Agents;
+using Waymark.Core.Connectors;
 using Waymark.Host.Agents;
 using Waymark.Host.Components.Shared;
 using Waymark.Host.Components.Ui;
@@ -79,6 +80,9 @@ public partial class AgentPage : LiveComponentBase
     protected override void OnInitialized()
     {
         RefreshOn<AgentsChanged>(LoadAsync);
+        // A key that was saved, or an app that came back, is what a waiting agent waits for.
+        RefreshOn<AgentProviderChanged>(LoadAsync);
+        RefreshOn<ConnectorsChanged>(LoadAsync);
         RefreshOn<AgentTaskChanged>(async change =>
         {
             if (change.AgentId == Id)

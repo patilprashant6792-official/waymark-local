@@ -303,6 +303,8 @@ public sealed class AgentChatViewTests
     [Theory]
     [InlineData(AgentEndReason.CancelledByOwner, "Cancelled by the owner.", null)]
     [InlineData(AgentEndReason.CancelledByOwner, "Cancelled before it started.", "It had not started.")]
+    [InlineData(AgentEndReason.CancelledByCaller, "Cancelled by whoever asked for it.", null)]
+    [InlineData(AgentEndReason.CancelledByCaller, "Cancelled before it started.", "It had not started.")]
     [InlineData(AgentEndReason.CancelledWithParent, "Cancelled with the task that handed it on.", null)]
     [InlineData(AgentEndReason.TurnLimit, "Reached the limit.", "Reached the limit.")]
     [InlineData(null, null, null)]

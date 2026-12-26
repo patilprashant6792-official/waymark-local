@@ -134,6 +134,7 @@ public sealed class AgentEndReasonRunTests
 
     [Theory]
     [InlineData(AgentStopReason.Owner, AgentEndReason.CancelledByOwner, "Cancelled by the owner.")]
+    [InlineData(AgentStopReason.Caller, AgentEndReason.CancelledByCaller, "Cancelled by whoever asked for it.")]
     [InlineData(AgentStopReason.ParentCancelled, AgentEndReason.CancelledWithParent, "Cancelled with the task that handed it on.")]
     public async Task ACancelledRunRecordsWhoCancelledIt(AgentStopReason stop, AgentEndReason reason, string error)
     {

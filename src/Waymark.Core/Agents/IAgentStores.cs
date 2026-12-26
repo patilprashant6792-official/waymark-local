@@ -68,6 +68,9 @@ public interface IAgentTaskStore
 
     Task<IReadOnlyList<AgentTask>> ListAsync(AgentTaskQuery query, CancellationToken ct);
 
+    /// <summary>The chosen tasks, at most 500, in no set order; one that is no longer kept is left out.</summary>
+    Task<IReadOnlyList<AgentTask>> ListByIdsAsync(IReadOnlyCollection<long> taskIds, CancellationToken ct);
+
     /// <summary>One row per agent with tasks: waiting and running counts, the last end, and the tokens of the tasks started since the given moment.</summary>
     Task<IReadOnlyList<AgentTaskSummary>> SummarizeAsync(DateTimeOffset tokensSince, CancellationToken ct);
 
@@ -129,12 +132,12 @@ public interface IAgentQueue
     Task<EnqueueOutcome> EnqueueAsync(NewAgentTask task, CancellationToken ct);
 
     /// <summary>
-    /// Cancels a queued task, or stops a running one, and with it every open task it handed on (they would only wait for an answer no one reads).
-    /// False when it had already ended.
+    /// The client or agent that asked for a task takes it back: a queued one is cancelled, a running one stopped, and with it every open task it
+    /// handed on (they would only wait for an answer no one reads). False when it had already ended.
     /// </summary>
     Task<bool> CancelAsync(long taskId, CancellationToken ct);
 
-    /// <summary>Like <see cref="CancelAsync"/>, and says how many handed-on tasks went with it.</summary>
+    /// <summary>The owner does the same on a page; it also says how many handed-on tasks went with it.</summary>
     Task<AgentCancelOutcome> CancelTreeAsync(long taskId, CancellationToken ct);
 }
 

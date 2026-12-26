@@ -94,12 +94,12 @@
                     <a class="wm-apps-link" href="@ConnectorLinks.Item(app.Id)">@app.Name</a>
                     <span class="wm-muted wm-setup-small" title="@app.Does">@app.Does</span>
                 </div>
-                <div class="wm-apps-state wm-agents-card-state"><WmStatus State="state.State" Text="@state.Text" Live="state.Live" Title="@(app.StateDetail ?? state.Text)" /></div>
+                <div class="wm-apps-state wm-agents-card-state"><WmStatus State="state.State" Text="@state.Text" Live="state.Live" Title="@ConnectorsView.StateDetail(row)" /></div>
                 <span class="wm-apps-may wm-muted wm-setup-small" title="@(row.Agents.Count == 1 ? ConnectorsView.MayDo(row.Agents[0]) : null)">@ConnectorsView.RowText(row)</span>
                 <div class="wm-apps-act">
                     @if (app.State == ConnectorState.SignedOut)
                     {
-                        <WmButton Small="true" Kind="ButtonKind.Primary" Href="@ConnectorLinks.Connect(app.Slug)">Sign in again</WmButton>
+                        <WmButton Small="true" Kind="ButtonKind.Primary" Href="@ConnectorLinks.Connect(app.Slug)">@(app.SignIn == ConnectorSignIn.None ? "Connect again" : "Sign in again")</WmButton>
                     }
                     else if (only is not null)
                     {

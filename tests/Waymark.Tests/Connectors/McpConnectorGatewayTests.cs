@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -8,6 +10,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using ModelContextProtocol;
 using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Protocol;
 using Waymark.Connectors;
@@ -67,6 +70,19 @@ public sealed class McpConnectorGatewayTests : IAsyncLifetime
                 return;
             }
 
+            switch (context.Request.Path)
+            {
+                case "/page":
+                    await context.Response.WriteAsync("<html>Welcome</html>", context.RequestAborted);
+                    return;
+                case "/post-refused":
+                    context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+                    await context.Response.WriteAsync("<html>Not allowed</html>", context.RequestAborted);
+                    return;
+                case "/silent":
+                    await Task.Delay(Timeout.Infinite, context.RequestAborted).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    return;
+            }
             if (_authorization == "Bearer wrong")
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -157,8 +173,48 @@ public sealed class McpConnectorGatewayTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AnAppOnThisComputerCannotSendWaymarkElsewhere() =>
-        await Assert.ThrowsAsync<ConnectorUnavailableException>(() => RealGateway().OpenAsync(Local(new Uri(_address!, "/moved")), Ct));
+    public async Task AnAppOnThisComputerCannotSendWaymarkElsewhere()
+    {
+        var error = await Assert.ThrowsAsync<ConnectorUnavailableException>(() => RealGateway().OpenAsync(Local(new Uri(_address!, "/moved")), Ct));
+
+        Assert.Contains("sends Waymark on to another one (307)", error.Message, StringComparison.Ordinal);
+        Assert.True(error.NotCarriedOut);
+    }
+
+    [Theory]
+    [InlineData("/page", "not as an MCP server")]
+    [InlineData("/post-refused", "No MCP server answers at this address (405)")]
+    public async Task AWrongAddressIsSaidInPlainWordsWithoutThePage(string path, string expected)
+    {
+        var error = await Assert.ThrowsAsync<ConnectorUnavailableException>(() => RealGateway().OpenAsync(Local(new Uri(_address!, path)), Ct));
+
+        Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+        Assert.Contains("often ends in /mcp", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("html", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("POST", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task HttpsOnAPortWithoutItIsSaid()
+    {
+        var address = new UriBuilder(_address!) { Scheme = "https" }.Uri;
+
+        var error = await Assert.ThrowsAsync<ConnectorUnavailableException>(() => RealGateway().OpenAsync(Local(address), Ct));
+
+        Assert.StartsWith("No secure connection could be made", error.Message, StringComparison.Ordinal);
+    }
+
+    // The set-up page passes itself along to show a sign-in; for an open app that must not add the minutes a sign-in may take.
+    [Fact]
+    public async Task AnOpenAppThatNeverAnswersIsGivenUpSoonAlsoWithTheOwnerThere()
+    {
+        var gateway = new McpConnectorGateway("1.0", NullLoggerFactory.Instance, ownPorts: [], openTimeout: TimeSpan.FromMilliseconds(300));
+        var target = Local(new Uri(_address!, "/silent")) with { Page = new NoPage() };
+
+        var error = await Assert.ThrowsAsync<ConnectorUnavailableException>(() => gateway.OpenAsync(target, Ct).WaitAsync(TimeSpan.FromSeconds(20), Ct));
+
+        Assert.Equal("The app did not answer in time.", error.Message);
+    }
 
     [Fact]
     public async Task AnInternetAddressIsNotAnAppOnThisComputer() =>
@@ -176,6 +232,43 @@ public sealed class McpConnectorGatewayTests : IAsyncLifetime
     }
 
     [Fact]
+    public void EveryFailureIsSaidInWordsTheOwnerCanActOn()
+    {
+        static string Say(Exception ex, bool opening = true) => ((ConnectorUnavailableException)McpConnectorGateway.Translate(ex, opening)).Message;
+        static HttpRequestException Status(int code) => new($"Response status code does not indicate success: {code}. <html>", null, (HttpStatusCode)code);
+
+        Assert.StartsWith("The name in the address is not known", Say(new HttpRequestException("nodename nor servname provided", new SocketException((int)SocketError.HostNotFound))), StringComparison.Ordinal);
+        Assert.StartsWith("The name in the address is not known", Say(new HttpRequestException(HttpRequestError.NameResolutionError, "x")), StringComparison.Ordinal);
+        Assert.StartsWith("No secure connection", Say(new HttpRequestException("see inner exception", new AuthenticationException("x"))), StringComparison.Ordinal);
+        Assert.StartsWith("The app could not be reached", Say(new HttpRequestException(HttpRequestError.ConnectionError, "x")), StringComparison.Ordinal);
+        Assert.Contains("(403)", Say(Status(403)), StringComparison.Ordinal);
+        Assert.Contains("too often", Say(Status(429)), StringComparison.Ordinal);
+        Assert.Contains("a problem of its own (502)", Say(Status(502)), StringComparison.Ordinal);
+        Assert.Contains("no longer knows this session (404)", Say(Status(404), opening: false), StringComparison.Ordinal);
+        Assert.Equal("The app refused the call (400).", Say(Status(400), opening: false));
+        Assert.StartsWith("No MCP server answers", Say(Status(404)), StringComparison.Ordinal);
+        Assert.Equal("The app answered with an error: No such method", Say(new McpProtocolException("No such method", McpErrorCode.MethodNotFound), opening: false));
+        Assert.Equal("The app broke off without an answer.", Say(new IOException("POST response completed without a reply"), opening: false));
+        Assert.Equal("The app could not be used: odd", Say(new InvalidOperationException("odd"), opening: false));
+        Assert.DoesNotContain("html", Say(Status(405)), StringComparison.Ordinal);
+    }
+
+    // Only then is an agent told that its change was not made.
+    [Theory]
+    [InlineData(307, true)]
+    [InlineData(400, true)]
+    [InlineData(404, true)]
+    [InlineData(408, false)]
+    [InlineData(500, false)]
+    [InlineData(503, false)]
+    public void OnlyAnAppThatRefusedSurelyDidNotDoTheWork(int status, bool notCarriedOut) =>
+        Assert.Equal(notCarriedOut, ((ConnectorUnavailableException)McpConnectorGateway.Translate(new HttpRequestException("x", null, (HttpStatusCode)status))).NotCarriedOut);
+
+    [Fact]
+    public void AfterATimeOutNobodyKnowsWhetherTheWorkWasDone() =>
+        Assert.False(((ConnectorUnavailableException)McpConnectorGateway.Translate(new TimeoutException())).NotCarriedOut);
+
+    [Fact]
     public void AResultKeepsItsTextAndNamesWhatIsLeftOut()
     {
         Assert.Equal(
@@ -191,8 +284,8 @@ public sealed class McpConnectorGatewayTests : IAsyncLifetime
         IPAddress inside = IPAddress.Parse("10.0.0.1"), outside = IPAddress.Parse("8.8.8.8");
 
         Assert.Equal([outside], PublicInternetHandler.Allowed("x", [inside, outside]));
-        Assert.Throws<HttpRequestException>(() => PublicInternetHandler.Allowed("x", [inside]));
-        Assert.Throws<HttpRequestException>(() => PublicInternetHandler.Allowed("x", []));
+        Assert.Contains("not on the public internet", Assert.Throws<ConnectorUnavailableException>(() => PublicInternetHandler.Allowed("x", [inside])).Message, StringComparison.Ordinal);
+        Assert.Throws<ConnectorUnavailableException>(() => PublicInternetHandler.Allowed("x", []));
     }
 
     [Fact]
@@ -234,6 +327,11 @@ public sealed class McpConnectorGatewayTests : IAsyncLifetime
     {
         [ModelContextProtocol.Server.McpServerTool(Name = "registered")]
         public static string Registered() => "registered";
+    }
+
+    private sealed class NoPage : IConnectorSignInPage
+    {
+        public Task<ConnectorSignInAnswer> ShowAsync(Uri page, CancellationToken ct) => throw new InvalidOperationException("An open app shows no sign-in page.");
     }
 
     private sealed class MemorySecrets : IConnectorSecrets

@@ -196,13 +196,21 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
         var forClient = new CallToolResult();
         var nobody = new CallToolResult();
 
-        AgentCallMeta.Stamp(_grants, AgentGrants.ToPrincipal(grant), forAgent, 9);
-        AgentCallMeta.Stamp(_grants, new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test")), forClient, 9);
+        AgentCallMeta.Stamp(_grants, AgentGrants.ToPrincipal(grant), forAgent, 9, 3_190_023);
+        AgentCallMeta.Stamp(_grants, new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test")), forClient, 9, 3_190_023);
         AgentCallMeta.Stamp(_grants, null, nobody, 9);
 
-        Assert.Equal(9, AgentCallMeta.Read(forAgent));
+        Assert.Equal((9L, 3_190_023L), (AgentCallMeta.Read(forAgent), AgentCallMeta.ReadFullChars(forAgent)));
         Assert.Null(forClient.Meta);
         Assert.Null(nobody.Meta);
+
+        // The length matters also when the audit row could not be written; a whole text has none.
+        var unrecorded = new CallToolResult();
+        AgentCallMeta.Stamp(_grants, AgentGrants.ToPrincipal(grant), unrecorded, null, 70_000);
+        Assert.Equal((null, 70_000L), (AgentCallMeta.Read(unrecorded), AgentCallMeta.ReadFullChars(unrecorded)));
+        var whole = new CallToolResult();
+        AgentCallMeta.Stamp(_grants, AgentGrants.ToPrincipal(grant), whole, 9);
+        Assert.Null(AgentCallMeta.ReadFullChars(whole));
     }
 
     [Theory]

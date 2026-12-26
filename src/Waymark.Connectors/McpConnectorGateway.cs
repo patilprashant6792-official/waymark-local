@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -17,11 +19,16 @@ namespace Waymark.Connectors;
 /// </summary>
 /// <param name="handler">Makes the HTTP handler of one session; tests replace it.</param>
 /// <param name="ownPorts">Waymark's own ports, which no app on this computer may be.</param>
-public sealed class McpConnectorGateway(string version, ILoggerFactory loggers, Func<HttpMessageHandler>? handler = null, IReadOnlyCollection<int>? ownPorts = null) : IConnectorGateway
+/// <param name="openTimeout">How long starting a session and reading the tool list may take, each; tests shorten it.</param>
+public sealed class McpConnectorGateway(
+    string version, ILoggerFactory loggers, Func<HttpMessageHandler>? handler = null, IReadOnlyCollection<int>? ownPorts = null, TimeSpan? openTimeout = null) : IConnectorGateway
 {
     private const string ClientName = "Waymark";
     private const int MaxErrorChars = 300;
-    private static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(30);
+    private const string CheckAddress = "Check the address: the app's documentation names it, and it often ends in /mcp.";
+
+    /// <summary>An app that answers at all does so within seconds.</summary>
+    private readonly TimeSpan _openTimeout = openTimeout ?? TimeSpan.FromSeconds(30);
 
     /// <summary>The owner may be waiting for it (disconnecting closes the program first), and the shipped ones end at once.</summary>
     private static readonly TimeSpan ProgramEnd = TimeSpan.FromSeconds(2);
@@ -38,7 +45,8 @@ public sealed class McpConnectorGateway(string version, ILoggerFactory loggers, 
         }
         // The client's own limits (per call, per open) bound every request; a response that streams must not be cut by the HttpClient.
         var http = new HttpClient(handler?.Invoke() ?? (target.Local ? ThisComputerHandler.Create(target.Address, ownPorts ?? []) : PublicInternetHandler.Create())) { Timeout = Timeout.InfiniteTimeSpan };
-        var limit = target.Page is null ? OpenTimeout : SignInTimeout + OpenTimeout;
+        // Only a sign-in on the app's own page waits for the owner; an open app has nothing to wait for.
+        var limit = target is { Page: not null, SignIn: ConnectorSignIn.Browser or ConnectorSignIn.OwnApp } ? SignInTimeout + _openTimeout : _openTimeout;
         HttpClientTransport? transport = null;
         try
         {
@@ -48,7 +56,7 @@ public sealed class McpConnectorGateway(string version, ILoggerFactory loggers, 
                 new McpClientOptions { ClientInfo = new Implementation { Name = ClientName, Version = version }, InitializationTimeout = limit },
                 loggers,
                 ct).ConfigureAwait(false);
-            return new Session(client, transport);
+            return new Session(client, transport, _openTimeout);
         }
         catch (Exception ex)
         {
@@ -66,7 +74,7 @@ public sealed class McpConnectorGateway(string version, ILoggerFactory loggers, 
                 throw;
             }
 
-            throw Translate(ex);
+            throw Translate(ex, opening: true);
         }
     }
 
@@ -100,37 +108,96 @@ public sealed class McpConnectorGateway(string version, ILoggerFactory loggers, 
         {
             var client = await McpClient.CreateAsync(
                 transport,
-                new McpClientOptions { ClientInfo = new Implementation { Name = ClientName, Version = version }, InitializationTimeout = OpenTimeout },
+                new McpClientOptions { ClientInfo = new Implementation { Name = ClientName, Version = version }, InitializationTimeout = _openTimeout },
                 loggers,
                 ct).ConfigureAwait(false);
-            return new Session(client, null);
+            return new Session(client, null, _openTimeout);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             throw said is null ? Translate(ex) : new ConnectorUnavailableException("Its program did not start: " + ConnectorRules.OneLine(said, MaxErrorChars), ex);
         }
     }
-    /// <summary>What went wrong, as one of the two things a caller can act on: sign in again, or try later.</summary>
-    internal static Exception Translate(Exception ex)
+
+    /// <summary>
+    /// What went wrong, as one of the two things a caller can act on: sign in again, or try later. The owner reads the message, so it says what is wrong
+    /// and what to do; the technical words stay in the inner exception, which is logged.
+    /// </summary>
+    /// <param name="opening">No session was open yet: an answer that is none of MCP's then means that the address is a wrong one.</param>
+    internal static Exception Translate(Exception ex, bool opening = false)
     {
+        var causes = new List<Exception>();
         for (var cause = ex; cause is not null; cause = cause.InnerException)
         {
-            if (cause is ConnectorSignedOutException or ConnectorUnavailableException)
-            {
-                return cause;
-            }
-
-            if (cause is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized })
-            {
-                return new ConnectorSignedOutException("The app does not accept the sign-in any more.", ex);
-            }
+            causes.Add(cause);
         }
 
-        var message = ex is OperationCanceledException or TimeoutException
-            ? "The app did not answer in time."
-            : "The app could not be used: " + ConnectorRules.OneLine(ex.Message, MaxErrorChars);
-        return new ConnectorUnavailableException(message, ex);
+        if (causes.Find(cause => cause is ConnectorSignedOutException or ConnectorUnavailableException) is { } own)
+        {
+            return own;
+        }
+
+        var requests = causes.OfType<HttpRequestException>().ToList();
+        if (requests.Select(request => request.StatusCode).FirstOrDefault(status => status is not null) is { } answered)
+        {
+            return answered == HttpStatusCode.Unauthorized
+                ? new ConnectorSignedOutException("The app does not accept the sign-in any more.", ex)
+                : new ConnectorUnavailableException(StatusText((int)answered, opening), ex, IsRefusal((int)answered));
+        }
+
+        if (causes.Exists(cause => cause is AuthenticationException) || requests.Exists(request => request.HttpRequestError == HttpRequestError.SecureConnectionError))
+        {
+            return new ConnectorUnavailableException(
+                "No secure connection could be made: the app's certificate is not valid, or it does not use https on this port. For an app on this computer without https, begin the address with http://.", ex, true);
+        }
+
+        var sockets = causes.OfType<SocketException>().Select(socket => socket.SocketErrorCode).ToList();
+        if (sockets.Exists(code => code is SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain) || requests.Exists(request => request.HttpRequestError == HttpRequestError.NameResolutionError))
+        {
+            return new ConnectorUnavailableException("The name in the address is not known. Check it for a typing mistake, and check this computer's internet connection.", ex, true);
+        }
+
+        if (ex is OperationCanceledException or TimeoutException)
+        {
+            return new ConnectorUnavailableException("The app did not answer in time.", ex);
+        }
+
+        if (requests.Exists(request => request.HttpRequestError == HttpRequestError.ConnectionError))
+        {
+            return new ConnectorUnavailableException("The app could not be reached: nothing takes connections at its address. It may be down, or the address is wrong.", ex, true);
+        }
+
+        if (causes.OfType<McpProtocolException>().FirstOrDefault() is { } refusal)
+        {
+            return new ConnectorUnavailableException("The app answered with an error: " + ConnectorRules.OneLine(refusal.Message, MaxErrorChars), ex);
+        }
+
+        if (opening)
+        {
+            return new ConnectorUnavailableException("Something answers at this address, but not as an MCP server does. " + CheckAddress, ex, true);
+        }
+
+        return new ConnectorUnavailableException(
+            causes.Exists(cause => cause is McpException or IOException or HttpRequestException)
+                ? "The app broke off without an answer."
+                : "The app could not be used: " + ConnectorRules.OneLine(ex.Message, MaxErrorChars),
+            ex);
     }
+
+    // The number stays: it is what the app's maker asks for. The app's own page of HTML does not.
+    private static string StatusText(int status, bool opening) => status switch
+    {
+        < 400 => $"The address sends Waymark on to another one ({status}), which it does not follow. Use the address the app's documentation names.",
+        (int)HttpStatusCode.Forbidden => $"The app refuses Waymark ({status}). It may not be open to everyone.",
+        (int)HttpStatusCode.TooManyRequests => $"The app is asked too often just now ({status}). Try again in a few minutes.",
+        >= 500 => $"The app has a problem of its own ({status}). Try again later.",
+        _ when opening => $"No MCP server answers at this address ({status}). {CheckAddress}",
+        (int)HttpStatusCode.NotFound => $"The app no longer knows this session ({status}). The next call starts a new one.",
+        _ => $"The app refused the call ({status}).",
+    };
+
+    // A redirect or a refusal is an answer instead of the work. After a time-out or a failure of its own, the app may have done it all the same.
+    private static bool IsRefusal(int status) => status is >= 300 and < 500 and not (int)HttpStatusCode.RequestTimeout;
 
     private static async Task<HttpClientTransportOptions> OptionsAsync(ConnectorTarget target, TimeSpan limit, CancellationToken ct)
     {
@@ -197,13 +264,15 @@ public sealed class McpConnectorGateway(string version, ILoggerFactory loggers, 
         return options;
     }
 
-    private sealed class Session(McpClient client, HttpClientTransport? transport) : IConnectorSession
+    private sealed class Session(McpClient client, HttpClientTransport? transport, TimeSpan listTimeout) : IConnectorSession
     {
         public async Task<IReadOnlyList<RemoteConnectorTool>> ListToolsAsync(CancellationToken ct)
         {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(listTimeout);
             try
             {
-                var tools = await client.ListToolsAsync(cancellationToken: ct).ConfigureAwait(false);
+                var tools = await client.ListToolsAsync(cancellationToken: limit.Token).ConfigureAwait(false);
                 return [.. tools.Select(tool => ToRemote(tool.ProtocolTool))];
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)

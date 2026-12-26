@@ -226,6 +226,19 @@
 .wm-line-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; margin: 0; font-size: var(--wm-text-sm); color: var(--wm-muted); }
 .wm-line-link-set { display: inline-flex; gap: 14px; }
 
+/* agents on the line: whose work a call is about, how that work stands now, and, open, the agent's own turn followed call by call */
+.wm-seq-ws.wm-seq-who { max-width: 220px; color: var(--wm-text); border-color: color-mix(in srgb, var(--wm-group, var(--wm-hint)) 45%, var(--wm-band-edge)); }
+.wm-seq-doing .wm-status { display: block; overflow: hidden; font-size: 12px; text-overflow: ellipsis; color: var(--wm-muted); }
+.wm-seq-doing .wm-status::before { display: inline-block; margin-right: 8px; vertical-align: 1px; }
+.wm-seq-part { margin: 0; padding: 6px 12px 4px; font-size: var(--wm-text-xs); font-weight: 600; color: var(--wm-muted); border-bottom: 1px solid color-mix(in srgb, var(--wm-line) 60%, transparent); }
+.wm-seq-list + .wm-seq-part, .wm-seq-more-waits + .wm-seq-part { border-top: 1px solid var(--wm-line); }
+.wm-seq-more-waits { margin: 0; padding: 4px 12px 6px; font-size: var(--wm-text-xs); color: var(--wm-muted); }
+.wm-seq-more { background: color-mix(in srgb, var(--wm-text) 5%, var(--wm-surface)); }
+.wm-agent-live { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.wm-agent-live + .wm-agent-live { padding-top: 10px; border-top: 1px solid var(--wm-line); }
+.wm-agent-live-log { max-height: min(460px, 55vh); padding: var(--wm-space-3) var(--wm-space-4); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: 10px; }
+.wm-agent-live-log:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -2px; }
+
 /* a command's console inside a call's details: one run's output, live while it runs, read-only */
 .wm-runcon { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .wm-runcon-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: var(--wm-text-sm); }
@@ -992,6 +1005,8 @@
 .wm-apps-link::after { content: ""; position: absolute; inset: 0; }
 .wm-apps-link:focus-visible { outline: none; }
 .wm-apps-link:focus-visible::after { outline: 2px solid var(--wm-primary); outline-offset: -2px; border-radius: var(--wm-r-sm); }
+/* the reason an app does not work is read whole: it takes a second line rather than being cut */
+.wm-apps-state .wm-status { white-space: normal; line-height: 1.35; overflow-wrap: anywhere; }
 /* above the row's link, so they are pressed and not the row */
 .wm-apps-act, .wm-apps-switch { position: relative; z-index: 1; display: flex; justify-content: flex-end; }
 .wm-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: var(--wm-space-2); }
@@ -1144,6 +1159,9 @@
 .wm-chat-box-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wm-space-2) var(--wm-space-3); }
 .wm-chat-hint { flex: 1 1 12rem; font-size: var(--wm-text-xs); }
 .wm-chat-refused { margin: 0; font-size: var(--wm-text-sm); color: var(--wm-err); }
+/* why what is asked now has to wait, above the box */
+.wm-chat-held { margin-block: 0 var(--wm-space-2); padding-left: var(--wm-space-3); font-size: var(--wm-text-sm); border-left: 3px solid var(--wm-warn); }
+.wm-chat-held a, .wm-chat-closed > span a { text-decoration: underline; white-space: nowrap; }
 .wm-chat-closed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wm-space-2) var(--wm-space-3); margin-block: 0; padding-top: var(--wm-space-3); font-size: var(--wm-text-sm); color: var(--wm-muted); border-top: 1px solid var(--wm-line); }
 .wm-chat-closed > span { flex: 1 1 14rem; }
 .wm-chat-start { display: flex; flex-direction: column; align-items: center; gap: var(--wm-space-3); margin-block: auto; text-align: center; }

@@ -1,4 +1,5 @@
 using Waymark.Core.Agents;
+using Waymark.Core.Calls;
 using Waymark.Core.Events;
 
 namespace Waymark.Host.Agents;
@@ -238,6 +239,12 @@ public sealed class AgentDelegationService(
             asked.Add(await VisibleTaskAsync(caller, long.Parse(part, System.Globalization.CultureInfo.InvariantCulture), ct).ConfigureAwait(false));
         }
 
+        // All of them at once: the owner sees every agent the call waits for, not only the one it waits for first.
+        foreach (var task in asked)
+        {
+            CallFacts.AddAgentTask(task.Id);
+        }
+
         var (_, chain) = await ResolveAsync(caller, ct).ConfigureAwait(false);
         var wait = AgentDelegation.WaitSecondsOf(waitSeconds);
         var started = time.GetTimestamp();
@@ -289,6 +296,7 @@ public sealed class AgentDelegationService(
     {
         ArgumentNullException.ThrowIfNull(caller);
         var task = await VisibleTaskAsync(caller, taskId, ct).ConfigureAwait(false);
+        CallFacts.AddAgentTask(task.Id);
         if (!task.IsOpen)
         {
             return AgentToolText.Task(task, null, time.GetUtcNow(), "It had already ended, so nothing was cancelled.", maxTurns: options.MaxTurnsPerThread);
@@ -410,6 +418,8 @@ public sealed class AgentDelegationService(
     // A task that cannot start now (a spent budget, a missing key) is reported at once with the reason: waiting in this call would not help.
     private async Task<string> ReportAsync(AgentCallChain? chain, AgentTask task, int waitSeconds, CancellationToken ct)
     {
+        // Before any wait, so Home can show what the agent does while the call waits for it.
+        CallFacts.AddAgentTask(task.Id);
         string? note = null;
         var held = await HeldAsync(task, ct).ConfigureAwait(false);
         if (waitSeconds > 0 && task.IsOpen && held is null)

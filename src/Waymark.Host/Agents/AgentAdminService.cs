@@ -9,7 +9,8 @@ namespace Waymark.Host.Agents;
 
 /// <param name="Waiting">Why this agent's queued tasks do not start now, in words; null when they can.</param>
 /// <param name="Brief">The same in a few words, for a card's one line.</param>
-public sealed record AgentOverviewRow(AgentDefinition Agent, AgentTaskSummary Summary, string? Waiting, string? Brief = null);
+/// <param name="Fix">What the owner can do about it.</param>
+public sealed record AgentOverviewRow(AgentDefinition Agent, AgentTaskSummary Summary, string? Waiting, string? Brief = null, AgentHoldFix Fix = AgentHoldFix.None);
 
 public sealed record AgentProviderView(IAgentModelProvider Provider, AgentKeyInfo Key, AgentProviderState State);
 
@@ -141,12 +142,23 @@ public sealed class AgentAdminService(
         var rows = new List<AgentOverviewRow>();
         foreach (var agent in all)
         {
-            var summary = summaries.GetValueOrDefault(agent.Id) ?? new AgentTaskSummary(agent.Id, 0, 0, null, null, 0);
-            var hold = Offline is null ? await readiness.HoldAsync(agent, summary.TokensToday, ct) : null;
-            rows.Add(new AgentOverviewRow(agent, summary, Offline ?? hold?.Owner, hold?.Brief));
+            rows.Add(await RowOfAsync(agent, summaries.GetValueOrDefault(agent.Id), ct));
         }
 
         return rows;
+    }
+
+    /// <summary>One agent with why its queued work waits, as <see cref="OverviewAsync"/> gives it; null when there is no such agent.</summary>
+    public async Task<AgentOverviewRow?> OverviewOfAsync(long agentId, CancellationToken ct) =>
+        await agents.GetAsync(agentId, ct) is { } agent
+            ? await RowOfAsync(agent, (await tasks.SummarizeAsync(AgentWorker.StartOfDay(time.GetUtcNow()), ct)).FirstOrDefault(summary => summary.AgentId == agentId), ct)
+            : null;
+
+    private async Task<AgentOverviewRow> RowOfAsync(AgentDefinition agent, AgentTaskSummary? known, CancellationToken ct)
+    {
+        var summary = known ?? new AgentTaskSummary(agent.Id, 0, 0, null, null, 0);
+        var hold = Offline is null ? await readiness.HoldAsync(agent, summary.TokensToday, ct) : null;
+        return new AgentOverviewRow(agent, summary, Offline ?? hold?.Owner, hold?.Brief, hold?.Fix ?? AgentHoldFix.None);
     }
 
     public Task<AgentDefinition?> GetAsync(long id, CancellationToken ct) => agents.GetAsync(id, ct);

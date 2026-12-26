@@ -83,6 +83,7 @@ public partial class ConnectorPage : LiveComponentBase
         RefreshOn<AgentsChanged>(LoadAsync);
         RefreshOn<AgentTaskChanged>(LoadAsync);
         RefreshOn<AgentApprovalsChanged>(LoadAsync);
+        RefreshOn<AgentProviderChanged>(LoadAsync);
     }
 
     protected override Task OnParametersSetAsync()

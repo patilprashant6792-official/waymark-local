@@ -212,6 +212,8 @@ public sealed class AgentsViewTests
         Assert.Equal((StatusState.Working, "2 queued"), AgentsView.StateOf(Row(queued: 2)));
         Assert.Equal((StatusState.Attention, "2 waiting"), AgentsView.StateOf(Row(queued: 2, waiting: "No key")));
         Assert.Equal((StatusState.Attention, "Not ready"), AgentsView.StateOf(Row(waiting: "No key")));
+        Assert.Equal((StatusState.Attention, "No provider key"), AgentsView.StateOf(Row(waiting: "No key: add one.") with { Brief = "No provider key" }));
+        Assert.Equal((StatusState.Attention, "2 waiting: No provider key"), AgentsView.StateOf(Row(queued: 2, waiting: "No key: add one.") with { Brief = "No provider key" }));
         Assert.Equal((StatusState.Failed, "Last run failed"), AgentsView.StateOf(Row(last: AgentTaskStatus.Failed)));
         Assert.Equal((StatusState.Healthy, "Idle"), AgentsView.StateOf(Row(last: AgentTaskStatus.Succeeded)));
         Assert.Equal((StatusState.Healthy, "Ready"), AgentsView.StateOf(Row()));

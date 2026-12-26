@@ -425,7 +425,16 @@ public sealed class AgentConversationFlowTests
         Assert.True(asked.Accepted);
         Assert.Equal((AgentTaskSources.Manual, AgentPriorities.Owner, 2), (asked.Task!.Source, asked.Task.Priority, asked.Task.ThreadTurn));
         Assert.Equal(EnqueueResult.ConversationBusy, (await admin.AskAsync(1, "Again.", _ct)).Result);
-        Assert.Contains("working on a turn", AgentsViewClosed((await admin.ConversationAsync(first, _ct))!, agent, h.Options), StringComparison.Ordinal);
+        var waiting = (await admin.ConversationAsync(first, _ct))!;
+        Assert.Contains("is in the queue", AgentsViewClosed(waiting, agent, h.Options), StringComparison.Ordinal);
+        Assert.Equal("The last question waits. No key.", Waymark.Host.Ui.AgentsView.ConversationClosed(waiting, agent, h.Options, "No key.", Waymark.Host.Agents.AgentHoldFix.AddKey));
+        var working = waiting with { Turns = [.. waiting.Turns.Select(turn => turn.IsOpen ? turn with { Status = AgentTaskStatus.Running } : turn)] };
+        Assert.Contains("working on a turn", Waymark.Host.Ui.AgentsView.ConversationClosed(working, agent, h.Options, "No key."), StringComparison.Ordinal);
+
+        // Switching an agent on helps only while its app is connected.
+        var off = agent with { Settings = agent.Settings with { Enabled = false } };
+        Assert.Contains("Switch it on", AgentsViewClosed(open, off, h.Options), StringComparison.Ordinal);
+        Assert.Equal("Docs is not connected.", Waymark.Host.Ui.AgentsView.ConversationClosed(open, off, h.Options, "Docs is not connected.", Waymark.Host.Agents.AgentHoldFix.ConnectApp));
         Assert.Equal(EnqueueResult.ConversationClosed, (await admin.AskAsync(77, "x", _ct)).Result);
     }
 

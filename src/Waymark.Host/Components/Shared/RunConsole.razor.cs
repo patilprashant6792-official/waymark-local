@@ -9,11 +9,12 @@ using Waymark.Modules.Commands.Execution;
 
 namespace Waymark.Host.Components.Shared;
 
-/// <summary>What a call's details show: what Claude sent and received, or the console of the command it ran.</summary>
+/// <summary>What a call's details show: what Claude sent and received, the console of the command it ran, or the work of the agent it asked.</summary>
 public enum CallDetail
 {
     InputOutput,
     Terminal,
+    Agent,
 }
 
 /// <summary>

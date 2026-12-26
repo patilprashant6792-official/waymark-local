@@ -5,7 +5,7 @@
 @using Waymark.Host.Connectors
 
 <PageFrame Title="@(_row is { } titled ? $"Another agent for {titled.Connector.Name}" : "Another agent")" Back="@(new PageFrame.PageBack(ConnectorLinks.Item(Id), _row?.Connector.Name ?? "Connector"))"
-           Lead="It uses the same sign-in and works at the same time as the app's other agents, with its own job, permissions and budget.">
+           Lead="It uses the same connection and works at the same time as the app's other agents, with its own job, permissions and budget.">
     <ChildContent>
         @if (_loadError is not null)
         {
@@ -24,6 +24,12 @@
                     <WmButton Small="true" Href="@ConnectorLinks.All">Connectors</WmButton>
                 </EmptyState>
             }
+        }
+        else if (row.Agents.Count >= ConnectorAdminService.MaxAgents)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.SmartToy" Title="No room for another agent" Text="@ConnectorsView.FullText">
+                <WmButton Small="true" Href="@ConnectorLinks.Item(Id)">Its agents</WmButton>
+            </EmptyState>
         }
         else
         {
@@ -44,7 +50,7 @@
                 </div>
                 @if (row.Agents.Any(agent => agent.Tools.Any(tool => tool.Kind == ConnectorToolKind.Change)))
                 {
-                    <ConnectorAccessChoice Title="How far it goes" @bind-Value="_access" Disabled="_busy" />
+                    <ConnectorAccessChoice Title="What it may do" @bind-Value="_access" Disabled="_busy" />
                 }
                 <div class="wm-setting">
                     <div class="wm-setting-label"><h3>Model</h3><p>Its limits and schedule are in its settings afterwards.</p></div>

@@ -353,7 +353,9 @@ public static partial class AgentsView
     };
 
     /// <summary>Why the owner cannot go on in a conversation now, or null when they can.</summary>
-    public static string? ConversationClosed(AgentConversationView view, AgentDefinition? agent, AgentOptions options)
+    /// <param name="held">Why the agent does not start its queued work now, or null.</param>
+    /// <param name="fix">What the owner can do about that.</param>
+    public static string? ConversationClosed(AgentConversationView view, AgentDefinition? agent, AgentOptions options, string? held = null, AgentHoldFix fix = AgentHoldFix.None)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(options);
@@ -369,12 +371,17 @@ public static partial class AgentsView
 
         if (!agent.Settings.Enabled)
         {
-            return "The agent is switched off. Switch it on to go on.";
+            return fix == AgentHoldFix.ConnectApp && held is not null ? held : "The agent is switched off. Switch it on to go on.";
+        }
+
+        if (view.Turns.Any(turn => turn.Status == AgentTaskStatus.Running))
+        {
+            return "It is working on a turn. You can ask more when it has answered.";
         }
 
         if (view.Turns.Any(turn => turn.IsOpen))
         {
-            return "It is working on a turn. You can ask more when it has answered.";
+            return held is null ? "The last question is in the queue. You can ask more when it is answered." : $"The last question waits. {held}";
         }
 
         return thread.Turns >= options.MaxTurnsPerThread ? $"It has used its {AgentWords.Count(options.MaxTurnsPerThread, "turn")}. Start a new conversation to go on." : null;

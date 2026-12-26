@@ -25,6 +25,7 @@ public static partial class CallIntent
         "action", "query", "methodName", "memberName", "typeName", "className", "relativeFilePath", "file", "path", "folderPath", "from", "to",
         "startLine", "endLine", "pathGlob", "find", "with", "packageId", "version", "ecosystem", "identifiers", "ids", "noteIds", "name",
         "runId", "revision", "since", "searchPattern", "script", "text", "workspace", "filesJson",
+        AgentLineView.AgentArgument, AgentLineView.PromptArgument, AgentLineView.TaskArgument, AgentLineView.TasksArgument, AgentLineView.ConversationArgument,
     ];
 
     // The first word of a tool's name after its group (code_, file_, pkg_...) gives the verb; an unknown word is used as it is.
@@ -45,6 +46,11 @@ public static partial class CallIntent
         ArgumentNullException.ThrowIfNull(arguments);
         string? Get(string name) => arguments.TryGetValue(name, out var value) && !LogScrubber.IsSensitiveKey(name) && Clean(value) is { } clean ? clean : null;
 
+        if (string.Equals(tool, Waymark.Core.Agents.AgentPrompt.AgentToolName, StringComparison.Ordinal))
+        {
+            // Which agent, and what about: neither is in the names other tools use.
+            return AgentLineView.Asks(Get);
+        }
         var parts = new List<string>();
         var verb = VerbOf(tool);
         // The action follows the verb in lower case: "Recall list", "Save edit note".

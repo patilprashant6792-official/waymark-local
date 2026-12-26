@@ -58,6 +58,10 @@ public partial class AgentWork : LiveComponentBase
     [Parameter]
     public string? Held { get; set; }
 
+    /// <summary>What the owner can do about that.</summary>
+    [Parameter]
+    public AgentHoldFix HeldFix { get; set; }
+
     [Parameter]
     public EventCallback OnDuplicate { get; set; }
 

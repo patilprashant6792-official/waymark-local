@@ -1,6 +1,7 @@
 @page "/connectors/item/{Id:long}"
 @inherits LiveComponentBase
 @using Waymark.Core.Connectors
+@using Waymark.Host.Agents
 @using Waymark.Host.Connectors
 
 <PageFrame Title="@(_row?.Connector.Name ?? "Connector")" Back="@(new PageFrame.PageBack(ConnectorLinks.All, "Connectors"))">
@@ -18,9 +19,10 @@
         }
     </LeadContent>
     <Actions>
-        @if (_row is not null)
+        @if (_row is { } open)
         {
-            <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Add" Href="@ConnectorLinks.NewAgent(Id)">Add an agent</WmButton>
+            var full = open.Agents.Count >= ConnectorAdminService.MaxAgents;
+            <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Add" Href="@(full ? null : ConnectorLinks.NewAgent(Id))" Disabled="full" title="@(full ? ConnectorsView.FullText : null)">Add an agent</WmButton>
         }
     </Actions>
     <ChildContent>
@@ -47,8 +49,12 @@
             @if (row.Connector.State == ConnectorState.SignedOut)
             {
                 <InlineAlert Severity="Severity.Warning" Title="Signed out">
-                    @(row.Connector.StateDetail ?? "The app does not accept the sign-in any more.") The work of its agents waits. <a href="@ConnectorLinks.Connect(row.Connector.Slug)">Sign in again</a>
+                    @(row.Connector.StateDetail ?? "The app does not accept the sign-in any more.") The work of its agents waits. <a href="@ConnectorLinks.Connect(row.Connector.Slug)">@(row.Connector.SignIn == ConnectorSignIn.None ? "Connect again" : "Sign in again")</a>
                 </InlineAlert>
+            }
+            @if (row.Agents.FirstOrDefault(agent => agent.On && agent.Fix == AgentHoldFix.AddKey) is { } keyless)
+            {
+                <InlineAlert Severity="Severity.Info" Title="No provider key yet">The app is connected, but its agents need a model provider key to work. What they are asked waits until then. <AgentHoldLink Fix="keyless.Fix" /></InlineAlert>
             }
             @if (Connect.UpdateOf(row.Connector) is { } update)
             {
@@ -64,7 +70,7 @@
             <section class="wm-panel" aria-labelledby="con-agents">
                 <div class="wm-panel-head">
                     <h2 id="con-agents">@(row.Agents.Count > 1 ? "Its agents" : "Its agent")</h2>
-                    <span class="wm-muted wm-setup-small">@(row.Agents.Count > 1 ? "They share the sign-in and work at the same time." : "The only one that uses this app. Add more to split the work.")</span>
+                    <span class="wm-muted wm-setup-small">@(row.Agents.Count > 1 ? "They share the connection and work at the same time." : "The only one that uses this app. Add more to split the work.")</span>
                 </div>
                 @foreach (var item in row.Agents)
                 {
@@ -79,7 +85,7 @@
                         <div class="wm-setting-body">
                             <div class="wm-row">
                                 <WmSwitch Value="current.On" ValueChanged="on => SetOnAsync(agent, on)" Disabled="_busy" Label="@($"{agent.Name} on")" Tooltip="@(current.On ? "On: Claude can ask it" : "Off: it takes no work")" />
-                                <WmStatus State="state.State" Text="@state.Text" Live="state.Live" Title="@(current.Waiting > 0 ? "Answer it in the bell" : state.Text)" />
+                                <WmStatus State="state.State" Text="@state.Text" Live="state.Live" Title="@(current.Waiting > 0 ? "Answer it in the bell" : current.Why ?? state.Text)" />
                             </div>
                             <p class="wm-muted wm-setup-small wm-flush">@ConnectorsView.MayDo(current) · @agent.Settings.Model · @AgentsView.Tokens(current.Summary?.TokensToday ?? 0)@(agent.Settings.Limits.DailyTokenBudget > 0 ? $" of {AgentsView.Tokens(agent.Settings.Limits.DailyTokenBudget)}" : string.Empty) tokens today</p>
                             <div class="wm-row">
@@ -134,7 +140,7 @@
                     }
                     @if (CanChange)
                     {
-                        <ConnectorAccessChoice Title="How far it goes" Value="picked.Agent.Access" ValueChanged="SetAccessAsync" Disabled="_busy" />
+                        <ConnectorAccessChoice Title="What it may do" Value="picked.Agent.Access" ValueChanged="SetAccessAsync" Disabled="_busy" />
                     }
                     @if (picked.ToReview > 0)
                     {

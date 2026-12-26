@@ -72,7 +72,12 @@
     <footer class="wm-chat-foot">
         @if (IsNew)
         {
-            @if (!Agent.Settings.Enabled)
+            @if (!Agent.Settings.Enabled && HeldFix == AgentHoldFix.ConnectApp)
+            {
+                @* Switching it on would not help: its app is gone. *@
+                <p class="wm-chat-closed"><span>@Held <AgentHoldLink Fix="HeldFix" App="@App" /></span></p>
+            }
+            else if (!Agent.Settings.Enabled)
             {
                 <p class="wm-chat-closed">It is switched off. Switch it on, at the top, to give it work.</p>
             }
@@ -82,6 +87,10 @@
             }
             else
             {
+                @if (Held is not null)
+                {
+                    <p class="wm-chat-held" role="status">@Held What you ask now waits until then. <AgentHoldLink Fix="HeldFix" App="@App" /></p>
+                }
                 <AgentMessageBox @key="BoxKey" Placeholder="@(IsConversation ? $"Ask {Agent.Name}" : $"Tell {Agent.Name} what to do")" Action="@(IsConversation ? "Ask" : "Give it work")"
                                  Hint="@(IsConversation ? "It remembers what you say here, so you can ask more." : "It works alone, then forgets: say everything it needs to know.")"
                                  Workspaces="NewWorkspaces" FirstWorkspace="@AgentChatView.FirstWorkspace(Agent, _allowed)" Draft="Draft" OnSend="StartAsync" />
@@ -89,12 +98,19 @@
         }
         else if (_talk is { Turns.Count: > 0 } talk)
         {
-            @if (AgentsView.ConversationClosed(talk, Agent, Admin.Options) is { } closed)
+            @if (Closed is { } closed)
             {
-                <p class="wm-chat-closed">@closed @if (OpenTask is null && Agent.Settings.Enabled) { <a href="@AgentSections.NewHref(Agent.Id)">New conversation</a> }</p>
+                <p class="wm-chat-closed">
+                    <span>@($"{closed} ")@if (OpenTask is not null || !Agent.Settings.Enabled) { <AgentHoldLink Fix="HeldFix" App="@App" /> }</span>
+                    @if (OpenTask is null && Agent.Settings.Enabled) { <a href="@AgentSections.NewHref(Agent.Id)">New conversation</a> }
+                </p>
             }
             else
             {
+                @if (Held is not null)
+                {
+                    <p class="wm-chat-held" role="status">@Held What you ask now waits until then. <AgentHoldLink Fix="HeldFix" App="@App" /></p>
+                }
                 <AgentMessageBox @key="BoxKey" Placeholder="@($"Ask {Agent.Name} more")" Action="Ask" Hint="It knows everything above: write only what is still open."
                                  FixedWorkspace="@talk.Thread?.Workspace" Draft="Draft" OnSend="AskMoreAsync" />
             }

@@ -10,7 +10,7 @@ Waymark connects **open apps**: no account, no key, no sign-in. Databases and ap
 
 ## Connect an app
 
-1. Save a model provider key on the **Setup** page: the agents need it.
+1. Save a model provider key on the **Setup** page: the agents need it. You can connect apps before that. Their agents then say **No provider key**, what they are asked waits in the queue, and it starts by itself once the key is saved.
 2. Open **Connectors**, choose **Add an app**, pick one and choose **Install** or **Connect**. The search looks through connected apps and apps to add.
 3. The last step shows the exact line Claude is told about it, and things to try.
 
@@ -83,7 +83,8 @@ Open the app and choose **Permissions**. Its tools are in two groups, those that
 - The review shows a change **whole**, field by field.
 - A tool counts as a change unless the app, or Waymark's own list, says it only reads.
 - Waymark reads the app's tool list again when it is over an hour old. A tool that is **new or changed** stays off until you choose.
-- A look that fails on a broken connection is tried once more. A change never is: the agent is told it may have happened and looks first.
+- A look that fails on a broken connection is tried once more. A change never is: the agent is told it may have happened and looks first. When the app was not reached or refused the call, the agent is told that nothing was changed.
+- A call ends after 50 seconds without an answer.
 - A waiting change is refused after 10 minutes, like every agent call.
 
 ## Several agents for one app
@@ -126,7 +127,12 @@ Claude is told an app's name, what it is for and whether it may change things: n
 
 | You see | It means | Do |
 |---|---|---|
+| "No provider key" | No model provider key is saved, so the agents cannot work | **Add a key** on the page, or **Setup > Agent providers**. Waiting work starts by itself |
 | "This app asks for a sign-in" | It is not open to everyone | Not supported yet |
+| "Something answers at this address, but not as an MCP server does", "No MCP server answers at this address" | The address is another page of the app | Use the address its documentation names, often one that ends in `/mcp` |
+| "The name in the address is not known" | A typing mistake, or no internet connection | Correct it, or check the connection |
+| "No secure connection could be made" | The certificate is not valid, or the app does not use https | For an app on this computer, try `http://` |
+| "The app did not answer in time" | It took the connection and stayed silent for 30 seconds | Check that it runs, then try again |
 | Tools to check | The app added or changed tools | Choose for each under **Permissions** on the app's page |
 | "Nothing answers on port ..." | The app on this computer is not running, or uses another port | Start it, or connect its new address |
 | "not on the public internet" | The address leads to a private network | Not supported |

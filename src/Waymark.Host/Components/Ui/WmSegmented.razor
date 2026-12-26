@@ -1,9 +1,11 @@
 @typeparam TValue
 
-@* One segmented control for every Off/Ask/Auto, profile and view switch. It is a radio group: the chosen option is aria-checked. *@
+@* One segmented control for every Off/Ask/Auto, profile and view switch. It is a radio group: the chosen option is aria-checked. Tab goes to the
+   group once, the arrow keys move inside it (waymark.js), and Space or Enter chooses: moving alone never changes a permission. *@
 <div class="wm-seg @CssClass" role="radiogroup" aria-label="@Label">
-    @foreach (var option in Options)
+    @for (var i = 0; i < Options.Count; i++)
     {
+        var option = Options[i];
         var chosen = EqualityComparer<TValue>.Default.Equals(option.Value, Value);
         var value = option.Value;
         <button type="button"
@@ -11,6 +13,7 @@
                 class="wm-seg-btn @option.CssClass"
                 aria-checked="@(chosen ? "true" : "false")"
                 aria-pressed="@(chosen ? "true" : "false")"
+                tabindex="@(i == TabStop ? 0 : -1)"
                 title="@option.Title"
                 disabled="@(Disabled || option.Disabled)"
                 @onclick="() => Choose(value)">@option.Label</button>
@@ -37,6 +40,7 @@
     [Parameter]
     public string? CssClass { get; set; }
 
+    private int TabStop => SegmentedKeys.TabStop([.. Options.Select(option => !option.Disabled)], Options.ToList().FindIndex(option => EqualityComparer<TValue>.Default.Equals(option.Value, Value)));
     private async Task Choose(TValue value)
     {
         if (EqualityComparer<TValue>.Default.Equals(value, Value))

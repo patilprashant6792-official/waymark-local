@@ -1,0 +1,20 @@
+@using Waymark.Host.Agents
+
+@* Leads from why an agent waits to where the owner can solve it; nothing when there is no such place. *@
+@if (Fix == AgentHoldFix.AddKey)
+{
+    <a href="setup#setup-agents">Add a key</a>
+}
+else if (Fix is AgentHoldFix.ConnectApp or AgentHoldFix.SignIn && !string.IsNullOrEmpty(App))
+{
+    <a href="@ConnectorLinks.Connect(App)">@(Fix == AgentHoldFix.SignIn ? "Sign in again" : "Connect it")</a>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public AgentHoldFix Fix { get; set; }
+
+    /// <summary>The id of the connector the agent works in; null for an agent of no app.</summary>
+    [Parameter]
+    public string? App { get; set; }
+}

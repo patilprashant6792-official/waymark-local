@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -179,7 +180,8 @@ public static class AgentConversation
     private static bool IsReasoning(ModelPart part) => part is ModelOpaque { Use: ModelOpaqueUse.Reasoning };
 
     /// <summary>Cuts text to a length, saying how much was left out.</summary>
-    public static string Cut(string? text, int maxChars)
+    /// <param name="fullChars">How long the text was before something else had cut it already; null when nothing had.</param>
+    public static string Cut(string? text, int maxChars, long? fullChars = null)
     {
         var value = text ?? string.Empty;
         if (value.Length <= maxChars)
@@ -193,7 +195,8 @@ public static class AgentConversation
             keep--;
         }
 
-        return value[..keep] + CutStart + $"{value.Length - keep:N0}" + CutEnd;
+        // Read by a model, wherever this computer is: 3,190,023 and not 31,90,023.
+        return value[..keep] + CutStart + (Math.Max(value.Length, fullChars ?? 0) - keep).ToString("N0", CultureInfo.InvariantCulture) + CutEnd;
     }
 
     /// <summary>Whether <see cref="Cut"/> shortened the text.</summary>

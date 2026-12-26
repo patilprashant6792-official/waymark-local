@@ -17,6 +17,9 @@ public sealed record ActivityItem(long Id, LogKind Kind, string Label, DateTimeO
 
     /// <summary>For a call without a reason: what it asked for, described from its arguments.</summary>
     public string? Intent { get; init; }
+
+    /// <summary>The agents' tasks the call gave, follows or stops, as soon as it knows them.</summary>
+    public IReadOnlyList<long> AgentTasks { get; init; } = [];
 }
 
 /// <summary>
@@ -102,6 +105,21 @@ public sealed class LiveActivity(TimeProvider time)
         RaiseChanged();
     }
 
+    internal void AttachAgentTask(long id, long taskId)
+    {
+        lock (_gate)
+        {
+            if (!_items.TryGetValue(id, out var item) || item.AgentTasks.Contains(taskId))
+            {
+                return;
+            }
+
+            _items[id] = item with { AgentTasks = [.. item.AgentTasks, taskId] };
+        }
+
+        RaiseChanged();
+    }
+
     internal void Rename(long id, string label)
     {
         lock (_gate)
@@ -174,6 +192,15 @@ public sealed class ActivityScope : IDisposable
         if (runId > 0 && Volatile.Read(ref _ended) == 0)
         {
             _owner.AttachRun(_id, runId);
+        }
+    }
+
+    /// <summary>Links the item to an agent's task its call is about; a call can be about several.</summary>
+    public void AttachAgentTask(long taskId)
+    {
+        if (taskId > 0 && Volatile.Read(ref _ended) == 0)
+        {
+            _owner.AttachAgentTask(_id, taskId);
         }
     }
 

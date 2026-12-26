@@ -69,6 +69,22 @@
                 <span class="wm-seq-col wm-seq-band wm-seq-brand" title="Waymark: what it decided for each call. Hover an icon for its word."><img src="@Assets["brand/waymark-logo.svg"]" alt="Waymark" width="18" height="18" /></span>
                 <span class="wm-seq-col"><strong>This machine</strong></span>
             </div>
+            @if (AtWork.Items.Count > 0)
+            {
+                @* The agents' open work, from Claude, a job or you: it goes on after the call that asked for it returned. *@
+                <h2 class="wm-seq-part">Agents at work</h2>
+                <ol class="wm-seq-list" aria-label="The agents' open work; select a line to watch it">
+                    @foreach (var item in AtWork.Items)
+                    {
+                        <LineRow @key="item.Key" Item="item" ShowWorkspace="true" Expanded="@(_open == item.Key)" OnToggle="() => ToggleAsync(item.Key)" />
+                    }
+                </ol>
+                @if (AtWork.MoreWaits)
+                {
+                    <p class="wm-seq-more-waits">More waits in the queue: <a href="agents">see the agents</a></p>
+                }
+                <h2 class="wm-seq-part">Calls</h2>
+            }
             @if (_page is null)
             {
                 <p class="wm-seq-empty" role="status">Loading the line...</p>
@@ -82,7 +98,7 @@
                 <ol class="wm-seq-list" aria-label="Tool calls, newest first; select a line to open it">
                     @foreach (var item in Shown)
                     {
-                        <LineRow @key="item.Key" Item="item" ShowWorkspace="ManyWorkspaces" Expanded="@(_open == item.Key)" OnToggle="() => Toggle(item.Key)" />
+                        <LineRow @key="item.Key" Item="item" ShowWorkspace="ManyWorkspaces" Expanded="@(_open == item.Key)" OnToggle="() => ToggleAsync(item.Key)" />
                     }
                 </ol>
             }

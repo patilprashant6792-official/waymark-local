@@ -112,7 +112,9 @@ public sealed class AgentCancelCascadeTests
 
         Assert.True(await h.Queue.CancelAsync(top.Id, _ct));
         Assert.False(await h.Queue.CancelAsync(top.Id, _ct));
-        Assert.Equal(AgentTaskStatus.Cancelled, (await h.Tasks.GetAsync(child.Id, _ct))!.Status);
+        Assert.Equal((AgentTaskStatus.Cancelled, AgentEndReason.CancelledWithParent), ((await h.Tasks.GetAsync(child.Id, _ct))!.Status, (await h.Tasks.GetAsync(child.Id, _ct))!.EndReason));
+        // Taken back by whoever asked for it, not by the owner.
+        Assert.Equal((AgentEndReason.CancelledByCaller, "Cancelled before it started."), ((await h.Tasks.GetAsync(top.Id, _ct))!.EndReason, (await h.Tasks.GetAsync(top.Id, _ct))!.Error));
     }
 
     [Fact]

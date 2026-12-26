@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
+using Waymark.Core.Agents;
 using Waymark.Core.Commands;
 using Waymark.Core.Events;
 using Waymark.Core.LiveFeed;
@@ -35,6 +36,8 @@ public partial class Home : LiveComponentBase
     private string? _clientActor;
     private int _pageIndex;
     private string? _open;
+    // The open line as it was last read, to find the line that goes on for it.
+    private LineItem? _openItem;
     private long? _terminalId;
     private bool _terminalChosen;
     private string? _error;
@@ -90,6 +93,9 @@ public partial class Home : LiveComponentBase
 
     /// <summary>The page's lines newest first, under the "now" line, so the latest call is always in view without scrolling.</summary>
     private IEnumerable<LineItem> Shown => _page is null ? [] : _page.Items;
+
+    /// <summary>The agents at work, above the calls: on the newest page of the Agents family.</summary>
+    private AgentWorkNow AtWork => _page is not null && _pageIndex == 0 ? _page.AtWork : AgentWorkNow.None;
 
     /// <summary>True when the page holds calls of more than one workspace: only then is the workspace written on each line, not just in its icon.</summary>
     private bool ManyWorkspaces => _page is not null && _page.Items
@@ -161,6 +167,8 @@ public partial class Home : LiveComponentBase
         RefreshOn<CommandRunChanged>(ReloadAsync);
         RefreshOn<CommandRunsDeleted>(ReloadAsync);
         RefreshOn<TerminalNotice>(LiveReloadAsync);
+        // An agent's work goes on after the call that asked for it returned; each of its own calls already redraws the line.
+        RefreshOn<AgentTaskChanged>(() => _group is null or ToolGroup.Agents ? LiveReloadAsync() : Task.CompletedTask);
         Status.Changed += OnStatusChanged;
         Running.Changed += OnActivityChanged;
         _group = ToolGroupView.Parse(GroupQuery);
@@ -256,7 +264,31 @@ public partial class Home : LiveComponentBase
         _terminalId = Lanes.FirstOrDefault()?.Id;
     }
 
-    private void Toggle(string key) => _open = _open == key ? null : key;
+    private Task ToggleAsync(string key)
+    {
+        var before = _open;
+        _open = _open == key ? null : key;
+        _openItem = _page?.Items.FirstOrDefault(item => item.Key == _open);
+        // A task that ended stays among the agents at work only while its line is open.
+        return AgentLineView.TaskOf(before) is null ? Task.CompletedTask : ReloadAsync();
+    }
+
+    // The line of a call on its way becomes another one when the call returns: an open agent call goes on in the new line.
+    private void FollowOpenLine(IReadOnlyList<LineItem> items)
+    {
+        if (_open is null)
+        {
+            _openItem = null;
+            return;
+        }
+
+        if (_openItem?.Key == _open)
+        {
+            _open = AgentLineView.Successor(_openItem, items);
+        }
+
+        _openItem = items.FirstOrDefault(item => item.Key == _open) ?? (_openItem?.Key == _open ? _openItem : null);
+    }
 
     private async Task GoToNewestAsync()
     {
@@ -330,7 +362,7 @@ public partial class Home : LiveComponentBase
                 var size = PageSize;
 
                 // A page is a slice of the newest lines, so calls, waiting commands and terminal events stay in one order across pages.
-                var loaded = await Lines.LoadAsync(_group is { } group ? ToolGroupView.FilterOf(group) : LineFilter.All, Math.Min((index + 1) * size, LineService.MaxLimit), Cancel);
+                var loaded = await Lines.LoadAsync(_group is { } group ? ToolGroupView.FilterOf(group) : LineFilter.All, Math.Min((index + 1) * size, LineService.MaxLimit), Cancel, AgentLineView.TaskOf(_open));
                 if (index != _pageIndex)
                 {
                     continue;
@@ -364,6 +396,7 @@ public partial class Home : LiveComponentBase
                 }
 
                 _page = loaded with { Items = items };
+                FollowOpenLine(items);
                 if (index == 0)
                 {
                     _lastCall = items.FirstOrDefault(item => item.CallId is not null) ?? _lastCall;

@@ -37,6 +37,7 @@ public sealed class AgentTaskEndReasonStoreTests
     [InlineData(AgentEndReason.Done, AgentTaskStatus.Succeeded)]
     [InlineData(AgentEndReason.TurnLimit, AgentTaskStatus.Failed)]
     [InlineData(AgentEndReason.CancelledWithParent, AgentTaskStatus.Cancelled)]
+    [InlineData(AgentEndReason.CancelledByCaller, AgentTaskStatus.Cancelled)]
     public async Task ATaskEndsWithItsReasonAndReadsItBack(AgentEndReason reason, AgentTaskStatus status)
     {
         await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);

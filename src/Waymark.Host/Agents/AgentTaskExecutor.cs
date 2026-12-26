@@ -240,6 +240,9 @@ public sealed class AgentTaskExecutor(
             case AgentStopReason.ParentCancelled:
                 await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled with the task that handed it on.", model, AgentEndReason.CancelledWithParent).ConfigureAwait(false);
                 break;
+            case AgentStopReason.Caller:
+                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled by whoever asked for it.", model, AgentEndReason.CancelledByCaller).ConfigureAwait(false);
+                break;
             default:
                 await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled by the owner.", model, AgentEndReason.CancelledByOwner).ConfigureAwait(false);
                 break;

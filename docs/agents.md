@@ -143,7 +143,8 @@ Every piece of work, whoever asks, becomes a **task** in one queue. The queue st
 
 - **One task per agent at a time.** A high-priority task for a busy agent starts when its current task ends.
 - **Several agents at once.** The worker runs up to 4 tasks in parallel by default (`Waymark:Agents:MaxConcurrent`, 1 to 8). A task that is only waiting for another agent's answer doesn't count, so the work it waits for can always start.
-- **Every task is recorded:** who asked, the priority, the workspace, the model, turns, tool calls, tokens (input, output and cached), the full transcript, and the final answer or why it stopped. Every tool call is also in **Audit** under `agent:<name>`, and on **Home** under the Agents family.
+- **Every task is recorded:** who asked, the priority, the workspace, the model, turns, tool calls, tokens (input, output and cached), the full transcript, and the final answer or why it stopped. Every tool call is also in **Audit** under `agent:<name>`, and on **Home** in the family of its tool.
+- **Watch it on Home.** The Agents family starts with **Agents at work**: every running task and the next ones that wait (jobs too), each with its agent, what it was asked, what it does now or what it waits for. Below are the calls of the `agents` tool, which name their agent and say how its work stands now, not how it stood when the call returned. Open a line to follow the agent call by call up to its answer; **Input & output** shows what the call itself sent and received.
 - **Cancel** any queued or running task with **Stop** in the agent's chat, or with the `agents` tool.
 
 Agents don't run in `--stdio` mode (there's no MCP listener for them to connect to), or when `Waymark:Agents:Enabled` is `false`. The Agents page says so when either is the case.

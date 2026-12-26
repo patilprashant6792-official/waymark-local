@@ -61,4 +61,8 @@ public sealed record ConnectorSignInAnswer(string Code, string? State, string? I
 
 public sealed class ConnectorSignedOutException(string message, Exception? inner = null) : Exception(message, inner);
 
-public sealed class ConnectorUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
+/// <param name="notCarriedOut">The app cannot have done what was asked: it was never reached, or it answered with a refusal.</param>
+public sealed class ConnectorUnavailableException(string message, Exception? inner = null, bool notCarriedOut = false) : Exception(message, inner)
+{
+    public bool NotCarriedOut { get; } = notCarriedOut;
+}

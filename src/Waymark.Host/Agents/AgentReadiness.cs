@@ -6,11 +6,26 @@ using Waymark.Host.Ui;
 
 namespace Waymark.Host.Agents;
 
+/// <summary>What the owner can do about a hold, so that the pages can lead there.</summary>
+public enum AgentHoldFix
+{
+    None,
+
+    /// <summary>No key is saved for its provider: the Setup page takes one.</summary>
+    AddKey,
+
+    /// <summary>Its app was disconnected, which also switched the agent off: switching it on alone would not help.</summary>
+    ConnectApp,
+
+    /// <summary>Its app does not accept the sign-in any more.</summary>
+    SignIn
+}
+
 /// <summary>Why an agent's queued tasks do not start now, for each of its readers.</summary>
 /// <param name="Reason">In full, for the client that gave the work.</param>
 /// <param name="Owner">In full, for the owner on Waymark's pages, with times of this computer.</param>
 /// <param name="Brief">A few words, for the one line of a card.</param>
-public sealed record AgentHold(string Reason, string Owner, string Brief)
+public sealed record AgentHold(string Reason, string Owner, string Brief, AgentHoldFix Fix = AgentHoldFix.None)
 {
     public static AgentHold Of(string reason) => new(reason, reason, reason);
 }
@@ -33,12 +48,13 @@ public sealed class AgentReadiness(IAgentProviders providers, AgentKeyStore keys
     public async Task<AgentHold?> HoldAsync(AgentDefinition agent, long tokensToday, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(agent);
+        var app = await ConnectorHoldAsync(agent, ct).ConfigureAwait(false);
         if (!agent.Settings.Enabled)
         {
-            return AgentHold.Of("Switched off: queued tasks wait.");
+            return app is { Fix: AgentHoldFix.ConnectApp } ? app : AgentHold.Of("Switched off: queued tasks wait.");
         }
 
-        if (await ConnectorHoldAsync(agent, ct).ConfigureAwait(false) is { } app)
+        if (app is not null)
         {
             return app;
         }
@@ -51,7 +67,8 @@ public sealed class AgentReadiness(IAgentProviders providers, AgentKeyStore keys
 
         if (await keys.GetAsync(provider.Id, ct).ConfigureAwait(false) is null)
         {
-            return AgentHold.Of($"No {provider.DisplayName} key: add one on the Setup page.");
+            var missing = $"No {provider.DisplayName} key: add one on the Setup page.";
+            return new AgentHold(missing, missing, "No provider key", AgentHoldFix.AddKey);
         }
 
         if (health.BlockReason(provider.Id) is { } blocked)
@@ -88,7 +105,8 @@ public sealed class AgentReadiness(IAgentProviders providers, AgentKeyStore keys
         {
             null => AgentHold.Of("Its connector no longer exists."),
             { State: ConnectorState.Connected } => null,
-            { } connector => new AgentHold(ConnectorHub.HoldText(connector), ConnectorHub.HoldText(connector), connector.State == ConnectorState.SignedOut ? $"{connector.Name} is signed out" : $"{connector.Name} is not connected"),
+            { State: ConnectorState.SignedOut } connector => new AgentHold(ConnectorHub.HoldText(connector), ConnectorHub.HoldText(connector), $"{connector.Name} is signed out", AgentHoldFix.SignIn),
+            { } connector => new AgentHold(ConnectorHub.HoldText(connector), ConnectorHub.HoldText(connector), $"{connector.Name} is not connected", AgentHoldFix.ConnectApp),
         };
     }
 }

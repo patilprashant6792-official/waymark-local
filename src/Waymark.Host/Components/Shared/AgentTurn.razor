@@ -37,7 +37,7 @@
             @switch (part.Kind)
             {
                 case ChatPartKind.Calls:
-                    <AgentCalls @key="index" Id="@($"{task.Id}-{index}")" Calls="part.Calls" Lines="Lines" Agent="@Agent.Name" Waiting="CallWaits" />
+                    <AgentCalls @key="index" Id="@($"{task.Id}-{index}")" Calls="part.Calls" Lines="Lines" Agent="@Agent.Name" Waiting="CallWaits" Unfolded="@(Follow && task.IsOpen && index == Turn.Parts.Count - 1)" />
                     break;
                 case ChatPartKind.Said:
                     <AgentProseView @key="index" Text="@part.Text" />
@@ -98,7 +98,10 @@
                 <div class="wm-row">
                     @if (KeptByWaymark)
                     {
-                        <WmButton Small="true" Disabled="Busy" OnClick="() => OnDuplicate.InvokeAsync()" title="Waymark keeps this agent's limits and tools: change them on your own copy">Duplicate to change it</WmButton>
+                        @if (OnDuplicate.HasDelegate)
+                        {
+                            <WmButton Small="true" Disabled="Busy" OnClick="() => OnDuplicate.InvokeAsync()" title="Waymark keeps this agent's limits and tools: change them on your own copy">Duplicate to change it</WmButton>
+                        }
                     }
                     else if (FixHref is { } href)
                     {
@@ -138,6 +141,10 @@
     /// <summary>True while a call of this turn waits for the owner.</summary>
     [Parameter]
     public bool CallWaits { get; set; }
+
+    /// <summary>Shows the calls it makes now one by one, for a reader who came to watch; they fold again once it goes on or ends.</summary>
+    [Parameter]
+    public bool Follow { get; set; }
 
     /// <summary>Why the agent does not start its queued work, when something holds it back.</summary>
     [Parameter]

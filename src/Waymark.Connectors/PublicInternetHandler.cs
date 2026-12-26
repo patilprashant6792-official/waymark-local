@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using Waymark.Connectors.Abstractions;
 using Waymark.Core.Connectors;
 
 namespace Waymark.Connectors;
@@ -22,12 +23,13 @@ public static class PublicInternetHandler
         ConnectCallback = ConnectAsync,
     };
 
-    /// <summary>The addresses that may be connected to; an error when the name has none.</summary>
+    /// <summary>The addresses that may be connected to.</summary>
+    /// <exception cref="ConnectorUnavailableException">The name has no public address.</exception>
     public static IReadOnlyList<IPAddress> Allowed(string host, IReadOnlyList<IPAddress> addresses)
     {
         ArgumentNullException.ThrowIfNull(addresses);
         var allowed = addresses.Where(ConnectorRules.IsPublic).ToList();
-        return allowed.Count > 0 ? allowed : throw new HttpRequestException($"'{host}' is not on the public internet, so Waymark does not connect to it.");
+        return allowed.Count > 0 ? allowed : throw new ConnectorUnavailableException($"'{host}' is not on the public internet, so Waymark does not connect to it.", notCarriedOut: true);
     }
 
     private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)

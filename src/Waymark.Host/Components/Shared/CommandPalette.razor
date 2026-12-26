@@ -128,7 +128,8 @@
     private void Filter()
     {
         var terms = _text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        _matches = _items.Where(item => terms.All(term => item.SearchText.Contains(term, StringComparison.OrdinalIgnoreCase))).ToList();
+        // The sort keeps the order of the list among entries of the same rank.
+        _matches = [.. _items.Where(item => terms.All(term => item.SearchText.Contains(term, StringComparison.OrdinalIgnoreCase))).OrderBy(item => PaletteOrder.Rank(item.Title, terms))];
         _selected = 0;
     }
 

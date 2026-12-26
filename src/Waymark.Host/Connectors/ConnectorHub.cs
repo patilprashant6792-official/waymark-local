@@ -27,7 +27,9 @@ public sealed class ConnectorHub : IAsyncDisposable
     public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(50);
 
     private static readonly TimeSpan IdleAfter = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan IdleCheck = TimeSpan.FromMinutes(5);
+
+    /// <summary>Short beside <see cref="IdleAfter"/>, so a browser window closes about when the page says it does.</summary>
+    private static readonly TimeSpan IdleCheck = TimeSpan.FromMinutes(1);
 
     private readonly IConnectorStore _store;
     private readonly IAgentStore _agents;
@@ -174,7 +176,7 @@ public sealed class ConnectorHub : IAsyncDisposable
             catch (ConnectorUnavailableException ex)
             {
                 _logger.LogWarning(ex, "A call to {Connector} failed", connector.Slug);
-                return new ConnectorCallResult(ex.Message + (changes ? MayHaveHappened : string.Empty), true);
+                return new ConnectorCallResult(ex.Message + (!changes ? string.Empty : ex.NotCarriedOut ? NothingChanged : MayHaveHappened), true);
             }
             catch (ConnectorSignedOutException)
             {
@@ -189,6 +191,7 @@ public sealed class ConnectorHub : IAsyncDisposable
     }
 
     private const string MayHaveHappened = " The change may have happened anyway: look before you do anything else, and do not send it again.";
+    private const string NothingChanged = " The change was not made.";
 
     /// <summary>Reads the app's own tool list and stores what is new, changed or gone, for each of its agents.</summary>
     public async Task RefreshToolsAsync(Connector connector, CancellationToken ct)
@@ -262,6 +265,11 @@ public sealed class ConnectorHub : IAsyncDisposable
             {
                 return await OnceAsync(connector, access, slot, work, ct).ConfigureAwait(false);
             }
+            catch (ConnectorSignedOutException ex) when (connector.SignIn == ConnectorSignIn.None)
+            {
+                // An open app has no sign-in that could have ended and none to renew: this call failed, and the next one may work.
+                throw new ConnectorUnavailableException($"{connector.Name} asked for a sign-in, although it needs none. It may be a passing fault of the app: try again later.", ex, notCarriedOut: true);
+            }
             catch (ConnectorSignedOutException ex) when (attempt == 1)
             {
                 // Agents work side by side, and many apps accept a refresh token once: another call may have renewed the sign-in under this one.
@@ -290,7 +298,7 @@ public sealed class ConnectorHub : IAsyncDisposable
         await slot.Gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            open = slot.Current ??= new OpenSession(await _gateway.OpenAsync(await TargetAsync(connector, access, ct).ConfigureAwait(false), ct).ConfigureAwait(false), _time.GetUtcNow());
+            open = slot.Current ??= new OpenSession(await OpenAsync(connector, access, ct).ConfigureAwait(false), _time.GetUtcNow());
             open.Enter();
         }
         finally
@@ -313,6 +321,19 @@ public sealed class ConnectorHub : IAsyncDisposable
             {
                 await CloseQuietlyAsync(open).ConfigureAwait(false);
             }
+        }
+    }
+
+    // Without a session nothing was asked of the app yet, so whatever went wrong here changed nothing in it.
+    private async Task<IConnectorSession> OpenAsync(Connector connector, ConnectorAccess access, CancellationToken ct)
+    {
+        try
+        {
+            return await _gateway.OpenAsync(await TargetAsync(connector, access, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        }
+        catch (ConnectorUnavailableException ex) when (!ex.NotCarriedOut)
+        {
+            throw new ConnectorUnavailableException(ex.Message, ex, notCarriedOut: true);
         }
     }
 

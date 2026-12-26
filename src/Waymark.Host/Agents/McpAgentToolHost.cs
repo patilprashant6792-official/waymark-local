@@ -53,31 +53,46 @@ public sealed class McpAgentToolHostFactory(EdgeOptions edge, ILoggerFactory log
 }
 
 /// <summary>
-/// How a result tells an agent's own run which audit row its call became, so the transcript can open the whole input and output. Only Waymark's
-/// agents get it: another client has no use for the number.
+/// What a result tells an agent's own run besides its text: which audit row its call became, so the transcript can open the whole input and output,
+/// and how long the text was when Waymark cut it. Only Waymark's agents get it: another client has no use for the numbers.
 /// </summary>
 public static class AgentCallMeta
 {
     public const string Key = "waymark/callId";
+    public const string FullKey = "waymark/fullChars";
 
-    /// <summary>Puts the call's number on the result when an agent made the call and the audit row was written.</summary>
-    public static void Stamp(AgentGrants grants, ClaimsPrincipal? user, CallToolResult result, long? callId)
+    /// <summary>Puts the call's numbers on the result when an agent made the call.</summary>
+    /// <param name="callId">The audit row; null when it could not be written.</param>
+    /// <param name="fullChars">The length of the text before it was cut; null when it is whole.</param>
+    public static void Stamp(AgentGrants grants, ClaimsPrincipal? user, CallToolResult result, long? callId, long? fullChars = null)
     {
         ArgumentNullException.ThrowIfNull(grants);
         ArgumentNullException.ThrowIfNull(result);
-        if (callId is not { } id || grants.FromUser(user).Grant is null)
+        if ((callId is null && fullChars is null) || grants.FromUser(user).Grant is null)
         {
             return;
         }
 
         result.Meta ??= new JsonObject();
-        result.Meta[Key] = id;
+        if (callId is { } id)
+        {
+            result.Meta[Key] = id;
+        }
+
+        if (fullChars is { } chars)
+        {
+            result.Meta[FullKey] = chars;
+        }
     }
 
-    public static long? Read(CallToolResult result)
+    public static long? Read(CallToolResult result) => Number(result, Key);
+
+    public static long? ReadFullChars(CallToolResult result) => Number(result, FullKey);
+
+    private static long? Number(CallToolResult result, string key)
     {
         ArgumentNullException.ThrowIfNull(result);
-        return result.Meta?[Key] is JsonValue value && value.TryGetValue<long>(out var id) && id > 0 ? id : null;
+        return result.Meta?[key] is JsonValue value && value.TryGetValue<long>(out var number) && number > 0 ? number : null;
     }
 }
 /// <summary>The tools of one task over MCP. A tool's failure comes back as an error result for the model; only cancellation throws.</summary>
@@ -105,7 +120,7 @@ public sealed class McpAgentToolHost(McpClient client, IAsyncDisposable transpor
         try
         {
             var result = await client.CallToolAsync(name, values, cancellationToken: ct).ConfigureAwait(false);
-            return new AgentToolOutput(TextOf(result), result.IsError == true, AgentCallMeta.Read(result));
+            return new AgentToolOutput(TextOf(result), result.IsError == true, AgentCallMeta.Read(result), AgentCallMeta.ReadFullChars(result));
         }
         catch (McpException ex)
         {

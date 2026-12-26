@@ -37,10 +37,10 @@
         {
             @if (_existing?.State == ConnectorState.Connected)
             {
-                <InlineAlert Severity="Severity.Info">@Name is connected already. @(App is null ? "Signing in again replaces the sign-in" : "This replaces its program") and keeps your choices.</InlineAlert>
+                <InlineAlert Severity="Severity.Info">@Name is connected already. @(App is not null ? "This replaces its program" : HasSignIn ? "Signing in again replaces the sign-in" : "Connecting again renews the connection") and keeps your choices.</InlineAlert>
             }
             <section class="wm-panel wm-setup-section" aria-labelledby="connect-form">
-                <div class="wm-panel-head"><h2 id="connect-form">@(App is not null && Again ? "Its program" : Again ? "Your sign-in" : "Set it up")</h2></div>
+                <div class="wm-panel-head"><h2 id="connect-form">@(!Again ? "Set it up" : App is not null ? "Its program" : HasSignIn ? "Your sign-in" : "Its connection")</h2></div>
                 @if (App is { } app)
                 {
                     <div class="wm-setting">
@@ -109,7 +109,7 @@
                     }
                     <FormErrors Errors="_errors" Failure="@_failure" />
                     <div class="wm-row">
-                        <WmButton Kind="ButtonKind.Primary" Busy="_busy" OnClick="StartAsync">@(App is not null ? "Install" : Again ? "Sign in" : "Connect")</WmButton>
+                        <WmButton Kind="ButtonKind.Primary" Busy="_busy" OnClick="StartAsync">@(App is not null ? "Install" : Again && HasSignIn ? "Sign in" : "Connect")</WmButton>
                         <WmButton Kind="ButtonKind.Ghost" Href="@BackTo">Cancel</WmButton>
                     </div>
                 </div>

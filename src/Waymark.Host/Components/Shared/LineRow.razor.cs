@@ -5,6 +5,7 @@ using Waymark.Core.Tools;
 using Waymark.Host.Ui;
 using Waymark.Modules.Commands;
 
+using Waymark.Host.Components.Ui;
 namespace Waymark.Host.Components.Shared;
 
 /// <summary>
@@ -28,6 +29,14 @@ public partial class LineRow : LiveComponentBase
     private bool _approving;
     private CallDetail _view = CallDetail.InputOutput;
     private bool _wasExpanded;
+    private bool _hadWork;
+
+    /// <summary>The switch above the details of a call that gave an agent work.</summary>
+    private static readonly IReadOnlyList<WmOption<CallDetail>> AgentOptions =
+    [
+        new(CallDetail.Agent, "Agent", Title: "What the agent does, live while it works"),
+        new(CallDetail.InputOutput, "Input & output", Title: "What was sent and what came back"),
+    ];
 
     [Parameter, EditorRequired]
     public LineItem Item { get; set; } = default!;
@@ -133,9 +142,13 @@ public partial class LineRow : LiveComponentBase
     /// <summary>How long a line counts as new: it draws its connectors once in that time, then stays still.</summary>
     private static readonly TimeSpan FreshFor = TimeSpan.FromSeconds(6);
 
-    private string BodyId => "line-" + Item.Key;
+    // An agent's own calls can be open inside the line of the call that asked it: theirs must not share an id with a line of Home.
+    private string BodyId => (Caller == Claude ? "line-" : "own-line-") + Item.Key;
 
-    private string RowLabel => $"{LineService.ToolLabel(Item.Tool, Item.Operation)}, {LineView.Gate(Item, LineView.Phase(Item))}, {LineView.Reason(Item) ?? LineView.Intent(Item)}. Open to see the input and output.".Trim();
+    // The agent's tasks this line is about, when they are still kept.
+    private IReadOnlyList<long> AgentTasks => Item.Work?.TaskIds ?? [];
+
+    private string RowLabel => $"{LineService.ToolLabel(Item.Tool, Item.Operation)}{(Item.Work is { Agent.Length: > 0 } work ? " " + work.Agent : null)}, {(Item.Work is { Doing: { } doing } ? doing : LineView.Gate(Item, LineView.Phase(Item)))}, {LineView.Reason(Item) ?? LineView.Intent(Item)}. {(AgentTasks.Count > 0 ? "Open to see what the agent does." : "Open to see the input and output.")}".Trim();
 
     // The motion of a line, by its age: a call still on its way draws its line to the band once when it arrives (enter); a call that just returned
     // draws its line onto the machine (fresh), and its line to the band too when it was never seen on its way (first).
@@ -172,7 +185,7 @@ public partial class LineRow : LiveComponentBase
     // The facts the compact line leaves out, shown when it is open: when, how long, how much Claude received, where.
     private IEnumerable<string> Facts(LinePhase phase)
     {
-        yield return (Item.CallId is null ? "started " : "at ") + DisplayFormat.Clock(Item.AtUtc);
+        yield return (Item.CallId is not null ? "at " : Item.Work is { Waits: true } ? "asked " : "started ") + DisplayFormat.Clock(Item.AtUtc);
         if (Item.DurationMs is { } ms)
         {
             yield return "took " + DisplayFormat.Duration(ms);
@@ -194,7 +207,7 @@ public partial class LineRow : LiveComponentBase
             yield return $"run {run.Id}: {run.Status}" + (run.DecidedBy is { } by ? $", decided by {by}" : string.Empty);
         }
 
-        if (phase == LinePhase.Processing)
+        if (phase == LinePhase.Processing && Item.Work is null)
         {
             yield return "on the machine now";
         }
@@ -256,12 +269,15 @@ public partial class LineRow : LiveComponentBase
 
     protected override async Task OnParametersSetAsync()
     {
-        // Each time the line opens, a call that ran a command starts on its terminal; any other call on what Claude saw.
-        if (Expanded && !_wasExpanded)
+        // Each time the line opens, a call that ran a command starts on its terminal, one that gave an agent work on that agent, any other on what
+        // Claude saw. A call on its way learns its agent's task a moment later: an open line then goes on to it.
+        var hasWork = AgentTasks.Count > 0;
+        if (Expanded && (!_wasExpanded || (hasWork && !_hadWork && _view == CallDetail.InputOutput)))
         {
-            _view = Watchable is not null ? CallDetail.Terminal : CallDetail.InputOutput;
+            _view = Watchable is not null ? CallDetail.Terminal : hasWork ? CallDetail.Agent : CallDetail.InputOutput;
         }
 
+        _hadWork = hasWork;
         _wasExpanded = Expanded;
         if (!Expanded || Item.CallId is not { } id || _loadedCall == id)
         {

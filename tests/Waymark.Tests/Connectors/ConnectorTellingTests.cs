@@ -255,6 +255,37 @@ public sealed class ConnectorTellingTests
     }
 
     [Fact]
+    public void ThePageThatConnectsSpeaksOfASignInOnlyWhereThereIsOne()
+    {
+        Assert.Equal("Connect Docs", ConnectorsView.SetupTitle("Docs", ConnectorSignIn.None, false, false));
+        Assert.Equal("Connect Docs again", ConnectorsView.SetupTitle("Docs", ConnectorSignIn.None, false, true));
+        Assert.Equal("Sign in to Docs again", ConnectorsView.SetupTitle("Docs", ConnectorSignIn.Token, false, true));
+        Assert.Equal("Install Docs", ConnectorsView.SetupTitle("Docs", ConnectorSignIn.None, true, false));
+        Assert.Equal("Install Docs again", ConnectorsView.SetupTitle("Docs", ConnectorSignIn.None, true, true));
+    }
+
+    // Then going back to that page leads to the app instead.
+    [Fact]
+    public void AConnectedOpenAppHasNothingLeftToSetUp()
+    {
+        var open = ConnectorRulesTests.Connector() with { State = ConnectorState.Connected, SignIn = ConnectorSignIn.None };
+
+        Assert.True(ConnectorsView.IsSetUp(open));
+        Assert.False(ConnectorsView.IsSetUp(open with { SignIn = ConnectorSignIn.Token }));
+        Assert.False(ConnectorsView.IsSetUp(open with { State = ConnectorState.SignedOut }));
+        Assert.False(ConnectorsView.IsSetUp(open with { State = ConnectorState.Disconnected }));
+        Assert.False(ConnectorsView.IsSetUp(open with { Address = ConnectorSamples.Installed().Address }));
+        Assert.False(ConnectorsView.IsSetUp(null));
+    }
+
+    [Fact]
+    public void ANewAgentIsReadyOnlyWhenItCanWork()
+    {
+        Assert.Equal("triage is ready. Claude can ask it now.", ConnectorsView.AddedText("triage", null));
+        Assert.Equal("triage is added, but it cannot work yet. No key.", ConnectorsView.AddedText("triage", "No key."));
+        Assert.Contains($"at most {ConnectorAdminService.MaxAgents} agents", ConnectorsView.FullText, StringComparison.Ordinal);
+    }
+    [Fact]
     public void TheAgentsPageShowsEachAppsAgentsTogetherAndNamesTheApp()
     {
         static AgentOverviewRow Row(long id, string name, long app, bool main) => new(

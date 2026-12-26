@@ -33,13 +33,19 @@ public partial class ConnectorSetup : LiveComponentBase
     [Inject]
     private ILogger<ConnectorSetup> Logger { get; set; } = default!;
 
+    [Inject]
+    private NavigationManager Nav { get; set; } = default!;
+
     /// <summary>It is connected or signed out: the owner's choices about it stay, only the sign-in is new.</summary>
     private bool Again => _existing is { State: not ConnectorState.Disconnected };
 
     /// <summary>Set for an app that is installed here.</summary>
     private LocalApp? App => _manifest?.Local;
 
-    private string Title => App is not null ? Again ? $"Install {Name} again" : $"Install {Name}" : Again ? $"Sign in to {Name} again" : $"Connect {Name}";
+    private string Title => ConnectorsView.SetupTitle(Name, SignIn, App is not null, Again);
+
+    /// <summary>What connecting again renews, for an app that is not installed here.</summary>
+    private bool HasSignIn => SignIn != ConnectorSignIn.None;
     /// <summary>Where the owner came from: the app's own page when only the sign-in is new.</summary>
     private string BackTo => Again && _existing is { } existing ? ConnectorLinks.Item(existing.Id) : ConnectorLinks.Add;
     private string Name => _manifest?.Name ?? _existing?.Name ?? Slug;
@@ -69,6 +75,11 @@ public partial class ConnectorSetup : LiveComponentBase
         _access = ConnectorAccess.Look;
         ForgetTyped();
         await LoadAsync();
+        if (_existing is { } connected && ConnectorsView.IsSetUp(connected))
+        {
+            // Back from the app's page after connecting it, or an old link: there is nothing to set up. Replaced, so Back goes on to the list.
+            Nav.NavigateTo(ConnectorLinks.Item(connected.Id), new NavigationOptions { ReplaceHistoryEntry = true });
+        }
     }
 
     private async Task LoadAsync()

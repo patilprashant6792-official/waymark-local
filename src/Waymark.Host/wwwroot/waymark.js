@@ -282,6 +282,25 @@ window.wmPalette = {
     }
 };
 
+// Arrow keys inside a segmented control or a row of tabs: they move the focus to the next one that can be used, around the ends. Only Space, Enter
+// or a click chooses, so passing "Run at once" on the way to another choice changes nothing.
+document.addEventListener('keydown', function (event) {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || !event.target.closest) {
+        return;
+    }
+    const current = event.target.closest('[role="radio"], [role="tab"]');
+    const group = current && current.closest(current.getAttribute('role') === 'tab' ? '[role="tablist"]' : '[role="radiogroup"]');
+    if (!group) {
+        return;
+    }
+    const items = Array.from(group.querySelectorAll('[role="' + current.getAttribute('role') + '"]')).filter(function (item) { return !item.disabled; });
+    const at = items.indexOf(current);
+    if (at >= 0 && items.length > 1) {
+        event.preventDefault();
+        items[(at + step + items.length) % items.length].focus();
+    }
+});
 (function () {
     const isTyping = function (target) {
         if (!target) {

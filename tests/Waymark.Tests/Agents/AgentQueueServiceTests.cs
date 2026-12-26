@@ -143,18 +143,20 @@ public sealed class AgentQueueServiceTests
         Assert.Equal(AgentTaskStatus.Cancelled, s.Events[^1].Status);
     }
 
-    [Fact]
-    public async Task CancelStopsARunningTask()
+    [Theory]
+    [InlineData(true, AgentStopReason.Owner)]
+    [InlineData(false, AgentStopReason.Caller)]
+    public async Task CancelStopsARunningTaskAndKeepsWhoDidIt(bool byOwner, AgentStopReason reason)
     {
         await using var s = await CreateAsync();
         var queued = await s.Queue.EnqueueAsync(new NewAgentTask(await AgentAsync(s), "Do it.", null, AgentTaskSources.Manual), _ct);
         await s.Tasks.ClaimNextAsync([], T1, _ct);
         using var run = s.Runs.Begin(queued.Task!.Id, queued.Task.AgentId, TimeSpan.FromMinutes(5), _ct);
 
-        Assert.True(await s.Queue.CancelAsync(queued.Task.Id, _ct));
+        Assert.True(byOwner ? (await s.Queue.CancelTreeAsync(queued.Task.Id, _ct)).Cancelled : await s.Queue.CancelAsync(queued.Task.Id, _ct));
 
         Assert.True(run.Token.IsCancellationRequested);
-        Assert.Equal(AgentStopReason.Owner, run.Reason);
+        Assert.Equal(reason, run.Reason);
     }
 
     [Fact]

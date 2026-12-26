@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Waymark.Core.Agents;
 using Waymark.Core.Connectors;
+using Waymark.Host.Agents;
 using Waymark.Host.Edge;
 using Waymark.Host.Ui;
 
@@ -12,7 +13,9 @@ namespace Waymark.Host.Connectors;
 /// failing the guide or the tool list.
 /// </summary>
 /// <param name="catalog">The apps this Waymark ships; without it none is suggested.</param>
-public sealed class ConnectorTelling(IConnectorStore store, IAgentStore agents, ILogger<ConnectorTelling> logger, ConnectorCatalog? catalog = null, EdgeOptions? edge = null)
+/// <param name="readiness">Knows whether the agents can work; without it nothing is said about that.</param>
+public sealed class ConnectorTelling(
+    IConnectorStore store, IAgentStore agents, ILogger<ConnectorTelling> logger, ConnectorCatalog? catalog = null, EdgeOptions? edge = null, AgentReadiness? readiness = null)
 {
     /// <summary>The block of the overview: one line per agent of a connected app, then the apps the owner could add; empty when there is neither.</summary>
     public async Task<string> OverviewAsync(CancellationToken ct)
@@ -29,6 +32,11 @@ public sealed class ConnectorTelling(IConnectorStore store, IAgentStore agents, 
             foreach (var (connector, agent) in rows)
             {
                 text.AppendLine().Append("  - ").Append(ConnectorRules.ToldLine(connector, agent));
+            }
+
+            if (await LacksKeyAsync(rows, ct))
+            {
+                text.AppendLine().Append("  They cannot work yet: the owner has not saved a model provider key on Waymark's Setup page. A task you give them waits until then, so tell the owner instead of waiting for it.");
             }
         }
 
@@ -63,6 +71,36 @@ public sealed class ConnectorTelling(IConnectorStore store, IAgentStore agents, 
     {
         var on = (await RowsAsync(ct) ?? []).Where(row => row.Agent.Settings.Enabled && row.Connector.State == ConnectorState.Connected).Select(row => $"{row.Agent.Name} ({row.Connector.Name})").ToList();
         return on.Count == 0 ? string.Empty : $"\nCONNECTED APPS, each through its own agents: {string.Join(", ", on)}. You have no other tools for them.";
+    }
+
+    // One key serves all of them today; as soon as one can work, its line says enough and the agents tool names what holds up another.
+    private async Task<bool> LacksKeyAsync(IReadOnlyList<(Connector Connector, AgentDefinition Agent)> rows, CancellationToken ct)
+    {
+        if (readiness is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var missing = false;
+            foreach (var row in rows.Where(row => row.Agent.Settings.Enabled && row.Connector.State == ConnectorState.Connected))
+            {
+                if (await readiness.HoldAsync(row.Agent, 0, ct) is not { Fix: AgentHoldFix.AddKey })
+                {
+                    return false;
+                }
+
+                missing = true;
+            }
+
+            return missing;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Whether the agents of connected apps have a provider key could not be read for the clients");
+            return false;
+        }
     }
 
     // Null when they could not be read: then nothing is suggested either, because it may be connected already.

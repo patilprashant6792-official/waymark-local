@@ -339,12 +339,12 @@ public static partial class AgentsView
         {
             return row.Waiting is null
                 ? (StatusState.Working, $"{summary.Queued} queued")
-                : (StatusState.Attention, $"{summary.Queued} waiting");
+                : (StatusState.Attention, $"{summary.Queued} waiting" + (row.Brief is { } why ? $": {why}" : string.Empty));
         }
 
         if (row.Waiting is not null)
         {
-            return (StatusState.Attention, "Not ready");
+            return (StatusState.Attention, row.Brief ?? "Not ready");
         }
 
         return summary.LastStatus switch

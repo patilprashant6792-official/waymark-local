@@ -105,6 +105,66 @@ public sealed class ConnectorHubTests
         Assert.Contains("signed out", (await h.Hub.PrepareAsync(agent, _ct)).Problem, StringComparison.Ordinal);
     }
 
+    // One refused call must not stop the agents of an app that has no sign-in the owner could renew.
+    [Fact]
+    public async Task ARefusedCallOfAnOpenAppFailsAloneAndTheNextOneWorks()
+    {
+        await using var h = await ConnectorHarness.CreateAsync(_ct);
+        var (connector, agent) = await OpenAppAsync(h);
+        h.App.FailCall.Enqueue(new ConnectorSignedOutException("401"));
+        h.App.FailCall.Enqueue(new ConnectorSignedOutException("401"));
+
+        var refused = await h.Hub.CallAsync(agent.Id, "con_docs_find_tickets", null, _ct);
+        var next = await h.Hub.CallAsync(agent.Id, "con_docs_find_tickets", null, _ct);
+
+        Assert.True(refused.IsError);
+        Assert.Contains("asked for a sign-in, although it needs none", refused.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("sign in again", refused.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.False(next.IsError);
+        Assert.Equal(ConnectorState.Connected, (await h.Store.GetAsync(connector.Id, _ct))!.State);
+        Assert.Null(await h.Readiness.HoldAsync(agent, 0, _ct));
+    }
+
+    [Fact]
+    public async Task ReadingTheToolsOfAnOpenAppNeverSignsItOut()
+    {
+        await using var h = await ConnectorHarness.CreateAsync(_ct);
+        var (connector, _) = await OpenAppAsync(h);
+        h.App.FailOpen.Enqueue(new ConnectorSignedOutException("401"));
+
+        Assert.Contains("asked for a sign-in", await h.Admin.RefreshAsync(connector.Id, _ct), StringComparison.Ordinal);
+        Assert.Equal(ConnectorState.Connected, (await h.Store.GetAsync(connector.Id, _ct))!.State);
+        Assert.Null(await h.Admin.RefreshAsync(connector.Id, _ct));
+    }
+
+    [Fact]
+    public async Task AChangeTheAppRefusedOrNeverHeardOfIsSaidAsNotMade()
+    {
+        await using var h = await ConnectorHarness.CreateAsync(_ct);
+        var (_, agent) = await OpenAppAsync(h);
+        const string change = "con_docs_add_comment";
+
+        h.App.FailCall.Enqueue(new ConnectorSignedOutException("401"));
+        var signIn = await h.Hub.CallAsync(agent.Id, change, null, _ct);
+        h.App.FailCall.Enqueue(new ConnectorUnavailableException("The app refused the call (400).", notCarriedOut: true));
+        var refused = await h.Hub.CallAsync(agent.Id, change, null, _ct);
+        h.App.FailOpen.Enqueue(new ConnectorUnavailableException("The app did not answer in time."));
+        var unreached = await h.Hub.CallAsync(agent.Id, change, null, _ct);
+
+        Assert.All([signIn, refused, unreached], answer =>
+        {
+            Assert.EndsWith("The change was not made.", answer.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("may have happened", answer.Text, StringComparison.Ordinal);
+        });
+        // Never sent again by itself, whatever went wrong.
+        Assert.Equal(["add_comment", "add_comment"], h.App.Called);
+    }
+
+    private async Task<(Connector Connector, Waymark.Core.Agents.AgentDefinition Agent)> OpenAppAsync(ConnectorHarness h)
+    {
+        var connector = (await h.Store.ConnectAsync(ConnectorSamples.Connection(slug: "docs") with { SignIn = ConnectorSignIn.None }, "test", DateTimeOffset.UtcNow, _ct))!;
+        return (connector, (await h.Agents.Agents.ListAsync(_ct)).Single(agent => agent.ConnectorId == connector.Id));
+    }
     [Fact]
     public async Task AnOldToolListIsReadAgainBeforeARun()
     {

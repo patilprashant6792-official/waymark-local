@@ -76,7 +76,8 @@ public partial class ConnectorAgentNew : LiveComponentBase
             _errors = added.Errors;
             if (added.Agent is { } agent)
             {
-                Snackbar.Add($"{agent.Name} is ready. Claude can ask it now.", Severity.Success);
+                var why = (await Connect.GetAsync(Id, Cancel))?.Agents.FirstOrDefault(row => row.Agent.Id == agent.Id)?.Why;
+                Snackbar.Add(ConnectorsView.AddedText(agent.Name, why), why is null ? Severity.Success : Severity.Warning);
                 Nav.NavigateTo(ConnectorLinks.Item(Id, agent.Id));
             }
         }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Waymark.Core.Agents;
 using Waymark.Core.Audit;
 using Waymark.Core.Commands;
 using Waymark.Core.LiveFeed;
@@ -82,17 +83,24 @@ public sealed record LineItem(
 
     /// <summary>For a call that came back: what came back, summed up from the start of its output (<see cref="CallResult"/>).</summary>
     public string? Result { get; init; }
+
+    /// <summary>For a call of the agents tool, and for an agent's open task: which agent, what it was asked and how that stands now.</summary>
+    public AgentLine? Work { get; init; }
 }
 
 /// <summary>A page of the line, newest first. <see cref="HasOlder"/> says that more calls are stored; <see cref="HeldCount"/> counts every waiting command.</summary>
-public sealed record LinePage(IReadOnlyList<LineItem> Items, bool HasOlder, int HeldCount);
+public sealed record LinePage(IReadOnlyList<LineItem> Items, bool HasOlder, int HeldCount)
+{
+    /// <summary>What the agents work on now; only on the page of the Agents family.</summary>
+    public AgentWorkNow AtWork { get; init; } = AgentWorkNow.None;
+}
 
 /// <summary>
 /// Builds the Home line from what is stored and what is in memory: tool calls from the audit trail (with their hidden secrets, source and command
 /// run), calls still on their way (from the live activity), commands that wait for the owner, and terminal events. A call shows from the moment
 /// it arrives; a waiting command has a line of its own until its call returns, and keeps that line's key afterwards.
 /// </summary>
-public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalNoticeFeed notices, TimeProvider time, LiveActivity? activity = null)
+public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalNoticeFeed notices, TimeProvider time, LiveActivity? activity = null, AgentLines? agentLines = null)
 {
     public const int DefaultLimit = 60;
     public const int MaxLimit = 600;
@@ -119,7 +127,8 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
         _ => [],
     };
 
-    public async Task<LinePage> LoadAsync(LineFilter filter, int limit, CancellationToken ct)
+    /// <param name="watchedTask">An agent's task whose line is open on the page: it stays among the agents at work after it ended.</param>
+    public async Task<LinePage> LoadAsync(LineFilter filter, int limit, CancellationToken ct, long? watchedTask = null)
     {
         if (limit is < 1 or > MaxLimit)
         {
@@ -217,7 +226,10 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
             hasOlder = true;
         }
 
-        return new LinePage(ordered, hasOlder, pending.Count);
+        return new LinePage(await WithAgentsAsync(ordered, ct), hasOlder, pending.Count)
+        {
+            AtWork = filter == LineFilter.Agents && agentLines is not null ? await agentLines.OpenAsync(watchedTask, ct) : AgentWorkNow.None,
+        };
     }
 
     /// <summary>
@@ -232,7 +244,7 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
         {
             var calls = await audit.ListByIdsAsync(chunk, ct);
             var known = calls.Any(call => call.Entry.RunId is not null) ? await RunsOfAsync(calls, [], ct) : [];
-            foreach (var line in await DescribeAsync(calls, known, ct))
+            foreach (var line in await WithAgentsAsync(await DescribeAsync(calls, known, ct), ct))
             {
                 lines[line.CallId!.Value] = line;
             }
@@ -241,6 +253,8 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
         return lines;
     }
 
+    private Task<IReadOnlyList<LineItem>> WithAgentsAsync(IReadOnlyList<LineItem> items, CancellationToken ct) =>
+        agentLines is null ? Task.FromResult(items) : agentLines.FillAsync(items, ct);
     // Stored calls as lines, with what each asked for and what came back in a few words, read from their kept input and output.
     private async Task<IReadOnlyList<LineItem>> DescribeAsync(IReadOnlyList<StoredAuditEntry> calls, Dictionary<long, CommandRun> known, CancellationToken ct)
     {
@@ -264,6 +278,7 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
                 Operation = operations.GetValueOrDefault(call.Id),
                 Intent = arguments.TryGetValue(call.Id, out var asked) ? CallIntent.Describe(call.Entry.Action, asked) : null,
                 Result = heads.TryGetValue(call.Id, out var head) ? CallResult.Summarize(head) : null,
+                Work = IsAgentCall(call.Entry.Action) ? AgentLineView.Of(asked, head) : null,
             }),
         ];
     }
@@ -384,6 +399,7 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
             run is null ? workspace ?? string.Empty : SubjectOf(null, run, workspace))
         {
             Intent = purpose is null ? call.Intent : null,
+            Work = call.AgentTasks.Count > 0 ? new AgentLine(string.Empty, call.AgentTasks) : null,
         };
     }
 
@@ -498,6 +514,8 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
         string.IsNullOrWhiteSpace(operation) ? tool : $"{tool} {operation.Trim()}";
 
     private const string ThisComputer = "this computer";
+
+    private static bool IsAgentCall(string tool) => string.Equals(tool, AgentPrompt.AgentToolName, StringComparison.Ordinal);
 
     private static string WaitsText(CommandRun run) => TerminalView.ShortCommand(run.CommandLine, 90);
 

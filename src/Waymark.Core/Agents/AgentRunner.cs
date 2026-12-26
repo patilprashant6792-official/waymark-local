@@ -143,7 +143,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
                 var preview = Preview(call.Arguments);
                 await observer.StepAsync(new AgentStep(AgentStepKind.ToolCall, preview, call.Name, Intent: plan.DescribeCall?.Invoke(call.Name, call.Arguments)), ct).ConfigureAwait(false);
                 var output = await ExecuteAsync(plan, call, known, tools, approvals, ct).ConfigureAwait(false);
-                var forModel = AgentConversation.Cut(output.Text.Length == 0 ? "(no output)" : output.Text, options.MaxToolResultChars);
+                var forModel = AgentConversation.Cut(output.Text.Length == 0 ? "(no output)" : output.Text, options.MaxToolResultChars, output.FullChars);
                 await observer.StepAsync(new AgentStep(AgentStepKind.ToolResult, StepTextOf(plan, call.Name, output, forModel), call.Name, output.IsError, output.CallId), ct).ConfigureAwait(false);
                 results.Add(new ModelToolResult(call.Id, forModel, output.IsError));
             }
@@ -209,7 +209,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
 
     private string StepTextOf(AgentRunPlan plan, string tool, AgentToolOutput output, string forModel) =>
         !output.IsError && plan.AppTools?.GetValueOrDefault(tool) is { } label
-            ? $"{output.Text.Length:N0} characters from {label.App}. The content is not kept here."
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{output.FullChars ?? output.Text.Length:N0} characters from {label.App}. The content is not kept here.")
             : AgentConversation.Cut(forModel, options.StepTextChars);
 
     private static string Preview(JsonElement arguments) => AgentConversation.Cut(arguments.GetRawText(), ArgumentPreviewChars);

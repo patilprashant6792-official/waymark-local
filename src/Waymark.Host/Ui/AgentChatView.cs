@@ -472,8 +472,8 @@ public static class AgentChatView
         ArgumentNullException.ThrowIfNull(task);
         return (task.EndReason, task.Error) switch
         {
-            (AgentEndReason.CancelledByOwner, "Cancelled by the owner.") => null,
-            (AgentEndReason.CancelledByOwner, "Cancelled before it started.") => "It had not started.",
+            (AgentEndReason.CancelledByOwner, "Cancelled by the owner.") or (AgentEndReason.CancelledByCaller, "Cancelled by whoever asked for it.") => null,
+            (AgentEndReason.CancelledByOwner or AgentEndReason.CancelledByCaller, "Cancelled before it started.") => "It had not started.",
             (AgentEndReason.CancelledWithParent, _) => null,
             _ => task.Error,
         };

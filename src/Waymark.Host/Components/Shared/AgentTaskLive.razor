@@ -1,0 +1,33 @@
+@inherits LiveComponentBase
+@using Waymark.Host.Agents
+
+@* What one agent's task does, as it does it: the same turn its chat shows, inside the open line of Home. *@
+<div class="wm-agent-live">
+    @if (_error is not null)
+    {
+        <p class="wm-flush" role="alert">@_error</p>
+    }
+    else if (!_loaded)
+    {
+        <p class="wm-muted wm-flush" role="status">Loading its work...</p>
+    }
+    else if (_turn is null || _agent is null)
+    {
+        <p class="wm-muted wm-flush">This work is no longer kept.</p>
+    }
+    else
+    {
+        <div id="@LogId" class="wm-agent-live-log" role="region" tabindex="0" aria-label="@($"What {_agent.Agent.Name} does")">
+            <AgentTurn Turn="_turn" Agent="_agent.Agent" Lines="_lines" Clients="_clients" Now="Time.GetUtcNow()" CallWaits="Waits" Held="@_agent.Waiting" Follow="true" />
+        </div>
+        <p class="wm-line-links">
+            <span>
+                @if (_turn.Task.Status == Waymark.Core.Agents.AgentTaskStatus.Queued)
+                {
+                    <AgentHoldLink Fix="_agent.Fix" App="@_app" />
+                }
+            </span>
+            <span class="wm-line-link-set"><a href="@AgentSections.TaskHref(_agent.Agent.Id, TaskId)">Open its chat</a></span>
+        </p>
+    }
+</div>

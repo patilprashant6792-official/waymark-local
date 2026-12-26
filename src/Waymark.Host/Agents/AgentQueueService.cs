@@ -131,16 +131,18 @@ public sealed class AgentQueueService(
             ? (null, $"Conversation {threadId} has used its {AgentWords.Count(_maxTurnsPerThread, "turn")}. Start a new one and tell the agent what this one settled.")
             : (thread, string.Empty);
     }
-    public async Task<bool> CancelAsync(long taskId, CancellationToken ct) =>
-        (await CancelTreeAsync(taskId, ct).ConfigureAwait(false)).Cancelled;
 
-    /// <summary>
-    /// Cancels the task (queued: at once; running: its run is asked to stop), then every open task below it: work it handed on, and work those handed
-    /// on. Each changed task is announced. The tasks below go even when the task itself had already ended, so nothing is left waiting for an answer.
-    /// </summary>
-    public async Task<AgentCancelOutcome> CancelTreeAsync(long taskId, CancellationToken ct)
+    public async Task<bool> CancelAsync(long taskId, CancellationToken ct) =>
+        (await CancelTreeAsync(taskId, AgentEndReason.CancelledByCaller, AgentStopReason.Caller, ct).ConfigureAwait(false)).Cancelled;
+
+    public Task<AgentCancelOutcome> CancelTreeAsync(long taskId, CancellationToken ct) =>
+        CancelTreeAsync(taskId, AgentEndReason.CancelledByOwner, AgentStopReason.Owner, ct);
+
+    // Cancels the task (queued: at once; running: its run is asked to stop), then every open task below it: work it handed on, and work those handed
+    // on. Each changed task is announced. The tasks below go even when the task itself had already ended, so nothing is left waiting for an answer.
+    private async Task<AgentCancelOutcome> CancelTreeAsync(long taskId, AgentEndReason reason, AgentStopReason stop, CancellationToken ct)
     {
-        var cancelled = await CancelOneAsync(taskId, AgentEndReason.CancelledByOwner, AgentStopReason.Owner, ct).ConfigureAwait(false);
+        var cancelled = await CancelOneAsync(taskId, reason, stop, ct).ConfigureAwait(false);
         var handedOn = 0;
         foreach (var below in await tasks.ListOpenDescendantsAsync(taskId, ct).ConfigureAwait(false))
         {

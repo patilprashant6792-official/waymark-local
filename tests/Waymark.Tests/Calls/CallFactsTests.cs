@@ -111,6 +111,53 @@ public sealed class CallFactsTests
     }
 
     [Fact]
+    public void EveryAgentTaskIsHeardAtOnceUntilTheCallEnds()
+    {
+        var heard = new List<long>();
+        var facts = CallFacts.Begin(onAgentTask: heard.Add);
+
+        CallFacts.AddAgentTask(4);
+        CallFacts.AddAgentTask(0);
+        CallFacts.AddAgentTask(5);
+        Assert.Equal([4L, 5L], heard);
+
+        facts.Dispose();
+        CallFacts.AddAgentTask(6);
+        Assert.Equal([4L, 5L], heard);
+    }
+
+    [Fact]
+    public void AListenerThatFailsDoesNotFailTheTool()
+    {
+        using var facts = CallFacts.Begin(_ => throw new InvalidOperationException("run"), _ => throw new InvalidOperationException("task"));
+
+        CallFacts.AddAgentTask(4);
+        CallFacts.SetRunId(3);
+
+        Assert.Equal(3, facts.RunId);
+    }
+
+    [Fact]
+    public void ALiveCallKeepsEachAgentTaskOnce()
+    {
+        var activity = new Waymark.Core.LiveFeed.LiveActivity(TimeProvider.System);
+        var changes = 0;
+        var call = activity.BeginCall("agents", null, null);
+        activity.Changed += () => changes++;
+
+        call.AttachAgentTask(4);
+        call.AttachAgentTask(4);
+        call.AttachAgentTask(-1);
+        call.AttachAgentTask(5);
+
+        Assert.Equal([4L, 5L], Assert.Single(activity.Current()).AgentTasks);
+        Assert.Equal(2, changes);
+        call.Dispose();
+        call.AttachAgentTask(6);
+        Assert.Empty(activity.Current());
+    }
+
+    [Fact]
     public void OnlyAnAccessRefusalMarksTheCall()
     {
         using var facts = CallFacts.Begin();

@@ -4,7 +4,8 @@ namespace Waymark.Core.Agents;
 
 /// <summary>What one tool call returned, as text for the model.</summary>
 /// <param name="CallId">The call's row in the audit trail; null when it never got that far.</param>
-public sealed record AgentToolOutput(string Text, bool IsError, long? CallId = null);
+/// <param name="FullChars">How long the text was before Waymark cut it; null when it is whole.</param>
+public sealed record AgentToolOutput(string Text, bool IsError, long? CallId = null, long? FullChars = null);
 
 /// <summary>
 /// The tools of one running task. The host's implementation is an MCP client on Waymark's own endpoint, signed in with the task's credential, so

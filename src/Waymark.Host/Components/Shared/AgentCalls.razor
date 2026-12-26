@@ -4,9 +4,9 @@
     var bodyId = $"calls-{Id}";
 }
 @* A run of an agent's tool calls: one quiet line that says what it did, and under it each call as Home draws it, with its whole input and output. *@
-<div class="wm-chat-calls @(_open ? "open" : null)">
-    <WmDisclosure CssClass="wm-chat-fold" Expanded="_open" Controls="@bodyId" OnClick="() => _open = !_open">
-        <MudIcon Icon="@(_open ? Icons.Material.Outlined.ExpandMore : Icons.Material.Outlined.ChevronRight)" Size="Size.Small" />
+<div class="wm-chat-calls @(Open ? "open" : null)">
+    <WmDisclosure CssClass="wm-chat-fold" Expanded="Open" Controls="@bodyId" OnClick="() => _chosen = !Open">
+        <MudIcon Icon="@(Open ? Icons.Material.Outlined.ExpandMore : Icons.Material.Outlined.ChevronRight)" Size="Size.Small" />
         <span class="wm-chat-fold-label">@AgentChatView.CallsLabel(Calls)</span>
         <span class="wm-chat-ticks" aria-hidden="true">
             @foreach (var call in Calls.Take(MaxTicks))
@@ -21,7 +21,7 @@
         </span>
         <span class="wm-chat-fold-meta @(Working ? "running" : null)">@AgentChatView.CallsMeta(Calls)</span>
     </WmDisclosure>
-    @if (_open)
+    @if (Open)
     {
         <ol id="@bodyId" class="wm-seq-list wm-seq-lanes-0" aria-label="Its calls in order; select one to see its input and output">
             @for (var i = 0; i < Calls.Count; i++)
@@ -59,7 +59,8 @@
 @code {
     private const int MaxTicks = 24;
 
-    private bool _open;
+    // What the reader chose; until then the calls follow Unfolded.
+    private bool? _chosen;
     private int? _call;
 
     /// <summary>Tells this run of calls from the others on the page.</summary>
@@ -80,7 +81,18 @@
     [Parameter]
     public bool Waiting { get; set; }
 
+    /// <summary>Shows the calls without being asked, while they are what the agent does now.</summary>
+    [Parameter]
+    public bool Unfolded { get; set; }
+
+    private bool Open => _chosen ?? Unfolded;
+
     private bool Working => Calls.Any(AgentChatView.IsOnItsWay);
 
-    private void Toggle(int index) => _call = _call == index ? null : index;
+    private void Toggle(int index)
+    {
+        // A call that is being read keeps the list open when the agent goes on.
+        _chosen = true;
+        _call = _call == index ? null : index;
+    }
 }

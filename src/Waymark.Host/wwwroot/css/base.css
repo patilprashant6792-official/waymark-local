@@ -24,7 +24,8 @@ a:hover { text-decoration-color: currentColor; }
 
 h1:focus, main:focus { outline: none; }
 
-:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: 2px; }
+/* Buttons and links are named: MudBlazor takes the outline off both (button:focus, a:focus-visible), which outranks a bare :focus-visible. */
+:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: 2px; }
 
 /* Numbers line up and do not jitter while live values change. */
 .wm-num, .wm-table td, .wm-table th { font-variant-numeric: tabular-nums; }
@@ -64,7 +65,7 @@ kbd, .wm-kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; font: 
 }
 
 @media (forced-colors: active) {
-    :focus-visible { outline: 2px solid Highlight; }
+    :focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid Highlight; }
 }
 
 @media print { .wm-skip { display: none; } }

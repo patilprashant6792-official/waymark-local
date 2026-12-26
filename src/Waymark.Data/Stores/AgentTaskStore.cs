@@ -292,6 +292,24 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         return [.. rows.Select(ToTask)];
     }
 
+    public async Task<IReadOnlyList<AgentTask>> ListByIdsAsync(IReadOnlyCollection<long> taskIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(taskIds);
+        if (taskIds.Count > 500)
+        {
+            throw new ArgumentOutOfRangeException(nameof(taskIds), "At most 500 tasks at a time.");
+        }
+
+        if (taskIds.Count == 0)
+        {
+            return [];
+        }
+
+        await using var connection = await connections.OpenAsync(ct);
+        var rows = await connection.QueryAsync<TaskRow>(new CommandDefinition(Select + " WHERE t.id IN @ids", new { ids = taskIds.Distinct().ToArray() }, cancellationToken: ct));
+        return [.. rows.Select(ToTask)];
+    }
+
     public async Task<IReadOnlyList<AgentTaskSummary>> SummarizeAsync(DateTimeOffset tokensSince, CancellationToken ct)
     {
         await using var connection = await connections.OpenAsync(ct);

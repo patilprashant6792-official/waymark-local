@@ -120,9 +120,11 @@ public sealed class ToolPipeline(
         var workspaceName = isConnector ? null : WorkspaceNameOf(context.Params?.Arguments);
         var refused = false;
         HiddenSecrets? hidden = null;
+        // How long the text was, when it was cut: whoever cuts it again or counts it must not take what is left for the whole.
+        long? fullChars = null;
 
-        // What the tool reports about its own call (a refusal by a rule, what it read, the command run it started) while it runs.
-        using var facts = CallFacts.Begin(running.AttachRun);
+        // What the tool reports about its own call (a refusal by a rule, what it read, the command run it started, the agent it works with) while it runs.
+        using var facts = CallFacts.Begin(running.AttachRun, running.AttachAgentTask);
 
         try
         {
@@ -197,7 +199,8 @@ public sealed class ToolPipeline(
         try
         {
             var findings = await guard.RedactAsync(result, ct);
-            bytes = Bound(result) + guard.AppendNotice(result, findings, fromApp: isConnector);
+            (bytes, fullChars) = Bound(result, options.MaxOutputChars);
+            bytes += guard.AppendNotice(result, findings, fromApp: isConnector);
             tokens = CountTokens(result);
             hidden = guard.Record(findings, tool);
         }
@@ -210,6 +213,7 @@ public sealed class ToolPipeline(
             bytes = 0;
             tokens = 0;
             hidden = null;
+            fullChars = null;
         }
 
         // A rule inside the tool refused the call or an entry of it (a blocked path, an operation switched off): the row says Refused, not Error.
@@ -219,7 +223,7 @@ public sealed class ToolPipeline(
         }
 
         // What a connected app returned is the owner's private content: the audit trail says how much came back, not what.
-        var outputText = isConnector && outcome == AuditOutcome.Ok ? $"{ReadOutput(result).Length:N0} characters from the connected app. The content is not kept." : ReadOutput(result);
+        var outputText = isConnector && outcome == AuditOutcome.Ok ? $"{fullChars ?? ReadOutput(result).Length:N0} characters from the connected app. The content is not kept." : ReadOutput(result);
 
         // The guide is Waymark's own text and goes in after the secret check and the size limit, so neither can cut or alter it.
         // A refused call gets neither guide nor notice. A background agent gets group guides only: it never calls waymark_guide.
@@ -259,7 +263,7 @@ public sealed class ToolPipeline(
         }
 
         var callId = await RecordAsync(context, tool, client, started, outcome, bytes, tokens, error, outputText, hidden, facts, running);
-        Waymark.Host.Agents.AgentCallMeta.Stamp(agentGrants, context.User, result, callId);
+        Waymark.Host.Agents.AgentCallMeta.Stamp(agentGrants, context.User, result, callId, fullChars);
 
         return result;
     }
@@ -395,12 +399,14 @@ public sealed class ToolPipeline(
         return ToolDefaults.IsEnabled(descriptor, row?.Enabled);
     }
 
-    // Cuts text beyond the output limit and returns the size of what is sent.
-    private int Bound(CallToolResult result)
+    /// <summary>Cuts text beyond the output limit. Returns the size of what is sent and, when it was cut, how many characters there were.</summary>
+    internal static (int Bytes, long? FullChars) Bound(CallToolResult result, int maxChars)
     {
-        var remaining = options.MaxOutputChars;
+        var blocks = result.Content.OfType<TextContentBlock>().ToList();
+        var length = blocks.Sum(block => (long)(block.Text?.Length ?? 0));
+        var remaining = maxChars;
         var bytes = 0;
-        foreach (var block in result.Content.OfType<TextContentBlock>())
+        foreach (var block in blocks)
         {
             var text = block.Text ?? string.Empty;
             if (text.Length > remaining)
@@ -411,7 +417,7 @@ public sealed class ToolPipeline(
                     cut--;
                 }
 
-                block.Text = text[..cut] + $"\n[Output cut at {options.MaxOutputChars} characters. Narrow the request to see the rest.]";
+                block.Text = text[..cut] + $"\n[Output cut at {maxChars} of {length} characters. Narrow the request to see the rest.]";
                 remaining = 0;
             }
             else
@@ -422,7 +428,7 @@ public sealed class ToolPipeline(
             bytes += Encoding.UTF8.GetByteCount(block.Text ?? string.Empty);
         }
 
-        return bytes;
+        return (bytes, length > maxChars ? length : null);
     }
 
     // The tokens the AI will read: every text block as it is finally sent, the safety line included.

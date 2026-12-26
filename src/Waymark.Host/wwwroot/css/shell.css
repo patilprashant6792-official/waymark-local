@@ -80,6 +80,8 @@
     .wm-shell { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; grid-template-areas: "header" "nav" "main"; }
     .wm-main { overflow-y: visible; }
     .wm-header { flex-wrap: wrap; height: auto; padding: var(--wm-space-2) var(--wm-space-4); }
+    /* The chips take the room they need: when that is too much for one line, the buttons go to the next instead of lying over them. */
+    .wm-header-chips { flex: 1 1 auto; }
     .wm-header-actions { flex-wrap: wrap; max-width: 100%; }
     .wm-logo { min-width: 0; }
     .wm-nav { flex-direction: row; overflow-x: auto; padding: var(--wm-space-2) var(--wm-space-4); border-right: none; border-bottom: 1px solid var(--wm-line); }
@@ -111,6 +113,19 @@
 .wm-palette-empty { margin: 0; padding: var(--wm-space-3) var(--wm-space-4); color: var(--wm-muted); }
 .wm-palette-foot { margin: 0; padding: var(--wm-space-2) var(--wm-space-4); font-size: var(--wm-text-xs); color: var(--wm-hint); border-top: 1px solid var(--wm-line); }
 @media (max-width: 900px) { .wm-palette-hint { display: none; } }
+/* Between the narrow layout and a full window the header is one line of fixed height: the search button keeps its icon only, the name gives
+   up its lined-up width, and a status too long for what is left is cut rather than stacked out of sight. */
+@media (min-width: 901px) and (max-width: 1200px) {
+    .wm-logo { min-width: 0; }
+    .wm-palette-trigger .wm-palette-hint, .wm-palette-trigger .wm-kbd { display: none; }
+}
+@media (min-width: 901px) {
+    .wm-header-chips { flex-wrap: nowrap; }
+    .wm-header-chips > * { min-width: 0; }
+    .wm-header-chips > .wm-apps { flex: none; }
+    .wm-header-chips > .wm-status, .wm-header-link .wm-status { display: block; overflow: hidden; text-overflow: ellipsis; }
+    .wm-header-chips > .wm-status::before, .wm-header-link .wm-status::before { display: inline-block; margin-right: 8px; vertical-align: 1px; }
+}
 @media (forced-colors: active) { .wm-palette { border: 1px solid CanvasText; } .wm-palette-item.active { outline: 2px solid Highlight; } }
 
 /* header status links */

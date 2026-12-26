@@ -40,7 +40,7 @@ public static class ThisComputerHandler
         // Every request goes to the app's own address; this holds should the client ever be sent to another one.
         if (wanted.Port != app.Port || !ConnectorRules.IsLocalHost(wanted.Host))
         {
-            throw new HttpRequestException($"'{wanted.Host}:{wanted.Port}' is not the app that was connected, so Waymark does not connect to it.");
+            throw new ConnectorUnavailableException($"'{wanted.Host}:{wanted.Port}' is not the app that was connected, so Waymark does not connect to it.", notCarriedOut: true);
         }
 
         // An app often listens on one of the two only.
@@ -66,6 +66,6 @@ public static class ThisComputerHandler
             }
         }
 
-        throw new ConnectorUnavailableException($"Nothing answers on port {wanted.Port} of this computer. Is the app running?", last);
+        throw new ConnectorUnavailableException($"Nothing answers on port {wanted.Port} of this computer. Is the app running?", last, notCarriedOut: true);
     }
 }

@@ -167,16 +167,10 @@ app.UseMiddleware<SecurityHeadersMiddleware>();
 
 if (!app.Environment.IsDevelopment())
 {
-    app.UseWhen(IsAdmin, admin => admin.UseExceptionHandler("/Error", createScopeForErrors: true));
-    app.UseWhen(context => !IsAdmin(context), tunnel => tunnel.UseExceptionHandler(errors => errors.Run(async context =>
-    {
-        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-        await context.Response.WriteAsJsonAsync(new { error = "server_error" });
-    })));
+    app.UseAdminErrorPage(IsAdmin);
 }
 
-// Friendly not-found pages belong to the admin UI only; OAuth and MCP clients must see the raw status codes.
-app.UseWhen(IsAdmin, admin => admin.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
+app.UseAdminNotFoundPage(IsAdmin);
 
 app.UseRateLimiter();
 app.UseAuthentication();
