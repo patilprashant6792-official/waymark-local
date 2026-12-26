@@ -4,7 +4,7 @@
 @using Waymark.Core.Connectors
 @using Waymark.Host.Connectors
 
-<PageFrame Title="Connect another app" Back="@(new PageFrame.PageBack(ConnectorLinks.All, "Connectors"))" Lead="An open MCP server, on the internet or on this computer: one that needs no account, key or sign-in. Waymark has not tested it, so connect only one you trust.">
+<PageFrame Title="Connect another app" Back="@(new PageFrame.PageBack(ConnectorLinks.Add, "Connectors"))" Lead="An open MCP server, on the internet or on this computer: one that needs no account, key or sign-in. Waymark has not tested it, so connect only one you trust.">
     <ChildContent>
         @if (_attempt is { } attempt)
         {
@@ -38,7 +38,7 @@
                     <FormErrors Errors="_errors" Failure="@_failure" />
                     <div class="wm-row">
                         <WmButton Kind="ButtonKind.Primary" Busy="_busy" OnClick="StartAsync">Connect</WmButton>
-                        <WmButton Kind="ButtonKind.Ghost" Href="@ConnectorLinks.All">Cancel</WmButton>
+                        <WmButton Kind="ButtonKind.Ghost" Href="@ConnectorLinks.Add">Cancel</WmButton>
                     </div>
                 </div>
             </section>

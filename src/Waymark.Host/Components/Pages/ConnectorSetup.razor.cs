@@ -41,7 +41,7 @@ public partial class ConnectorSetup : LiveComponentBase
 
     private string Title => App is not null ? Again ? $"Install {Name} again" : $"Install {Name}" : Again ? $"Sign in to {Name} again" : $"Connect {Name}";
     /// <summary>Where the owner came from: the app's own page when only the sign-in is new.</summary>
-    private string BackTo => Again && _existing is { } existing ? ConnectorLinks.Item(existing.Id) : ConnectorLinks.All;
+    private string BackTo => Again && _existing is { } existing ? ConnectorLinks.Item(existing.Id) : ConnectorLinks.Add;
     private string Name => _manifest?.Name ?? _existing?.Name ?? Slug;
 
     private string AgentName => ConnectorRules.AgentNameOf(Slug, _manifest is null ? ConnectorSource.Address : ConnectorSource.Shipped);

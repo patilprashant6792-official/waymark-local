@@ -51,6 +51,10 @@
                 </InlineAlert>
             }
 
+            <WmTabs Label="About this app" Tabs="TabsOf(row)" Selected="@Tab" SelectedChanged="ShowTab" />
+
+            @if (Tab == AgentsTab)
+            {
             <section class="wm-panel" aria-labelledby="con-agents">
                 <div class="wm-panel-head">
                     <h2 id="con-agents">@(row.Agents.Count > 1 ? "Its agents" : "Its agent")</h2>
@@ -105,8 +109,8 @@
                     </div>
                 </div>
             </section>
-
-            @if (Picked is { } picked)
+            }
+            else if (Tab == ToolsTab && Picked is { } picked)
             {
                 <section class="wm-panel" aria-labelledby="con-may">
                     <div class="wm-panel-head"><h2 id="con-may">What @picked.Agent.Name may do</h2><span class="wm-muted wm-setup-small">@ConnectorsView.MayDo(picked)</span></div>
@@ -130,22 +134,9 @@
                     {
                         <div class="wm-setup-body"><InlineAlert Severity="Severity.Info" Title="@ConnectorsView.ReviewText(picked.ToReview)">The app added or changed them. They stay off for this agent until you choose.</InlineAlert></div>
                     }
-                    @foreach (var tool in Shown)
+                    @foreach (var group in ConnectorsView.Groups(picked))
                     {
-                        var current = tool;
-                        <div class="wm-setting" @key="(picked.Agent.Id, current.RemoteName)">
-                            <div class="wm-setting-label">
-                                <h3>@current.Label @if (current.Kind == ConnectorToolKind.Change) { <WmTag Text="Changes" Title="It changes something in the app" /> }</h3>
-                                <p title="@($"{current.RemoteName}: {current.Description}")">@ConnectorsView.ToolText(current.Description)</p>
-                                @if (ConnectorsView.ReviewNote(current.Review) is { } note)
-                                {
-                                    <p>@note</p>
-                                }
-                            </div>
-                            <div class="wm-setting-body">
-                                <WmSegmented TValue="ConnectorToolChoice" Label="@current.Label" Options="ConnectorsView.Choices(current.Kind)" Value="ConnectorsView.ChoiceOf(current)" ValueChanged="choice => SetToolAsync(current, choice)" Disabled="_busy" />
-                            </div>
-                        </div>
+                        @ToolsOf(picked, group)
                     }
                     @if (CanChange && picked.Agent.Access == ConnectorAccess.Look)
                     {
@@ -155,7 +146,8 @@
                     }
                 </section>
             }
-
+            else if (Tab == ConnectionTab)
+            {
             <section class="wm-panel" aria-labelledby="con-account">
                 <div class="wm-panel-head"><h2 id="con-account">Connection</h2></div>
                 @if (row.Connector.IsProgram)
@@ -196,6 +188,44 @@
                     <div class="wm-setting-body"><div class="wm-row"><WmButton Small="true" Kind="ButtonKind.Danger" Disabled="_busy" OnClick="DisconnectAsync">Disconnect</WmButton></div></div>
                 </div>
             </section>
+            }
         }
     </ChildContent>
 </PageFrame>
+
+@code {
+    private RenderFragment ToolsOf(ConnectorAgentRow picked, ConnectorToolGroup group)
+    {
+        var open = IsOpen(group);
+        var body = $"con-tools-{group.Id}";
+        return
+            @<div class="wm-con-group" @key="(picked.Agent.Id, group.Id)">
+                <WmDisclosure CssClass="wm-con-fold" Expanded="open" Controls="@body" OnClick="() => _open[group.Id] = !open">
+                    <MudIcon Icon="@(open ? Icons.Material.Outlined.ExpandMore : Icons.Material.Outlined.ChevronRight)" Size="Size.Small" />
+                    <strong>@group.Title</strong>
+                    <span class="wm-muted">@group.Tools.Count</span>
+                    <span class="wm-con-sum wm-muted">@ConnectorsView.ChoicesText(group.Tools)</span>
+                </WmDisclosure>
+                <div id="@body" hidden="@(!open)">
+                    @if (open)
+                    {
+                        @foreach (var tool in group.Tools)
+                        {
+                            var current = tool;
+                            <div class="wm-con-tool" @key="current.RemoteName">
+                                <div class="wm-apps-what">
+                                    <strong>@current.Label</strong>
+                                    <span class="wm-muted wm-setup-small" title="@($"{current.RemoteName}: {current.Description}")">@ConnectorsView.ToolText(current.Description)</span>
+                                    @if (ConnectorsView.ReviewNote(current.Review) is { } note)
+                                    {
+                                        <span class="wm-setup-small">@(current.Kind == ConnectorToolKind.Change ? $"It changes something. {note}" : note)</span>
+                                    }
+                                </div>
+                                <WmSegmented TValue="ConnectorToolChoice" Label="@current.Label" Options="ConnectorsView.Choices(current.Kind)" Value="ConnectorsView.ChoiceOf(current)" ValueChanged="choice => SetToolAsync(current, choice)" Disabled="_busy" />
+                            </div>
+                        }
+                    }
+                </div>
+            </div>;
+    }
+}

@@ -36,7 +36,7 @@
                     }
                     <div class="wm-row">
                         <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Forum" Href="@AgentSections.NewHref(main.Agent.Id)">Ask it yourself</WmButton>
-                        <WmButton Href="@ConnectorLinks.Item(row.Connector.Id)">See what it may do</WmButton>
+                        <WmButton Href="@ConnectorLinks.Tab(row.Connector.Id, ConnectorLinks.ToolsTab)">See what it may do</WmButton>
                     </div>
                 }
                 else

@@ -134,9 +134,68 @@ public sealed class ConnectorTellingTests
         Assert.Equal("Off", TextOf(off, off));
         Assert.Equal("3 changes wait for you", TextOf(one with { Waiting = 1 }, one with { Waiting = 2 }));
         Assert.Equal("memory-curator: no key", TextOf(one, one with { Hold = "no key" }));
-        Assert.Equal("2 agents, 1 on", ConnectorsView.CardText(new ConnectorRow(connector, [one, off])));
+        Assert.Equal("2 agents, 1 on", ConnectorsView.RowText(new ConnectorRow(connector, [one, off])));
+        Assert.Equal("No agent", ConnectorsView.RowText(new ConnectorRow(connector, [])));
     }
 
+    [Fact]
+    public void ARowSaysInAFewWordsHowFarItsAgentGoes()
+    {
+        var find = ConnectorSamples.Connection().Tools.Single(tool => tool.Kind == ConnectorToolKind.Look);
+        var change = ConnectorSamples.Connection().Tools.Single(tool => tool.Kind == ConnectorToolKind.Change);
+        string TextOf(params ConnectorTool[] tools) =>
+            ConnectorsView.RowText(new ConnectorRow(ConnectorRulesTests.Connector(), [new ConnectorAgentRow(AgentSamples.Definition() with { Access = ConnectorAccess.Change }, null, tools, 0, null)]));
+
+        Assert.Equal("Every tool is off", TextOf(find with { Enabled = false }));
+        Assert.Equal("Looks only", TextOf(find));
+        Assert.Equal("Asks before changes", TextOf(find, change with { AsksFirst = true }));
+        Assert.Equal("Changes without asking", TextOf(find, change with { AsksFirst = false }));
+        Assert.Equal("Asks before some changes", TextOf(change with { AsksFirst = true }, change with { AsksFirst = false }));
+    }
+
+    [Fact]
+    public void ThePageSumsUpItsAppsAndFindsThem()
+    {
+        var agent = AgentSamples.Definition(1, AgentSamples.Settings(name: "release-watch"));
+        var ready = new ConnectorAgentRow(agent, null, ConnectorSamples.Connection().Tools, 0, null);
+        var off = ready with { Agent = agent with { Settings = agent.Settings with { Enabled = false } } };
+        var tickets = new ConnectorRow(ConnectorRulesTests.Connector() with { Name = "Tickets", Slug = "tickets", Does = "Finds and reads tickets." }, [ready]);
+        var docs = new ConnectorRow(tickets.Connector with { Id = 2, Name = "Docs", Slug = "docs", Does = "Reads pages." }, [off]);
+
+        Assert.Equal("2 connected · 1 on", ConnectorsView.Summary([tickets, docs]));
+        Assert.Equal("1 connected · 1 on · 1 needs you", ConnectorsView.Summary([tickets with { Agents = [ready with { Waiting = 1 }] }]));
+        Assert.Equal("2 connected · 2 on · 2 need you", ConnectorsView.Summary([tickets with { Agents = [ready with { Hold = "no key" }] }, docs with { Agents = [ready with { Waiting = 1 }] }]));
+
+        IEnumerable<string> Found(string? query) => ConnectorsView.Matching([tickets, docs], query).Select(row => row.Connector.Name);
+        Assert.Equal(["Tickets", "Docs"], Found("  "));
+        Assert.Equal(["Tickets", "Docs"], Found(null));
+        Assert.Equal(["Docs"], Found("PAGES reads"));
+        Assert.Equal(["Tickets", "Docs"], Found("release-watch"));
+        Assert.Empty(Found("tickets pages"));
+
+        IEnumerable<string> ToAdd(string query) => ConnectorsView.Matching([ConnectorSamples.Installed(), ConnectorSamples.Manifest("docs", "none", null)], query).Select(manifest => manifest.Id);
+        Assert.Equal(["browser"], ToAdd("acme"));
+        Assert.Equal(["docs"], ToAdd("find tickets"));
+    }
+
+    [Fact]
+    public void TheToolsAreGroupedWithWhatWaitsForTheOwnerFirst()
+    {
+        var find = ConnectorSamples.Connection().Tools.Single(tool => tool.Kind == ConnectorToolKind.Look) with { Label = "Find" };
+        var change = ConnectorSamples.Connection().Tools.Single(tool => tool.Kind == ConnectorToolKind.Change) with { Label = "Comment", Enabled = true, AsksFirst = true };
+        var added = find with { RemoteName = "new", Label = "New", Review = ConnectorToolReview.New };
+        ConnectorAgentRow Row(ConnectorAccess access, params ConnectorTool[] tools) => new(AgentSamples.Definition() with { Access = access }, null, tools, 0, null);
+        static string Say(ConnectorAgentRow row) => string.Join(" | ", ConnectorsView.Groups(row).Select(group => $"{group.Title}: {string.Join(',', group.Tools.Select(tool => tool.Label))}{(group.ToCheck ? "!" : "")}"));
+
+        Assert.Equal("To check: New! | Looking: Another,Find | Changing: Comment", Say(Row(ConnectorAccess.Change, change, find, added, find with { Label = "Another" })));
+        Assert.Equal("Looking: Find", Say(Row(ConnectorAccess.Look, change, find)));
+        Assert.Empty(ConnectorsView.Groups(Row(ConnectorAccess.Look, change)));
+
+        Assert.Equal("all on", ConnectorsView.ChoicesText([find, find]));
+        Assert.Equal("1 on, 2 off", ConnectorsView.ChoicesText([find, find with { Enabled = false }, added]));
+        Assert.Equal("all ask first", ConnectorsView.ChoicesText([change]));
+        Assert.Equal("1 run at once, 2 ask first, 1 off", ConnectorsView.ChoicesText([change, change with { AsksFirst = false }, change, change with { Enabled = false }]));
+    }
     [Fact]
     public void WhatItMayDoIsOneLine()
     {

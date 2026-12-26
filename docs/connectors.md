@@ -11,7 +11,7 @@ Waymark connects **open apps**: no account, no key, no sign-in. Databases and ap
 ## Connect an app
 
 1. Save a model provider key on the **Setup** page: the agents need it.
-2. Open **Connectors**, pick an app and choose **Install** or **Connect**.
+2. Open **Connectors**, choose **Add an app**, pick one and choose **Install** or **Connect**. The search looks through connected apps and apps to add.
 3. The last step shows the exact line Claude is told about it, and things to try.
 
 Claude knows which apps you have not added yet. When a task needs one, a browser for example, it says so and gives you the link; only you can add it.
@@ -72,6 +72,8 @@ For an app on this computer:
 
 ## What an agent may do
 
+Open the app and choose **Permissions**. Its tools are in two groups, those that look and those that change something; a long group opens with a click.
+
 | Setting | Effect |
 |---|---|
 | Look only (default) | The agent does not have the tools that change something |
@@ -125,7 +127,7 @@ Claude is told an app's name, what it is for and whether it may change things: n
 | You see | It means | Do |
 |---|---|---|
 | "This app asks for a sign-in" | It is not open to everyone | Not supported yet |
-| Tools to check | The app added or changed tools | Choose for each on the connector's page |
+| Tools to check | The app added or changed tools | Choose for each under **Permissions** on the app's page |
 | "Nothing answers on port ..." | The app on this computer is not running, or uses another port | Start it, or connect its new address |
 | "not on the public internet" | The address leads to a private network | Not supported |
 | "It needs Node.js ..." | Yours is too old, and there is no copy for this system | Update it from nodejs.org |

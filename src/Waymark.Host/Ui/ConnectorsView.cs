@@ -12,12 +12,19 @@ namespace Waymark.Host.Ui;
 public static class ConnectorLinks
 {
     public const string All = "connectors";
+
+    /// <summary>The same page with the apps that can be added.</summary>
+    public const string Add = "connectors?view=add";
     public const string OtherApp = "connectors/address";
 
     /// <param name="agentId">The agent whose permissions the page shows first.</param>
     public static string Item(long connectorId, long? agentId = null) =>
         string.Create(CultureInfo.InvariantCulture, $"connectors/item/{connectorId}") + (agentId is { } id ? string.Create(CultureInfo.InvariantCulture, $"?agent={id}") : string.Empty);
 
+    /// <summary>The tab of an app's page with what its agents may do.</summary>
+    public const string ToolsTab = "permissions";
+
+    public static string Tab(long connectorId, string tab) => string.Create(CultureInfo.InvariantCulture, $"connectors/item/{connectorId}?view={tab}");
     public static string NewAgent(long connectorId) => string.Create(CultureInfo.InvariantCulture, $"connectors/item/{connectorId}/new-agent");
 
     public static string Connect(string slug) => $"connectors/connect/{Uri.EscapeDataString(slug)}";
@@ -31,11 +38,18 @@ public enum ConnectorToolChoice
     Asks
 }
 
+/// <summary>Tools of an app that are shown together on its page.</summary>
+/// <param name="ToCheck">They wait for the owner's choice.</param>
+public sealed record ConnectorToolGroup(string Id, string Title, IReadOnlyList<ConnectorTool> Tools, bool ToCheck = false);
+
 /// <summary>What the Connectors pages say, kept pure so it is tested without rendering.</summary>
 public static class ConnectorsView
 {
     private const int MaxToolText = 160;
     private const int MinSentence = 20;
+    private const string CheckGroup = "check";
+    private const string LookGroup = "look";
+    private const string ChangeGroup = "change";
     public static string Mark(Connector connector, ConnectorManifest? manifest)
     {
         ArgumentNullException.ThrowIfNull(connector);
@@ -118,17 +132,53 @@ public static class ConnectorsView
         return row.ToReview > 0 ? (StatusState.Attention, ReviewText(row.ToReview), false) : (StatusState.Healthy, "Ready", false);
     }
 
-    /// <summary>The line at the foot of a connector's card: what its agent may do, or how many there are.</summary>
-    public static string CardText(ConnectorRow row)
+    /// <summary>What a connected app's row says about its agents: what the only one may do, in a few words, or how many there are.</summary>
+    public static string RowText(ConnectorRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
         return row.Agents.Count switch
         {
             0 => "No agent",
-            1 => MayDo(row.Agents[0]),
+            1 => MayDoBriefly(row.Agents[0]),
             _ => $"{row.Agents.Count} agents, {row.Agents.Count(agent => agent.On)} on",
         };
     }
+
+    private static string MayDoBriefly(ConnectorAgentRow row)
+    {
+        var usable = row.Tools.Where(tool => tool.IsUsable(row.Agent.Access)).ToList();
+        var changing = usable.Count(tool => tool.Kind == ConnectorToolKind.Change);
+        var asking = usable.Count(tool => tool.WaitsForOwner);
+        return usable.Count == 0 ? "Every tool is off"
+            : changing == 0 ? "Looks only"
+            : asking == changing ? "Asks before changes"
+            : asking == 0 ? "Changes without asking" : "Asks before some changes";
+    }
+
+    /// <summary>The line under the page's title: how many apps there are, how many are on and how many need the owner.</summary>
+    public static string Summary(IReadOnlyList<ConnectorRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var waiting = rows.Count(row => State(row).State is StatusState.Attention or StatusState.Failed);
+        return $"{rows.Count} connected · {rows.Count(row => row.On)} on" + (waiting > 0 ? $" · {waiting} {(waiting == 1 ? "needs" : "need")} you" : string.Empty);
+    }
+
+    /// <summary>The connected apps with every word of the search in their name, what they do or an agent's name.</summary>
+    public static IReadOnlyList<ConnectorRow> Matching(IReadOnlyList<ConnectorRow> rows, string? query)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        return [.. rows.Where(row => Matches(query, [row.Connector.Name, row.Connector.Slug, row.Connector.Does, .. row.Agents.Select(agent => agent.Agent.Name)]))];
+    }
+
+    /// <summary>The apps to add with every word of the search in their name, what they do or who makes them.</summary>
+    public static IReadOnlyList<ConnectorManifest> Matching(IEnumerable<ConnectorManifest> manifests, string? query)
+    {
+        ArgumentNullException.ThrowIfNull(manifests);
+        return [.. manifests.Where(manifest => Matches(query, [manifest.Name, manifest.Id, manifest.Line, manifest.Does, manifest.Local?.Publisher ?? string.Empty]))];
+    }
+
+    private static bool Matches(string? query, IReadOnlyList<string> texts) =>
+        (query ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).All(word => texts.Any(text => text.Contains(word, StringComparison.OrdinalIgnoreCase)));
 
     private static string WaitingText(int count) => count == 1 ? "A change waits for you" : $"{count} changes wait for you";
 
@@ -257,6 +307,43 @@ public static class ConnectorsView
         ? [new(ConnectorToolChoice.Off, "Off"), new(ConnectorToolChoice.On, "On")]
         : [new(ConnectorToolChoice.Off, "Off"), new(ConnectorToolChoice.Asks, "Ask me first"), new(ConnectorToolChoice.On, "Run at once")];
 
+    /// <summary>
+    /// The tools an agent can be given now, in groups: those that wait for the owner, those that look and those that change. A group without tools is
+    /// left out, and so are the changing tools of an agent that may only look.
+    /// </summary>
+    public static IReadOnlyList<ConnectorToolGroup> Groups(ConnectorAgentRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var given = row.Tools
+            .Where(tool => tool.Kind == ConnectorToolKind.Look || row.Agent.Access == ConnectorAccess.Change)
+            .OrderBy(tool => tool.Label, StringComparer.OrdinalIgnoreCase)
+            .ToLookup(tool => tool.Review != ConnectorToolReview.None ? CheckGroup : tool.Kind == ConnectorToolKind.Look ? LookGroup : ChangeGroup);
+        return
+        [
+            .. new ConnectorToolGroup[]
+            {
+                new(CheckGroup, "To check", [.. given[CheckGroup]], ToCheck: true),
+                new(LookGroup, "Looking", [.. given[LookGroup]]),
+                new(ChangeGroup, "Changing", [.. given[ChangeGroup]]),
+            }.Where(group => group.Tools.Count > 0),
+        ];
+    }
+
+    /// <summary>How the tools of a group are set, for its closed line: "all on", "7 ask first, 2 off".</summary>
+    public static string ChoicesText(IReadOnlyList<ConnectorTool> tools)
+    {
+        ArgumentNullException.ThrowIfNull(tools);
+        var parts = tools.GroupBy(ChoiceOf).ToDictionary(group => group.Key, group => group.Count());
+        string Words(ConnectorToolChoice choice) => choice switch
+        {
+            ConnectorToolChoice.Asks => "ask first",
+            ConnectorToolChoice.On => tools.Any(tool => tool.Kind == ConnectorToolKind.Change) ? "run at once" : "on",
+            _ => "off",
+        };
+        return parts.Count == 1
+            ? "all " + Words(parts.Keys.First())
+            : string.Join(", ", new[] { ConnectorToolChoice.On, ConnectorToolChoice.Asks, ConnectorToolChoice.Off }.Where(parts.ContainsKey).Select(choice => $"{parts[choice]} {Words(choice)}"));
+    }
     public static string? ReviewNote(ConnectorToolReview review) => review switch
     {
         ConnectorToolReview.New => "New in the app. Off until you choose.",

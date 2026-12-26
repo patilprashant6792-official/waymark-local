@@ -4,6 +4,7 @@ using Waymark.Core.Agents;
 using Waymark.Core.Connectors;
 using Waymark.Host.Agents;
 using Waymark.Host.Components.Shared;
+using Waymark.Host.Components.Ui;
 using Waymark.Host.Connectors;
 using Waymark.Host.Ui;
 
@@ -12,6 +13,14 @@ namespace Waymark.Host.Components.Pages;
 /// <summary>One connected app: its agents, what each may do down to single tools, the shared sign-in, and disconnecting.</summary>
 public partial class ConnectorPage : LiveComponentBase
 {
+    private const string AgentsTab = "agents";
+    private const string ToolsTab = ConnectorLinks.ToolsTab;
+    private const string ConnectionTab = "connection";
+
+    /// <summary>As many tools as fit without pushing the next group off the screen.</summary>
+    private const int ShortGroup = 6;
+
+    private readonly Dictionary<string, bool> _open = new(StringComparer.Ordinal);
     private ConnectorRow? _row;
     private long? _picked;
     private long? _linked;
@@ -25,6 +34,10 @@ public partial class ConnectorPage : LiveComponentBase
     /// <summary>The agent whose permissions are shown first, from a link on that agent's pages.</summary>
     [SupplyParameterFromQuery(Name = "agent")]
     public long? AgentId { get; set; }
+
+    /// <summary>Which tab, kept in the address so Back and a link lead to it.</summary>
+    [SupplyParameterFromQuery(Name = "view")]
+    public string? View { get; set; }
 
     [Inject]
     private ConnectorAdminService Connect { get; set; } = default!;
@@ -49,16 +62,20 @@ public partial class ConnectorPage : LiveComponentBase
 
     private bool CanChange => Hidden > 0;
 
-    /// <summary>The tools it can be given now: those that wait to be checked first, then looking, then changing.</summary>
-    private IEnumerable<ConnectorTool> Shown => Picked is not { } picked
-        ? []
-        : picked.Tools
-            .Where(tool => tool.Kind == ConnectorToolKind.Look || picked.Agent.Access == ConnectorAccess.Change)
-            .OrderBy(tool => tool.Review == ConnectorToolReview.None ? 1 : 0)
-            .ThenBy(tool => tool.Kind)
-            .ThenBy(tool => tool.Label, StringComparer.OrdinalIgnoreCase);
-
     private int Hidden => Picked?.Tools.Count(tool => tool.Kind == ConnectorToolKind.Change) ?? 0;
+
+    /// <summary>The tab in the address; a link to one agent leads to what it may do.</summary>
+    private string Tab => View is ToolsTab or ConnectionTab or AgentsTab ? View : AgentId is null ? AgentsTab : ToolsTab;
+
+    private static IReadOnlyList<WmTab> TabsOf(ConnectorRow row) =>
+    [
+        new(AgentsTab, row.Agents.Count > 1 ? $"Agents ({row.Agents.Count})" : "Agent"),
+        new(ToolsTab, "Permissions", row.Agents.Sum(agent => agent.ToReview), "Tools to check"),
+        new(ConnectionTab, "Connection"),
+    ];
+
+    /// <summary>What waits for the owner is open, and so is a short group; a long one opens with a click, and stays as the owner left it.</summary>
+    private bool IsOpen(ConnectorToolGroup group) => _open.TryGetValue(group.Id, out var open) ? open : group.ToCheck || group.Tools.Count <= ShortGroup;
 
     protected override void OnInitialized()
     {
@@ -70,11 +87,11 @@ public partial class ConnectorPage : LiveComponentBase
 
     protected override Task OnParametersSetAsync()
     {
-        // Taken once per link, so a later click on another agent stays.
+        // Taken once per link, so a later click on another agent stays; a tab's address names no agent and changes nothing.
         if (AgentId != _linked)
         {
             _linked = AgentId;
-            _picked = AgentId;
+            _picked = AgentId ?? _picked;
         }
 
         return LoadAsync();
@@ -103,6 +120,8 @@ public partial class ConnectorPage : LiveComponentBase
     private Task SetOnAsync(AgentDefinition agent, bool on) => RunAsync(() => Admin.SetEnabledAsync(agent.Id, on, Cancel));
 
     private Task SetWindowAsync(bool shown) => RunAsync(() => Connect.SetWindowAsync(Id, shown, Cancel));
+
+    private void ShowTab(string tab) => Nav.NavigateTo(ConnectorLinks.Tab(Id, tab));
     private Task SetAccessAsync(ConnectorAccess access) => Picked is { } picked ? RunAsync(() => Connect.SetAccessAsync(picked.Agent.Id, access, Cancel)) : Task.CompletedTask;
 
     private Task SetToolAsync(ConnectorTool tool, ConnectorToolChoice choice) => Picked is { } picked
