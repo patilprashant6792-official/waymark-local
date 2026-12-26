@@ -80,7 +80,27 @@ public sealed class ShippedAppsLiveTests : IDisposable
         Assert.True((await Open("file:///etc/hosts")).IsError);
     }
 
-    private async Task<IConnectorSession> OpenAsync(string id, int[] ownPorts)
+    /// <summary>A browser that works out of sight says so in its name; with its window shown it does not, and Waymark's port stays closed to it.</summary>
+    [Theory(Explicit = true)]
+    [InlineData("playwright", "browser_navigate", "browser_snapshot", "{}", false)]
+    [InlineData("playwright", "browser_navigate", "browser_snapshot", "{}", true)]
+    [InlineData("chrome-devtools", "new_page", "take_snapshot", "{\"pageId\":2}", false)]
+    [InlineData("chrome-devtools", "new_page", "take_snapshot", "{\"pageId\":2}", true)]
+    public async Task ABrowserShowsItsWindowWhenAsked(string id, string open, string read, string readArguments, bool window)
+    {
+        await using var site = await SiteAsync(app => app.MapGet("/", (HttpContext context) => Results.Content($"<h1>Seen as {context.Request.Headers.UserAgent}</h1>", "text/html")));
+        await using var waymark = await SiteAsync(app => app.MapGet("/", () => "own"));
+        await using var session = await OpenAsync(id, [PortOf(waymark)], window);
+
+        var opened = await session.CallAsync(open, Arguments(JsonSerializer.Serialize(new { url = $"http://localhost:{PortOf(site)}/" })), Ct);
+        Assert.False(opened.IsError, opened.Text);
+        var page = (await session.CallAsync(read, Arguments(readArguments), Ct)).Text;
+        Assert.Contains("Seen as Mozilla", page, StringComparison.Ordinal);
+        Assert.Equal(!window, page.Contains("HeadlessChrome", StringComparison.Ordinal));
+        Assert.Contains("ERR_NAME_NOT_RESOLVED", (await session.CallAsync(open, Arguments(JsonSerializer.Serialize(new { url = $"http://localhost:{PortOf(waymark)}/" })), Ct)).Text, StringComparison.Ordinal);
+    }
+
+    private async Task<IConnectorSession> OpenAsync(string id, int[] ownPorts, bool window = false)
     {
         var manifest = ShippedConnectors.Load().Find(id)!;
         using var node = new NodeRuntime(Path.Combine(_root, LocalApps.NodeFolder), () => _executables.Find("node"), _executables.FindNpmCli, NullLogger<NodeRuntime>.Instance);
@@ -88,7 +108,7 @@ public sealed class ShippedAppsLiveTests : IDisposable
         await apps.InstallAsync(manifest, Ct);
         var target = new ConnectorTarget(
             new Uri(manifest.Address), ConnectorSignIn.None, new Dictionary<string, string>(), [], new Dictionary<string, string>(), new Uri("http://localhost/x"), new NoSecrets(),
-            Program: await apps.LaunchAsync(id, manifest.Address, Ct));
+            Program: await apps.LaunchAsync(id, manifest.Address, window, Ct));
         var session = await new McpConnectorGateway("1.0", NullLoggerFactory.Instance).OpenAsync(target, Ct);
 
         // A tool the manifest does not name would count as a change under the app's own name.

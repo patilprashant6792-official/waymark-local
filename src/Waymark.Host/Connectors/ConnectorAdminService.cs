@@ -129,6 +129,13 @@ public sealed class ConnectorAdminService(
         ArgumentNullException.ThrowIfNull(connector);
         return connector.IsProgram && catalog.Find(connector.Slug) is { Local: not null } manifest && manifest.Address != connector.Address ? LocalAppRules.TextOf(manifest.Address) : null;
     }
+
+    /// <summary>Whether the app has a window the owner can choose to see: a browser Waymark installed.</summary>
+    public bool HasWindow(Connector connector)
+    {
+        ArgumentNullException.ThrowIfNull(connector);
+        return connector.IsProgram && catalog.Find(connector.Slug)?.Local is { } app && LocalAppRules.HidesWindow(app);
+    }
     public ConnectorAttempt? Attempt(Guid id) => _attempts.GetValueOrDefault(id);
 
     /// <summary>Checks the request and starts connecting in the background; the attempt says how it goes.</summary>
@@ -272,6 +279,18 @@ public sealed class ConnectorAdminService(
         return true;
     }
 
+    /// <summary>Shows or hides the app's window. A running copy ends, so the next call starts one the new way.</summary>
+    public async Task<bool> SetWindowAsync(long id, bool shown, CancellationToken ct)
+    {
+        if (await store.GetAsync(id, ct) is not { } connector || !HasWindow(connector) || !await store.SetWindowAsync(id, shown, time.GetUtcNow(), ct))
+        {
+            return false;
+        }
+
+        await hub.CloseAsync(id);
+        await ChangedAsync("connector.window", connector, shown ? "shown" : "hidden", ct);
+        return true;
+    }
     private async Task<(Connector Connector, AgentDefinition Agent)?> ConnectorOfAsync(long agentId, CancellationToken ct) =>
         await agents.GetAsync(agentId, ct) is { ConnectorId: { } id } agent && await store.GetAsync(id, ct) is { } connector ? (connector, agent) : null;
 
@@ -365,7 +384,8 @@ public sealed class ConnectorAdminService(
 
         await localApps.InstallAsync(manifest, ct);
         await attempt.StepAsync("Installed. Starting it and reading its tools.");
-        return await localApps.LaunchAsync(manifest.Id, manifest.Address, ct);
+        // Only its tool list is read, which opens no window.
+        return await localApps.LaunchAsync(manifest.Id, manifest.Address, window: false, ct);
     }
 
     private async Task ConnectAsync(ConnectorAttempt attempt, Plan plan, ConnectorAccess access, Connector? existing)

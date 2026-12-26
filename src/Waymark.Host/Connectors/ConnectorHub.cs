@@ -162,7 +162,10 @@ public sealed class ConnectorHub : IAsyncDisposable
         {
             try
             {
-                return await WithSessionAsync(connector, agent.Access, agentId, session => session.CallAsync(found.RemoteName, arguments, limit.Token), limit.Token).ConfigureAwait(false);
+                var answer = await WithSessionAsync(connector, agent.Access, agentId, session => session.CallAsync(found.RemoteName, arguments, limit.Token), limit.Token).ConfigureAwait(false);
+                return connector.IsProgram && LocalAppRules.BlockedNote(OwnPorts, answer.Text, (arguments?.Values ?? []).Select(value => value.GetRawText())) is { } note
+                    ? answer with { Text = answer.Text + note }
+                    : answer;
             }
             catch (ConnectorUnavailableException ex) when (!changes && attempt == 1)
             {
@@ -316,7 +319,7 @@ public sealed class ConnectorHub : IAsyncDisposable
     private async Task<ConnectorTarget> TargetAsync(Connector connector, ConnectorAccess access, CancellationToken ct)
     {
         var secrets = new StoredSecrets(_store, connector.Id, _time);
-        var program = connector.IsProgram ? await _localApps.LaunchAsync(connector.Slug, connector.Address, ct).ConfigureAwait(false) : null;
+        var program = connector.IsProgram ? await _localApps.LaunchAsync(connector.Slug, connector.Address, connector.ShowWindow, ct).ConfigureAwait(false) : null;
         return await BuildTargetAsync(new Uri(connector.Address), connector.SignIn, access, _catalog.Find(connector.Slug), secrets, RedirectAddress, null, program, ct).ConfigureAwait(false);
     }
 

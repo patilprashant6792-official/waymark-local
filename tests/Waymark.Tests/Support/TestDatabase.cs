@@ -153,10 +153,12 @@ internal sealed class TestDatabase : IAsyncDisposable
 
     /// <summary>
     /// Takes the schema back to before migration 040 (several agents for one connector), with the main agents' access and choices where they were, so a
-    /// test can run it as an existing database would.
+    /// test can run it as an existing database would. Migration 041 is undone first.
     /// </summary>
-    public Task UndoConnectorAgentsMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync(
+    public async Task UndoConnectorAgentsMigrationAsync(CancellationToken ct)
+    {
+        await UndoConnectorWindowMigrationAsync(ct);
+        await ExecuteAsync(
             "ALTER TABLE connectors ADD COLUMN access TEXT NOT NULL DEFAULT 'look' CHECK (access IN ('look', 'change')); " +
             "UPDATE connectors SET access = COALESCE((SELECT a.connector_access FROM agents a WHERE a.connector_id = connectors.id AND a.connector_main = 1), 'look'); " +
             "ALTER TABLE connector_tools ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)); " +
@@ -168,6 +170,10 @@ internal sealed class TestDatabase : IAsyncDisposable
             "ALTER TABLE agents DROP COLUMN connector_access; ALTER TABLE agents DROP COLUMN connector_main; " +
             "CREATE UNIQUE INDEX ux_agents_connector ON agents (connector_id) WHERE connector_id IS NOT NULL; PRAGMA user_version = 39;",
             ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 041 (whether an app's window is shown), so a test can run it again.</summary>
+    public Task UndoConnectorWindowMigrationAsync(CancellationToken ct) => ExecuteAsync("ALTER TABLE connectors DROP COLUMN show_window; PRAGMA user_version = 40;", ct);
 
     public async ValueTask DisposeAsync()
     {

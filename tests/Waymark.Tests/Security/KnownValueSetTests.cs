@@ -11,6 +11,15 @@ public sealed class KnownValueSetTests
     private static KnownValueSet SetOf(params KnownValue[] values) => KnownValueSet.Create(values);
 
     [Fact]
+    public void TheSetKnowsWhichKindsItCanFind()
+    {
+        var set = SetOf(new KnownValue(Value, "aws-credentials"), new KnownValue("x", "netrc"));
+
+        Assert.True(set.HasKind("aws-credentials"));
+        Assert.False(set.HasKind("netrc"));
+        Assert.False(KnownValueSet.Empty.HasKind("aws-credentials"));
+    }
+    [Fact]
     public void AKnownValueIsReplacedByTheMarkerOfItsKind()
     {
         var set = SetOf(new KnownValue(Value, "aws-credentials"));

@@ -10,8 +10,9 @@ public interface ILocalApps
     Task InstallAsync(ConnectorManifest manifest, CancellationToken ct);
 
     /// <summary>How to start the installed app of that address.</summary>
+    /// <param name="window">Show the window of an app that otherwise works out of sight, such as a browser. An app without one starts as always.</param>
     /// <exception cref="ConnectorUnavailableException">It is not installed, or this computer cannot run it (any more).</exception>
-    Task<ConnectorProgram> LaunchAsync(string id, string address, CancellationToken ct);
+    Task<ConnectorProgram> LaunchAsync(string id, string address, bool window, CancellationToken ct);
 
     /// <summary>Deletes what is installed for an app except the version of that address; null deletes everything, also the files it saved. Never throws.</summary>
     void Keep(string id, string? address);

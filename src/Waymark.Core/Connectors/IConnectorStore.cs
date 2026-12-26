@@ -39,6 +39,8 @@ public interface IConnectorStore
     /// <summary>False when it already was in that state, or is gone or disconnected.</summary>
     Task<bool> SetStateAsync(long id, ConnectorState state, string? detail, DateTimeOffset now, CancellationToken ct);
 
+    /// <summary>Whether the app's window is shown. Disconnecting forgets it. False when the connector is gone or disconnected.</summary>
+    Task<bool> SetWindowAsync(long id, bool shown, DateTimeOffset now, CancellationToken ct);
     /// <summary>Deletes the sign-in and the tools and switches its agents off. With <paramref name="remove"/> the connector and its agents go too.</summary>
     Task<bool> DisconnectAsync(long id, bool remove, string changedBy, DateTimeOffset now, CancellationToken ct);
 

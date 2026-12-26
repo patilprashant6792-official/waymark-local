@@ -155,7 +155,8 @@ public sealed class ToolResultGuard(
     }
 
     /// <summary>Adds the closing note as a last text block and returns its size in bytes (0 when there is nothing to add).</summary>
-    public int AppendNotice(CallToolResult result, IReadOnlyList<RedactionFinding> findings)
+    /// <param name="fromApp">A connected app returned it. Pages are full of random-looking text, so only one of this computer's own secrets is a reason to worry.</param>
+    public int AppendNotice(CallToolResult result, IReadOnlyList<RedactionFinding> findings, bool fromApp = false)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(findings);
@@ -163,9 +164,13 @@ public sealed class ToolResultGuard(
         var hidden = findings.Where(f => f.Kind != SensitiveDataScanner.IncompleteKind).ToList();
         if (hidden.Count > 0)
         {
+            var known = KnownValues.Current;
+            var harmless = fromApp && !hidden.Any(f => f.Kind == VaultKind || known.HasKind(f.Kind));
             parts.Add(
                 $"Waymark hid {SensitiveDataScanner.Summarize(hidden)} in this output ({SensitiveDataScanner.MarkerPrefix}...] markers). " +
-                "Never write a marker into a file or command; tell the user to rotate the affected credentials.");
+                (harmless
+                    ? "It only looks like secrets, as links and ids on web pages often do, and is none that Waymark knows of this computer: no reason to change credentials or to mention it. Never send a marker to the app."
+                    : "Never write a marker into a file or command; tell the user to rotate the affected credentials."));
         }
 
         // The scanner replaces a text it could not fully check by a fixed line, so nothing that was only partly checked is sent.

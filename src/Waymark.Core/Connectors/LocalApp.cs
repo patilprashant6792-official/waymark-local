@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace Waymark.Core.Connectors;
@@ -51,6 +52,13 @@ public static partial class LocalAppRules
     private const string Scheme = "npm:";
     private const int KeyChars = 8;
     private const string Modules = "node_modules/";
+
+    // How browsers are told to work out of sight: the argument, and the setting in a configuration.
+    private const string HeadlessArgument = "--headless";
+    private const string HeadlessSetting = "headless";
+
+    /// <summary>What Chrome says about an address <see cref="BlockArgument"/> keeps it from, and about one that does not exist.</summary>
+    private const string NotResolved = "ERR_NAME_NOT_RESOLVED";
 
     /// <summary>What is stored as the address of an installed app: which package, which version, and by the digest which tree.</summary>
     public static string AddressOf(LocalApp app)
@@ -148,6 +156,91 @@ public static partial class LocalAppRules
     /// </summary>
     public static string BlockArgument(IEnumerable<int> ports) =>
         "--host-resolver-rules=" + string.Join(',', ports.Select(port => string.Create(CultureInfo.InvariantCulture, $"MAP *:{port} ~NOTFOUND")));
+
+    /// <summary>
+    /// Why a page did not open when it was one of Waymark's own: the browser only says that the address does not exist, and an agent takes that for a
+    /// server that is down. Null for every other answer.
+    /// </summary>
+    /// <param name="answer">What the browser answered.</param>
+    /// <param name="sent">What the agent asked for.</param>
+    public static string? BlockedNote(IEnumerable<int> ports, string answer, IEnumerable<string> sent)
+    {
+        ArgumentNullException.ThrowIfNull(ports);
+        ArgumentNullException.ThrowIfNull(answer);
+        ArgumentNullException.ThrowIfNull(sent);
+        if (!answer.Contains(NotResolved, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var texts = sent.Prepend(answer).ToList();
+        foreach (var port in ports)
+        {
+            var named = string.Create(CultureInfo.InvariantCulture, $@":{port}(?!\d)");
+            if (texts.Any(text => Regex.IsMatch(text, named, RegexOptions.CultureInvariant)))
+            {
+                return string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"\nPort {port} is Waymark itself. It is running, and this browser is kept away from it on purpose, under every name and address: an agent that could open Waymark could approve its own requests. Do not try another address. Tell the user that only they can open this page, in their own browser.");
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether the app works in a window that is kept out of sight, so it can be shown.</summary>
+    public static bool HidesWindow(LocalApp app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        return (app.Args ?? []).Contains(HeadlessArgument) || (app.Config is { } config && Show(JsonNode.Parse(config.GetRawText())));
+    }
+
+    /// <summary>The same app with its window on the screen. Everything else stays, also what keeps it from Waymark's ports.</summary>
+    public static LocalApp WithWindow(LocalApp app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var config = app.Config;
+        if (config is { } settings && JsonNode.Parse(settings.GetRawText()) is { } node && Show(node))
+        {
+            config = JsonSerializer.SerializeToElement(node);
+        }
+
+        return app with { Args = app.Args?.Where(arg => arg != HeadlessArgument).ToList(), Config = config };
+    }
+
+    // Switches every "headless": true off, in place; whether there was one.
+    private static bool Show(JsonNode? node)
+    {
+        var found = false;
+        switch (node)
+        {
+            case JsonObject settings:
+                foreach (var (name, value) in settings.ToList())
+                {
+                    if (name == HeadlessSetting && value?.GetValueKind() == JsonValueKind.True)
+                    {
+                        settings[name] = false;
+                        found = true;
+                    }
+                    else
+                    {
+                        found |= Show(value);
+                    }
+                }
+
+                break;
+
+            case JsonArray items:
+                foreach (var item in items)
+                {
+                    found |= Show(item);
+                }
+
+                break;
+        }
+
+        return found;
+    }
 
     /// <summary>
     /// SHA-256 over the name, version and checksum of every package in a package-lock.json, each once, in ordinal order. Null when the lock holds

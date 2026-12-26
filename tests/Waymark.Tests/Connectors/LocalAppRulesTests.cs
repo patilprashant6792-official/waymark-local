@@ -147,4 +147,39 @@ public sealed class LocalAppRulesTests
         Assert.Contains(LocalAppRules.BlockWord, string.Join(' ', app.Args!) + app.Config?.GetRawText(), StringComparison.Ordinal);
         Assert.True(app.SessionPerAgent);
     }
+
+    [Theory]
+    [InlineData("playwright")]
+    [InlineData("chrome-devtools")]
+    public void AShippedBrowserCanShowItsWindowAndKeepsEverythingElse(string id)
+    {
+        var app = ShippedConnectors.Load().Find(id)!.Local!;
+        var shown = LocalAppRules.WithWindow(app);
+
+        Assert.True(LocalAppRules.HidesWindow(app));
+        Assert.False(LocalAppRules.HidesWindow(shown));
+        static string All(LocalApp of) => string.Join(' ', of.Args!) + of.Config?.GetRawText().Replace(" ", string.Empty, StringComparison.Ordinal).ReplaceLineEndings(string.Empty);
+        Assert.Equal(All(app).Replace("--headless ", string.Empty, StringComparison.Ordinal).Replace("\"headless\":true", "\"headless\":false", StringComparison.Ordinal), All(shown));
+        Assert.Contains(LocalAppRules.BlockWord, All(shown), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAppWithoutAWindowStaysAsItIs()
+    {
+        var config = JsonSerializer.SerializeToElement(new { headless = false, note = "headless", list = new[] { 1 } });
+        var app = App with { Args = ["--config", "{config}"], Config = config };
+
+        Assert.False(LocalAppRules.HidesWindow(App));
+        Assert.False(LocalAppRules.HidesWindow(app));
+        Assert.Null(LocalAppRules.WithWindow(App).Args);
+        Assert.Equal(config.GetRawText(), LocalAppRules.WithWindow(app).Config!.Value.GetRawText());
+    }
+
+    [Theory]
+    [InlineData("net::ERR_NAME_NOT_RESOLVED at http://localhost:47100/x", "", true)]
+    [InlineData("net::ERR_NAME_NOT_RESOLVED", "\"http://[::1]:47101/\"", true)]
+    [InlineData("net::ERR_NAME_NOT_RESOLVED", "\"http://localhost:471001/\"", false)]
+    [InlineData("net::ERR_CONNECTION_REFUSED", "\"http://localhost:47100/\"", false)]
+    public void OnlyABlockedPageOfWaymarkIsExplained(string answer, string sent, bool explained) =>
+        Assert.Equal(explained, LocalAppRules.BlockedNote([47100, 47101], answer, [sent]) is not null);
 }

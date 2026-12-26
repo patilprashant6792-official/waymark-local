@@ -10,7 +10,7 @@ namespace Waymark.Data.Stores;
 
 public sealed class ConnectorStore(ISqliteConnectionFactory connections, IWriteQueue writes, IFieldProtector protector) : IConnectorStore
 {
-    private const string Columns = "id, slug, source, name, does, changes, address, sign_in, state, state_detail, tools_read_utc, created_utc, updated_utc";
+    private const string Columns = "id, slug, source, name, does, changes, address, sign_in, state, state_detail, tools_read_utc, created_utc, updated_utc, show_window";
 
     public async Task<IReadOnlyList<Connector>> ListAsync(CancellationToken ct)
     {
@@ -158,6 +158,11 @@ public sealed class ConnectorStore(ISqliteConnectionFactory connections, IWriteQ
                 "UPDATE connectors SET state = @state, state_detail = @detail, updated_utc = @now WHERE id = @id AND state <> 'disconnected' AND state <> @state",
                 new { id, state = EnumText.ToDb(state), detail, now = Timestamp.Format(now) }, tx, cancellationToken: k)) > 0, ct);
 
+    public Task<bool> SetWindowAsync(long id, bool shown, DateTimeOffset now, CancellationToken ct) =>
+        writes.ExecuteAsync<bool>(async (db, tx, k) =>
+            await db.ExecuteAsync(new CommandDefinition(
+                "UPDATE connectors SET show_window = @shown, updated_utc = @now WHERE id = @id AND state <> 'disconnected'",
+                new { id, shown = shown ? 1 : 0, now = Timestamp.Format(now) }, tx, cancellationToken: k)) > 0, ct);
     public Task<bool> DisconnectAsync(long id, bool remove, string changedBy, DateTimeOffset now, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(changedBy);
@@ -175,7 +180,7 @@ public sealed class ConnectorStore(ISqliteConnectionFactory connections, IWriteQ
 
             await db.ExecuteAsync(new CommandDefinition("UPDATE agents SET enabled = 0, updated_utc = @now, changed_by = @changedBy WHERE connector_id = @id", parameters, tx, cancellationToken: k));
             return await db.ExecuteAsync(new CommandDefinition(
-                "UPDATE connectors SET state = 'disconnected', state_detail = NULL, updated_utc = @now WHERE id = @id AND state <> 'disconnected'", parameters, tx, cancellationToken: k)) > 0;
+                "UPDATE connectors SET state = 'disconnected', state_detail = NULL, show_window = 0, updated_utc = @now WHERE id = @id AND state <> 'disconnected'", parameters, tx, cancellationToken: k)) > 0;
         }, ct);
     }
 
@@ -314,7 +319,8 @@ public sealed class ConnectorStore(ISqliteConnectionFactory connections, IWriteQ
         row.StateDetail,
         row.ToolsReadUtc is { } read ? Timestamp.Parse(read) : null,
         Timestamp.Parse(row.CreatedUtc),
-        Timestamp.Parse(row.UpdatedUtc));
+        Timestamp.Parse(row.UpdatedUtc),
+        row.ShowWindow != 0);
 
     private static ConnectorTool ToTool(ToolRow row) => new(
         row.ConnectorId,
@@ -356,6 +362,8 @@ public sealed class ConnectorStore(ISqliteConnectionFactory connections, IWriteQ
         public string CreatedUtc { get; set; } = string.Empty;
 
         public string UpdatedUtc { get; set; } = string.Empty;
+
+        public long ShowWindow { get; set; }
     }
 
     private sealed class ToolRow

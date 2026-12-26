@@ -83,6 +83,18 @@
                         </div>
                     </div>
                 }
+                @if (Connect.HasWindow(row.Connector))
+                {
+                    <div class="wm-setting">
+                        <div class="wm-setting-label"><h3>Show the browser window</h3><p>Watch it work: a window opens on this computer when an agent uses the browser, and closes after ten quiet minutes. Changing this closes the page an agent has open.</p></div>
+                        <div class="wm-setting-body">
+                            <div class="wm-row">
+                                <WmSwitch Value="row.Connector.ShowWindow" ValueChanged="SetWindowAsync" Disabled="_busy" Label="Show the browser window" Tooltip="@(row.Connector.ShowWindow ? "On: you see the browser" : "Off: the browser works out of sight")" />
+                                <span class="wm-muted wm-setup-small">@(row.Connector.ShowWindow ? "Opens with the next page. Leave the window alone while the agent works in it." : "It works out of sight.")</span>
+                            </div>
+                        </div>
+                    </div>
+                }
                 <div class="wm-setting">
                     <div class="wm-setting-label"><h3>What Claude is told</h3><p>This and nothing more, never your account or your data.</p></div>
                     <div class="wm-setting-body">

@@ -80,7 +80,7 @@ public sealed class LocalAppsTests : IDisposable
         var manifest = With(_manifest.Local! with { Args = ["--config", "{config}", "--block={blockWaymark}"], Env = new Dictionary<string, string> { ["ACME_QUIET"] = "1" }, Config = config });
         var apps = Apps();
         await apps.InstallAsync(manifest, Ct);
-        var program = await apps.LaunchAsync("browser", manifest.Address, Ct);
+        var program = await apps.LaunchAsync("browser", manifest.Address, false, Ct);
 
         await using var session = await Gateway().OpenAsync(Target(manifest, program), Ct);
         var tool = Assert.Single(await session.ListToolsAsync(Ct));
@@ -98,6 +98,24 @@ public sealed class LocalAppsTests : IDisposable
     }
 
     [Fact]
+    public async Task TheWindowIsChosenAtEachStartOfTheSameInstall()
+    {
+        var config = JsonSerializer.SerializeToElement(new { launch = new { headless = true, args = new[] { "{blockWaymark}" } } });
+        var manifest = With(_manifest.Local! with { Args = ["--headless", "--config", "{config}"], Config = config });
+        var apps = Apps();
+        await apps.InstallAsync(manifest, Ct);
+
+        foreach (var window in new[] { false, true, false })
+        {
+            var program = await apps.LaunchAsync("browser", manifest.Address, window, Ct);
+            var launch = JsonDocument.Parse(await File.ReadAllTextAsync(program.Arguments[^1], Ct)).RootElement.GetProperty("launch");
+
+            Assert.Equal(!window, program.Arguments.Contains("--headless"));
+            Assert.Equal(!window, launch.GetProperty("headless").GetBoolean());
+            Assert.Equal(LocalAppRules.BlockArgument([5080, 5081]), launch.GetProperty("args")[0].GetString());
+        }
+    }
+    [Fact]
     public async Task NeitherNpmNorTheAppSeesWaymarksEnvironment()
     {
         const string name = "WAYMARK_TEST_ONLY_VALUE";
@@ -106,7 +124,7 @@ public sealed class LocalAppsTests : IDisposable
         {
             var apps = Apps();
             await apps.InstallAsync(_manifest, Ct);
-            await using var session = await Gateway().OpenAsync(Target(_manifest, await apps.LaunchAsync("browser", _manifest.Address, Ct)), Ct);
+            await using var session = await Gateway().OpenAsync(Target(_manifest, await apps.LaunchAsync("browser", _manifest.Address, false, Ct)), Ct);
 
             Assert.DoesNotContain(name, (await session.CallAsync("look", null, Ct)).Text, StringComparison.Ordinal);
             Assert.DoesNotContain(name, await File.ReadAllTextAsync(Tool("calls.txt"), Ct), StringComparison.Ordinal);
@@ -161,7 +179,7 @@ public sealed class LocalAppsTests : IDisposable
 
         Assert.Contains(expected, error.Message, StringComparison.Ordinal);
         Assert.Single(Directory.GetDirectories(Home));
-        Assert.NotNull(await apps.LaunchAsync("browser", _manifest.Address, Ct));
+        Assert.NotNull(await apps.LaunchAsync("browser", _manifest.Address, false, Ct));
     }
 
     [Fact]
@@ -187,7 +205,7 @@ public sealed class LocalAppsTests : IDisposable
 
         await apps.InstallAsync(_manifest, Ct);
         await apps.InstallAsync(_manifest, Ct);
-        var program = await apps.LaunchAsync("browser", _manifest.Address, Ct);
+        var program = await apps.LaunchAsync("browser", _manifest.Address, false, Ct);
         await using (var session = await Gateway().OpenAsync(Target(_manifest, program), Ct))
         {
             Assert.Single(await session.ListToolsAsync(Ct));
@@ -232,7 +250,7 @@ public sealed class LocalAppsTests : IDisposable
         await Apps().InstallAsync(_manifest, Ct);
         using var site = new FakeRegistry("node", "npm");
 
-        var error = await Assert.ThrowsAsync<ConnectorUnavailableException>(() => Apps(() => null, site).LaunchAsync("browser", _manifest.Address, Ct));
+        var error = await Assert.ThrowsAsync<ConnectorUnavailableException>(() => Apps(() => null, site).LaunchAsync("browser", _manifest.Address, false, Ct));
 
         Assert.Contains("install the app again", error.Message, StringComparison.Ordinal);
         Assert.Empty(site.Asked);
@@ -250,11 +268,11 @@ public sealed class LocalAppsTests : IDisposable
     public async Task AProgramThatIsGoneIsSaidWithWhatToDo()
     {
         var apps = Apps();
-        await Assert.ThrowsAsync<ConnectorUnavailableException>(() => apps.LaunchAsync("browser", _manifest.Address, Ct));
+        await Assert.ThrowsAsync<ConnectorUnavailableException>(() => apps.LaunchAsync("browser", _manifest.Address, false, Ct));
         await apps.InstallAsync(_manifest, Ct);
         File.Delete(Path.Combine(Home, LocalAppRules.FolderOf(_manifest.Address)!, "node_modules", "@acme", "browser", "cli.js"));
 
-        var error = await Assert.ThrowsAsync<ConnectorUnavailableException>(() => apps.LaunchAsync("browser", _manifest.Address, Ct));
+        var error = await Assert.ThrowsAsync<ConnectorUnavailableException>(() => apps.LaunchAsync("browser", _manifest.Address, false, Ct));
 
         Assert.Contains("install it again", error.Message, StringComparison.Ordinal);
     }
@@ -266,7 +284,7 @@ public sealed class LocalAppsTests : IDisposable
         var apps = Apps();
         await apps.InstallAsync(manifest, Ct);
 
-        var program = await apps.LaunchAsync("browser", manifest.Address, Ct);
+        var program = await apps.LaunchAsync("browser", manifest.Address, false, Ct);
         var error = await Assert.ThrowsAsync<ConnectorUnavailableException>(() => Gateway().OpenAsync(Target(manifest, program), Ct));
 
         Assert.Contains("It needs a browser.", error.Message, StringComparison.Ordinal);
@@ -279,7 +297,7 @@ public sealed class LocalAppsTests : IDisposable
         await apps.InstallAsync(_manifest, Ct);
         var old = With(_manifest.Local! with { Version = "1.0.0" });
         await apps.InstallAsync(old, Ct);
-        await apps.LaunchAsync("browser", old.Address, Ct);
+        await apps.LaunchAsync("browser", old.Address, false, Ct);
         await File.WriteAllTextAsync(Path.Combine(Home, "files", "saved.txt"), "x", Ct);
         Assert.Equal(3, Directory.GetDirectories(Home).Length);
 

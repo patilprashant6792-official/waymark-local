@@ -197,7 +197,7 @@ public sealed class ToolPipeline(
         try
         {
             var findings = await guard.RedactAsync(result, ct);
-            bytes = Bound(result) + guard.AppendNotice(result, findings);
+            bytes = Bound(result) + guard.AppendNotice(result, findings, fromApp: isConnector);
             tokens = CountTokens(result);
             hidden = guard.Record(findings, tool);
         }

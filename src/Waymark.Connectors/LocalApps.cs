@@ -87,7 +87,7 @@ public sealed class LocalApps(string root, IReadOnlyCollection<int> ownPorts, No
         }
     }
 
-    public async Task<ConnectorProgram> LaunchAsync(string id, string address, CancellationToken ct)
+    public async Task<ConnectorProgram> LaunchAsync(string id, string address, bool window, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         var folder = Path.Combine(root, id, LocalAppRules.FolderOf(address) ?? throw new ArgumentException("That is not the address of an installed app.", nameof(address)));
@@ -106,6 +106,9 @@ public sealed class LocalApps(string root, IReadOnlyCollection<int> ownPorts, No
         {
             throw new ConnectorUnavailableException("Its program is not on this computer any more. The owner can install it again on Waymark's Connectors page.");
         }
+
+        // Decided at each start, so a copy that was installed before can show its window too.
+        app = window ? LocalAppRules.WithWindow(app) : app;
 
         var (program, _) = await node.FindAsync(app, fetch: false, ct).ConfigureAwait(false);
         var files = Path.Combine(root, id, FilesFolder);

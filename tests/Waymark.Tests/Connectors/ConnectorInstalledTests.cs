@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Waymark.Connectors.Abstractions;
 using Waymark.Core.Connectors;
@@ -144,6 +145,66 @@ public sealed class ConnectorInstalledTests
         Assert.Equal(sessions, h.App.Opened.Count - before);
     }
 
+    [Fact]
+    public async Task TheWindowIsShownFromTheNextCallOnUntilTheAppIsDisconnected()
+    {
+        var hidden = ConnectorSamples.Installed();
+        await using var h = await ConnectorHarness.CreateAsync(_ct, catalog: new([hidden with { Local = hidden.Local! with { Args = ["--headless"] } }], []));
+        await DoneAsync(h);
+        var row = Assert.Single(await h.Admin.ListAsync(_ct));
+        Assert.True(h.Admin.HasWindow(row.Connector));
+        await h.Hub.CallAsync(row.Main!.Agent.Id, "con_browser_find_tickets", null, _ct);
+        var closed = h.App.Closed;
+
+        Assert.True(await h.Admin.SetWindowAsync(row.Connector.Id, true, _ct));
+        Assert.Equal(closed + 1, h.App.Closed);
+        await h.Hub.CallAsync(row.Main.Agent.Id, "con_browser_find_tickets", null, _ct);
+        Assert.True((await h.Admin.GetAsync(row.Connector.Id, _ct))!.Connector.ShowWindow);
+        Assert.True(await h.Admin.SetWindowAsync(row.Connector.Id, false, _ct));
+        await h.Hub.CallAsync(row.Main.Agent.Id, "con_browser_find_tickets", null, _ct);
+        Assert.Equal([false, false, true, false], h.Programs.Windows);
+
+        // Installing again keeps the choice, disconnecting forgets it.
+        await h.Admin.SetWindowAsync(row.Connector.Id, true, _ct);
+        await DoneAsync(h);
+        Assert.True((await h.Admin.GetAsync(row.Connector.Id, _ct))!.Connector.ShowWindow);
+        await h.Admin.DisconnectAsync(row.Connector.Id, _ct);
+        Assert.False((await h.Store.GetAsync(row.Connector.Id, _ct))!.ShowWindow);
+        Assert.False(await h.Admin.SetWindowAsync(row.Connector.Id, true, _ct));
+    }
+
+    [Fact]
+    public async Task AnAppWithoutAWindowHasNoSwitch()
+    {
+        await using var h = await ConnectorHarness.CreateAsync(_ct, catalog: Catalog());
+        await DoneAsync(h);
+        var connector = Assert.Single(await h.Admin.ListAsync(_ct)).Connector;
+        var (site, _) = await h.ConnectedAsync(_ct);
+
+        Assert.False(h.Admin.HasWindow(connector));
+        Assert.False(await h.Admin.SetWindowAsync(connector.Id, true, _ct));
+        Assert.False(await h.Admin.SetWindowAsync(site.Id, true, _ct));
+        Assert.False(await h.Admin.SetWindowAsync(999, true, _ct));
+        Assert.False((await h.Store.GetAsync(connector.Id, _ct))!.ShowWindow);
+    }
+
+    [Theory]
+    [InlineData("http://localhost:5080/approvals", true)]
+    [InlineData("http://127.0.0.1:5081", true)]
+    [InlineData("http://localhost:50801/", false)]
+    [InlineData("https://no-such-site.example/", false)]
+    public async Task AnAgentIsToldWhyWaymarksOwnPagesDoNotOpen(string url, bool own)
+    {
+        await using var h = await ConnectorHarness.CreateAsync(_ct, catalog: Catalog());
+        await DoneAsync(h);
+        var agent = Assert.Single(await h.Admin.ListAsync(_ct)).Main!.Agent;
+        h.App.Says = "net::ERR_NAME_NOT_RESOLVED";
+
+        var answer = await h.Hub.CallAsync(agent.Id, "con_browser_find_tickets", new Dictionary<string, JsonElement> { ["url"] = JsonSerializer.SerializeToElement(url) }, _ct);
+
+        Assert.StartsWith("net::ERR_NAME_NOT_RESOLVED", answer.Text, StringComparison.Ordinal);
+        Assert.Equal(own, answer.Text.Contains("is Waymark itself", StringComparison.Ordinal));
+    }
     [Fact]
     public async Task ClaudeIsToldWhatTheOwnerCouldAdd()
     {

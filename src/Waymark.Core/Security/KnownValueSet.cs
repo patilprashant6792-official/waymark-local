@@ -24,10 +24,12 @@ public sealed class KnownValueSet
 
     // Per first character, the values starting with it, longest first, so a value that contains another is hidden whole.
     private readonly Dictionary<char, Entry[]> _byFirst;
+    private readonly HashSet<string> _kinds;
 
     private KnownValueSet(IReadOnlyList<Entry> entries)
     {
         Count = entries.Count;
+        _kinds = entries.Select(entry => entry.Kind).ToHashSet(StringComparer.Ordinal);
         _byFirst = entries
             .GroupBy(entry => entry.Value[0])
             .ToDictionary(group => group.Key, group => group.OrderByDescending(entry => entry.Value.Length).ToArray());
@@ -39,6 +41,8 @@ public sealed class KnownValueSet
     /// <summary>How many values (encoded forms included) the set holds.</summary>
     public int Count { get; }
 
+    /// <summary>Whether a finding of this kind can be one of these values: a real secret of this computer, not only something shaped like one.</summary>
+    public bool HasKind(string kind) => _kinds.Contains(kind);
     /// <summary>
     /// A set of these values and their encoded forms. A value that appears twice keeps its first kind; values that are too short, too long or
     /// placeholders are skipped, and at most <see cref="MaxEntries"/> are kept.

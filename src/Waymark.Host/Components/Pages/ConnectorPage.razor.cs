@@ -102,6 +102,7 @@ public partial class ConnectorPage : LiveComponentBase
 
     private Task SetOnAsync(AgentDefinition agent, bool on) => RunAsync(() => Admin.SetEnabledAsync(agent.Id, on, Cancel));
 
+    private Task SetWindowAsync(bool shown) => RunAsync(() => Connect.SetWindowAsync(Id, shown, Cancel));
     private Task SetAccessAsync(ConnectorAccess access) => Picked is { } picked ? RunAsync(() => Connect.SetAccessAsync(picked.Agent.Id, access, Cancel)) : Task.CompletedTask;
 
     private Task SetToolAsync(ConnectorTool tool, ConnectorToolChoice choice) => Picked is { } picked

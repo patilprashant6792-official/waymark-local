@@ -168,5 +168,19 @@ public sealed class ConnectorStoreTests
         Assert.False((await h.Agents.Agents.GetAsync(plain.Id, _ct))!.IsConnectorMain);
     }
 
+    [Fact]
+    public async Task TheMigrationForTheWindowLeavesEveryAppOutOfSight()
+    {
+        await using var h = await ConnectorHarness.CreateAsync(_ct);
+        var (connector, _) = await h.ConnectedAsync(_ct);
+        await h.Agents.Db.UndoConnectorWindowMigrationAsync(_ct);
+
+        await h.Agents.Db.CreateMigrator().MigrateAsync(_ct);
+
+        Assert.Equal(connector, await h.Store.GetAsync(connector.Id, _ct));
+        Assert.False(connector.ShowWindow);
+        Assert.True(await h.Store.SetWindowAsync(connector.Id, true, DateTimeOffset.UtcNow, _ct));
+        Assert.True((await h.Store.GetAsync(connector.Id, _ct))!.ShowWindow);
+    }
     private static AgentSettings AgentSamplesNamed(string name) => Waymark.Tests.Agents.AgentSamples.Settings(name: name);
 }

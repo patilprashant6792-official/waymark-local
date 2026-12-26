@@ -70,6 +70,7 @@ public enum ConnectorToolReview
 /// <param name="Changes">What its agent can change when it may, one sentence; empty when unknown.</param>
 /// <param name="StateDetail">Why it is signed out, for the owner.</param>
 /// <param name="ToolsReadUtc">When its tool list was last read from the app.</param>
+/// <param name="ShowWindow">The owner wants to see the window of an app that otherwise works out of sight, such as a browser.</param>
 public sealed record Connector(
     long Id,
     string Slug,
@@ -83,7 +84,8 @@ public sealed record Connector(
     string? StateDetail,
     DateTimeOffset? ToolsReadUtc,
     DateTimeOffset CreatedUtc,
-    DateTimeOffset UpdatedUtc)
+    DateTimeOffset UpdatedUtc,
+    bool ShowWindow = false)
 {
     public string AgentName => ConnectorRules.AgentNameOf(Slug, Source);
 

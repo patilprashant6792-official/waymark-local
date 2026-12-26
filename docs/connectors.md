@@ -34,6 +34,7 @@ Waymark installs them itself, one click each, below its data folder:
 - **It runs only while it is needed.** Waymark starts the program when an agent uses it and ends it after ten quiet minutes. It gets none of Waymark's own environment.
 - **Updates are yours to make.** A newer Waymark can bring a newer version; the app's page offers it, and your choices stay.
 - **The browsers are separate from yours.** They have no sign-ins and forget everything when they close, and each agent has its own. They can open pages on localhost, but never Waymark's own ports: an agent there could approve its own requests.
+- **You can watch a browser.** Playwright and Chrome DevTools work out of sight. Switch on **Show the browser window** on the app's page and a window opens on this computer when an agent uses it. Leave the window alone while the agent works in it; it closes after ten quiet minutes. Waymark's own ports stay blocked.
 
 Such an app is still a program with your rights. Waymark asks before its changes, but cannot limit what the program itself does; that is why this list is short and tested.
 
@@ -130,6 +131,7 @@ Claude is told an app's name, what it is for and whether it may change things: n
 | "It needs Node.js ..." | Yours is too old, and there is no copy for this system | Update it from nodejs.org |
 | "npm offered other packages than the ones tested" | The list of packages has changed since the test | Nothing was installed. Report it: a new version of Waymark is needed |
 | "Its program is not on this computer any more" | Its folder was deleted | **Install again** on the app's page |
+| "Port ... is Waymark itself" | An agent's browser tried to open Waymark, which it never may | Open the page yourself |
 
 **Disconnect** stops the app's agents and forgets what you chose for their tools. An app Waymark installed is deleted, with the files it saved. A shipped app keeps its agents, switched off: connecting again switches its first one on, and you switch the others on yourself. An app added by address loses its agents and their conversations.
 
@@ -149,6 +151,7 @@ One JSON file in `src/Waymark.Connectors/Manifests` per app, read strictly: an u
 | It writes files only below `{files}`, and its usage reports can be switched off | It runs with the owner's rights |
 | Tools that run code outside a page, or return only pictures, have `"hide": true` | An approval could not show what they do; an agent cannot see pictures |
 | `node` holds versions it was really started with | What a package claims can be wrong |
+| A browser works out of sight by the argument `--headless` or `"headless": true` in its `config` | That is what **Show the browser window** switches off |
 
 For `digest`, resolve the package as of the day in `resolvedOn` (`npm install --package-lock-only --ignore-scripts --before=<day>T00:00:00Z`) and hash the lock with `LocalAppRules.DigestOf`. Then run the live check, which installs every shipped app for real, compares its tools with the manifest and tries to reach a blocked port:
 

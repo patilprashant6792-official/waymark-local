@@ -119,6 +119,9 @@ internal sealed class FakePrograms : ILocalApps
 
     public List<string> Launched { get; } = [];
 
+    /// <summary>Whether each launch showed the window.</summary>
+    public List<bool> Windows { get; } = [];
+
     public List<(string Id, string? Address)> Kept { get; } = [];
 
     /// <summary>What installing throws, one per try; none once it is empty.</summary>
@@ -141,9 +144,10 @@ internal sealed class FakePrograms : ILocalApps
         }
     }
 
-    public Task<ConnectorProgram> LaunchAsync(string id, string address, CancellationToken ct)
+    public Task<ConnectorProgram> LaunchAsync(string id, string address, bool window, CancellationToken ct)
     {
         Launched.Add(address);
+        Windows.Add(window);
         return Task.FromResult(new ConnectorProgram("node", [address], "files", new Dictionary<string, string>()));
     }
 
@@ -168,6 +172,8 @@ internal sealed class FakeApp : IConnectorGateway
     /// <summary>What happens while a call is under way, by the tool's name in the app.</summary>
     public Func<string, Task>? During { get; set; }
 
+    /// <summary>What a call answers; null for the usual words.</summary>
+    public string? Says { get; set; }
     /// <summary>The app's sign-in page; null when it accepts what it is given.</summary>
     public Uri? SignInPage { get; set; }
 
@@ -206,7 +212,7 @@ internal sealed class FakeApp : IConnectorGateway
                 await during(remoteName);
             }
 
-            return app.FailCall.TryDequeue(out var failure) ? throw failure : new ConnectorCallResult("answer of " + remoteName, false);
+            return app.FailCall.TryDequeue(out var failure) ? throw failure : new ConnectorCallResult(app.Says ?? "answer of " + remoteName, false);
         }
 
         public ValueTask DisposeAsync()

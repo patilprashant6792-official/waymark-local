@@ -236,6 +236,21 @@ public sealed class ToolResultGuardTests
         Assert.Equal(Encoding.UTF8.GetByteCount(notice), bytes);
     }
 
+    [Theory]
+    [InlineData("github-token", false)]
+    [InlineData("vault-secret", true)]
+    public async Task OnlyASecretOfThisComputerIsAWorryInWhatAnAppReturned(string kind, bool worry)
+    {
+        await using var h = await CreateAsync();
+        var result = ResultOf("a page");
+
+        h.Guard.AppendNotice(result, [new RedactionFinding("jwt", 3), new RedactionFinding(kind, 1)], fromApp: true);
+
+        var notice = TextOf(result, 1);
+        Assert.StartsWith("Waymark hid jwt x3, " + kind, notice, StringComparison.Ordinal);
+        Assert.Equal(worry, notice.Contains("tell the user to rotate", StringComparison.Ordinal));
+        Assert.Equal(!worry, notice.Contains("no reason to change credentials", StringComparison.Ordinal));
+    }
     [Fact]
     public async Task AnIncompleteScanIsReportedSeparately()
     {
