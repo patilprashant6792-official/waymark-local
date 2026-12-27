@@ -4,15 +4,12 @@ How Claude gets from "add custom connector" to a working, approved connection, w
 
 ## Connect claude.ai with ngrok
 
-claude.ai reaches Waymark through an ngrok tunnel. Waymark installs and starts ngrok itself; you don't run any ngrok command.
+The steps are in the [README](../README.md#install-in-four-steps), step 3. claude.ai reaches Waymark through an ngrok tunnel. Waymark installs and starts ngrok itself; you don't run any ngrok command. A few details behind those steps:
 
-1. Create a free account at [ngrok.com](https://ngrok.com).
-2. **Address:** in the dashboard, open **Gateway > Domains** and copy your free dev domain (`https://your-name.ngrok-free.dev`; older accounts may show `ngrok-free.app`). Keep `https://`, no trailing slash.
-3. **Authtoken:** copy only the token from <https://dashboard.ngrok.com/get-started/your-authtoken>.
-4. In Waymark open **Setup**, paste both, and choose **Save and start tunnel**. Waymark installs ngrok if needed (`winget` on Windows, Homebrew on macOS), starts it and checks it. The token is stored encrypted.
-5. When **2. Check the tunnel** passes, **3. Add Waymark to Claude** shows your connector address. If a check fails, Setup shows the command to run by hand.
-6. In claude.ai: **Customize > Connectors > + Add > Add custom connector**, paste the address. Custom connectors need a plan that allows them ([Claude's guide](https://support.claude.com/en/articles/11175166)).
-7. Claude shows a pairing code. Open **Approvals** in Waymark, check the code matches, and approve.
+- **Address:** older ngrok accounts may show `ngrok-free.app` instead of `ngrok-free.dev`. Both work.
+- **Installing ngrok:** Waymark uses `winget` on Windows and Homebrew on macOS, only when ngrok is missing.
+- **Authtoken:** paste only the token, not the whole command. It is stored encrypted.
+- **If a check fails,** Setup shows the command to run by hand.
 
 How the sign-in works underneath is described below.
 

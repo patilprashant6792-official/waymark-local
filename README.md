@@ -7,7 +7,7 @@
 <p align="center">
   <b>Give Claude your real codebase, not a guess of it.</b><br>
   Verified package APIs, a memory of how your code flows, and commands that wait for you.<br>
-  From claude.ai or Claude Code, on your own Windows or Mac.
+  Straight from claude.ai, on any device, to your own Windows or Mac. Claude Code works too.
 </p>
 
 <p align="center">
@@ -42,6 +42,7 @@ It is a free, open-source program that runs on your own computer and gives Claud
 
 Then it goes further. Claude gets a **team of agents**, a **browser**, live documentation, and every **tool you ever wrote for yourself**, all behind one chat.
 
+**And you stay in claude.ai.** In the browser, in the desktop app or on your phone: a free ngrok tunnel, which Waymark sets up and runs, connects the Claude you already use to your own computer. Claude Code works too.
 <p align="center">
   <img src="docs/images/admin-home.jpg" alt="Waymark's Home page: a test run and an agent pinned under Working now, a request waiting with Deny and Approve, and every call below as it happens" width="100%">
 </p>
@@ -251,16 +252,29 @@ bash install.sh
 
 **2. Add a project.** The admin page opens at <http://localhost:47100>. On **Workspaces**, add the folders Claude may work in.
 
-**3. Connect Claude.**
+**3. Connect claude.ai.** Once, and it works on the web, in the desktop app and on your phone. claude.ai reaches your computer through a free [ngrok](https://ngrok.com) tunnel. Waymark installs ngrok and runs it for you, so there is no ngrok command to type.
 
-- **Claude Code:** create a key on **Access keys**, then run
+1. Create a free account at [ngrok.com](https://ngrok.com).
+2. **Address:** in the ngrok dashboard, open **Gateway > Domains** and copy your free dev domain (`https://your-name.ngrok-free.dev`). Keep `https://`, no trailing slash.
+3. **Authtoken:** copy it from <https://dashboard.ngrok.com/get-started/your-authtoken>.
+4. In Waymark open **Setup**, paste both, and choose **Save and start tunnel**. When the check passes, Setup shows your connector address.
+5. In claude.ai open **Customize > Connectors > + Add > Add custom connector** and paste that address. Your plan must allow custom connectors ([Claude's guide](https://support.claude.com/en/articles/11175166)).
+6. Claude shows a pairing code. In Waymark open **Approvals**, check that the code matches, and approve. Done.
 
-  ```bash
-  claude mcp add --transport http --scope user waymark http://localhost:47101/mcp --header "Authorization: Bearer <key>"
-  ```
+Only Claude's connection goes through the tunnel. The admin page, where you approve, never does. [How it works](docs/auth-and-setup.md)
 
-  Start it with `claude --tools ""` and all of its work goes through Waymark.
-- **claude.ai**, on the web, the desktop and your phone: open **Setup** and follow its three steps. It uses a free ngrok address, and Waymark installs and runs ngrok for you. [Step by step](docs/auth-and-setup.md#connect-claudeai-with-ngrok).
+<details>
+<summary><b>Using Claude Code instead?</b> It needs no tunnel.</summary>
+
+Create a key on **Access keys**, then run:
+
+```bash
+claude mcp add --transport http --scope user waymark http://localhost:47101/mcp --header "Authorization: Bearer <key>"
+```
+
+Start it with `claude --tools ""` and all of its work goes through Waymark.
+
+</details>
 
 **4. Give Claude the prompts.** Please do not skip this one. Waymark gives Claude the hands. The prompts give it the habits: look in the memory first, check an API before using it, build and test before saying "done".
 
@@ -320,7 +334,7 @@ No safeguard is a guarantee. Read [docs/safety.md](docs/safety.md) for the known
 Keep it. They work together. Waymark adds a memory that is checked against the code, packages at your pinned version, all your repositories in one chat, agents that go on after the chat ends, your own tools, and the same setup from claude.ai and your phone.
 
 **What does it cost?**
-Waymark is free under the [MIT License](LICENSE). claude.ai needs a plan that allows custom connectors. An Anthropic API key is needed only for background agents and connected apps; everything else works without one.
+Waymark is free under the [MIT License](LICENSE). claude.ai needs a plan that allows custom connectors and a free ngrok account. An Anthropic API key is needed only for background agents and connected apps; everything else works without one.
 
 **Does it run on Linux?**
 Not yet. Windows and macOS.
