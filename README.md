@@ -98,6 +98,9 @@ flowchart LR
     D --> E["Spreads<br/>a finding reaches every<br/>feature it matters to"]
     E --> F["Refines<br/>stale notes are rewritten<br/>or retired"]
     F --> A
+    F ~~~ room["&emsp;&emsp;&emsp;&emsp;"]
+    %% Empty box: keeps GitHub's zoom buttons off the last step.
+    style room fill:none,stroke:none
 ```
 
 It holds two things:
