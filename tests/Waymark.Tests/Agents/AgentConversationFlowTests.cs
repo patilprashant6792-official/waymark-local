@@ -463,6 +463,23 @@ public sealed class AgentConversationFlowTests
         Assert.EndsWith("[Cut: 500 more characters.]", (await WorkAsync(h)).Summary, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task ALongAnswerIsKeptWholeAndFitsInOneToolResult()
+    {
+        var answer = new string('x', AgentRules.MaxAnswerChars);
+        var (h, _) = await StartAsync(null, AgentSamples.TextTurn(answer));
+        await using var _h = h;
+        await OpenAsync(h);
+
+        var task = await WorkAsync(h);
+        var report = Waymark.Host.Agents.AgentToolText.Task(task, null, DateTimeOffset.UtcNow, null);
+
+        Assert.Equal(answer, task.Summary);
+        Assert.Contains(answer, report, StringComparison.Ordinal);
+        Assert.True(report.Length <= Waymark.Core.Tools.ToolPipelineOptions.DefaultMaxOutputChars);
+        Assert.True(report.Length <= new AgentRunnerOptions().MaxAgentAnswerChars);
+    }
+
     private static string? AgentsViewClosed(AgentConversationView view, AgentDefinition agent, AgentOptions options) => Waymark.Host.Ui.AgentsView.ConversationClosed(view, agent, options);
 
     private async Task<(int Turns, int Saved)> SavedAsync(AgentHarness h)

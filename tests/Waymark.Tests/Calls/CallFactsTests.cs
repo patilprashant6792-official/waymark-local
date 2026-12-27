@@ -124,6 +124,8 @@ public sealed class CallFactsTests
         facts.Dispose();
         CallFacts.AddAgentTask(6);
         Assert.Equal([4L, 5L], heard);
+        // The audit row keeps the first one.
+        Assert.Equal(4L, facts.AgentTask);
     }
 
     [Fact]

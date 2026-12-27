@@ -238,6 +238,8 @@
 .wm-agent-live + .wm-agent-live { padding-top: 10px; border-top: 1px solid var(--wm-line); }
 .wm-agent-live-log { max-height: min(460px, 55vh); padding: var(--wm-space-3) var(--wm-space-4); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: 10px; }
 .wm-agent-live-log:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -2px; }
+.wm-agent-live-log > .wm-chat-calls { margin-bottom: 8px; }
+.wm-agent-past { padding: var(--wm-space-3) var(--wm-space-4); }
 
 /* a command's console inside a call's details: one run's output, live while it runs, read-only */
 .wm-runcon { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

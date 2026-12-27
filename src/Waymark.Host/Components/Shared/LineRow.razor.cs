@@ -63,9 +63,28 @@ public partial class LineRow : LiveComponentBase
     [Parameter]
     public RenderFragment? Shortened { get; set; }
 
-    private string InputTitle => Caller == Claude ? "Input from Claude" : "It asked";
+    // On Home a line can be an agent's (what waits for the owner, a connected app's tool): it is named there, not Claude.
+    private string Who => Caller == Claude && Item.Agent is { } agent ? agent : Caller;
 
-    private string OutputTitle => Caller == Claude ? "Output to Claude" : "This machine answered";
+    // The agent named beside the tool: the one the call gave work, or the one that called. In an agent's own chat every line is its own.
+    private string? AgentName => Item.Work is { Agent.Length: > 0 } work ? work.Agent : Caller == Claude ? Item.Agent : null;
+
+    private string InputTitle => Who == Claude ? "Input from Claude" : "It asked";
+
+    private string OutputTitle => Who == Claude ? "Output to Claude" : "This machine answered";
+
+    private static string ReadLabel(PendingDecision decision) =>
+        decision.AgentCall is not null ? "Read the call"
+        : decision.NeedsReview || decision.Run?.Tier == CommandTier.Shell ? "Read the script"
+        : "Read the command";
+
+    // What an open line says while its call has not returned.
+    private string OnItsWay(LinePhase phase) => phase switch
+    {
+        LinePhase.Held when Caller == Claude && Item.Agent is not null => $"Nothing has run. Once you decide, {Who} goes on and this line leaves; the rest shows under its task.",
+        LinePhase.Held => $"Nothing has run. {Who}'s call shows its input and output here once it returns.",
+        _ => $"{Who}'s call is on the machine now. Its input and output show here once it returns.",
+    };
     // The category icons match the side menu: Workspaces, Packages and Console use the same pictures.
     private static string CategoryIcon(LineCategory kind) => kind switch
     {
@@ -148,7 +167,7 @@ public partial class LineRow : LiveComponentBase
     // The agent's tasks this line is about, when they are still kept.
     private IReadOnlyList<long> AgentTasks => Item.Work?.TaskIds ?? [];
 
-    private string RowLabel => $"{LineService.ToolLabel(Item.Tool, Item.Operation)}{(Item.Work is { Agent.Length: > 0 } work ? " " + work.Agent : null)}, {(Item.Work is { Doing: { } doing } ? doing : LineView.Gate(Item, LineView.Phase(Item)))}, {LineView.Reason(Item) ?? LineView.Intent(Item)}. {(AgentTasks.Count > 0 ? "Open to see what the agent does." : "Open to see the input and output.")}".Trim();
+    private string RowLabel => $"{LineService.ToolLabel(Item.Tool, Item.Operation)}{(AgentName is { } agent ? " " + agent : null)}, {(Item is { Verdict: not LineVerdict.Held, Work.Doing: { } doing } ? doing : LineView.Gate(Item, LineView.Phase(Item)))}, {LineView.Reason(Item) ?? LineView.Intent(Item)}. {(AgentTasks.Count > 0 ? "Open to see what the agent does." : "Open to see the input and output.")}".Trim();
 
     // The motion of a line, by its age: a call still on its way draws its line to the band once when it arrives (enter); a call that just returned
     // draws its line onto the machine (fresh), and its line to the band too when it was never seen on its way (first).
@@ -185,15 +204,33 @@ public partial class LineRow : LiveComponentBase
     // The facts the compact line leaves out, shown when it is open: when, how long, how much Claude received, where.
     private IEnumerable<string> Facts(LinePhase phase)
     {
-        yield return (Item.CallId is not null ? "at " : Item.Work is { Waits: true } ? "asked " : "started ") + DisplayFormat.Clock(Item.AtUtc);
-        if (Item.DurationMs is { } ms)
+        var when = Item switch
+        {
+            { CallId: not null } => "at ",
+            { Work.Waits: true } => "asked ",
+            { Work.Live: true } => "started ",
+            _ when AgentLineView.IsWork(Item.Key) => "ended ",
+            _ => "started ",
+        };
+        yield return when + DisplayFormat.Clock(Item.WhenUtc ?? Item.AtUtc);
+        if (Item is { WhenUtc: { } returned, CallId: not null, Run.EndedUtc: { } ended } && ended > returned)
+        {
+            // The command went on after its call came back.
+            yield return "ended " + DisplayFormat.Clock(ended);
+        }
+
+        if (LineView.Took(Item, phase) is { } took)
+        {
+            yield return "took " + took;
+        }
+        else if (Item.DurationMs is { } ms && phase != LinePhase.Processing)
         {
             yield return "took " + DisplayFormat.Duration(ms);
         }
 
         if (Item.Tokens is { } tokens)
         {
-            yield return $"{DisplayFormat.Count(tokens)} tokens to {Caller}";
+            yield return $"{DisplayFormat.Count(tokens)} tokens to {Who}";
         }
 
         var scope = LineView.Scope(Item);
@@ -224,16 +261,20 @@ public partial class LineRow : LiveComponentBase
     private string Note => Item switch
     {
         { Hidden: > 0 } => $"{(Item.Hidden == 1 ? "1 secret was" : $"{Item.Hidden} secrets were")} hidden before the result left this computer ({Item.HiddenKinds})." + (_outputCut ? " Only the start is shown here." : string.Empty),
-        { Verdict: LineVerdict.Refused } => $"Refused by a rule: what {Caller} asked never reached your files or programs.",
-        { Verdict: LineVerdict.Denied } => $"You denied it: nothing ran, and {Caller} was told.",
+        { Verdict: LineVerdict.Refused } => $"Refused by a rule: what {Who} asked never reached your files or programs.",
+        { Verdict: LineVerdict.Denied } => $"You denied it: nothing ran, and {Who} was told.",
         _ when _outputCut => "Only the start of the output is shown here.",
         _ => string.Empty,
     };
 
-    // The waiting command of a held line, as the bell shows it (its title, where, and whether it must be read before approving).
-    private PendingDecision? Decision => CanDecide && Item.Verdict == LineVerdict.Held && Item.Run is { Status: CommandRunStatus.WaitingApproval } run
-        ? PendingDecisionList.FromRun(run, CommandOptions.ApprovalTimeout)
-        : null;
+    // The waiting command or agent's call of a held line, as the bell shows it (its title, where, and whether it must be read before approving).
+    private PendingDecision? Decision => !CanDecide || Item.Verdict != LineVerdict.Held ? null : Item switch
+    {
+        { AgentCall: { } call } => PendingDecisionList.FromAgentCall(call),
+        { HeldRun: { Status: CommandRunStatus.WaitingApproval } asked } => PendingDecisionList.FromRun(asked, CommandOptions.ApprovalTimeout),
+        { Run: { Status: CommandRunStatus.WaitingApproval } run } => PendingDecisionList.FromRun(run, CommandOptions.ApprovalTimeout),
+        _ => null,
+    };
 
     /// <summary>The terminals with a lane, in the order of the lane heads.</summary>
     [Parameter]
@@ -325,9 +366,9 @@ public partial class LineRow : LiveComponentBase
 
     private void OpenDetails()
     {
-        if (Item.Run is { } run)
+        if (Decision is { } decision)
         {
-            Tray.OpenDetails(new DecisionRef(DecisionKind.Command, run.Id));
+            Tray.OpenDetails(decision.Ref);
         }
     }
 

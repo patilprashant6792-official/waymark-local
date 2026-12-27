@@ -314,6 +314,31 @@ public sealed class AgentRunnerTests
 
         Assert.EndsWith("[Cut: 3,189,923 more characters.]", Assert.IsType<ModelToolResult>(provider.Requests[1].Messages[2].Parts[0]).Text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task AnotherAgentsWholeAnswerReachesTheAgentThatAsked()
+    {
+        var provider = ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "agents", "{}"), ("c2", "code_read", "{}")), AgentSamples.TextTurn("done"));
+        var answer = new string('x', AgentRules.MaxAnswerChars);
+        var tools = new FakeToolHost([AgentSamples.Spec("agents"), AgentSamples.Spec("code_read")], (_, _) => new AgentToolOutput(answer, false));
+
+        await Runner(provider).RunAsync(AgentSamples.Plan(), tools, new FakeApprovalGate(), new RecordingObserver(), _ct);
+
+        var results = provider.Requests[1].Messages[2].Parts.Cast<ModelToolResult>().ToList();
+        Assert.Equal(answer, results[0].Text);
+        Assert.True(AgentConversation.IsCut(results[1].Text));
+    }
+
+    [Fact]
+    public async Task AnAgentsToolResultPastItsOwnLimitIsCutAndSaysSo()
+    {
+        var provider = ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "agents", "{}")), AgentSamples.TextTurn("done"));
+        var tools = new FakeToolHost([AgentSamples.Spec("agents")], (_, _) => new AgentToolOutput(new string('x', 500), false));
+
+        await Runner(provider, new AgentRunnerOptions(MaxAgentAnswerChars: 200)).RunAsync(AgentSamples.Plan(), tools, new FakeApprovalGate(), new RecordingObserver(), _ct);
+
+        Assert.EndsWith("[Cut: 300 more characters.]", Assert.IsType<ModelToolResult>(provider.Requests[1].Messages[2].Parts[0]).Text, StringComparison.Ordinal);
+    }
     [Fact]
     public async Task AnEmptyToolResultIsSaidToBeEmpty()
     {

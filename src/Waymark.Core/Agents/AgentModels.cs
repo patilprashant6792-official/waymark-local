@@ -273,6 +273,11 @@ public sealed record AgentTaskQuery(
     bool AskedOnly = false,
     string? Text = null);
 
+/// <summary>
+/// Pieces of work, each by its newest task: a conversation counts once, whatever its number of turns, and a task that stands alone is one of its
+/// own. Open keeps what is queued or runs, otherwise what has ended, the last to end first. ClientsOnly keeps the work an MCP client gave.
+/// </summary>
+public sealed record AgentWorkQuery(bool Open, bool ClientsOnly, int Limit);
 /// <summary>What the Agents page shows beside each agent.</summary>
 public sealed record AgentTaskSummary(long AgentId, int Queued, int Running, AgentTaskStatus? LastStatus, DateTimeOffset? LastFinishedUtc, long TokensToday);
 

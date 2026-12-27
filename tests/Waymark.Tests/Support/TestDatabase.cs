@@ -172,8 +172,16 @@ internal sealed class TestDatabase : IAsyncDisposable
             ct);
     }
 
-    /// <summary>Takes the schema back to before migration 041 (whether an app's window is shown), so a test can run it again.</summary>
-    public Task UndoConnectorWindowMigrationAsync(CancellationToken ct) => ExecuteAsync("ALTER TABLE connectors DROP COLUMN show_window; PRAGMA user_version = 40;", ct);
+    /// <summary>Takes the schema back to before migration 041 (whether an app's window is shown), so a test can run it again. Migration 042 is undone first.</summary>
+    public async Task UndoConnectorWindowMigrationAsync(CancellationToken ct)
+    {
+        await UndoAuditAgentTaskMigrationAsync(ct);
+        await ExecuteAsync("ALTER TABLE connectors DROP COLUMN show_window; PRAGMA user_version = 40;", ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 042 (the agent's task a call was about), so a test can run it again. The index of migration 043 goes first.</summary>
+    public Task UndoAuditAgentTaskMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync("DROP INDEX IF EXISTS ix_audit_agent_task; ALTER TABLE audit_entries DROP COLUMN agent_task_id; PRAGMA user_version = 41;", ct);
 
     public async ValueTask DisposeAsync()
     {

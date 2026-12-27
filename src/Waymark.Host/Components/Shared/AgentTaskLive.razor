@@ -1,7 +1,9 @@
 @inherits LiveComponentBase
 @using Waymark.Host.Agents
+@using Waymark.Core.Agents
 
-@* What one agent's task does, as it does it: the same turn its chat shows, inside the open line of Home. *@
+@* What one agent's task does, as it does it: the same turn its chat shows, inside the open line of Home. A conversation has its earlier turns above
+   it, folded to one line each. *@
 <div class="wm-agent-live">
     @if (_error is not null)
     {
@@ -18,7 +20,33 @@
     else
     {
         <div id="@LogId" class="wm-agent-live-log" role="region" tabindex="0" aria-label="@($"What {_agent.Agent.Name} does")">
-            <AgentTurn Turn="_turn" Agent="_agent.Agent" Lines="_lines" Clients="_clients" Now="Time.GetUtcNow()" CallWaits="Waits" Held="@_agent.Waiting" Follow="true" />
+            @foreach (var turn in _earlier)
+            {
+                var past = turn;
+                var unfolded = _unfolded.Contains(past.Id);
+                var bodyId = $"{LogId}-{past.Id}";
+                <div @key="past.Id" class="wm-chat-calls @(unfolded ? "open" : null)">
+                    <WmDisclosure CssClass="wm-chat-fold" Expanded="unfolded" Controls="@bodyId" OnClick="() => FoldAsync(past)">
+                        <MudIcon Icon="@(unfolded ? Icons.Material.Outlined.ExpandMore : Icons.Material.Outlined.ChevronRight)" Size="Size.Small" />
+                        <span class="wm-chat-fold-label">@AgentChatView.Title(past.Prompt)</span>
+                        <span class="wm-chat-fold-meta">@AgentsView.TaskState(past).Text · @AgentChatView.TurnMeta(past, Time.GetUtcNow())</span>
+                    </WmDisclosure>
+                    @if (unfolded)
+                    {
+                        <div id="@bodyId" class="wm-agent-past">
+                            @if (_past.TryGetValue(past.Id, out var read))
+                            {
+                                <AgentTurn Turn="read" Agent="_agent.Agent" Lines="_lines" Clients="_clients" Now="Time.GetUtcNow()" />
+                            }
+                            else
+                            {
+                                <p class="wm-muted wm-flush" role="status">@(_unread.Contains(past.Id) ? "This turn could not be loaded. Close it and try again." : "Loading this turn...")</p>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            <AgentTurn @key="_turn.Task.Id" Turn="_turn" Agent="_agent.Agent" Lines="_lines" Clients="_clients" Now="Time.GetUtcNow()" CallWaits="Waits" Held="@_agent.Waiting" Follow="true" />
         </div>
         <p class="wm-line-links">
             <span>
@@ -27,7 +55,13 @@
                     <AgentHoldLink Fix="_agent.Fix" App="@_app" />
                 }
             </span>
-            <span class="wm-line-link-set"><a href="@AgentSections.TaskHref(_agent.Agent.Id, TaskId)">Open its chat</a></span>
+            <span class="wm-line-link-set">
+                @if (ThreadId is not null)
+                {
+                    <a href="@($"audit?q={AgentPrompt.AgentToolName}&kind=tool")" title="Every run, ask and status, as Waymark recorded it">Calls in the audit</a>
+                }
+                <a href="@AgentSections.TaskHref(_agent.Agent.Id, TaskId)">Open its chat</a>
+            </span>
         </p>
     }
 </div>

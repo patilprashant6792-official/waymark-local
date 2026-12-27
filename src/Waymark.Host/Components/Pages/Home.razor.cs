@@ -29,6 +29,7 @@ public partial class Home : LiveComponentBase
     private const string LineCardId = "line-card";
     private const int PageSize = 50;
     private static readonly TimeSpan ActivityDebounce = TimeSpan.FromMilliseconds(120);
+    private static readonly TimeSpan WakeMargin = TimeSpan.FromMilliseconds(50);
 
     private LinePage? _page;
     private LineItem? _lastCall;
@@ -38,12 +39,16 @@ public partial class Home : LiveComponentBase
     private string? _open;
     // The open line as it was last read, to find the line that goes on for it.
     private LineItem? _openItem;
+    // Set while the open line can change its place: where it was when it was opened.
+    private WatchedLine? _watched;
     private long? _terminalId;
     private bool _terminalChosen;
     private string? _error;
     private int _loading;
     private int _again;
     private int _activityQueued;
+    // When the page next reads the line again on its own, for a command that is due to be pinned.
+    private DateTimeOffset? _wakeAt;
     private HomeView _view = HomeView.Line;
     // The held lines the page knows, so a new one is told apart from those already waiting. Null until the first read: opening the page jumps nowhere.
     private HashSet<string>? _held;
@@ -94,8 +99,11 @@ public partial class Home : LiveComponentBase
     /// <summary>The page's lines newest first, under the "now" line, so the latest call is always in view without scrolling.</summary>
     private IEnumerable<LineItem> Shown => _page is null ? [] : _page.Items;
 
-    /// <summary>The agents at work, above the calls: on the newest page of the Agents family.</summary>
-    private AgentWorkNow AtWork => _page is not null && _pageIndex == 0 ? _page.AtWork : AgentWorkNow.None;
+    /// <summary>What is still going, pinned above the calls on the newest page.</summary>
+    private WorkNow AtWork => _page is not null && _pageIndex == 0 ? _page.AtWork : WorkNow.None;
+
+    /// <summary>The open line when it can change its place, as it was when it was opened: it keeps that place until it is closed.</summary>
+    private WatchedLine? Watched => _watched is { } watched && watched.Key == _open ? watched : null;
 
     /// <summary>True when the page holds calls of more than one workspace: only then is the workspace written on each line, not just in its icon.</summary>
     private bool ManyWorkspaces => _page is not null && _page.Items
@@ -169,6 +177,8 @@ public partial class Home : LiveComponentBase
         RefreshOn<TerminalNotice>(LiveReloadAsync);
         // An agent's work goes on after the call that asked for it returned; each of its own calls already redraws the line.
         RefreshOn<AgentTaskChanged>(() => _group is null or ToolGroup.Agents ? LiveReloadAsync() : Task.CompletedTask);
+        // An agent's call that asks first, and its decision: the held line comes and goes with it.
+        RefreshOn<AgentApprovalsChanged>(ReloadAsync);
         Status.Changed += OnStatusChanged;
         Running.Changed += OnActivityChanged;
         _group = ToolGroupView.Parse(GroupQuery);
@@ -266,11 +276,15 @@ public partial class Home : LiveComponentBase
 
     private Task ToggleAsync(string key)
     {
-        var before = _open;
+        var held = Watched is not null;
         _open = _open == key ? null : key;
-        _openItem = _page?.Items.FirstOrDefault(item => item.Key == _open);
-        // A task that ended stays among the agents at work only while its line is open.
-        return AgentLineView.TaskOf(before) is null ? Task.CompletedTask : ReloadAsync();
+        _openItem = _page is null ? null : AtWork.Items.Concat(_page.Items).FirstOrDefault(item => item.Key == _open);
+        _watched = _openItem is { } item && LinePins.Moves(item.Key)
+            ? new WatchedLine(item.Key, AtWork.Items.Any(work => work.Key == item.Key), item.AtUtc)
+            : null;
+
+        // The line was held in its place while it was open: now it goes where it belongs.
+        return held ? ReloadAsync() : Task.CompletedTask;
     }
 
     // The line of a call on its way becomes another one when the call returns: an open agent call goes on in the new line.
@@ -362,7 +376,7 @@ public partial class Home : LiveComponentBase
                 var size = PageSize;
 
                 // A page is a slice of the newest lines, so calls, waiting commands and terminal events stay in one order across pages.
-                var loaded = await Lines.LoadAsync(_group is { } group ? ToolGroupView.FilterOf(group) : LineFilter.All, Math.Min((index + 1) * size, LineService.MaxLimit), Cancel, AgentLineView.TaskOf(_open));
+                var loaded = await Lines.LoadAsync(_group is { } group ? ToolGroupView.FilterOf(group) : LineFilter.All, Math.Min((index + 1) * size, LineService.MaxLimit), Cancel, Watched);
                 if (index != _pageIndex)
                 {
                     continue;
@@ -372,7 +386,7 @@ public partial class Home : LiveComponentBase
 
                 // A call that newly waits for the owner pulls the line back to now and to its top, wherever they were reading. The read holds every
                 // line from now down to this page, so a held line is seen even from an earlier page.
-                var held = loaded.Items.Where(item => item.Verdict == LineVerdict.Held).Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
+                var held = loaded.AtWork.Items.Concat(loaded.Items).Where(item => item.Verdict == LineVerdict.Held).Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
                 var newlyHeld = _held is not null && held.Any(key => !_held.Contains(key));
                 _held = held;
                 if (newlyHeld && _view == HomeView.Line)
@@ -396,10 +410,11 @@ public partial class Home : LiveComponentBase
                 }
 
                 _page = loaded with { Items = items };
-                FollowOpenLine(items);
+                FollowOpenLine([.. AtWork.Items, .. items]);
                 if (index == 0)
                 {
-                    _lastCall = items.FirstOrDefault(item => item.CallId is not null) ?? _lastCall;
+                    _lastCall = items.Concat(AtWork.Items).Where(item => item.CallId is not null && item.Agent is null).MaxBy(item => item.AtUtc) ?? _lastCall;
+                    WakeFor(loaded.NextPinUtc);
                 }
 
                 if (_lastCall?.Actor is { } actor && actor != _clientActor)
@@ -452,29 +467,44 @@ public partial class Home : LiveComponentBase
             return;
         }
 
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(ActivityDebounce, Cancel);
-                Volatile.Write(ref _activityQueued, 0);
-                await InvokeAsync(async () =>
-                {
-                    await LiveReloadAsync();
-                    StateHasChanged();
-                });
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
-            {
-                // The page was closed while the redraw waited.
-            }
-            catch (Exception ex)
-            {
-                Volatile.Write(ref _activityQueued, 0);
-                Logger.LogDebug(ex, "The Home line could not follow a live call");
-            }
-        });
+        RedrawAfter(ActivityDebounce, () => Volatile.Write(ref _activityQueued, 0));
     }
+
+    // A command that has just begun is pinned once it takes long, and nothing happens at that moment: come back for it.
+    private void WakeFor(DateTimeOffset? due)
+    {
+        if (due is not { } at || (_wakeAt is { } set && set <= at))
+        {
+            return;
+        }
+
+        _wakeAt = at;
+        var wait = at - Time.GetUtcNow() + WakeMargin;
+        RedrawAfter(wait > WakeMargin ? wait : WakeMargin, () => _wakeAt = null);
+    }
+
+    // Reads the newest page again after a while, unless the page was closed meanwhile. What waited for it is cleared first, so the next one can queue.
+    private void RedrawAfter(TimeSpan delay, Action clear) => _ = Task.Run(async () =>
+    {
+        try
+        {
+            await Task.Delay(delay, Cancel);
+            await InvokeAsync(async () =>
+            {
+                clear();
+                await LiveReloadAsync();
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The page was closed while the redraw waited.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "The Home line could not follow what is going on");
+        }
+    });
 
     public override void Dispose()
     {

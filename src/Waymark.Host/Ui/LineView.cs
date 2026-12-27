@@ -151,8 +151,9 @@ public static class LineView
             LineVerdict.Running => LinePhase.Processing,
             _ => item.Run?.Status switch
             {
-                // The call has not returned yet and its command waits for its turn or runs: still on the machine.
-                CommandRunStatus.Queued or CommandRunStatus.Running when item.CallId is null => LinePhase.Processing,
+                // Its command waits for its turn or runs: still on the machine, also after the call came back. A program in a terminal is up, so its
+                // call is done once it returned.
+                CommandRunStatus.Queued or CommandRunStatus.Running when item.CallId is null || item.Run.TerminalId is null => LinePhase.Processing,
                 CommandRunStatus.Failed or CommandRunStatus.TimedOut => LinePhase.Failed,
                 _ => LinePhase.Done,
             },

@@ -71,6 +71,8 @@ public interface IAgentTaskStore
     /// <summary>The chosen tasks, at most 500, in no set order; one that is no longer kept is left out.</summary>
     Task<IReadOnlyList<AgentTask>> ListByIdsAsync(IReadOnlyCollection<long> taskIds, CancellationToken ct);
 
+    /// <summary>The newest task of each piece of work, at most 1,000, without its answer (<see cref="AgentTask.Summary"/> is null): a list does not need it.</summary>
+    Task<IReadOnlyList<AgentTask>> ListWorkAsync(AgentWorkQuery query, CancellationToken ct);
     /// <summary>One row per agent with tasks: waiting and running counts, the last end, and the tokens of the tasks started since the given moment.</summary>
     Task<IReadOnlyList<AgentTaskSummary>> SummarizeAsync(DateTimeOffset tokensSince, CancellationToken ct);
 

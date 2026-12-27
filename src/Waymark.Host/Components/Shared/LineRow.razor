@@ -37,9 +37,13 @@
                     </WmDisclosure>
                 </span>
             }
-            @if (item.Work is { Agent.Length: > 0 } work)
+            @if (AgentName is { } who)
             {
-                <span class="wm-seq-ws wm-seq-who" title="@($"Agent {work.Agent}")">@work.Agent</span>
+                <span class="wm-seq-ws wm-seq-who" title="@($"Agent {who}")">@who</span>
+            }
+            @if (item.Work is { Turns: > 1 } talk)
+            {
+                <span class="wm-seq-ws" title="@($"One conversation, asked {talk.Turns} times")">@talk.Turns turns</span>
             }
             @if (category.Kind == LineCategory.Workspace && ShowWorkspace)
             {
@@ -57,7 +61,7 @@
                 else if (asked is not null)
                 {
                     @* No reason given: what the call asked for, read from its arguments, set apart from Claude's own words. *@
-                    <span class="wm-seq-why asked" title="@($"{asked} (read from the call's arguments; {Caller} gave no reason)")">@asked</span>
+                    <span class="wm-seq-why asked" title="@($"{asked} (read from the call's arguments; {Who} gave no reason)")">@asked</span>
                 }
             </span>
         </span>
@@ -71,7 +75,7 @@
                 @if (Decision is { } decision)
                 {
                     <span class="wm-seq-decide" role="group" aria-label="@($"Decide: {decision.Title}")" @onclick:stopPropagation="true">
-                        <WmButton Kind="ButtonKind.Ghost" OnClick="OpenDetails">@(decision.NeedsReview || decision.Run?.Tier == CommandTier.Shell ? "Read the script" : "Read the command")</WmButton>
+                        <WmButton Kind="ButtonKind.Ghost" OnClick="OpenDetails">@ReadLabel(decision)</WmButton>
                         <WmButton Kind="ButtonKind.Danger" Busy="@(_busy && !_approving)" Disabled="_busy" OnClick="() => DecideAsync(false)">Deny</WmButton>
                         @if (!decision.NeedsReview)
                         {
@@ -162,7 +166,16 @@
             }
             else if (item.CallId is null)
             {
-                @if (item.Run is { } waiting)
+                @if (item.AgentCall is { } asks)
+                {
+                    <div class="wm-line-io one">
+                        <section aria-label="The call">
+                            <span class="wm-line-io-title">The call, waiting for you</span>
+                            <pre class="wm-line-pre" tabindex="0">@asks.Request.Arguments</pre>
+                        </section>
+                    </div>
+                }
+                else if (item.Run is { } waiting)
                 {
                     <div class="wm-line-io one">
                         <section aria-label="The command">
@@ -172,7 +185,13 @@
                     </div>
                 }
 
-                <p class="wm-line-links"><span>@(phase == LinePhase.Held ? $"Nothing has run. {Caller}'s call shows its input and output here once it returns." : $"{Caller}'s call is on the machine now. Its input and output show here once it returns.")</span></p>
+                <p class="wm-line-links">
+                    <span>@OnItsWay(phase)</span>
+                    @if (item.AgentCall is { } from)
+                    {
+                        <span class="wm-line-link-set"><a href="@($"agents/{from.Request.AgentId}?task={from.Request.TaskId}")">Open the agent's task</a></span>
+                    }
+                </p>
             }
             else
             {
@@ -201,6 +220,11 @@
             @if (_view == CallDetail.InputOutput && item.CallId is not null)
             {
                 @InputAndOutput
+            }
+            else if (item.Work is { ThreadId: { } thread })
+            {
+                @* The whole conversation: it stays the same view when the next turn begins. *@
+                <AgentTaskLive @key="@($"talk-{thread}")" TaskId="AgentTasks[0]" ThreadId="thread" />
             }
             else
             {

@@ -306,6 +306,7 @@ public sealed class CommandCoordinator : ICommandRuns
 
     public Task<IReadOnlyList<CommandRun>> ListAsync(CommandRunQuery query, CancellationToken ct) => _runs.ListAsync(query, ct);
 
+    public Task<IReadOnlyList<CommandRun>> ListActiveAsync(CancellationToken ct) => _runs.ListActiveAsync(ct);
     public async Task<IReadOnlyList<CommandRun>> ListPendingAsync(CancellationToken ct)
     {
         var active = await _runs.ListActiveAsync(ct).ConfigureAwait(false);

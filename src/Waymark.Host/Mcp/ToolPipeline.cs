@@ -103,7 +103,8 @@ public sealed class ToolPipeline(
             tool,
             purpose,
             isConnector ? null : WorkspaceNameOf(context.Params?.Arguments),
-            purpose is null && !isConnector ? Waymark.Host.Ui.CallIntent.Describe(tool, context.Params?.Arguments) : null);
+            purpose is null && !isConnector ? Waymark.Host.Ui.CallIntent.Describe(tool, context.Params?.Arguments) : null,
+            client);
         var outcome = AuditOutcome.Ok;
         string? error = null;
         var bytes = 0;
@@ -495,7 +496,8 @@ public sealed class ToolPipeline(
             hidden?.Count,
             hidden?.Kinds,
             source,
-            runId);
+            runId,
+            facts.AgentTask);
         long? callId = null;
         try
         {

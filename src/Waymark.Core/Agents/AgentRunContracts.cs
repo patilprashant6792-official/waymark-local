@@ -93,8 +93,10 @@ public sealed record AgentRunResult(
 /// <param name="StepTextChars">A transcript line is cut to this for storage.</param>
 /// <param name="ContextBudgetChars">Above this size of conversation, older tool results are shortened.</param>
 /// <param name="KeepRecentToolResults">The newest tool-result messages are never shortened.</param>
+/// <param name="MaxAgentAnswerChars">The same limit for the agents tool: another agent's whole answer, with the lines around it.</param>
 public sealed record AgentRunnerOptions(
     int MaxToolResultChars = 20_000,
     int StepTextChars = 4_000,
     int ContextBudgetChars = 400_000,
-    int KeepRecentToolResults = 6);
+    int KeepRecentToolResults = 6,
+    int MaxAgentAnswerChars = AgentRules.MaxAnswerChars + 2_000);

@@ -30,8 +30,8 @@ public sealed class AgentLinesTests
         return new Page(h, audit, activity, new LineService(audit, new FakeCommandRuns(), new FakeNoticeFeed(), TimeProvider.System, activity, agents));
     }
 
-    private async Task<AgentTask> QueueAsync(Page page, long agentId, string prompt, int priority = 0) =>
-        (await page.H.Tasks.EnqueueAsync(new NewAgentTask(agentId, prompt, null, AgentTaskSources.Api, Priority: priority), DateTimeOffset.UtcNow, _ct)).Task;
+    private async Task<AgentTask> QueueAsync(Page page, long agentId, string prompt, int priority = 0, string source = AgentTaskSources.Api) =>
+        (await page.H.Tasks.EnqueueAsync(new NewAgentTask(agentId, prompt, null, source, Priority: priority), DateTimeOffset.UtcNow, _ct)).Task;
 
     private Task<long> CallAsync(Page page, string input, string output) =>
         page.Audit.AppendToolCallAsync(
@@ -67,8 +67,11 @@ public sealed class AgentLinesTests
         Assert.Null(Assert.Single((await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct)).Items).Work);
 
         await page.H.Delegation().RunAsync(new AgentToolCaller("claude-code", null), "curator", "Refresh the flows.", null, null, 0, _ct);
-        var line = Assert.Single((await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct)).Items);
+        var page2 = await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct);
 
+        // The work has a line of its own now, so the call that waits for it does not repeat it.
+        Assert.Empty(page2.Items);
+        var line = Assert.Single(page2.AtWork.Items);
         Assert.Equal((LineVerdict.Running, "curator", "Refresh the flows."), (line.Verdict, line.Work!.Agent, line.Intent));
         Assert.Single(line.Work.TaskIds);
     }
@@ -79,16 +82,20 @@ public sealed class AgentLinesTests
         await using var page = await CreateAsync();
         var one = await page.H.AgentAsync(_ct, AgentSamples.Settings(name: "one"));
         var two = await page.H.AgentAsync(_ct, AgentSamples.Settings(name: "two"));
-        var first = await QueueAsync(page, one.Id, "First.");
-        var second = await QueueAsync(page, two.Id, "Second.");
+        // The owner's work: until a client's call about it has returned it has no line above every call, so the call on its way speaks for it.
+        var first = await QueueAsync(page, one.Id, "First.", source: AgentTaskSources.Manual);
+        var second = await QueueAsync(page, two.Id, "Second.", source: AgentTaskSources.Manual);
         using var running = page.Activity.BeginCall("agents", null, null);
         using var facts = CallFacts.Begin(running.AttachRun, running.AttachAgentTask);
 
         await page.H.Delegation().StatusOfSeveralAsync(new AgentToolCaller("claude-code", null), $"{first.Id},{second.Id}", 0, _ct);
-        var line = Assert.Single((await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct)).Items);
+        var line = Assert.Single((await page.Lines.LoadAsync(LineFilter.All, 10, _ct)).Items);
 
         Assert.Equal(("one, two", "2 queued"), (line.Work!.Agent, line.Work.Doing));
         Assert.Equal([first.Id, second.Id], line.Work.TaskIds);
+        // The Agents family shows that work itself, so there the call would only repeat it.
+        var family = await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct);
+        Assert.Equal((0, 2), (family.Items.Count, family.AtWork.Items.Count));
     }
 
     [Fact]
@@ -103,9 +110,12 @@ public sealed class AgentLinesTests
         var work = (await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct)).AtWork;
 
         Assert.Equal(new[] { running.Id, next.Id, later.Id }.Select(AgentLineView.KeyOf), work.Items.Select(item => item.Key));
-        Assert.Equal(["working", "queued", "queued"], work.Items.Select(item => item.Operation));
-        Assert.False(work.MoreWaits);
-        Assert.Empty((await page.Lines.LoadAsync(LineFilter.All, 10, _ct)).AtWork.Items);
+        Assert.StartsWith("Working", work.Items[0].Work!.Doing, StringComparison.Ordinal);
+        Assert.Equal([false, true, true], work.Items.Select(item => item.Work!.Waits));
+        Assert.Equal(0, work.More);
+        // Above every call only what a client gave: not the owner's own run.
+        Assert.Equal(new[] { next.Id, later.Id }.Select(id => AgentLineView.KeyOf(id)), (await page.Lines.LoadAsync(LineFilter.All, 10, _ct)).AtWork.Items.Select(item => item.Key));
+        Assert.Empty((await page.Lines.LoadAsync(LineFilter.Code, 10, _ct)).AtWork.Items);
     }
 
     [Fact]
@@ -117,9 +127,9 @@ public sealed class AgentLinesTests
         await page.H.Tasks.CompleteAsync(task.Id, new AgentTaskOutcome(AgentTaskStatus.Succeeded, "All good.", null, AgentUsage.Zero, 1, 2, "fake-model", AgentEndReason.Done), DateTimeOffset.UtcNow, _ct);
 
         Assert.Empty((await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct)).AtWork.Items);
-        var watched = Assert.Single((await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct, task.Id)).AtWork.Items);
+        var watched = Assert.Single((await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct, new WatchedLine(AgentLineView.KeyOf(task.Id), true, DateTimeOffset.UtcNow))).AtWork.Items);
         Assert.StartsWith("Done", watched.Work!.Doing, StringComparison.Ordinal);
-        Assert.Empty((await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct, 9_999)).AtWork.Items);
+        Assert.Empty((await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct, new WatchedLine("t9999", true, DateTimeOffset.UtcNow))).AtWork.Items);
     }
 
     [Fact]
@@ -146,7 +156,7 @@ public sealed class AgentLinesTests
 
         var work = (await page.Lines.LoadAsync(LineFilter.Agents, 10, _ct)).AtWork;
 
-        Assert.Equal((AgentLines.MaxWaiting, true), (work.Items.Count, work.MoreWaits));
+        Assert.Equal((AgentLines.MaxWaiting, 1), (work.Items.Count, work.More));
         Assert.Equal("Task 0", work.Items[0].Intent);
     }
 

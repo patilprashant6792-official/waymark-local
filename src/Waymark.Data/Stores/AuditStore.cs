@@ -14,14 +14,14 @@ public sealed class AuditStore(ISqliteConnectionFactory connections, IWriteQueue
 {
     private const string InsertSql =
         "INSERT INTO audit_entries (ts_utc, category, actor, action, target, args_redacted, duration_ms, result_bytes, outcome, error, result_tokens, purpose, " +
-        "redacted_count, redacted_kinds, source, run_id) " +
+        "redacted_count, redacted_kinds, source, run_id, agent_task_id) " +
         "VALUES (@ts, @category, @actor, @action, @target, @args, @durationMs, @resultBytes, @outcome, @error, @resultTokens, @purpose, " +
-        "@redactedCount, @redactedKinds, @source, @runId)";
+        "@redactedCount, @redactedKinds, @source, @runId, @agentTaskId)";
 
     private const string SelectColumns =
         "SELECT id AS Id, ts_utc AS TsUtc, category AS Category, actor AS Actor, action AS Action, target AS Target, args_redacted AS ArgsRedacted, " +
         "duration_ms AS DurationMs, result_bytes AS ResultBytes, outcome AS Outcome, error AS Error, result_tokens AS ResultTokens, purpose AS Purpose, " +
-        "redacted_count AS RedactedCount, redacted_kinds AS RedactedKinds, source AS Source, run_id AS RunId FROM audit_entries ";
+        "redacted_count AS RedactedCount, redacted_kinds AS RedactedKinds, source AS Source, run_id AS RunId, agent_task_id AS AgentTaskId FROM audit_entries ";
 
     // The counted tokens of a call when it has them; for older rows the estimate from the size, rounded up per call like TokenEstimate.FromBytes: (bytes + 3) / 4.
     private const string TokensOfRow = "COALESCE(result_tokens, (IFNULL(result_bytes, 0) + 3) / 4)";
@@ -371,6 +371,24 @@ public sealed class AuditStore(ISqliteConnectionFactory connections, IWriteQueue
             where.Append("AND redacted_count > 0 ");
         }
 
+        if (!string.IsNullOrEmpty(query.NotActorPrefix))
+        {
+            where.Append("AND (actor IS NULL OR substr(actor, 1, length(@notActor)) <> @notActor) ");
+            parameters.Add("notActor", query.NotActorPrefix);
+        }
+
+        if (query.WithoutAgentWork)
+        {
+            // Only while the task is there to be shown: once it is pruned, or its agent deleted, the calls stand for themselves again.
+            where.Append("AND NOT (outcome = 'ok' AND agent_task_id IS NOT NULL AND EXISTS (SELECT 1 FROM agent_tasks w WHERE w.id = audit_entries.agent_task_id)) ");
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.WithoutAction))
+        {
+            where.Append("AND NOT (outcome = 'ok' AND action = @withoutAction) ");
+            parameters.Add("withoutAction", query.WithoutAction.Trim());
+        }
+
         var prefixes = (query.ActionPrefixes ?? [])
             .Where(prefix => !string.IsNullOrWhiteSpace(prefix))
             .Select(prefix => prefix.Trim())
@@ -436,6 +454,27 @@ public sealed class AuditStore(ISqliteConnectionFactory connections, IWriteQueue
         var rows = await connection.QueryAsync<AuditRow>(new CommandDefinition(
             SelectColumns + "WHERE id IN @ids",
             new { ids = ids.Distinct().ToArray() },
+            cancellationToken: ct));
+        return [.. rows.Select(ToStored)];
+    }
+
+    public async Task<IReadOnlyList<StoredAuditEntry>> ListByRunsAsync(IReadOnlyCollection<long> runIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(runIds);
+        if (runIds.Count > 500)
+        {
+            throw new ArgumentOutOfRangeException(nameof(runIds), "At most 500 runs at a time.");
+        }
+
+        if (runIds.Count == 0)
+        {
+            return [];
+        }
+
+        await using var connection = await connections.OpenAsync(ct);
+        var rows = await connection.QueryAsync<AuditRow>(new CommandDefinition(
+            SelectColumns + "WHERE run_id IN @ids AND category = 'tool' ORDER BY id",
+            new { ids = runIds.Distinct().ToArray() },
             cancellationToken: ct));
         return [.. rows.Select(ToStored)];
     }
@@ -609,7 +648,8 @@ public sealed class AuditStore(ISqliteConnectionFactory connections, IWriteQueue
                 redactedCount = entry.RedactedCount,
                 redactedKinds = entry.RedactedKinds,
                 source = entry.Source,
-                runId = entry.RunId
+                runId = entry.RunId,
+                agentTaskId = entry.AgentTaskId
             },
             tx,
             cancellationToken: ct));
@@ -633,7 +673,8 @@ public sealed class AuditStore(ISqliteConnectionFactory connections, IWriteQueue
                 row.RedactedCount is null ? null : checked((int)row.RedactedCount.Value),
                 row.RedactedKinds,
                 row.Source,
-                row.RunId));
+                row.RunId,
+                row.AgentTaskId));
 
     private sealed class AuditRow
     {
@@ -670,6 +711,8 @@ public sealed class AuditStore(ISqliteConnectionFactory connections, IWriteQueue
         public string? Source { get; set; }
 
         public long? RunId { get; set; }
+
+        public long? AgentTaskId { get; set; }
     }
 
     private class UsageRow

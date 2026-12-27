@@ -42,7 +42,7 @@ public sealed class LineServiceTests
         new(7, 1, "api", TerminalNoticeKind.Crashed, "terminal api crashed (exit 1)", seq, Now.AddMinutes(-minutesAgo));
 
     [Fact]
-    public async Task CallsNoticesAndWaitingCommandsAreMergedNewestFirst()
+    public async Task CallsAndNoticesAreMergedNewestFirstUnderAWaitingCommand()
     {
         await using var h = await CreateAsync();
         await h.Audit.AppendBatchAsync([Call("code_read", 10, source: "src/A.cs"), Call("cmd_project", 5)], _ct);
@@ -51,9 +51,10 @@ public sealed class LineServiceTests
 
         var page = await h.Lines.LoadAsync(LineFilter.All, 10, _ct);
 
-        Assert.Equal([LineVerdict.Held, LineVerdict.Passed, LineVerdict.Notice, LineVerdict.Passed], page.Items.Select(i => i.Verdict));
+        Assert.Equal(LineVerdict.Held, Assert.Single(page.AtWork.Items).Verdict);
+        Assert.Equal([LineVerdict.Passed, LineVerdict.Notice, LineVerdict.Passed], page.Items.Select(i => i.Verdict));
         Assert.Equal(("A.cs", "why"), (page.Items[^1].Subject, page.Items[^1].What));
-        Assert.Equal(("api", "terminal api crashed (exit 1)"), (page.Items[2].Subject, page.Items[2].What));
+        Assert.Equal(("api", "terminal api crashed (exit 1)"), (page.Items[1].Subject, page.Items[1].What));
         Assert.Equal(1, page.HeldCount);
         Assert.False(page.HasOlder);
     }
@@ -67,7 +68,8 @@ public sealed class LineServiceTests
 
         var page = await h.Lines.LoadAsync(LineFilter.All, 10, _ct);
 
-        var line = Assert.Single(page.Items);
+        Assert.Empty(page.Items);
+        var line = Assert.Single(page.AtWork.Items);
         Assert.Equal(LineVerdict.Held, line.Verdict);
         Assert.NotNull(line.CallId);
         Assert.Equal(3, line.Run!.Id);
@@ -159,7 +161,7 @@ public sealed class LineServiceTests
         h.Notices.Notices.Add(Notice(1, 2));
         h.Runs.Runs.Add(FakeCommandRuns.Run(5, CommandRunStatus.WaitingApproval, Now.AddMinutes(-1)));
 
-        async Task<string[]> Tools(LineFilter filter) => (await h.Lines.LoadAsync(filter, 20, _ct)).Items.Select(i => i.Tool).ToArray();
+        async Task<string[]> Tools(LineFilter filter) => await h.Lines.LoadAsync(filter, 20, _ct) is var page ? [.. page.AtWork.Items.Concat(page.Items).Select(i => i.Tool)] : [];
 
         Assert.Equal(["code_grep", "code_read"], await Tools(LineFilter.Code));
         Assert.Equal(["folder_create", "file_write"], await Tools(LineFilter.Files));

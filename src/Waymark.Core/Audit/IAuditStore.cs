@@ -20,6 +20,9 @@ public interface IAuditStore
     /// <summary>The entries with these ids that still exist, at most 500 at a time, in no particular order.</summary>
     Task<IReadOnlyList<StoredAuditEntry>> ListByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct);
 
+    /// <summary>The tool calls that started these command runs, at most 500 runs at a time, oldest first.</summary>
+    Task<IReadOnlyList<StoredAuditEntry>> ListByRunsAsync(IReadOnlyCollection<long> runIds, CancellationToken ct);
+
     /// <summary>The kept input of a call and the facts about its output, without the output text; null when nothing was kept.</summary>
     Task<StoredToolPayload?> GetPayloadAsync(long id, CancellationToken ct);
 

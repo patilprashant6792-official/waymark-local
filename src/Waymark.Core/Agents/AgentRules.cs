@@ -42,7 +42,17 @@ public static partial class AgentRules
     /// </summary>
     public const int ConversationOutputTokens = 16_000;
 
+    /// <summary>
+    /// How much of an agent's answer is kept and handed on whole. An agent already boils down what it read, so a cut loses what the asker needs; this
+    /// stays below what one tool call returns (<c>Waymark:Tools:MaxOutputChars</c>, 60,000), with room for the lines around the answer.
+    /// </summary>
+    public const int MaxAnswerChars = 50_000;
+
     public static string ClientIdOf(string name) => ClientPrefix + name;
+
+    /// <summary>The agent behind a client id (<see cref="ClientIdOf"/>); null for any other client.</summary>
+    public static string? NameOf(string? clientId) =>
+        clientId is not null && clientId.Length > ClientPrefix.Length && clientId.StartsWith(ClientPrefix, StringComparison.Ordinal) ? clientId[ClientPrefix.Length..] : null;
 
     /// <summary>Lower-case letters, digits and single hyphens, 2 to 40 characters, starting and ending with a letter or digit: memory-curator.</summary>
     public static bool IsValidName(string? name) =>

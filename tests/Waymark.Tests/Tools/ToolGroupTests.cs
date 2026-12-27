@@ -96,7 +96,7 @@ public sealed class ToolGroupTests
     [Fact]
     public void ALine_ThatStartedACommand_IsACommandAndATerminalEventHasNoFamily()
     {
-        var waiting = LineService.FromWaitingRun(FakeCommandRuns.Run(3, CommandRunStatus.WaitingApproval, DateTimeOffset.UnixEpoch));
+        var waiting = LineService.FromRun(FakeCommandRuns.Run(3, CommandRunStatus.WaitingApproval, DateTimeOffset.UnixEpoch));
         var notice = LineService.FromNotice(new TerminalNotice(7, 1, "api", TerminalNoticeKind.Crashed, "crashed", 1, DateTimeOffset.UnixEpoch));
 
         Assert.Equal(ToolGroup.Commands, LineView.Group(waiting));

@@ -71,17 +71,18 @@
             </div>
             @if (AtWork.Items.Count > 0)
             {
-                @* The agents' open work, from Claude, a job or you: it goes on after the call that asked for it returned. *@
-                <h2 class="wm-seq-part">Agents at work</h2>
-                <ol class="wm-seq-list" aria-label="The agents' open work; select a line to watch it">
+                @* What is still going, one line each: a command or a call that takes long, what waits for you, an agent's conversation or task. It goes on
+                   after the call that asked for it returned, and takes its place among the calls once it ends. *@
+                <h2 class="wm-seq-part">Working now</h2>
+                <ol class="wm-seq-list" aria-label="What is still going; select a line to watch it">
                     @foreach (var item in AtWork.Items)
                     {
                         <LineRow @key="item.Key" Item="item" ShowWorkspace="true" Expanded="@(_open == item.Key)" OnToggle="() => ToggleAsync(item.Key)" />
                     }
                 </ol>
-                @if (AtWork.MoreWaits)
+                @if (AtWork.More > 0)
                 {
-                    <p class="wm-seq-more-waits">More waits in the queue: <a href="agents">see the agents</a></p>
+                    <p class="wm-seq-more-waits">@($"{AtWork.More} more agents' work: ")<a href="@(_group is null ? "./?group=agents" : "agents")">see the agents</a></p>
                 }
                 <h2 class="wm-seq-part">Calls</h2>
             }
@@ -91,7 +92,10 @@
             }
             else if (_page.Items.Count == 0)
             {
-                <p class="wm-seq-empty">@EmptyText</p>
+                @if (AtWork.Items.Count == 0)
+                {
+                    <p class="wm-seq-empty">@EmptyText</p>
+                }
             }
             else
             {

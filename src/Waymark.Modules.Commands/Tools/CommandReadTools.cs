@@ -7,7 +7,9 @@ namespace Waymark.Modules.Commands.Tools;
 [McpServerToolType]
 public sealed class CommandReadTools(CommandService service)
 {
-    [McpServerTool(Name = "cmd_wait", ReadOnly = true, Idempotent = true)]
+    public const string WaitToolName = "cmd_wait";
+
+    [McpServerTool(Name = WaitToolName, ReadOnly = true, Idempotent = true)]
     [Description(
         "Waits for one command run to end, or for the owner to approve or deny it, then returns its report: status, exit code, duration, parsed errors and test totals, and a few of the last output lines.\n" +
         "USE: cmd_project, cmd_git, cmd_proc or cmd_shell returned a run id instead of a result, because the run waits for approval or takes longer than its waitSeconds. " +

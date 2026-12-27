@@ -16,17 +16,25 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
     public const int MaxStepsPerTask = 2_000;
 
     public const int MaxStepChars = 8_000;
-    public const int MaxSummaryChars = 8_000;
+    public const int MaxSummaryChars = AgentRules.MaxAnswerChars;
     public const int MaxErrorChars = 2_000;
     public const int MaxIntentChars = 200;
 
     private const string ProtectedPrefix = "p1:";
 
-    private const string Select =
+    private const string SelectStart =
         "SELECT t.id, t.agent_id, a.name AS agent_name, t.prompt, t.workspace, t.source, t.dedupe_key, t.priority, t.status, t.attempts, " +
-        "t.created_utc, t.started_utc, t.finished_utc, t.summary, t.error, t.input_tokens, t.output_tokens, t.cache_read_tokens, " +
+        "t.created_utc, t.started_utc, t.finished_utc, ";
+
+    private const string SelectEnd =
+        ", t.error, t.input_tokens, t.output_tokens, t.cache_read_tokens, " +
         "t.cache_write_tokens, t.turns, t.tool_calls, t.model, t.parent_task_id, t.requested_by, t.depth, t.job_id, t.end_reason, t.thread_id, t.thread_turn " +
         "FROM agent_tasks t JOIN agents a ON a.id = t.agent_id";
+
+    private const string Select = SelectStart + "t.summary" + SelectEnd;
+
+    /// <summary>The same without the answers, which can be long.</summary>
+    private const string SelectBrief = SelectStart + "NULL AS summary" + SelectEnd;
 
     /// <summary>How far the walk below a task goes: past the deepest chain agents may build, so a damaged parent link cannot loop.</summary>
     private const int MaxDescendantDepth = 16;
@@ -307,6 +315,25 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
 
         await using var connection = await connections.OpenAsync(ct);
         var rows = await connection.QueryAsync<TaskRow>(new CommandDefinition(Select + " WHERE t.id IN @ids", new { ids = taskIds.Distinct().ToArray() }, cancellationToken: ct));
+        return [.. rows.Select(ToTask)];
+    }
+
+    public async Task<IReadOnlyList<AgentTask>> ListWorkAsync(AgentWorkQuery query, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        await using var connection = await connections.OpenAsync(ct);
+        // A client's work: it gave a turn of it, or a call of its own that went through was about one. Those calls have no line on Home, this work has.
+        static string Clients(string task) =>
+            $"({task}.source = @client OR EXISTS (SELECT 1 FROM audit_entries a WHERE a.agent_task_id = {task}.id AND a.category = 'tool' AND a.outcome = 'ok' " +
+            "AND (a.actor IS NULL OR substr(a.actor, 1, length(@agents)) <> @agents)))";
+        var rows = await connection.QueryAsync<TaskRow>(new CommandDefinition(
+            SelectBrief +
+            " WHERE " + (query.Open ? "t.status IN ('queued', 'running')" : $"t.status IN {Ended}") +
+            " AND (t.thread_id IS NULL OR NOT EXISTS (SELECT 1 FROM agent_tasks n WHERE n.thread_id = t.thread_id AND n.id > t.id))" +
+            $" AND (@clientsOnly = 0 OR {Clients("t")} OR EXISTS (SELECT 1 FROM agent_tasks c WHERE c.thread_id = t.thread_id AND {Clients("c")}))" +
+            " ORDER BY COALESCE(t.finished_utc, t.created_utc) DESC, t.id DESC LIMIT @limit",
+            new { clientsOnly = query.ClientsOnly ? 1 : 0, client = AgentTaskSources.Api, agents = AgentRules.ClientPrefix, limit = Math.Clamp(query.Limit, 1, 1_000) },
+            cancellationToken: ct));
         return [.. rows.Select(ToTask)];
     }
 

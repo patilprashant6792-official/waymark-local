@@ -38,7 +38,8 @@ public sealed record AuditEntry(
     int? RedactedCount = null,
     string? RedactedKinds = null,
     string? Source = null,
-    long? RunId = null);
+    long? RunId = null,
+    long? AgentTaskId = null);
 
 public sealed record StoredAuditEntry(long Id, AuditEntry Entry);
 
@@ -46,7 +47,9 @@ public sealed record StoredAuditEntry(long Id, AuditEntry Entry);
 /// Newest-first query. BeforeId pages towards older entries and AfterId towards newer ones. Action is an exact name (a tool name for
 /// tool calls), Target an exact value (the workspace), Text a case-insensitive search over action, actor, target and error.
 /// ActionPrefixes keeps the rows whose action starts with one of them ("cmd_", "code_"); RedactedOnly keeps the tool calls whose result
-/// had secrets hidden.
+/// had secrets hidden; NotActorPrefix leaves out the rows whose actor starts with it ("agent:" for the background agents). WithoutAgentWork leaves
+/// out the calls that went through and were about an agent's task, while that task is kept: its work has a line of its own. WithoutAction leaves out
+/// the calls of that exact tool that went through.
 /// </summary>
 public sealed record AuditQuery(
     AuditCategory? Category = null,
@@ -59,4 +62,7 @@ public sealed record AuditQuery(
     DateTimeOffset? SinceUtc = null,
     long? AfterId = null,
     IReadOnlyList<string>? ActionPrefixes = null,
-    bool RedactedOnly = false);
+    bool RedactedOnly = false,
+    string? NotActorPrefix = null,
+    bool WithoutAgentWork = false,
+    string? WithoutAction = null);

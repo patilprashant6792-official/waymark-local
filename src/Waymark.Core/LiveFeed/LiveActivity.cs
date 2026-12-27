@@ -20,6 +20,9 @@ public sealed record ActivityItem(long Id, LogKind Kind, string Label, DateTimeO
 
     /// <summary>The agents' tasks the call gave, follows or stops, as soon as it knows them.</summary>
     public IReadOnlyList<long> AgentTasks { get; init; } = [];
+
+    /// <summary>The client that called, as its audit row will name it.</summary>
+    public string? Actor { get; init; }
 }
 
 /// <summary>
@@ -61,9 +64,9 @@ public sealed class LiveActivity(TimeProvider time)
 
     /// <summary>
     /// Starts the item of one tool call: its tool, the reason Claude gave, the workspace it names, and for a call without a reason what it asked
-    /// for (described from its arguments). Dispose the result when the call ends.
+    /// for (described from its arguments), and the client that called. Dispose the result when the call ends.
     /// </summary>
-    public ActivityScope BeginCall(string tool, string? purpose, string? workspace, string? intent = null)
+    public ActivityScope BeginCall(string tool, string? purpose, string? workspace, string? intent = null, string? actor = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tool);
         var reason = string.IsNullOrWhiteSpace(purpose) ? null : purpose.Trim();
@@ -73,6 +76,7 @@ public sealed class LiveActivity(TimeProvider time)
             Purpose = reason is null ? null : Cut(reason),
             Workspace = string.IsNullOrWhiteSpace(workspace) ? null : workspace.Trim(),
             Intent = reason is null && !string.IsNullOrWhiteSpace(intent) ? Cut(intent.Trim()) : null,
+            Actor = actor,
         });
     }
 

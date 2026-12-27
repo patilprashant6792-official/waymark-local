@@ -133,18 +133,45 @@ public sealed class AgentLineViewTests
     }
 
     [Theory]
-    [InlineData(AgentTaskStatus.Queued, LineVerdict.Running, "queued")]
-    [InlineData(AgentTaskStatus.Running, LineVerdict.Running, "working")]
-    [InlineData(AgentTaskStatus.Succeeded, LineVerdict.Passed, "done")]
-    [InlineData(AgentTaskStatus.Cancelled, LineVerdict.Passed, "cancelled")]
-    [InlineData(AgentTaskStatus.Failed, LineVerdict.Failed, "failed")]
-    public void AnOpenTaskHasALineOfItsOwn(AgentTaskStatus status, LineVerdict verdict, string operation)
+    [InlineData(AgentTaskStatus.Queued, LineVerdict.Running)]
+    [InlineData(AgentTaskStatus.Running, LineVerdict.Running)]
+    [InlineData(AgentTaskStatus.Succeeded, LineVerdict.Passed)]
+    [InlineData(AgentTaskStatus.Cancelled, LineVerdict.Passed)]
+    [InlineData(AgentTaskStatus.Failed, LineVerdict.Failed)]
+    public void ATaskHasALineOfItsOwn(AgentTaskStatus status, LineVerdict verdict)
     {
-        var item = AgentLineView.ItemOf(Task(8, status));
+        var task = Task(8, status);
+        var item = AgentLineView.ItemOf(task);
 
-        Assert.Equal(("t8", verdict, "agents", operation, (long?)null), (item.Key, item.Verdict, item.Tool, item.Operation, item.CallId));
+        Assert.Equal(("t8", verdict, "agents", (long?)null), (item.Key, item.Verdict, item.Tool, item.CallId));
         Assert.Equal([8L], item.Work!.TaskIds);
-        Assert.Equal(status is AgentTaskStatus.Queued or AgentTaskStatus.Running ? null : 62_000, item.DurationMs);
+        Assert.Null(item.Work.ThreadId);
+        Assert.Equal(task.IsOpen ? null : 62_000, item.DurationMs);
+        // While it is open the time is when it began, afterwards when it ended.
+        Assert.Equal(task.FinishedUtc ?? task.StartedUtc ?? task.CreatedUtc, item.AtUtc);
+    }
+
+    [Fact]
+    public void AConversationKeepsItsKeyFromTurnToTurn()
+    {
+        var first = AgentLineView.ItemOf(Task(8, AgentTaskStatus.Succeeded) with { ThreadId = 3, ThreadTurn = 1 });
+        var second = AgentLineView.ItemOf(Task(9, AgentTaskStatus.Running) with { ThreadId = 3, ThreadTurn = 2 });
+
+        Assert.Equal(("h3", "h3"), (first.Key, second.Key));
+        Assert.Equal((3L, 2), (second.Work!.ThreadId!.Value, second.Work.Turns));
+        Assert.Equal([9L], second.Work.TaskIds);
+    }
+
+    [Theory]
+    [InlineData("t8", true, null)]
+    [InlineData("h8", true, 8L)]
+    [InlineData("c8", false, null)]
+    [InlineData("h", false, null)]
+    [InlineData(null, false, null)]
+    public void AKeySaysWhetherItIsAWholePieceOfWork(string? key, bool work, long? thread)
+    {
+        Assert.Equal(work, AgentLineView.IsWork(key));
+        Assert.Equal(thread, AgentLineView.TalkOf(key));
     }
 
     [Theory]

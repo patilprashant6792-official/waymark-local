@@ -31,6 +31,12 @@ public sealed record AgentLine(string Agent, IReadOnlyList<long> TaskIds)
 
     /// <summary>How long it has been running; null unless it runs.</summary>
     public string? Running { get; init; }
+
+    /// <summary>The conversation, for the line of a whole piece of work that is one; null for a task that stands alone and for the line of a call.</summary>
+    public long? ThreadId { get; init; }
+
+    /// <summary>How many times that conversation was asked something; 0 without one.</summary>
+    public int Turns { get; init; }
 }
 
 /// <summary>Reads which agent work a call was about, and says how that work stands. Pure, so it is tested on its own.</summary>
@@ -43,8 +49,9 @@ public static partial class AgentLineView
     public const string TasksArgument = "taskIds";
     public const string ConversationArgument = "conversationId";
 
-    /// <summary>The key of the line of one open task on Home, so the page can keep it on screen after the task ends.</summary>
+    /// <summary>The first letter of the keys of the lines of whole pieces of work on Home: a task that stands alone, and a conversation.</summary>
     private const char TaskKey = 't';
+    private const char TalkKey = 'h';
 
     /// <summary>
     /// The work a stored call was about, from its arguments and the start of its answer (<see cref="AgentToolText.Task"/>: "Task #442 for name: ..."); null when
@@ -132,14 +139,18 @@ public static partial class AgentLineView
         return line with { Asked = AgentChatView.Title(found[0].Prompt), State = state, Doing = doing };
     }
 
-    /// <summary>The line of one open task, for the list of the agents at work; it keeps its place when the task ends while the owner watches it.</summary>
+    /// <summary>
+    /// The line of one piece of work, by its newest task. A conversation keeps its key from turn to turn, so it stays one line; the time is when it
+    /// began while it is open, and when it ended after that.
+    /// </summary>
     public static LineItem ItemOf(AgentTask task)
     {
         ArgumentNullException.ThrowIfNull(task);
         var ran = task.StartedUtc is { } from && task.FinishedUtc is { } to && to > from ? (int?)Math.Min(int.MaxValue, (to - from).TotalMilliseconds) : null;
+        var at = task.IsOpen ? task.StartedUtc ?? task.CreatedUtc : task.FinishedUtc ?? task.CreatedUtc;
         return new LineItem(
-            KeyOf(task.Id),
-            task.StartedUtc ?? task.CreatedUtc,
+            KeyOf(task),
+            at,
             task.IsOpen ? LineVerdict.Running : task.Status == AgentTaskStatus.Failed ? LineVerdict.Failed : LineVerdict.Passed,
             AgentPrompt.AgentToolName,
             task.Workspace,
@@ -152,18 +163,33 @@ public static partial class AgentLineView
             null,
             null,
             null,
-            Actor: task.RequestedBy,
-            Operation: AgentsView.TaskState(task).Text.ToLowerInvariant())
+            Actor: task.RequestedBy)
         {
-            Work = new AgentLine(task.AgentName, [task.Id]),
+            Work = new AgentLine(task.AgentName, [task.Id]) { ThreadId = task.ThreadId, Turns = task.ThreadTurn },
+            // Said on its own: an open line keeps its place, but not the time of an earlier turn.
+            WhenUtc = at,
         };
     }
 
     public static string KeyOf(long taskId) => TaskKey + taskId.ToString(CultureInfo.InvariantCulture);
 
+    public static string KeyOf(AgentTask task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return task.ThreadId is { } thread ? TalkKey + thread.ToString(CultureInfo.InvariantCulture) : KeyOf(task.Id);
+    }
+
+    /// <summary>The conversation a line's key stands for; null for any other line.</summary>
+    public static long? TalkOf(string? key) => IdOf(key, TalkKey);
+
+    /// <summary>Whether a key is that of a whole piece of work, not of one call.</summary>
+    public static bool IsWork(string? key) => TaskOf(key) is not null || TalkOf(key) is not null;
+
     /// <summary>The task a line's key stands for (<see cref="KeyOf"/>); null for the line of a call.</summary>
-    public static long? TaskOf(string? key) =>
-        key is [TaskKey, ..] && long.TryParse(key.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
+    public static long? TaskOf(string? key) => IdOf(key, TaskKey);
+
+    private static long? IdOf(string? key, char kind) =>
+        key is { Length: > 1 } && key[0] == kind && long.TryParse(key.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
 
     /// <summary>
     /// The line that goes on for an open one: a call on its way gets a new line once it has returned, and whoever watches its agent must not lose it
@@ -175,7 +201,7 @@ public static partial class AgentLineView
     {
         ArgumentNullException.ThrowIfNull(open);
         ArgumentNullException.ThrowIfNull(items);
-        if (open is not { CallId: null, Work.TaskIds: { Count: > 0 } tasks } || TaskOf(open.Key) is not null || items.Any(item => item.Key == open.Key))
+        if (open is not { CallId: null, Work.TaskIds: { Count: > 0 } tasks } || IsWork(open.Key) || items.Any(item => item.Key == open.Key))
         {
             return open.Key;
         }

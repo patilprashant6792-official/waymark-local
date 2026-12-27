@@ -11,6 +11,9 @@ public interface ICommandRuns
     /// <summary>Runs that wait for a decision, oldest first.</summary>
     Task<IReadOnlyList<CommandRun>> ListPendingAsync(CancellationToken ct);
 
+    /// <summary>Runs that can still change (they wait for a decision or their turn, or run), oldest first.</summary>
+    Task<IReadOnlyList<CommandRun>> ListActiveAsync(CancellationToken ct);
+
     Task<CommandRun?> GetAsync(long id, CancellationToken ct);
 
     /// <summary>The output so far (running) or the stored output (finished). Null when the run does not exist.</summary>

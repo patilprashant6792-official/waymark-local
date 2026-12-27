@@ -35,7 +35,7 @@ public static class CallFacts
     /// <summary>The command run the call created. The first is kept.</summary>
     public static void SetRunId(long runId) => Current.Value?.SetRunId(runId);
 
-    /// <summary>An agent's task the call is about. A call can name several; the audit row keeps none, the live view follows them.</summary>
+    /// <summary>An agent's task the call is about. A call can name several: the audit row keeps the first, the live view follows them all.</summary>
     public static void AddAgentTask(long taskId) => Current.Value?.AddAgentTask(taskId);
 
     /// <summary>
@@ -75,6 +75,7 @@ public sealed class CallFactsRecorder : IDisposable
     private string? _refused;
     private string? _source;
     private long? _runId;
+    private long? _agentTask;
     private bool _closed;
     private readonly Action<long>? _onRunId;
     private readonly Action<long>? _onAgentTask;
@@ -117,6 +118,18 @@ public sealed class CallFactsRecorder : IDisposable
             lock (_gate)
             {
                 return _runId;
+            }
+        }
+    }
+
+    /// <summary>The first agent's task the call was about.</summary>
+    public long? AgentTask
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _agentTask;
             }
         }
     }
@@ -186,6 +199,8 @@ public sealed class CallFactsRecorder : IDisposable
             {
                 return;
             }
+
+            _agentTask ??= taskId;
         }
 
         Tell(_onAgentTask, taskId);

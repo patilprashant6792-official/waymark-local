@@ -17,6 +17,8 @@ internal sealed class FakeCommandRuns : ICommandRuns
     public Task<IReadOnlyList<CommandRun>> ListPendingAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<CommandRun>>(Runs.Where(r => r.Status == CommandRunStatus.WaitingApproval).OrderBy(r => r.Id).ToList());
 
+    public Task<IReadOnlyList<CommandRun>> ListActiveAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<CommandRun>>(Runs.Where(r => r.Status.IsActive()).OrderBy(r => r.Id).ToList());
     public Task<CommandRun?> GetAsync(long id, CancellationToken ct)
     {
         Gets++;

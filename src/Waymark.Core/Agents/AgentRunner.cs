@@ -143,7 +143,8 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
                 var preview = Preview(call.Arguments);
                 await observer.StepAsync(new AgentStep(AgentStepKind.ToolCall, preview, call.Name, Intent: plan.DescribeCall?.Invoke(call.Name, call.Arguments)), ct).ConfigureAwait(false);
                 var output = await ExecuteAsync(plan, call, known, tools, approvals, ct).ConfigureAwait(false);
-                var forModel = AgentConversation.Cut(output.Text.Length == 0 ? "(no output)" : output.Text, options.MaxToolResultChars, output.FullChars);
+                var limit = string.Equals(call.Name, AgentPrompt.AgentToolName, StringComparison.Ordinal) ? options.MaxAgentAnswerChars : options.MaxToolResultChars;
+                var forModel = AgentConversation.Cut(output.Text.Length == 0 ? "(no output)" : output.Text, limit, output.FullChars);
                 await observer.StepAsync(new AgentStep(AgentStepKind.ToolResult, StepTextOf(plan, call.Name, output, forModel), call.Name, output.IsError, output.CallId), ct).ConfigureAwait(false);
                 results.Add(new ModelToolResult(call.Id, forModel, output.IsError));
             }

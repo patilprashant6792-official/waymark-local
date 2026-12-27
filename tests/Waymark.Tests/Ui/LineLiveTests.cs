@@ -54,7 +54,7 @@ public sealed class LineLiveTests
 
         // Held: one line, the waiting run's.
         runs.Runs.Add(FakeCommandRuns.Run(3, CommandRunStatus.WaitingApproval, Now));
-        var held = Assert.Single((await lines.LoadAsync(LineFilter.All, 10, _ct)).Items);
+        var held = Assert.Single((await lines.LoadAsync(LineFilter.All, 10, _ct)).AtWork.Items);
         Assert.Equal(("r3", LineVerdict.Held), (held.Key, held.Verdict));
 
         // Approved and running, the call has not returned: the same key, now on the machine.

@@ -4,6 +4,8 @@ using Waymark.Core.Audit;
 using Waymark.Core.Commands;
 using Waymark.Core.LiveFeed;
 using Waymark.Core.Tools;
+using Waymark.Host.Agents;
+using Waymark.Modules.Commands.Tools;
 
 namespace Waymark.Host.Ui;
 
@@ -84,23 +86,55 @@ public sealed record LineItem(
     /// <summary>For a call that came back: what came back, summed up from the start of its output (<see cref="CallResult"/>).</summary>
     public string? Result { get; init; }
 
-    /// <summary>For a call of the agents tool, and for an agent's open task: which agent, what it was asked and how that stands now.</summary>
+    /// <summary>For a call of the agents tool, and for a piece of an agent's work: which agent, what it was asked and how that stands now.</summary>
     public AgentLine? Work { get; init; }
+
+    /// <summary>For an agent's call that waits for the owner before it runs: the request to decide.</summary>
+    public PendingAgentApproval? AgentCall { get; init; }
+
+    /// <summary>On the line of an agent's work: the command of that agent that waits for the owner.</summary>
+    public CommandRun? HeldRun { get; init; }
+
+    /// <summary>The background agent that called; null when Claude or another client did.</summary>
+    public string? Agent => AgentRules.NameOf(Actor);
+
+    /// <summary>When it happened, for a line whose place (<see cref="AtUtc"/>) is not that time; null when both are the same.</summary>
+    public DateTimeOffset? WhenUtc { get; init; }
 }
 
 /// <summary>A page of the line, newest first. <see cref="HasOlder"/> says that more calls are stored; <see cref="HeldCount"/> counts every waiting command.</summary>
 public sealed record LinePage(IReadOnlyList<LineItem> Items, bool HasOlder, int HeldCount)
 {
-    /// <summary>What the agents work on now; only on the page of the Agents family.</summary>
-    public AgentWorkNow AtWork { get; init; } = AgentWorkNow.None;
+    /// <summary>What is still going, pinned above the calls: commands and calls that take long, what waits for the owner, and the agents' open work.</summary>
+    public WorkNow AtWork { get; init; } = WorkNow.None;
+
+    /// <summary>When a line that is going on is next due to be pinned; no event tells of that moment. Null when none is.</summary>
+    public DateTimeOffset? NextPinUtc { get; init; }
 }
+
+/// <summary>
+/// The line the owner has open, as it was when they opened it, for one that can change its place. It holds its place while they read: a pinned one
+/// stays pinned after its work ended, and one among the calls stays there when its work goes on.
+/// </summary>
+public sealed record WatchedLine(string Key, bool Pinned, DateTimeOffset AtUtc);
 
 /// <summary>
 /// Builds the Home line from what is stored and what is in memory: tool calls from the audit trail (with their hidden secrets, source and command
 /// run), calls still on their way (from the live activity), commands that wait for the owner, and terminal events. A call shows from the moment
-/// it arrives; a waiting command has a line of its own until its call returns, and keeps that line's key afterwards.
+/// it arrives; a waiting command has a line of its own until its call returns, and keeps that line's key afterwards. What is still going is pinned
+/// above the calls (<see cref="LinePins"/>): a command is one line from its start to its end, and the calls that wait for it have none. What a
+/// background agent calls stays under that agent's work (<see cref="HidesAgentCalls"/>); only what waits for the owner has a line here, until it is
+/// decided. The work of an agent is one line however many calls a client makes about it (<see cref="ShowsAgentWork"/>): pinned while it is open,
+/// among the calls at the time it ended afterwards.
 /// </summary>
-public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalNoticeFeed notices, TimeProvider time, LiveActivity? activity = null, AgentLines? agentLines = null)
+public sealed class LineService(
+    IAuditStore audit,
+    ICommandRuns runs,
+    ITerminalNoticeFeed notices,
+    TimeProvider time,
+    LiveActivity? activity = null,
+    AgentLines? agentLines = null,
+    AgentApprovals? agentApprovals = null)
 {
     public const int DefaultLimit = 60;
     public const int MaxLimit = 600;
@@ -112,6 +146,9 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
     private const int MaxNotices = 100;
     private const int MaxCallsAtOnce = 500;
     private const int MaxWhatChars = 160;
+
+    /// <summary>How many pieces of open work are pinned above every call; the Agents family shows them all.</summary>
+    public const int MaxPinned = 3;
 
     /// <summary>The tool-name prefixes a filter keeps, one tool family each (<see cref="ToolGroups"/>); empty for the filters that do not look at the tool.</summary>
     public static IReadOnlyList<string> PrefixesOf(LineFilter filter) => filter switch
@@ -127,18 +164,40 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
         _ => [],
     };
 
-    /// <param name="watchedTask">An agent's task whose line is open on the page: it stays among the agents at work after it ended.</param>
-    public async Task<LinePage> LoadAsync(LineFilter filter, int limit, CancellationToken ct, long? watchedTask = null)
+    /// <summary>
+    /// Whether a filter leaves out what the background agents call, which their own work shows. Connected apps are used by agents only, and a refusal
+    /// or a hidden secret matters whoever called, so those filters keep them.
+    /// </summary>
+    public static bool HidesAgentCalls(LineFilter filter) => filter is not (LineFilter.Connectors or LineFilter.Refused or LineFilter.Secrets);
+
+    /// <summary>Whether a filter shows the agents' work as one line each, in place of the calls that gave it, asked more and looked how it stands.</summary>
+    public static bool ShowsAgentWork(LineFilter filter) => filter is LineFilter.All or LineFilter.Agents;
+
+    /// <param name="watched">The line that is open on the page, when it can change its place (<see cref="LinePins.Moves"/>).</param>
+    public async Task<LinePage> LoadAsync(LineFilter filter, int limit, CancellationToken ct, WatchedLine? watched = null)
     {
         if (limit is < 1 or > MaxLimit)
         {
             throw new ArgumentOutOfRangeException(nameof(limit), $"The limit must be between 1 and {MaxLimit}.");
         }
 
-        var pending = await runs.ListPendingAsync(ct);
+        var active = await runs.ListActiveAsync(ct);
+        var pending = active.Where(run => run.Status == CommandRunStatus.WaitingApproval).ToList();
         var items = new List<LineItem>();
         var hasOlder = false;
         var shownRuns = new HashSet<long>();
+        var showsRuns = filter is LineFilter.All or LineFilter.Commands;
+        var hidesAgents = HidesAgentCalls(filter);
+        var work = ShowsAgentWork(filter) ? agentLines : null;
+        var asking = agentApprovals?.List() ?? [];
+        List<LineItem> open = work is null ? [] : [.. (await work.OpenAsync(clientsOnly: filter == LineFilter.All, ct)).Select(item => WithHold(item, asking, pending))];
+        List<LineItem> ended = work is null ? [] : [.. await work.EndedAsync(limit + 1, ct)];
+        // Work that ended between the two reads is in both: it stays pinned until the event of its end reads again.
+        ended.RemoveAll(item => open.Exists(other => other.Key == item.Key));
+        var heldInWork = open.Select(item => item.HeldRun?.Id).OfType<long>().ToHashSet();
+        var askedInWork = open.Select(item => item.AgentCall?.Id).OfType<long>().ToHashSet();
+        var shownWork = open.Concat(ended).Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
+        DateTimeOffset? oldest = null;
 
         if (filter is not (LineFilter.Held or LineFilter.Notices))
         {
@@ -147,11 +206,15 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
                 filter == LineFilter.Refused ? AuditOutcome.Denied : null,
                 Limit: limit + 1,
                 ActionPrefixes: PrefixesOf(filter),
-                RedactedOnly: filter == LineFilter.Secrets);
+                RedactedOnly: filter == LineFilter.Secrets,
+                NotActorPrefix: hidesAgents ? AgentRules.ClientPrefix : null,
+                WithoutAgentWork: work is not null,
+                WithoutAction: showsRuns ? CommandReadTools.WaitToolName : null);
             var calls = await audit.QueryAsync(query, ct);
             hasOlder = calls.Count > limit;
             var page = calls.Take(limit).ToList();
-            var known = await RunsOfAsync(page, pending, ct);
+            oldest = page.Count > 0 ? page.Min(call => call.Entry.TimestampUtc) : null;
+            var known = await RunsOfAsync(page, active, ct);
             foreach (var line in await DescribeAsync(page, known, ct))
             {
                 if (line.Run is { } run)
@@ -163,10 +226,20 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
             }
         }
 
-        // A waiting command whose call has not returned yet, or whose call is older than this page: a line of its own.
+        // A waiting command whose call has not returned yet, or whose call is older than this page: a line of its own, unless the line of the agent's
+        // work that started it asks already.
         if (filter is LineFilter.All or LineFilter.Held or LineFilter.Commands)
         {
-            items.AddRange(pending.Where(run => !shownRuns.Contains(run.Id)).Select(FromWaitingRun));
+            items.AddRange(pending.Where(run => !shownRuns.Contains(run.Id) && !heldInWork.Contains(run.Id)).Select(FromRun));
+        }
+
+        // An agent's call that waits for the owner before it runs: it has no audit row and no command yet, so its line comes from the request.
+        if (filter is LineFilter.All or LineFilter.Held || PrefixesOf(filter).Count > 0)
+        {
+            var families = PrefixesOf(filter);
+            items.AddRange(asking
+                .Where(call => !askedInWork.Contains(call.Id) && (families.Count == 0 || families.Any(prefix => call.Request.Tool.StartsWith(prefix, StringComparison.Ordinal))))
+                .Select(FromWaitingAgentCall));
         }
 
         if (filter == LineFilter.Held)
@@ -200,6 +273,23 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
                     continue;
                 }
 
+                // An agent's call shows under its work; when its command waits for the owner, the held line above is already there.
+                if (hidesAgents && AgentRules.NameOf(call.Actor) is not null)
+                {
+                    continue;
+                }
+
+                // A call about work that has its own line would only repeat it, and so would waiting for a command.
+                if (showsRuns && string.Equals(tool, CommandReadTools.WaitToolName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (work is not null && call.AgentTasks is [var about, ..] && await work.HasLineAsync(about, shownWork, ct))
+                {
+                    continue;
+                }
+
                 CommandRun? run = null;
                 if (call.RunId is { } runId)
                 {
@@ -216,6 +306,27 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
             }
         }
 
+        if (showsRuns)
+        {
+            items.AddRange(await MissingRunsAsync(active, hasOlder ? oldest : null, shownRuns, watched, ct));
+            items = [.. items.Select(LinePins.Settle)];
+        }
+
+        // The calls learn how the agent work they are about stands; the lines of the work itself know already.
+        items = [.. await WithAgentsAsync(items, ct)];
+        IReadOnlyList<LineItem> going = [];
+        DateTimeOffset? nextPin = null;
+        if (filter == LineFilter.All || PrefixesOf(filter).Count > 0)
+        {
+            (going, items, nextPin) = LinePins.Split(items, watched, time.GetUtcNow());
+        }
+
+        if (work is not null && watched is not null)
+        {
+            await HoldPlaceAsync(work, watched, items, open, ended, asking, pending, ct);
+        }
+
+        items.AddRange(ended);
         var ordered = items
             .OrderByDescending(item => item.AtUtc)
             .ThenByDescending(item => item.Key, StringComparer.Ordinal)
@@ -226,10 +337,87 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
             hasOlder = true;
         }
 
-        return new LinePage(await WithAgentsAsync(ordered, ct), hasOlder, pending.Count)
+        var pinned = Pin(open, filter, watched);
+        return new LinePage(ordered, hasOlder, pending.Count)
         {
-            AtWork = filter == LineFilter.Agents && agentLines is not null ? await agentLines.OpenAsync(watchedTask, ct) : AgentWorkNow.None,
+            AtWork = going.Count + pinned.Count == 0 ? WorkNow.None : new WorkNow([.. going, .. pinned], open.Count - pinned.Count),
+            NextPinUtc = nextPin,
         };
+    }
+
+    // The open line stays where the owner reads it, whatever became of its work meanwhile.
+    private static async Task HoldPlaceAsync(
+        AgentLines work,
+        WatchedLine watched,
+        List<LineItem> items,
+        List<LineItem> open,
+        List<LineItem> ended,
+        IReadOnlyList<PendingAgentApproval> asking,
+        IReadOnlyList<CommandRun> pending,
+        CancellationToken ct)
+    {
+        var isOpen = open.Find(item => item.Key == watched.Key);
+        if (watched.Pinned && isOpen is not null)
+        {
+            return;
+        }
+
+        if ((isOpen ?? ended.Find(item => item.Key == watched.Key) ?? await work.OfAsync(watched.Key, ct)) is not { } line)
+        {
+            return;
+        }
+
+        open.RemoveAll(item => item.Key == watched.Key);
+        ended.RemoveAll(item => item.Key == watched.Key);
+        if (watched.Pinned)
+        {
+            open.Insert(0, line);
+        }
+        else
+        {
+            items.Add(WithHold(line, asking, pending) with { AtUtc = watched.AtUtc });
+        }
+    }
+
+    // What waits for the owner is asked on the line of the work it belongs to: an agent runs one task at a time, so its command is that task's.
+    private static LineItem WithHold(LineItem item, IReadOnlyList<PendingAgentApproval> asking, IReadOnlyList<CommandRun> pending)
+    {
+        if (item.Work is not { Live: true, TaskIds: [var task, ..] } work)
+        {
+            return item;
+        }
+
+        if (asking.FirstOrDefault(call => call.Request.TaskId == task) is { } asks)
+        {
+            return item with { Verdict = LineVerdict.Held, AgentCall = asks, Intent = "Waits for you: " + (FromWaitingAgentCall(asks).Intent ?? asks.Request.Tool) };
+        }
+
+        var actor = AgentRules.ClientIdOf(work.Agent);
+        return pending.FirstOrDefault(run => string.Equals(run.Actor, actor, StringComparison.Ordinal)) is { } held
+            ? item with { Verdict = LineVerdict.Held, HeldRun = held, Intent = "Waits for you: " + (OneLine(held.Purpose) ?? WaitsText(held)) }
+            : item;
+    }
+
+    // Above every call only the first few; what waits for the owner and the open line are always among them. The Agents family cuts only the queue.
+    private static List<LineItem> Pin(IReadOnlyList<LineItem> open, LineFilter filter, WatchedLine? watched)
+    {
+        var room = filter == LineFilter.All ? MaxPinned : int.MaxValue;
+        var queue = filter == LineFilter.All ? MaxPinned : AgentLines.MaxWaiting;
+        var pinned = new List<LineItem>();
+        foreach (var item in open)
+        {
+            var waits = item.Work is { Waits: true };
+            if (item.Verdict != LineVerdict.Held && item.Key != watched?.Key && (room <= 0 || (waits && queue <= 0)))
+            {
+                continue;
+            }
+
+            room--;
+            queue -= waits ? 1 : 0;
+            pinned.Add(item);
+        }
+
+        return pinned;
     }
 
     /// <summary>
@@ -282,11 +470,45 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
             }),
         ];
     }
-    // The runs the calls started: the waiting ones from the list, the rest from the recent runs, one read each only for what is older still.
-    private async Task<Dictionary<long, CommandRun>> RunsOfAsync(IReadOnlyList<StoredAuditEntry> calls, IReadOnlyList<CommandRun> pending, CancellationToken ct)
+
+    // The commands the page's calls do not show: one still going whose call is older than the page, one that ended within the page's time though its
+    // call is older, and the one the owner has open. An agent's commands show under its work, and a terminal's program has its own place.
+    private async Task<IReadOnlyList<LineItem>> MissingRunsAsync(IReadOnlyList<CommandRun> active, DateTimeOffset? oldest, HashSet<long> shownRuns, WatchedLine? watched, CancellationToken ct)
+    {
+        var wanted = active.Where(run => run.Status != CommandRunStatus.WaitingApproval).ToList();
+        if (oldest is { } from)
+        {
+            wanted.AddRange((await runs.ListAsync(new CommandRunQuery(Limit: RecentRuns, InTerminal: false), ct)).Where(run => run.EndedUtc >= from));
+        }
+
+        if (LinePins.RunOf(watched?.Key) is { } open && !shownRuns.Contains(open) && wanted.TrueForAll(run => run.Id != open)
+            && await runs.GetAsync(open, ct) is { Status: not CommandRunStatus.WaitingApproval } read)
+        {
+            wanted.Add(read);
+        }
+
+        var missing = wanted
+            .Where(run => run.TerminalId is null && AgentRules.NameOf(run.Actor) is null && shownRuns.Add(run.Id))
+            .ToDictionary(run => run.Id);
+        if (missing.Count == 0)
+        {
+            return [];
+        }
+
+        var calls = (await audit.ListByRunsAsync(missing.Keys, ct)).DistinctBy(call => call.Entry.RunId).ToList();
+        var stored = calls.Select(call => call.Entry.RunId).ToHashSet();
+        return
+        [
+            .. await DescribeAsync(calls, missing, ct),
+            .. missing.Values.Where(run => run.Status.IsActive() && !stored.Contains(run.Id)).Select(FromRun),
+        ];
+    }
+
+    // The runs the calls started: the active ones from the list, the rest from the recent runs, one read each only for what is older still.
+    private async Task<Dictionary<long, CommandRun>> RunsOfAsync(IReadOnlyList<StoredAuditEntry> calls, IReadOnlyList<CommandRun> active, CancellationToken ct)
     {
         var wanted = calls.Select(call => call.Entry.RunId).OfType<long>().ToHashSet();
-        var found = pending.Where(run => wanted.Contains(run.Id)).ToDictionary(run => run.Id);
+        var found = active.Where(run => wanted.Contains(run.Id)).ToDictionary(run => run.Id);
         if (found.Count == wanted.Count)
         {
             return found;
@@ -339,17 +561,18 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
             entry.Actor);
     }
 
-    /// <summary>The line of a command that waits for the owner while its call has not returned.</summary>
-    public static LineItem FromWaitingRun(CommandRun run)
+    /// <summary>The line of a command without its call: the call has not returned yet, or is no longer kept.</summary>
+    public static LineItem FromRun(CommandRun run)
     {
         ArgumentNullException.ThrowIfNull(run);
+        var verdict = VerdictOf(run);
         return new LineItem(
             "r" + run.Id.ToString(CultureInfo.InvariantCulture),
             run.RequestedUtc,
-            LineVerdict.Held,
+            verdict,
             run.Operation,
             run.WorkspaceId is null ? ThisComputer : run.WorkspaceName,
-            WaitsText(run),
+            WhatOf(verdict, null, run.Purpose, run, null),
             null,
             null,
             null,
@@ -362,6 +585,42 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
             run.Actor);
     }
 
+    private static LineVerdict VerdictOf(CommandRun? run) => run switch
+    {
+        { Status: CommandRunStatus.WaitingApproval } => LineVerdict.Held,
+        { Status: CommandRunStatus.Denied } => LineVerdict.Denied,
+        { DecidedBy: not null } => LineVerdict.Approved,
+        _ => LineVerdict.Running,
+    };
+
+    /// <summary>The line of an agent's call that waits for the owner before it runs.</summary>
+    public static LineItem FromWaitingAgentCall(PendingAgentApproval call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        var request = call.Request;
+        return new LineItem(
+            "g" + call.Id.ToString(CultureInfo.InvariantCulture),
+            call.RequestedUtc,
+            LineVerdict.Held,
+            request.Tool,
+            request.Workspace,
+            "waits for you, nothing has run",
+            null,
+            null,
+            null,
+            null,
+            0,
+            null,
+            null,
+            null,
+            request.Workspace ?? string.Empty,
+            AgentRules.ClientIdOf(request.AgentName))
+        {
+            Intent = request.Label is { } app ? $"{app.Action} in {app.App}" : PendingDecisionList.FromAgentCall(call).Preview,
+            AgentCall = call,
+        };
+    }
+
     /// <summary>
     /// The line of a call that has not returned yet: it passed the line and works on the machine, or it created a command that waits for the owner, or
     /// the owner approved that command and it runs. Its key is the run's when it has one, so the line keeps its place from held to running to done.
@@ -369,13 +628,7 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
     public static LineItem FromLiveCall(ActivityItem call, CommandRun? run)
     {
         ArgumentNullException.ThrowIfNull(call);
-        var verdict = run switch
-        {
-            { Status: CommandRunStatus.WaitingApproval } => LineVerdict.Held,
-            { Status: CommandRunStatus.Denied } => LineVerdict.Denied,
-            { DecidedBy: not null } => LineVerdict.Approved,
-            _ => LineVerdict.Running,
-        };
+        var verdict = VerdictOf(run);
         var purpose = call.Purpose ?? run?.Purpose;
         var what = verdict == LineVerdict.Running
             ? OneLine(purpose) ?? "on its way"
@@ -396,7 +649,8 @@ public sealed class LineService(IAuditStore audit, ICommandRuns runs, ITerminalN
             null,
             purpose,
             null,
-            run is null ? workspace ?? string.Empty : SubjectOf(null, run, workspace))
+            run is null ? workspace ?? string.Empty : SubjectOf(null, run, workspace),
+            call.Actor)
         {
             Intent = purpose is null ? call.Intent : null,
             Work = call.AgentTasks.Count > 0 ? new AgentLine(string.Empty, call.AgentTasks) : null,
