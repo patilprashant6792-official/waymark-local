@@ -9,7 +9,7 @@ Thanks for taking a look. Waymark is a small project, so keep changes small and 
 
 ## Build
 
-You need Windows 10 or 11 or macOS 14 or later, git and the .NET 10 SDK (the installer adds the SDK for you). CI builds and tests on both systems; a test that only applies to one system returns early on the other.
+You need Windows 10 or 11 or macOS 14 or later, git and the .NET 10 SDK (the installer adds the SDK for you). Waymark runs on both systems; a test that only applies to one system returns early on the other.
 
 ```powershell
 git clone https://github.com/patilprashant6792-official/waymark-local.git
@@ -21,7 +21,13 @@ The build should finish with 0 errors and 0 warnings. To try your change in a ru
 
 ## Tests
 
-There is no automated test project in this repository. Check a change by building it and by using the feature yourself, and say in the pull request what you tried.
+Every change comes with unit tests in `tests/Waymark.Tests` (xUnit) that cover its scenarios, error and edge cases included. Run the whole suite before you push; it needs no accounts or keys:
+
+```powershell
+dotnet test --solution Waymark.slnx
+```
+
+Then use the feature yourself, and say in the pull request what you tried and on which system.
 
 ## Pull requests
 
