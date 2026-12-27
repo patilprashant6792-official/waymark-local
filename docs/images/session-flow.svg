@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 756" width="1200" height="756" role="img" aria-labelledby="t d">
   <title id="t">How a Waymark session flows</title>
-  <desc id="d">Claude on claude.ai (through your ngrok tunnel) or Claude Code (on localhost) calls Waymark on your computer. Each call passes pairing, Pause all, the tool switch and its gate. Ask gates wait for your approval on this machine. Approved calls reach the code, memory, packages, files and commands tools, which use the syntax index, flows, package registries, your workspaces and your toolchains. Every result has secrets hidden, is audited and shown on the live log, then goes back to Claude.</desc>
+  <desc id="d">Claude on claude.ai (through your ngrok tunnel) or Claude Code (on localhost) calls Waymark on your computer. Each call passes pairing, Pause all, the tool switch and its gate. Ask gates wait for your approval on this computer. Calls reach the code, memory, packages, files, commands and agents tools. Agents work in the background and give each connected app an agent of its own: apps on this computer, services on the internet, and tools you built yourself. Every result has secrets hidden, is recorded and shown live, then goes back to Claude.</desc>
   <style>
     .bg{fill:#ffffff}
     .box{fill:#f6f8fa;stroke:#d0d7de}
@@ -8,6 +8,7 @@
     .pipe{fill:#ddf4ff;stroke:#54aeff}
     .ask{fill:#fff8c5;stroke:#d4a72c}
     .tool{fill:#dafbe1;stroke:#4ac26b}
+    .team{fill:#ffeff7;stroke:#ff80c8}
     .res{fill:#ffffff;stroke:#d0d7de}
     .ret{fill:#fbefff;stroke:#c297ff}
     .h{fill:#1f2328;font:600 15px Inter,"Segoe UI",-apple-system,Helvetica,Arial,sans-serif}
@@ -15,6 +16,8 @@
     .m{fill:#59636e;font:400 12px Inter,"Segoe UI",-apple-system,Helvetica,Arial,sans-serif}
     .k{fill:#59636e;font:600 11px Inter,"Segoe UI",-apple-system,Helvetica,Arial,sans-serif;letter-spacing:.06em}
     .ln{stroke:#8c959f;stroke-width:1.6;fill:none}
+    text{text-anchor:middle}
+    .s{text-anchor:start}
     @media (prefers-color-scheme: dark){
       .bg{fill:#0d1117}
       .box{fill:#161b22;stroke:#30363d}
@@ -22,6 +25,7 @@
       .pipe{fill:#0c2d6b;stroke:#1f6feb}
       .ask{fill:#3b2e00;stroke:#9e6a03}
       .tool{fill:#0f3d1f;stroke:#2ea043}
+      .team{fill:#42132e;stroke:#db61a2}
       .res{fill:#0d1117;stroke:#30363d}
       .ret{fill:#2e1a47;stroke:#8957e5}
       .h,.t{fill:#e6edf3}
@@ -29,144 +33,80 @@
     }
   </style>
   <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0 0L10 5L0 10z" fill="#8c959f"/>
-    </marker>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8c959f"/></marker>
   </defs>
+  <rect class="bg" width="1200" height="756" rx="16"/>
+  <rect class="box" x="300" y="40" width="880" height="684" rx="16" stroke-width="1.5"/>
+  <text class="k s" x="324" y="68">WAYMARK · ON YOUR COMPUTER</text>
 
-  <rect class="bg" x="0" y="0" width="1200" height="640" rx="16"/>
-
-  <!-- Waymark container -->
-  <rect class="box" x="300" y="40" width="880" height="560" rx="16" stroke-width="1.5"/>
-  <text class="k" x="324" y="68">WAYMARK · ON YOUR COMPUTER</text>
-
-  <!-- Clients -->
-  <text class="k" x="30" y="68">CLAUDE</text>
+  <text class="k s" x="30" y="68">CLAUDE</text>
   <rect class="client" x="30" y="110" width="210" height="84" rx="12" stroke-width="1.5"/>
-  <text class="h" x="135" y="146" text-anchor="middle">claude.ai</text>
-  <text class="m" x="135" y="168" text-anchor="middle">web · desktop · phone</text>
-
+  <text class="h" x="135" y="146">claude.ai</text><text class="m" x="135" y="168">web · desktop · phone</text>
+  <text class="m" x="135" y="214">through your ngrok tunnel</text>
+  <text class="m" x="135" y="288">localhost:47101, no tunnel</text>
   <rect class="client" x="30" y="300" width="210" height="84" rx="12" stroke-width="1.5"/>
-  <text class="h" x="135" y="336" text-anchor="middle">Claude Code</text>
-  <text class="m" x="135" y="358" text-anchor="middle">terminal, same computer</text>
+  <text class="h" x="135" y="336">Claude Code</text><text class="m" x="135" y="358">terminal, same computer</text>
+  <path class="ln" d="M240 152 H268 V108 H322" marker-end="url(#a)"/>
+  <path class="ln" d="M240 342 H284 V124 H322" marker-end="url(#a)"/>
 
-  <path class="ln" d="M240 152 H268 V108 H328" marker-end="url(#a)"/>
-  <text class="m" x="135" y="214" text-anchor="middle">through your ngrok tunnel</text>
-  <path class="ln" d="M240 342 H284 V122 H328" marker-end="url(#a)"/>
-  <text class="m" x="135" y="290" text-anchor="middle">localhost:47101, no tunnel</text>
+  <g stroke-width="1.5">
+    <rect class="pipe" x="324" y="88" width="190" height="56" rx="10"/><rect class="pipe" x="538" y="88" width="190" height="56" rx="10"/>
+    <rect class="pipe" x="752" y="88" width="190" height="56" rx="10"/><rect class="pipe" x="966" y="88" width="190" height="56" rx="10"/>
+    <rect class="ask" x="1016" y="174" width="140" height="52" rx="10"/>
+  </g>
+  <text class="t" x="419" y="112">Paired client</text><text class="m" x="419" y="130">approved by you, once</text>
+  <text class="t" x="633" y="112">Pause all is off</text><text class="m" x="633" y="130">one switch stops everything</text>
+  <text class="t" x="847" y="112">Tool switched on</text><text class="m" x="847" y="130">off tools are not listed</text>
+  <text class="t" x="1061" y="112">Gate</text><text class="m" x="1061" y="130">Off · Ask · Auto</text>
+  <text class="t" x="1086" y="196">You approve</text><text class="m" x="1086" y="213">on this computer only</text>
+  <path class="ln" d="M514 116 H536" marker-end="url(#a)"/><path class="ln" d="M728 116 H750" marker-end="url(#a)"/><path class="ln" d="M942 116 H964" marker-end="url(#a)"/>
+  <path class="ln" d="M1086 144 V172" marker-end="url(#a)"/><text class="m s" x="1096" y="163">Ask</text>
+  <path class="ln" d="M990 144 V252"/><text class="m" x="968" y="200">Auto</text>
+  <path class="ln" d="M1086 226 V252"/><path class="ln" d="M387 252 H1090"/>
 
+  <g class="ln"><path d="M387 252 V276" marker-end="url(#a)"/><path d="M524 252 V276" marker-end="url(#a)"/><path d="M661 252 V276" marker-end="url(#a)"/><path d="M798 252 V276" marker-end="url(#a)"/><path d="M935 252 V276" marker-end="url(#a)"/><path d="M1090 252 V276" marker-end="url(#a)"/></g>
+  <g stroke-width="1.5">
+    <rect class="tool" x="324" y="278" width="126" height="62" rx="10"/><rect class="tool" x="461" y="278" width="126" height="62" rx="10"/><rect class="tool" x="598" y="278" width="126" height="62" rx="10"/>
+    <rect class="tool" x="735" y="278" width="126" height="62" rx="10"/><rect class="tool" x="872" y="278" width="126" height="62" rx="10"/><rect class="team" x="1024" y="278" width="132" height="62" rx="10"/>
+  </g>
+  <text class="h" x="387" y="304">Code</text><text class="m" x="387" y="324">search · outline</text>
+  <text class="h" x="524" y="304">Memory</text><text class="m" x="524" y="324">recall · save</text>
+  <text class="h" x="661" y="304">Packages</text><text class="m" x="661" y="324">find · outline</text>
+  <text class="h" x="798" y="304">Files</text><text class="m" x="798" y="324">edit · replace</text>
+  <text class="h" x="935" y="304">Commands</text><text class="m" x="935" y="324">build · git · shell</text>
+  <text class="h" x="1090" y="304">Agents</text><text class="m" x="1090" y="324">ask · follow up</text>
 
-  <!-- Request pipeline -->
-  <rect class="pipe" x="330" y="86" width="170" height="56" rx="10" stroke-width="1.5"/>
-  <text class="t" x="415" y="110" text-anchor="middle">Paired client</text>
-  <text class="m" x="415" y="128" text-anchor="middle">OAuth, approved by you</text>
-  <path class="ln" d="M500 114 H524" marker-end="url(#a)"/>
+  <g class="ln"><path d="M387 340 V366" marker-end="url(#a)"/><path d="M524 340 V366" marker-end="url(#a)"/><path d="M661 340 V366" marker-end="url(#a)"/><path d="M798 340 V366" marker-end="url(#a)"/><path d="M935 340 V366" marker-end="url(#a)"/><path d="M1090 340 V366" marker-end="url(#a)"/></g>
+  <g stroke-width="1.5">
+    <rect class="res" x="324" y="368" width="126" height="58" rx="10"/><rect class="res" x="461" y="368" width="126" height="58" rx="10"/><rect class="res" x="598" y="368" width="126" height="58" rx="10"/>
+    <rect class="res" x="735" y="368" width="126" height="58" rx="10"/><rect class="res" x="872" y="368" width="126" height="58" rx="10"/><rect class="res" x="1024" y="368" width="132" height="58" rx="10"/>
+  </g>
+  <text class="t" x="387" y="393">Syntax index</text><text class="m" x="387" y="411">all your repos</text>
+  <text class="t" x="524" y="393">Flows and notes</text><text class="m" x="524" y="411">heals itself</text>
+  <text class="t" x="661" y="393">NuGet · PyPI</text><text class="m" x="661" y="411">npm · Maven</text>
+  <text class="t" x="798" y="393">Your folders</text><text class="m" x="798" y="411">those you added</text>
+  <text class="t" x="935" y="393">Your machine</text><text class="m" x="935" y="411">every toolchain</text>
+  <text class="t" x="1090" y="393">A team</text><text class="m" x="1090" y="411">talks · runs on time</text>
 
-  <rect class="pipe" x="528" y="86" width="170" height="56" rx="10" stroke-width="1.5"/>
-  <text class="t" x="613" y="110" text-anchor="middle">Pause all is off</text>
-  <text class="m" x="613" y="128" text-anchor="middle">one switch stops everything</text>
-  <path class="ln" d="M698 114 H722" marker-end="url(#a)"/>
+  <path class="ln" d="M387 426 V450 M524 426 V450 M661 426 V450 M798 426 V450 M935 426 V450 M387 450 H935"/>
+  <path class="ln" d="M920 450 V472" marker-end="url(#a)"/>
+  <g stroke-width="1.5">
+    <rect class="ret" x="843" y="474" width="155" height="54" rx="10"/><rect class="ret" x="670" y="474" width="155" height="54" rx="10"/><rect class="ret" x="497" y="474" width="155" height="54" rx="10"/><rect class="ret" x="324" y="474" width="155" height="54" rx="10"/>
+  </g>
+  <text class="t" x="920" y="497">Secrets hidden</text><text class="m" x="920" y="515">before anything leaves</text>
+  <text class="t" x="747" y="497">Recorded</text><text class="m" x="747" y="515">every call, kept</text>
+  <text class="t" x="574" y="497">Shown live</text><text class="m" x="574" y="515">you watch it happen</text>
+  <text class="t" x="401" y="497">Result</text><text class="m" x="401" y="515">back to the same chat</text>
+  <path class="ln" d="M843 501 H827" marker-end="url(#a)"/><path class="ln" d="M670 501 H654" marker-end="url(#a)"/><path class="ln" d="M497 501 H481" marker-end="url(#a)"/>
+  <path class="ln" d="M324 501 H135 V386" marker-end="url(#a)"/>
 
-  <rect class="pipe" x="726" y="86" width="170" height="56" rx="10" stroke-width="1.5"/>
-  <text class="t" x="811" y="110" text-anchor="middle">Tool switched on</text>
-  <text class="m" x="811" y="128" text-anchor="middle">off tools are not listed</text>
-  <path class="ln" d="M896 114 H920" marker-end="url(#a)"/>
+  <text class="k s" x="324" y="563">AN AGENT FOR EACH APP · CLAUDE CARRIES ONE TOOL, NOT ALL OF THEIRS</text>
+  <path class="ln" d="M1090 426 V580 H456"/>
+  <g class="ln"><path d="M456 580 V604" marker-end="url(#a)"/><path d="M740 580 V604" marker-end="url(#a)"/><path d="M1024 580 V604" marker-end="url(#a)"/></g>
+  <g stroke-width="1.5"><rect class="team" x="324" y="606" width="264" height="62" rx="10"/><rect class="team" x="608" y="606" width="264" height="62" rx="10"/><rect class="team" x="892" y="606" width="264" height="62" rx="10"/></g>
+  <text class="h" x="456" y="632">On your computer</text><text class="m" x="456" y="652">Playwright · Chrome DevTools · phones</text>
+  <text class="h" x="740" y="632">Over the internet</text><text class="m" x="740" y="652">live docs · web search · code search</text>
+  <text class="h" x="1024" y="632">Tools you built</text><text class="m" x="1024" y="652">any MCP server on localhost</text>
 
-  <rect class="pipe" x="924" y="86" width="226" height="56" rx="10" stroke-width="1.5"/>
-  <text class="t" x="1037" y="110" text-anchor="middle">Gate</text>
-  <text class="m" x="1037" y="128" text-anchor="middle">Off · Ask · Auto, per operation</text>
-
-  <!-- Approval -->
-  <path class="ln" d="M1080 142 V164" marker-end="url(#a)"/>
-  <text class="m" x="1088" y="158">Ask</text>
-  <rect class="ask" x="996" y="168" width="168" height="52" rx="10" stroke-width="1.5"/>
-  <text class="t" x="1080" y="190" text-anchor="middle">You approve</text>
-  <text class="m" x="1080" y="208" text-anchor="middle">on this computer only</text>
-
-  <!-- Bus to tools -->
-  <path class="ln" d="M1080 220 V238"/>
-  <path class="ln" d="M960 142 V238"/>
-  <text class="m" x="952" y="196" text-anchor="end">Auto</text>
-  <path class="ln" d="M405 238 H1085"/>
-  <path class="ln" d="M405 238 V256" marker-end="url(#a)"/>
-  <path class="ln" d="M575 238 V256" marker-end="url(#a)"/>
-  <path class="ln" d="M745 238 V256" marker-end="url(#a)"/>
-  <path class="ln" d="M915 238 V256" marker-end="url(#a)"/>
-  <path class="ln" d="M1085 238 V256" marker-end="url(#a)"/>
-
-  <!-- Tool groups -->
-  <rect class="tool" x="330" y="260" width="150" height="70" rx="10" stroke-width="1.5"/>
-  <text class="h" x="405" y="290" text-anchor="middle">Code</text>
-  <text class="m" x="405" y="312" text-anchor="middle">search · outline · method</text>
-
-  <rect class="tool" x="500" y="260" width="150" height="70" rx="10" stroke-width="1.5"/>
-  <text class="h" x="575" y="290" text-anchor="middle">Memory</text>
-  <text class="m" x="575" y="312" text-anchor="middle">recall · memorise flows</text>
-
-  <rect class="tool" x="670" y="260" width="150" height="70" rx="10" stroke-width="1.5"/>
-  <text class="h" x="745" y="290" text-anchor="middle">Packages</text>
-  <text class="m" x="745" y="312" text-anchor="middle">find · outline · expand</text>
-
-  <rect class="tool" x="840" y="260" width="150" height="70" rx="10" stroke-width="1.5"/>
-  <text class="h" x="915" y="290" text-anchor="middle">Files</text>
-  <text class="m" x="915" y="312" text-anchor="middle">edit · write · replace</text>
-
-  <rect class="tool" x="1010" y="260" width="150" height="70" rx="10" stroke-width="1.5"/>
-  <text class="h" x="1085" y="290" text-anchor="middle">Commands</text>
-  <text class="m" x="1085" y="312" text-anchor="middle">project · git · shell</text>
-
-  <!-- Resources -->
-  <path class="ln" d="M405 330 V352" marker-end="url(#a)"/>
-  <path class="ln" d="M575 330 V352" marker-end="url(#a)"/>
-  <path class="ln" d="M745 330 V352" marker-end="url(#a)"/>
-  <path class="ln" d="M915 330 V352" marker-end="url(#a)"/>
-  <path class="ln" d="M1085 330 V352" marker-end="url(#a)"/>
-
-  <rect class="res" x="330" y="356" width="150" height="62" rx="10" stroke-width="1.5"/>
-  <text class="t" x="405" y="382" text-anchor="middle">Syntax index</text>
-  <text class="m" x="405" y="400" text-anchor="middle">Roslyn · tree-sitter</text>
-
-  <rect class="res" x="500" y="356" width="150" height="62" rx="10" stroke-width="1.5"/>
-  <text class="t" x="575" y="382" text-anchor="middle">Saved flows</text>
-  <text class="m" x="575" y="400" text-anchor="middle">names only, in SQLite</text>
-
-  <rect class="res" x="670" y="356" width="150" height="62" rx="10" stroke-width="1.5"/>
-  <text class="t" x="745" y="382" text-anchor="middle">NuGet · PyPI · npm</text>
-  <text class="m" x="745" y="400" text-anchor="middle">at your pinned version</text>
-
-  <rect class="res" x="840" y="356" width="150" height="62" rx="10" stroke-width="1.5"/>
-  <text class="t" x="915" y="382" text-anchor="middle">Your workspaces</text>
-  <text class="m" x="915" y="400" text-anchor="middle">the folders you added</text>
-
-  <rect class="res" x="1010" y="356" width="150" height="62" rx="10" stroke-width="1.5"/>
-  <text class="t" x="1085" y="382" text-anchor="middle">Your toolchains</text>
-  <text class="m" x="1085" y="400" text-anchor="middle">dotnet · uv · npm · git</text>
-
-  <!-- Return path -->
-  <path class="ln" d="M405 418 V446 H1085 V418"/>
-  <path class="ln" d="M575 418 V446 M745 418 V446 M915 418 V446"/>
-  <path class="ln" d="M1037 446 V472" marker-end="url(#a)"/>
-
-  <rect class="ret" x="924" y="476" width="226" height="52" rx="10" stroke-width="1.5"/>
-  <text class="t" x="1037" y="498" text-anchor="middle">Secrets hidden</text>
-  <text class="m" x="1037" y="516" text-anchor="middle">before anything leaves</text>
-  <path class="ln" d="M924 502 H900" marker-end="url(#a)"/>
-
-  <rect class="ret" x="726" y="476" width="170" height="52" rx="10" stroke-width="1.5"/>
-  <text class="t" x="811" y="498" text-anchor="middle">Audited</text>
-  <text class="m" x="811" y="516" text-anchor="middle">every call, kept</text>
-  <path class="ln" d="M726 502 H702" marker-end="url(#a)"/>
-
-  <rect class="ret" x="528" y="476" width="170" height="52" rx="10" stroke-width="1.5"/>
-  <text class="t" x="613" y="498" text-anchor="middle">Live log</text>
-  <text class="m" x="613" y="516" text-anchor="middle">you watch it happen</text>
-  <path class="ln" d="M528 502 H504" marker-end="url(#a)"/>
-
-  <rect class="ret" x="330" y="476" width="170" height="52" rx="10" stroke-width="1.5"/>
-  <text class="t" x="415" y="498" text-anchor="middle">Result</text>
-  <text class="m" x="415" y="516" text-anchor="middle">back to the same chat</text>
-
-  <path class="ln" d="M330 502 H135 V388" marker-end="url(#a)"/>
-
-  <text class="m" x="740" y="574" text-anchor="middle">Reading is quick and automatic. Edits, tests, runs, installs and every shell script wait for you by default.</text>
+  <text class="m" x="740" y="702">Reading, editing and building run at once. Tests, apps, installs, git changes and every shell script wait for you by default.</text>
 </svg>

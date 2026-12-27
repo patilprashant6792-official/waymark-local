@@ -15,7 +15,7 @@ The main prompt works on its own. It uses each skill only when that skill is ins
 
 Copy the whole of [expert-programmer.md](expert-programmer.md) and paste it where Claude reads your standing instructions:
 
-- **claude.ai:** Settings > Profile, in your personal preferences. It applies to new chats only.
+- **claude.ai:** **Settings > Your Claude > Instructions** (in the older layout: **Account > Instructions for Claude**). It applies to new chats only.
 - **Claude Code:** `~/.claude/CLAUDE.md` for every project, or `CLAUDE.md` in a repository for that project only.
 - **Waymark:** the **Host prompt** page ("Instructions from the owner") also works and reaches every connected agent, but Claude reads it only after it has loaded the Waymark overview. Personal preferences are read first, so use them for the Waymark section below.
 

@@ -2,6 +2,31 @@
 
 How Claude gets from "add custom connector" to a working, approved connection, what is built, and what is still open.
 
+## Connect claude.ai with ngrok
+
+claude.ai reaches Waymark through an ngrok tunnel. Waymark installs and starts ngrok itself; you don't run any ngrok command.
+
+1. Create a free account at [ngrok.com](https://ngrok.com).
+2. **Address:** in the dashboard, open **Gateway > Domains** and copy your free dev domain (`https://your-name.ngrok-free.dev`; older accounts may show `ngrok-free.app`). Keep `https://`, no trailing slash.
+3. **Authtoken:** copy only the token from <https://dashboard.ngrok.com/get-started/your-authtoken>.
+4. In Waymark open **Setup**, paste both, and choose **Save and start tunnel**. Waymark installs ngrok if needed (`winget` on Windows, Homebrew on macOS), starts it and checks it. The token is stored encrypted.
+5. When **2. Check the tunnel** passes, **3. Add Waymark to Claude** shows your connector address. If a check fails, Setup shows the command to run by hand.
+6. In claude.ai: **Customize > Connectors > + Add > Add custom connector**, paste the address. Custom connectors need a plan that allows them ([Claude's guide](https://support.claude.com/en/articles/11175166)).
+7. Claude shows a pairing code. Open **Approvals** in Waymark, check the code matches, and approve.
+
+How the sign-in works underneath is described below.
+
+## Other local clients: stdio
+
+Claude Code and claude.ai connect over HTTP as above. A client that starts an MCP server as a child process (Claude Desktop's config file, an MCP inspector) can run Waymark over stdin and stdout instead:
+
+| | Command |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Waymark\app\Waymark.Host.exe --stdio` |
+| macOS | `~/Library/Application Support/Waymark/app/Waymark.Host --stdio` |
+
+That client is the only one connected, so there's no pairing and no tunnel. The admin page still runs, because approvals happen there, and it uses the same admin port: stop the background Waymark first.
+
 ## The two listeners
 
 | Listener | Default port | Serves | Reachable from |

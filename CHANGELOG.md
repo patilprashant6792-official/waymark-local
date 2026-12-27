@@ -1,0 +1,45 @@
+# What changed
+
+## On main since 0.7
+
+- **One line for each piece of work on Home.** A conversation with an agent is one line, however often it is asked more. Open it to read the whole conversation.
+- **Work that is still going stays on top.** A test run, a build or an agent is pinned under **Working now** until it ends, however many calls come after it.
+- **What an agent calls is under its own work**, not mixed into your list. What waits for your approval still shows on Home.
+- **Longer answers.** An agent's answer reaches Claude whole, up to 50,000 characters.
+- **A new README**, with the version history here.
+
+## 0.7
+
+- **Connectors: an agent for each app.** Give Claude a real browser, a phone simulator or current documentation with one click, without an account, key or sign-in for the app. Each app gets an agent of its own, or several, that only look unless you allow changes. See [docs/connectors.md](docs/connectors.md).
+- **Agents at work, live on Home.** The Agents tab shows which agent is running, what it was asked and what it does now. Open its line to follow it call by call, up to its answer.
+- **An update notice.** When `main` has something your copy doesn't, a blue icon appears at the top right of the admin page within about 15 minutes. Nothing installs by itself: a click shows the command for your system, and which prompts and skills to copy into your Claude again.
+- **Agents hold conversations.** You and Claude can ask an agent follow-up questions, and it remembers what it was told and what it read. The history is saved encrypted and kept for 7 days after its last use.
+- **A new Agents page.** Agents are shown as cards with a search over them and their work, and each agent has a live chat where every tool call opens to its full input and output.
+- **Memory agents work as a team.** One reads code and writes flows, the other writes notes. Claude hands them the decisions you make in a chat, so the reasons are there for the next one.
+
+## 0.6
+
+- **Background agents that work together.** Waymark runs its own Claude agents on your computer, each with its own model, instructions, tools, workspaces and token budget. They take work from you, from Claude in a chat (the new `agents` tool), from a schedule, or **from each other**: an orchestrator splits a task, hands the parts to the agents it may call, waits for their answers and reports back, all set up with prompts. One priority queue, scheduled jobs (cron in your time zone, or every N minutes), live transcripts, and every call in the audit trail. See [docs/agents.md](docs/agents.md).
+- **Token-lean results.** `code_grep` and `code_callers` take `countOnly` for counts per file or member without the lines; `code_read` of a large code file returns its outline unless you ask for the whole file; command, terminal and output reports are shorter.
+- **The installer sets up NuGet and ngrok:** it makes sure nuget.org is an enabled NuGet package source (adding or enabling it when nuget.org answers, so a company mirror is left alone), and installs ngrok with winget or Homebrew when it's missing. An ngrok failure only warns.
+- **Claude Code setup in three steps** on **Setup**: an access key, `claude mcp add --scope user` with an `Authorization: Bearer` header, and `claude --tools ""` so every read, edit, build and test goes through Waymark.
+- **Export and import ask instead of refusing** when a bundle holds text that looks like a secret: a dialog names the kinds and counts found (never values), and a confirmed export is audited.
+
+## 0.5
+
+- **Java.** The code tools read `.java` and JSP pages (outlines, callers, flows, Lombok and record members), the package tools read Maven libraries and the installed JDK at the version your build pins, and `java_*` commands build, test, lint, format and run Maven and Gradle projects.
+- **More files in the code index:** Razor and `.cshtml`, Vue and Svelte components, and Jupyter notebooks.
+- **Secret redaction v2:** the real values found in your environment and credential files, 480 detection rules, and output that cannot be fully checked is withheld.
+- **Self-healing memory:** flows and notes are re-checked after every change, a step that only moved is fixed by itself, and the rest waits in a repair queue for the next agent.
+- **Approvals on every page:** a header bell, pop-up cards and a details dialog, so a request never waits unseen.
+- **A live Home line** of every tool call from the moment it arrives, colour-coded by tool family, with Stop on running commands, and redesigned Flows, Notes and Tools pages.
+
+## 0.4
+
+- **Terminals** for apps that keep running: dev servers, watchers and tunnels start in a named terminal, report when they're up, and no longer block Waymark. Claude reads, types into, restarts and stops them; you watch and stop them on **Console**.
+- **Notes** next to flows, written by you and Claude, and optional **search by meaning** for both.
+- **Instructions per workspace**, alongside the host prompt every agent reads.
+- **Desktop notifications** when an approval waits, so you don't have to keep the page open.
+- **`--stdio` mode** for clients that start a server themselves.
+- **Every tool is on by default.** Switch any off on **Tools**. Tests, runs, installs, git changes and every shell script still ask first.
+- **A feedback button** in the header: a ready email to the author in your own mail app.
