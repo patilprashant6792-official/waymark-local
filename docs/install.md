@@ -1,6 +1,29 @@
 # Installing Waymark
 
-Waymark is a local program for Windows and macOS. It is built on your own computer from this repository, runs as you, and keeps everything it stores on your computer. The sections below describe Windows first; [macOS](#macos) has its own section with the differences.
+Waymark is a local program for Windows and macOS. It runs as you, and keeps everything it stores on your computer. You can install it from NuGet, or build it on your own computer from this repository. Both give you the same Waymark, and you can change from one to the other without losing data.
+
+## Install from NuGet
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), and Windows 10 or 11 or macOS 14 or later.
+
+```bash
+dotnet tool install -g Waymark.Local
+waymark install
+```
+
+`waymark install` does what `install.cmd` and `install.sh` do below, with two differences: it copies the built program out of the package instead of building it, and it does not touch your NuGet sources. If your terminal does not find `waymark` right after the first command, open a new one.
+
+| Command | What it does |
+|---|---|
+| `waymark install` | Installs Waymark, or puts this version in place of the installed one |
+| `waymark update` | Gets the newest version from nuget.org and installs it. On Windows it goes on in a window of its own, and it stops the `waymark mcp` programs your clients started, because Windows cannot replace a program that runs; restart those clients afterwards. |
+| `waymark open`, `start`, `stop`, `status` | What they say |
+| `waymark mcp` | Connects a client on this computer to the running Waymark: see [Other local clients](auth-and-setup.md#other-local-clients-waymark-mcp) |
+| `waymark uninstall` | Removes Waymark and keeps your data. `--remove-data` also deletes your data after you type `DELETE`. |
+
+`waymark uninstall` leaves the command itself. Remove it with `dotnet tool uninstall -g Waymark.Local`.
+
+The sections below describe the install from a clone, Windows first; [macOS](#macos) has its own section with the differences. Where things live, the ports, the start log and the troubleshooting are the same for both ways.
 
 ## What you need
 
@@ -72,7 +95,7 @@ For development you do not need any of this: `dotnet run --project src/Waymark.H
 - Waymark listens on this computer only. Only the tool and sign-in port is ever forwarded by a tunnel; the admin page is never exposed.
 - It runs as your account, not as a Windows service or a macOS daemon, because its keys (protected by your Windows account or your login Keychain), your project folders and your git credentials belong to you.
 - Windows and macOS are supported. Linux is not.
-- There is no installer file and no signing: the program is built on your own computer, so neither Windows nor macOS shows a download warning.
+- There is no installer file and no signing. A clone is built on your own computer, and `dotnet tool install` checks the package it downloads, so neither Windows nor macOS shows a download warning.
 
 ## macOS
 

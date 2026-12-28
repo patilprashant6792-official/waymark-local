@@ -11,6 +11,7 @@ using Waymark.Data;
 using Waymark.Data.Sqlite;
 using Waymark.Host.Agents;
 using Waymark.Host.Auth;
+using Waymark.Host.Cli;
 using Waymark.Host.Connectors;
 using Waymark.Host.Components;
 using Waymark.Host.Edge;
@@ -25,7 +26,15 @@ using Waymark.Modules.Commands;
 using Waymark.Modules.Files;
 using Waymark.Modules.NuGet;
 
-var builder = WebApplication.CreateBuilder(args);
+// A command of the waymark tool (install, update, mcp ...) does its work and ends. Everything else, --stdio included, is the server below.
+var layout = PackageLayout.ForThisProcess();
+var command = CliCommand.Parse(args, layout.IsTool);
+if (command.Verb != CliVerb.Serve)
+{
+    return await CliProgram.RunAsync(command, layout, Console.Out, Console.Error);
+}
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = layout.ContentRoot });
 
 // --stdio: MCP over stdin/stdout for a client that starts Waymark as a child process (Claude Desktop config, MCP inspectors,
 // Glama's checks). The parent process is the client, so there is no OAuth and no MCP listener; the admin UI still runs so
@@ -63,8 +72,8 @@ builder.Services.AddWaymarkEdge();
 builder.Services.AddWaymarkAuth();
 builder.Services.AddWaymarkUi();
 
-// The update icon in the header: asks GitHub every 15 minutes whether main has moved on. Off with Waymark:Updates:Check=false.
-builder.Services.AddWaymarkUpdates(builder.Configuration, runChecks: !isStdio);
+// The update icon in the header: asks every 15 minutes whether main has moved on, or nuget.org for a copy from the package. Off with Waymark:Updates:Check=false.
+builder.Services.AddWaymarkUpdates(builder.Configuration, layout, runChecks: !isStdio);
 
 // Secret hiding: keeps the known secret values of this computer (credential files, user secrets, workspace settings files, environment) and the
 // owner's custom redaction rules current, in memory only. Off with Waymark:Safety:RedactSecrets or Waymark:Safety:HarvestKnownValues.
@@ -205,3 +214,5 @@ catch (OperationCanceledException) when (isStdio)
     // In stdio mode the client owns the lifetime: when it closes stdin while the host is still starting (a quick inspector run),
     // start-up is cancelled. That is a normal end, not a crash.
 }
+
+return 0;

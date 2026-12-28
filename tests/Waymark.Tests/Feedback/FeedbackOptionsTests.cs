@@ -56,7 +56,8 @@ public sealed class FeedbackOptionsTests
         Assert.Equal(expected, AppInfo.Describe(informational));
 
     // Directory.Build.props sets Version once; the assembly version and what the UI shows must agree.
+    // The assembly's own version is numbers only, so the end of a preview (1.0.0-rc.1) is left out of the comparison.
     [Fact]
     public void TheShownVersionIsTheBuildVersion() =>
-        Assert.Equal(typeof(AppInfo).Assembly.GetName().Version!.ToString(3), AppInfo.Version);
+        Assert.Equal(typeof(AppInfo).Assembly.GetName().Version!.ToString(3), AppInfo.Version.Split('-')[0]);
 }

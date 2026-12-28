@@ -11,6 +11,9 @@
 
     Your data (database, keys, secrets) lives in %LOCALAPPDATA%\Waymark and is never part of the app folder.
     Waymark runs as you, not as a Windows service: its keys, folders and git credentials belong to your account.
+
+    The waymark command of the NuGet package Waymark.Local calls this script too, with -Package: install then copies the built program out of
+    the package (-From FOLDER -PackageVersion VERSION) instead of building a clone, and update gets the newest package. The rest is the same.
 #>
 [CmdletBinding()]
 param(
@@ -18,7 +21,14 @@ param(
     [ValidateSet('install', 'update', 'uninstall', 'start', 'stop', 'open', 'status', 'run')]
     [string] $Command = 'status',
 
-    [switch] $RemoveData
+    [switch] $RemoveData,
+
+    [switch] $Package,
+    [string] $From,
+    [string] $PackageVersion,
+
+    # The waymark command that started an update: Windows cannot replace a program that still runs, so the script waits for its end.
+    [int] $WaitFor
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,6 +53,15 @@ $NuGetOrg = 'https://api.nuget.org/v3/index.json'
 
 # Extra arguments for the build, set by the NuGet check when the clone cannot see nuget.org through its NuGet.Config files.
 $script:BuildSources = @()
+
+$PackageId = 'Waymark.Local'
+# The version of the package the app came from. It is inside the app folder, so it always goes with the app it describes; a build of a clone has none.
+$PackageFile = Join-Path $AppDir 'waymark.package'
+$ToolsDir = Join-Path $(if ($env:DOTNET_CLI_HOME) { $env:DOTNET_CLI_HOME } else { $env:USERPROFILE }) '.dotnet\tools'
+# A clone's own script always works on that clone, also when the installed copy came from a package.
+$InClone = $PSScriptRoot -and (Test-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'src\Waymark.Host\Waymark.Host.csproj'))
+$FromPackage = $Package.IsPresent -or ((Test-Path $PackageFile) -and -not $InClone)
+$InstallHint = if ($FromPackage) { 'Run: waymark install' } else { 'Run install.cmd from the repository.' }
 
 function Write-Step([string] $Text) { Write-Host ('==> ' + $Text) -ForegroundColor Cyan }
 function Write-Good([string] $Text) { Write-Host ('    ' + $Text) -ForegroundColor Green }
@@ -342,6 +361,64 @@ function Publish-Waymark([string] $Repo) {
     return $staging
 }
 
+# The package holds the built program: it is copied into the same side folder a build would use.
+function Copy-Package {
+    foreach ($name in @('Waymark.Host.exe', 'Waymark.Host.dll', 'scripts\waymark.ps1')) {
+        if (-not $From -or -not (Test-Path (Join-Path $From $name))) {
+            throw ('The package in ' + $From + ' is not complete. Nothing was changed. Run: dotnet tool uninstall -g ' + $PackageId + ', then dotnet tool install -g ' + $PackageId + '.')
+        }
+    }
+
+    $staging = Join-Path $DataDir 'app.new'
+    Write-Step ('Copying Waymark ' + $PackageVersion)
+    if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+    try {
+        Copy-Item $From $staging -Recurse -Force
+        # This file marks a .NET tool; the installed copy is the program itself.
+        Remove-Item (Join-Path $staging 'DotnetToolSettings.xml') -Force -ErrorAction SilentlyContinue
+        Set-Content -Path (Join-Path $staging (Split-Path -Leaf $PackageFile)) -Value $PackageVersion -Encoding ASCII
+    }
+    catch {
+        Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
+        throw ('The files could not be copied: ' + $_.Exception.Message + ' Nothing was changed: the installed version, if there is one, still works.')
+    }
+
+    return $staging
+}
+
+# Programs that run from the tool's folder: the waymark command itself, and the bridges (waymark mcp) that MCP clients started.
+function Get-ToolProcesses {
+    $command = Join-Path $ToolsDir 'waymark.exe'
+    $store = (Join-Path $ToolsDir ('.store\' + $PackageId.ToLowerInvariant())) + '\'
+    return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -eq $command -or $_.Path.StartsWith($store, [StringComparison]::OrdinalIgnoreCase)) })
+}
+
+# Gets the newest package and lets its own waymark command install it, so the new version's script does the work.
+# Someone who runs a preview (1.0.0-rc.1) also gets newer previews, as the update notice says; everyone else gets releases only.
+function Update-Package {
+    Assert-Windows
+    if ($null -eq (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+        throw 'The dotnet command was not found. Install the .NET 10 SDK from https://dotnet.microsoft.com/download/dotnet/10.0 and run this again.'
+    }
+
+    if ($WaitFor) { Wait-Process -Id $WaitFor -Timeout 30 -ErrorAction SilentlyContinue }
+    foreach ($process in Get-ToolProcesses) {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        $null = $process.WaitForExit(10000)
+    }
+
+    Write-Step ('Getting the newest ' + $PackageId + ' from nuget.org')
+    $current = if ($PackageVersion) { $PackageVersion } elseif (Test-Path $PackageFile) { (Get-Content $PackageFile -Raw).Trim() } else { '' }
+    $preview = @(if ($current.Contains('-')) { '--prerelease' })
+    & dotnet tool update -g $PackageId @preview | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'The package could not be updated. Nothing was changed: the installed version still works.' }
+
+    $tool = Join-Path $ToolsDir 'waymark.exe'
+    if (-not (Test-Path $tool)) { throw ('The package was updated, but its command is not at ' + $tool + '. Run: waymark install') }
+    & $tool install
+    if ($LASTEXITCODE -ne 0) { throw 'The new version could not be installed; see the message above.' }
+}
+
 function New-Shortcut([string] $Path, [string] $Arguments, [string] $Description) {
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($Path)
@@ -397,12 +474,18 @@ function Show-Log {
 
 function Invoke-Install([bool] $Pull) {
     Assert-Windows
-    $repo = Find-Repo
 
-    Write-Step 'Checking the .NET 10 SDK, NuGet and ngrok'
-    Install-Sdk
-    Repair-NuGetSource $repo
-    Install-Ngrok
+    if ($FromPackage) {
+        Write-Step 'Checking ngrok'
+        Install-Ngrok
+    }
+    else {
+        $repo = Find-Repo
+        Write-Step 'Checking the .NET 10 SDK, NuGet and ngrok'
+        Install-Sdk
+        Repair-NuGetSource $repo
+        Install-Ngrok
+    }
 
     if ($Pull) {
         Write-Step 'Getting the latest version'
@@ -412,20 +495,27 @@ function Invoke-Install([bool] $Pull) {
     }
 
     New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
-    $staging = Publish-Waymark $repo
+    $staging = if ($FromPackage) { Copy-Package } else { Publish-Waymark $repo }
 
     Write-Step 'Installing'
     $hadTunnel = (Get-WaymarkTunnelProcesses).Count -gt 0
     Stop-Waymark
     Remove-AppDir
     Move-Item $staging $AppDir
-    Copy-Item (Join-Path $repo 'scripts\waymark.ps1') $InstalledScript -Force
-    Set-Content -Path $RepoFile -Value $repo -Encoding ASCII
 
     $version = 'unknown'
-    if ($null -ne (Get-Command git -ErrorAction SilentlyContinue)) {
-        $short = & git -C $repo rev-parse --short HEAD 2>$null
-        if ($LASTEXITCODE -eq 0 -and $short) { $version = $short }
+    if ($FromPackage) {
+        Copy-Item (Join-Path $AppDir 'scripts\waymark.ps1') $InstalledScript -Force
+        if (Test-Path $RepoFile) { Remove-Item $RepoFile -Force }
+        $version = $PackageVersion
+    }
+    else {
+        Copy-Item (Join-Path $repo 'scripts\waymark.ps1') $InstalledScript -Force
+        Set-Content -Path $RepoFile -Value $repo -Encoding ASCII
+        if ($null -ne (Get-Command git -ErrorAction SilentlyContinue)) {
+            $short = & git -C $repo rev-parse --short HEAD 2>$null
+            if ($LASTEXITCODE -eq 0 -and $short) { $version = $short }
+        }
     }
     Set-Content -Path $VersionFile -Value $version -Encoding ASCII
 
@@ -474,11 +564,13 @@ function Invoke-Uninstall {
     }
 
     if (Test-Path $InstalledScript) { Remove-Item $InstalledScript -Force }
-    Write-Good ('Your data is kept in ' + $DataDir + ' (database, keys, secrets). Run uninstall.cmd -RemoveData to delete it as well.')
+    $removeHint = if ($FromPackage) { 'waymark uninstall --remove-data' } else { 'uninstall.cmd -RemoveData' }
+    Write-Good ('Your data is kept in ' + $DataDir + ' (database, keys, secrets). Run ' + $removeHint + ' to delete it as well.')
+    if ($FromPackage) { Write-Good ('To remove the waymark command too, run: dotnet tool uninstall -g ' + $PackageId) }
 }
 
 function Invoke-Open {
-    if (-not (Test-Path $Exe)) { throw 'Waymark is not installed. Run install.cmd from the repository.' }
+    if (-not (Test-Path $Exe)) { throw ('Waymark is not installed. ' + $InstallHint) }
     Start-Waymark
     if (-not (Wait-Up 60)) {
         Show-Log
@@ -489,7 +581,7 @@ function Invoke-Open {
 
 # What the sign-in task runs. Only warnings, errors and the start-up lines reach the log, which keeps it small; the Live page is not affected.
 function Invoke-Run {
-    if (-not (Test-Path $Exe)) { throw 'Waymark is not installed. Run install.cmd from the repository.' }
+    if (-not (Test-Path $Exe)) { throw ('Waymark is not installed. ' + $InstallHint) }
     New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
     $out = Join-Path $LogDir 'host.log'
     $err = Join-Path $LogDir 'host.err.log'
@@ -520,10 +612,10 @@ function Show-Status {
 try {
     switch ($Command) {
         'install' { Invoke-Install $false }
-        'update' { Invoke-Install $true }
+        'update' { if ($FromPackage) { Update-Package } else { Invoke-Install $true } }
         'uninstall' { Invoke-Uninstall }
         'start' {
-            if (-not (Test-Path $Exe)) { throw 'Waymark is not installed. Run install.cmd from the repository.' }
+            if (-not (Test-Path $Exe)) { throw ('Waymark is not installed. ' + $InstallHint) }
             Start-Waymark
             if (-not (Wait-Up 60)) { Show-Log; throw 'Waymark did not answer within 60 seconds.' }
             Write-Good ('Waymark is running at ' + $AdminUrl)
@@ -537,5 +629,7 @@ try {
 catch {
     Write-Host ''
     Write-Host ('Waymark: ' + $_.Exception.Message) -ForegroundColor Red
+    # An update started by the waymark command has a window of its own, which would close before the message can be read.
+    if ($WaitFor) { $null = Read-Host 'Press Enter to close this window' }
     exit 1
 }

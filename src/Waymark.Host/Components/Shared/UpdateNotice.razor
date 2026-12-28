@@ -2,6 +2,7 @@
 @using Waymark.Host.Updates
 @implements IDisposable
 @inject UpdateStatus Updates
+@inject UpdateGuide Guide
 
 @* The update icon in the header. It is drawn only while a newer Waymark is known; a click says so and shows the two steps, for this computer's system. *@
 @if (Updates.Available)
@@ -18,14 +19,22 @@
                 <p>You're using an older version of Waymark. Please update to get the latest changes.</p>
                 <ol class="wm-update-steps">
                     <li>
-                        <strong>Update Waymark.</strong> Open @Guide.Terminal in your Waymark folder (the one you cloned) and run:
+                        <strong>Update Waymark.</strong> Open @Guide.Terminal @(Guide.FromPackage ? "and run:" : "in your Waymark folder (the one you cloned) and run:")
                         <div class="wm-snippet">
                             <code class="wm-code">@Guide.Commands</code>
                             <CopyButton Text="@Guide.Commands" Label="Copy the update command" Compact="true" />
                         </div>
                     </li>
                     <li>
-                        <strong>Then update your own Claude.</strong> It keeps the old prompts until you copy the new ones from the same folder:
+                        <strong>Then update your own Claude.</strong> It keeps the old prompts until you copy the new ones from
+                        @if (Guide.RepositoryUrl is { } repository)
+                        {
+                            <a href="@repository" target="_blank" rel="noopener noreferrer">Waymark on GitHub</a><text>:</text>
+                        }
+                        else
+                        {
+                            @(Guide.FromPackage ? "Waymark's GitHub repository:" : "the same folder:")
+                        }
                         <ul>
                             <li><code>@Guide.Prompt</code> into your Claude instructions</li>
                             <li><code>@Guide.Skills</code> into your Claude skills</li>
@@ -39,7 +48,6 @@
 }
 
 @code {
-    private static readonly UpdateGuide Guide = UpdateGuide.ForThisComputer;
     private bool _open;
 
     protected override void OnInitialized() => Updates.Changed += OnChanged;

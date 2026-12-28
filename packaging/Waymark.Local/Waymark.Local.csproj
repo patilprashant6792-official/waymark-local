@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The .NET tool package on nuget.org: the waymark command. It has no code of its own. scripts/package.sh publishes Waymark.Host for each system into
+       AppsFolder, and this project packs those folders: one package per system, plus Waymark.Local, which points to them. Not in Waymark.slnx, because it
+       packs only what the script made. Waymark.Host itself cannot be the tool: the web SDK names its stylesheet after the package id. See docs/packaging.md. -->
+  <PropertyGroup>
+    <PackageId>Waymark.Local</PackageId>
+    <ToolCommandName>waymark</ToolCommandName>
+    <PackageType>McpServer</PackageType>
+    <Title>Waymark</Title>
+    <Authors>Prashant Patil</Authors>
+    <Description>Gives Claude your real codebase: a memory of how your code flows, verified package APIs, and commands that wait for your approval. An MCP server that runs on your own Windows or Mac.</Description>
+    <PackageTags>mcp;mcp-server;modelcontextprotocol;claude;ai;agents;codebase</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+  </PropertyGroup>
+  <PropertyGroup>
+    <PackAsTool>true</PackAsTool>
+    <RuntimeIdentifiers>win-x64;win-arm64;osx-x64;osx-arm64</RuntimeIdentifiers>
+    <SelfContained>false</SelfContained>
+    <!-- The program that is packed. Its .dll is the entry point on every system, so the command is a real waymark.exe on Windows, not a batch file. -->
+    <AssemblyName>Waymark.Host</AssemblyName>
+    <UseAppHost>false</UseAppHost>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- PackAsTool packs PublishDir. It is filled already, so nothing is published here. -->
+    <IsPublishable>false</IsPublishable>
+    <AppsFolder Condition="'$(AppsFolder)' == ''">$(MSBuildThisFileDirectory)..\..\artifacts\package\apps\</AppsFolder>
+    <PublishDir>$(AppsFolder)$(RuntimeIdentifier)\</PublishDir>
+    <!-- NuGet says it will not run waymark.ps1 when the package is installed. It should not: the waymark command runs it. -->
+    <NoWarn>$(NoWarn);NU5111</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md;icon.png" Pack="true" PackagePath="\" />
+    <None Include=".mcp\server.json" Pack="true" PackagePath=".mcp/server.json" />
+  </ItemGroup>
+  <Target Name="CheckApp" BeforeTargets="PackTool" Condition="'$(RuntimeIdentifier)' != ''">
+    <Error Condition="!Exists('$(PublishDir)Waymark.Host.dll')" Text="There is no program in $(PublishDir). Run scripts/package.sh, which makes it first." />
+  </Target>
+</Project>

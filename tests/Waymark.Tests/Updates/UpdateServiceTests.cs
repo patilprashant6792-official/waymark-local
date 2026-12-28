@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Waymark.Host.Cli;
 using Waymark.Host.Ui;
 using Waymark.Host.Updates;
 
@@ -12,7 +13,7 @@ public sealed class UpdateServiceTests
 {
     private static readonly string Commit = new('b', 40);
     private static readonly BuildSource Source = new("octo", "waymark", Commit);
-
+    private static readonly PackageLayout Clone = new(Path.GetTempPath(), IsTool: false, InstalledPackage: null);
     private static IConfiguration Config(string? check = null) =>
         new ConfigurationBuilder().AddInMemoryCollection([new KeyValuePair<string, string?>(UpdateOptions.CheckKey, check)]).Build();
 
@@ -176,11 +177,26 @@ public sealed class UpdateServiceTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(TimeProvider.System);
-        services.AddWaymarkUpdates(Config(), runChecks);
+        services.AddWaymarkUpdates(Config(), Clone, runChecks);
         using var provider = services.BuildServiceProvider();
 
         Assert.False(provider.GetRequiredService<UpdateStatus>().Available);
         Assert.Equal(runChecks, provider.GetServices<IHostedService>().OfType<UpdateCheckService>().Any());
+    }
+
+    [Theory]
+    [InlineData(null, typeof(UpdateChecker), false)]
+    [InlineData("0.7.0", typeof(PackageUpdateChecker), true)]
+    public void ACopyFromThePackageFollowsThePackageAndACloneFollowsMain(string? installed, Type expected, bool fromPackage)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddWaymarkUpdates(Config(), Clone with { InstalledPackage = installed }, runChecks: true);
+        using var provider = services.BuildServiceProvider();
+
+        Assert.IsType(expected, provider.GetRequiredService<IUpdateChecker>());
+        Assert.Equal(fromPackage, provider.GetRequiredService<UpdateGuide>().FromPackage);
     }
 
     /// <summary>Every wait is over at once; how long it should have been is kept.</summary>

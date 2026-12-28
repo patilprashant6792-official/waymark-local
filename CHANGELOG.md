@@ -2,6 +2,9 @@
 
 ## On main since 0.7
 
+- **Install without cloning.** `dotnet tool install -g Waymark.Local`, then `waymark install`. The same command updates, starts, stops and removes Waymark, and it can take over from a clone without losing data. See [docs/install.md](docs/install.md#install-from-nuget).
+- **`waymark mcp` for clients that can only start a program**, such as Claude Desktop: they share the Waymark that already runs, with an access key.
+- **`--stdio` works from any folder.** It finds its settings and pages beside the program, wherever the client starts it.
 - **One line for each piece of work on Home.** A conversation with an agent is one line, however often it is asked more. Open it to read the whole conversation.
 - **Work that is still going stays on top.** A test run, a build or an agent is pinned under **Working now** until it ends, however many calls come after it.
 - **What an agent calls is under its own work**, not mixed into your list. What waits for your approval still shows on Home.

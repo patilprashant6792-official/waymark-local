@@ -124,7 +124,7 @@ def main() -> int:
                 a = tool.get("annotations") or {}
                 print(f"  {tool['name']:<20} {str(a.get('readOnlyHint', '-')):<9} {str(a.get('destructiveHint', '-')):<12} {a.get('idempotentHint', '-')}")
             print()
-check("tools/list returns exactly 35 tools", len(tools) == 35, f"got {len(tools)}")
+            check("tools/list returns exactly 35 tools", len(tools) == 35, f"got {len(tools)}")
             missing, extra = sorted(EXPECTED_TOOLS - names), sorted(names - EXPECTED_TOOLS)
             check("tools/list returns exactly the documented tools", not missing and not extra,
                   f"missing {missing}, extra {extra}" if missing or extra else "")

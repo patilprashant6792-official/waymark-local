@@ -13,16 +13,36 @@ The steps are in the [README](../README.md#install-in-four-steps), step 3. claud
 
 How the sign-in works underneath is described below.
 
-## Other local clients: stdio
+## Other local clients: waymark mcp
 
-Claude Code and claude.ai connect over HTTP as above. A client that starts an MCP server as a child process (Claude Desktop's config file, an MCP inspector) can run Waymark over stdin and stdout instead:
+Claude Code and claude.ai connect over HTTP as above. Some clients can only start a program and talk to it over stdin and stdout, such as Claude Desktop with its config file. For them the [NuGet package](install.md#install-from-nuget) has a bridge. Create a key on **Access keys**, then add:
+
+```json
+{
+  "mcpServers": {
+    "waymark": {
+      "command": "waymark",
+      "args": ["mcp"],
+      "env": { "WAYMARK_ACCESS_KEY": "YOUR_ACCESS_KEY" }
+    }
+  }
+}
+```
+
+The bridge connects to the Waymark that already runs, so every client shares its approvals, workspaces and agents, and restarting Waymark does not break it. It only ever connects to this computer. When Waymark is not running, or the key is wrong, the client shows what to do. If you changed the MCP port, set `Waymark__McpPort` in the same `env`.
+
+A client that does not find `waymark` needs the full path: `/Users/you/.dotnet/tools/waymark` on macOS, `C:\\Users\\you\\.dotnet\\tools\\waymark.exe` on Windows.
+
+## A Waymark of its own: --stdio
+
+A client or an MCP inspector can also run a whole Waymark for itself over stdin and stdout:
 
 | | Command |
 |---|---|
 | Windows | `%LOCALAPPDATA%\Waymark\app\Waymark.Host.exe --stdio` |
 | macOS | `~/Library/Application Support/Waymark/app/Waymark.Host --stdio` |
 
-That client is the only one connected, so there's no pairing and no tunnel. The admin page still runs, because approvals happen there, and it uses the same admin port: stop the background Waymark first.
+That client is the only one connected, so there's no pairing and no tunnel, and agents don't run. The admin page still runs, because approvals happen there, and it uses the same admin port: stop the background Waymark first.
 
 ## The two listeners
 

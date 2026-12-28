@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.patilprashant6792-official/waymark-local",
+  "title": "Waymark",
+  "description": "Your real codebase for Claude: code memory, verified package APIs, commands you approve.",
+  "version": "1.0.0-rc.1",
+  "repository": {
+    "url": "https://github.com/patilprashant6792-official/waymark-local",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "nuget",
+      "identifier": "Waymark.Local",
+      "version": "1.0.0-rc.1",
+      "runtimeHint": "dnx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "WAYMARK_ACCESS_KEY",
+          "description": "Install Waymark first (waymark install), then create a key at http://localhost:47100/access-keys",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

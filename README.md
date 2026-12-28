@@ -231,9 +231,19 @@ You will not type it again.
 
 ## Install in four steps
 
-**1. Install Waymark.** A minute or two. It brings what it needs.
+**1. Install Waymark.** You need Windows 10 or 11, or macOS 14 or later, and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 
-Windows 10 or 11:
+```bash
+dotnet tool install -g Waymark.Local
+waymark install
+```
+
+Keep your projects outside Documents, Desktop and Downloads on a Mac ([why](docs/install.md#troubleshooting-1)).
+
+<details>
+<summary><b>Rather build it yourself?</b> Clone it. The script brings what it needs, the SDK too.</summary>
+
+Windows:
 
 ```powershell
 git clone https://github.com/patilprashant6792-official/waymark-local.git
@@ -241,7 +251,7 @@ cd waymark-local
 install.cmd
 ```
 
-macOS 14 or later, Apple silicon or Intel. Keep the clone and your projects outside Documents, Desktop and Downloads ([why](docs/install.md#troubleshooting-1)):
+macOS, Apple silicon or Intel. Keep the clone outside Documents, Desktop and Downloads too:
 
 ```bash
 mkdir -p ~/source && cd ~/source
@@ -249,6 +259,8 @@ git clone https://github.com/patilprashant6792-official/waymark-local.git
 cd waymark-local
 bash install.sh
 ```
+
+</details>
 
 **2. Add a project.** The admin page opens at <http://localhost:47100>. On **Workspaces**, add the folders Claude may work in.
 
@@ -273,6 +285,8 @@ claude mcp add --transport http --scope user waymark http://localhost:47101/mcp 
 ```
 
 Start it with `claude --tools ""` and all of its work goes through Waymark.
+
+Claude Desktop on its own, or another client that can only start a program? It uses [`waymark mcp`](docs/auth-and-setup.md#other-local-clients-waymark-mcp).
 
 </details>
 
@@ -320,7 +334,7 @@ Everything Claude does shows on your screen as it happens, and the risky part wa
 | **Everything is recorded** | Every call, for 90 days. Its full input and output, for 10. |
 | **One button stops it all** | **Pause all**, in the header of every page. |
 
-**What leaves your computer.** What Claude reads through Waymark goes to your Claude chat, like anything you paste there. If you add an API key, agents send their work to Anthropic, and a connected app gets the questions its agents ask. If you turn on search by meaning, the text of your notes and flows goes to the provider you pick, never your files. Waymark itself contacts package registries, ngrok if you use it, and GitHub to check for updates. There is no Waymark account and no Waymark server.
+**What leaves your computer.** What Claude reads through Waymark goes to your Claude chat, like anything you paste there. If you add an API key, agents send their work to Anthropic, and a connected app gets the questions its agents ask. If you turn on search by meaning, the text of your notes and flows goes to the provider you pick, never your files. Waymark itself contacts package registries, ngrok if you use it, and GitHub or nuget.org to check for updates. There is no Waymark account and no Waymark server.
 
 **What stays.** One database on your computer: names and signatures from your code, the memory, and the record of what happened.
 
@@ -340,10 +354,10 @@ Waymark is free under the [MIT License](LICENSE). claude.ai needs a plan that al
 Not yet. Windows and macOS.
 
 **Is it stable?**
-It is early (v0.x), so tools and options may still change. It has 6,119 automated tests and is tested on Windows and macOS.
+It is early (v0.x), so tools and options may still change. It has 6,223 automated tests and is tested on Windows and macOS.
 
 **How does it work inside?**
-[Ask DeepWiki](https://deepwiki.com/patilprashant6792-official/waymark-local) about the architecture, or read the [docs](docs/): [install and update](docs/install.md) · [connecting](docs/auth-and-setup.md) · [safety](docs/safety.md) · [commands](docs/commands-policy.md) · [agents](docs/agents.md) · [connectors](docs/connectors.md) · [languages](docs/language-support/) · [what changed](CHANGELOG.md)
+[Ask DeepWiki](https://deepwiki.com/patilprashant6792-official/waymark-local) about the architecture, or read the [docs](docs/): [install and update](docs/install.md) · [connecting](docs/auth-and-setup.md) · [safety](docs/safety.md) · [commands](docs/commands-policy.md) · [agents](docs/agents.md) · [connectors](docs/connectors.md) · [languages](docs/language-support/) · [the NuGet package](docs/packaging.md) · [what changed](CHANGELOG.md)
 
 <details>
 <summary><b>All 35 tools</b></summary>

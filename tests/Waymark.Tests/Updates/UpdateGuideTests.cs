@@ -1,3 +1,4 @@
+using Waymark.Host.Cli;
 using Waymark.Host.Updates;
 
 namespace Waymark.Tests.Updates;
@@ -20,7 +21,24 @@ public sealed class UpdateGuideTests
 
     [Fact]
     public void ThisComputerGetsItsOwnCommands() =>
-        Assert.Equal(UpdateGuide.For(OperatingSystem.IsWindows()), UpdateGuide.ForThisComputer);
+        Assert.Equal(UpdateGuide.For(OperatingSystem.IsWindows()), UpdateGuide.ForThisComputer(new PackageLayout("/x", IsTool: false, InstalledPackage: null)));
+
+    // Whoever installed the package has no clone: one command for every system, and the prompts are on GitHub.
+    [Theory]
+    [InlineData(true, "Command Prompt")]
+    [InlineData(false, "Terminal")]
+    public void ACopyFromThePackageIsUpdatedWithItsCommand(bool windows, string terminal)
+    {
+        var guide = UpdateGuide.ForPackage(windows, new BuildSource("octo", "waymark", new string('a', 40)));
+
+        Assert.True(guide.FromPackage);
+        Assert.Equal(terminal, guide.Terminal);
+        Assert.Equal("waymark update", guide.Commands);
+        Assert.Equal("https://github.com/octo/waymark", guide.RepositoryUrl);
+        Assert.Equal("prompts/skills", guide.Skills);
+        Assert.Null(UpdateGuide.ForPackage(windows, null).RepositoryUrl);
+        Assert.True(UpdateGuide.ForThisComputer(new PackageLayout("/x", IsTool: false, InstalledPackage: "0.7.0")).FromPackage);
+    }
 
     /// <summary>A file that is renamed or moved must not leave the notice pointing at nothing.</summary>
     [Theory]

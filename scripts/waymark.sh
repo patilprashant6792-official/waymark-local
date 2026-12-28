@@ -7,6 +7,9 @@
 #   start, stop, open, status   do what they say.
 #   run        is what launchd calls at sign-in: it starts the program and keeps a short last-run log.
 #
+# The waymark command of the NuGet package Waymark.Local calls this script too, with --package: install then copies the built program out of
+# the package (--from FOLDER --package-version VERSION) instead of building a clone, and update gets the newest package. The rest is the same.
+#
 # Your data (database, encrypted key ring, secrets) lives in ~/Library/Application Support/Waymark and is never part of the app folder.
 # Waymark runs as you, as a LaunchAgent, not as a system daemon: its Keychain, folders and git credentials belong to your account.
 #
@@ -36,6 +39,13 @@ KEYCHAIN_ACCOUNT="waymark"
 NUGET_ORG="https://api.nuget.org/v3/index.json"
 # Set by the NuGet check when the clone cannot see nuget.org through its NuGet.Config files; the build then names it directly.
 BUILD_SOURCE=""
+
+PACKAGE_ID="Waymark.Local"
+# The version of the package the app came from. It is inside the app folder, so it always goes with the app it describes; a build of a clone has none.
+PACKAGE_FILE="${APP_DIR}/waymark.package"
+PACKAGE=0
+PACKAGE_FROM=""
+PACKAGE_VERSION=""
 
 # The .NET SDK, Homebrew and a per-user SDK are often not on the PATH of a fresh terminal or of launchd.
 export PATH="${PATH}:${HOME}/.dotnet:/usr/local/share/dotnet:/opt/homebrew/bin:/usr/local/bin"
@@ -157,6 +167,24 @@ find_repo() {
         fi
     done
     fail "The Waymark repository was not found. Run install.sh from the cloned repository."
+}
+
+# A clone's own script always works on that clone, also when the installed copy came from a package.
+in_clone() {
+    [ -f "$(dirname "$0")/../src/Waymark.Host/Waymark.Host.csproj" ]
+}
+
+# How the user gives a command: with the waymark command of the package, or with the script of the clone.
+hint() {
+    if [ "${PACKAGE}" = "1" ]; then
+        printf 'waymark %s' "$1"
+    else
+        printf 'bash %s.sh%s' "${1%% *}" "${1#"${1%% *}"}"
+    fi
+}
+
+fail_not_installed() {
+    fail "Waymark is not installed. Run: $(hint install)"
 }
 
 # The PATH of the user's own interactive login shell, so a program launchd starts finds what a terminal finds (Homebrew, nvm, pyenv).
@@ -338,6 +366,42 @@ publish_waymark() {
     fi
 }
 
+# The package holds the built program: it is copied into the same side folder a build would use. NuGet does not keep the right to run a file.
+stage_package() {
+    if [ ! -f "${PACKAGE_FROM}/Waymark.Host" ] || [ ! -f "${PACKAGE_FROM}/Waymark.Host.dll" ] || [ ! -f "${PACKAGE_FROM}/scripts/waymark.sh" ]; then
+        fail "The package in ${PACKAGE_FROM} is not complete. Nothing was changed. Run: dotnet tool uninstall -g ${PACKAGE_ID}, then dotnet tool install -g ${PACKAGE_ID}."
+    fi
+
+    step "Copying Waymark ${PACKAGE_VERSION}"
+    rm -rf "${STAGING_DIR}"
+    mkdir -p "${STAGING_DIR}"
+    if ! cp -R "${PACKAGE_FROM}/." "${STAGING_DIR}/"; then
+        rm -rf "${STAGING_DIR}"
+        fail "The files could not be copied (is the disk full?). Nothing was changed: the installed version, if there is one, still works."
+    fi
+    # This file marks a .NET tool; the installed copy is the program itself.
+    rm -f "${STAGING_DIR}/DotnetToolSettings.xml"
+    chmod -R u+w "${STAGING_DIR}"
+    chmod 755 "${STAGING_DIR}/Waymark.Host"
+    printf '%s\n' "${PACKAGE_VERSION}" >"${STAGING_DIR}/$(basename "${PACKAGE_FILE}")"
+}
+
+# Gets the newest package and lets its own waymark command install it, so the new version's script does the work.
+# Someone who runs a preview (1.0.0-rc.1) also gets newer previews, as the update notice says; everyone else gets releases only.
+update_package() {
+    local preview=""
+    case "${PACKAGE_VERSION:-$(cat "${PACKAGE_FILE}" 2>/dev/null || true)}" in
+        *-*) preview=1 ;;
+    esac
+    local tool="${DOTNET_CLI_HOME:-${HOME}}/.dotnet/tools/waymark"
+    assert_macos
+    command -v dotnet >/dev/null 2>&1 || fail "The dotnet command was not found. Install the .NET 10 SDK from https://dotnet.microsoft.com/download/dotnet/10.0 and run this again."
+    step "Getting the newest ${PACKAGE_ID} from nuget.org"
+    dotnet tool update -g "${PACKAGE_ID}" ${preview:+--prerelease} || fail "The package could not be updated. Nothing was changed: the installed version still works."
+    [ -x "${tool}" ] || fail "The package was updated, but its command is not at ${tool}. Run: waymark install"
+    exec "${tool}" install
+}
+
 # The LaunchAgent: started at sign-in as you, started again after a crash (not after a clean stop), at most once a minute.
 # AbandonProcessGroup lets a detached update script outlive the Waymark it restarts. DOTNET_ROOT tells the program where its runtime is.
 write_plist() {
@@ -404,7 +468,7 @@ start_waymark() {
     fi
     assert_ports_free
     if [ ! -f "${PLIST}" ]; then
-        fail "The LaunchAgent is missing. Run install.sh from the repository."
+        fail "The LaunchAgent is missing. Run: $(hint install)"
     fi
     if is_loaded; then
         launchctl kickstart "${SERVICE}" >/dev/null 2>&1 || true
@@ -425,14 +489,22 @@ show_log() {
 }
 
 invoke_install() {
-    local pull="$1" repo version had_tunnel=0
+    local pull="$1" repo="" version had_tunnel=0
     assert_macos
-    repo="$(find_repo)"
 
-    step "Checking the .NET 10 SDK, NuGet and ngrok"
-    install_sdk
-    repair_nuget_source "${repo}"
-    install_ngrok
+    if [ "${PACKAGE}" = "1" ]; then
+        [ -n "${PACKAGE_FROM}" ] || fail "The package folder is missing. Run: waymark install"
+        # The program needs the .NET runtime, and the LaunchAgent has to say where it is.
+        command -v dotnet >/dev/null 2>&1 || fail "The dotnet command was not found. Install the .NET 10 SDK from https://dotnet.microsoft.com/download/dotnet/10.0 and run this again."
+        step "Checking ngrok"
+        install_ngrok
+    else
+        repo="$(find_repo)"
+        step "Checking the .NET 10 SDK, NuGet and ngrok"
+        install_sdk
+        repair_nuget_source "${repo}"
+        install_ngrok
+    fi
 
     if [ "${pull}" = "1" ]; then
         step "Getting the latest version"
@@ -442,7 +514,11 @@ invoke_install() {
 
     mkdir -p "${DATA_DIR}"
     chmod 700 "${DATA_DIR}"
-    publish_waymark "${repo}"
+    if [ "${PACKAGE}" = "1" ]; then
+        stage_package
+    else
+        publish_waymark "${repo}"
+    fi
 
     step "Installing"
     if [ -n "$(tunnel_pids)" ]; then
@@ -451,14 +527,20 @@ invoke_install() {
     stop_waymark
     rm -rf "${APP_DIR}"
     mv "${STAGING_DIR}" "${APP_DIR}"
-    cp "${repo}/scripts/waymark.sh" "${INSTALLED_SCRIPT}"
-    chmod 755 "${INSTALLED_SCRIPT}"
-    printf '%s\n' "${repo}" >"${REPO_FILE}"
 
     version="unknown"
-    if command -v git >/dev/null 2>&1; then
-        version="$(git -C "${repo}" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+    if [ "${PACKAGE}" = "1" ]; then
+        cp "${APP_DIR}/scripts/waymark.sh" "${INSTALLED_SCRIPT}"
+        rm -f "${REPO_FILE}"
+        version="${PACKAGE_VERSION}"
+    else
+        cp "${repo}/scripts/waymark.sh" "${INSTALLED_SCRIPT}"
+        printf '%s\n' "${repo}" >"${REPO_FILE}"
+        if command -v git >/dev/null 2>&1; then
+            version="$(git -C "${repo}" rev-parse --short HEAD 2>/dev/null || printf 'unknown')"
+        fi
     fi
+    chmod 755 "${INSTALLED_SCRIPT}"
     printf '%s\n' "${version}" >"${VERSION_FILE}"
 
     write_plist
@@ -505,11 +587,14 @@ invoke_uninstall() {
     fi
 
     rm -f "${INSTALLED_SCRIPT}"
-    good "Your data is kept in ${DATA_DIR} (database, key ring, secrets), and its master key in your login Keychain. Run uninstall.sh --remove-data to delete them as well."
+    good "Your data is kept in ${DATA_DIR} (database, key ring, secrets), and its master key in your login Keychain. To delete them as well, run: $(hint 'uninstall --remove-data')"
+    if [ "${PACKAGE}" = "1" ]; then
+        good "To remove the waymark command too, run: dotnet tool uninstall -g ${PACKAGE_ID}"
+    fi
 }
 
 invoke_open() {
-    [ -x "${EXE}" ] || fail "Waymark is not installed. Run install.sh from the repository."
+    [ -x "${EXE}" ] || fail_not_installed
     start_waymark
     if ! wait_up 60; then
         show_log
@@ -521,7 +606,7 @@ invoke_open() {
 # What launchd runs at sign-in. Only warnings, errors and the start-up lines reach the log, which keeps it small; the Live page is not affected.
 # exec hands the process over, so launchd watches Waymark itself and its stop signal reaches it directly.
 invoke_run() {
-    [ -x "${EXE}" ] || fail "Waymark is not installed. Run install.sh from the repository."
+    [ -x "${EXE}" ] || fail_not_installed
     mkdir -p "${LOG_DIR}"
     local out="${LOG_DIR}/host.log" err="${LOG_DIR}/host.err.log"
     if [ -f "${out}" ]; then mv -f "${out}" "${LOG_DIR}/host.previous.log"; fi
@@ -551,19 +636,30 @@ if [ "$#" -gt 0 ]; then
 fi
 
 REMOVE_DATA=0
-for argument in "$@"; do
-    case "${argument}" in
+while [ "$#" -gt 0 ]; do
+    case "$1" in
         --remove-data | -RemoveData) REMOVE_DATA=1 ;;
-        *) fail "Unknown option: ${argument}" ;;
+        --package) PACKAGE=1 ;;
+        --from | --package-version)
+            [ "$#" -ge 2 ] || fail "The option $1 needs a value."
+            if [ "$1" = "--from" ]; then PACKAGE_FROM="$2"; else PACKAGE_VERSION="$2"; fi
+            shift
+            ;;
+        *) fail "Unknown option: $1" ;;
     esac
+    shift
 done
+
+if [ -f "${PACKAGE_FILE}" ] && ! in_clone; then
+    PACKAGE=1
+fi
 
 case "${COMMAND}" in
     install) invoke_install 0 ;;
-    update) invoke_install 1 ;;
+    update) if [ "${PACKAGE}" = "1" ]; then update_package; else invoke_install 1; fi ;;
     uninstall) invoke_uninstall "${REMOVE_DATA}" ;;
     start)
-        [ -x "${EXE}" ] || fail "Waymark is not installed. Run install.sh from the repository."
+        [ -x "${EXE}" ] || fail_not_installed
         start_waymark
         if ! wait_up 60; then
             show_log

@@ -32,4 +32,8 @@
     <!-- The built-in agents' manifests (one per agent, plus team.json), read at start-up by BuiltInAgentCatalogProvider. -->
     <EmbeddedResource Include="Agents\BuiltIn\Manifests\*.json" LogicalName="Waymark.Host.Agents.BuiltIn.%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The installers of a clone also install the NuGet package (packaging/Waymark.Local): its waymark command runs them from the program's folder. -->
+    <None Include="..\..\scripts\waymark.ps1;..\..\scripts\waymark.sh" LinkBase="scripts" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
