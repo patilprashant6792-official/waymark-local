@@ -3,6 +3,7 @@
 #
 #   bash scripts/package.sh           builds the packages into artifacts/package and checks them; nothing leaves this computer
 #   bash scripts/package.sh --push    then publishes them to nuget.org with the key in NUGET_API_KEY. A published version cannot be replaced.
+#   bash scripts/package.sh --live    says whether nuget.org serves this version already, every package of it (exit code 1: not yet)
 #
 # Run it on a Mac: the programs for macOS must be signed (ad hoc) to start on Apple silicon, and the build does that.
 
@@ -21,11 +22,34 @@ fail() {
 }
 
 PUSH=0
+LIVE=0
 case "${1:-}" in
     "") ;;
     --push) PUSH=1 ;;
+    --live) LIVE=1 ;;
     *) fail "Unknown option: $1" ;;
 esac
+
+if [ "${LIVE}" = "1" ]; then
+    VERSION="$(sed -n 's/.*<Version>\(.*\)<\/Version>.*/\1/p' Directory.Build.props)"
+    waiting=0
+    for package in "${ID}" $(for system in ${SYSTEMS}; do printf '%s.%s ' "${ID}" "${system}"; done); do
+        name="$(printf '%s' "${package}" | tr '[:upper:]' '[:lower:]')"
+        base="https://api.nuget.org/v3-flatcontainer/${name}"
+        # Both must be there: for some minutes after its email, a package can be missing from the list of versions, or its file from the server.
+        versions="$(curl -fsS --max-time 20 "${base}/index.json" 2>/dev/null || true)"
+        if [ "${versions#*\"${VERSION}\"}" != "${versions}" ] &&
+            curl -fsSI --max-time 20 -o /dev/null "${base}/${VERSION}/${name}.${VERSION}.nupkg" 2>/dev/null; then
+            printf 'live     %s %s\n' "${package}" "${VERSION}"
+        else
+            printf 'not yet  %s %s\n' "${package}" "${VERSION}"
+            waiting=1
+        fi
+    done
+    [ "${waiting}" = "0" ] || fail "nuget.org is still checking them, which can take an hour. Do not install or merge yet."
+    printf '\nAll five are live.\n'
+    exit 0
+fi
 
 [ "$(uname -s)" = "Darwin" ] || fail "Run this on a Mac."
 if [ "${PUSH}" = "1" ]; then
@@ -84,8 +108,9 @@ if [ "${PUSH}" = "0" ]; then
     exit 0
 fi
 
-# The package people install points to the others, so it goes last: nobody can install a version that is half there.
+# nuget.org checks each package on its own, and the small one that points to the others is often through first. So the order here does not protect anyone:
+# until --live says that all five are there, an install can fail.
 for package in $(for system in ${SYSTEMS}; do printf '%s.%s ' "${ID}" "${system}"; done) "${ID}"; do
     dotnet nuget push "${OUT}/${package}.${VERSION}.nupkg" --api-key "${NUGET_API_KEY}" --source https://api.nuget.org/v3/index.json --skip-duplicate
 done
-printf '\nPublished. When nuget.org shows it, list it in the MCP registry: mcp-publisher publish %s/.mcp/server.json\n' "${PROJECT}"
+printf '\nPublished. nuget.org checks the packages now, which can take an hour. See when they are there: bash scripts/package.sh --live\n'

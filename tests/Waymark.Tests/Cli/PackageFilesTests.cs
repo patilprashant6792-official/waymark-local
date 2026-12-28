@@ -32,6 +32,28 @@ public sealed partial class PackageFilesTests
         Assert.Equal(Version, Manifest.GetProperty("packages")[0].GetProperty("version").GetString());
     }
 
+    // The GitHub release page is made from this section, after the version was published: too late to find out that it is missing.
+    [Fact]
+    public void TheChangelogHasASectionForThisRelease()
+    {
+        var release = Version;
+        Assert.SkipWhen(release.Contains('-'), "A preview has no section of its own.");
+        var name = release.EndsWith(".0", StringComparison.Ordinal) ? release[..^2] : release;
+
+        Assert.Matches($"(?m)^## {Regex.Escape(name)}\\r?$", Text("CHANGELOG.md"));
+    }
+
+    // An agent follows this page step by step, so every script it names must be there.
+    [Fact]
+    public void TheReleaseStepsNameScriptsThatExist()
+    {
+        var scripts = Regex.Matches(Text("docs", "packaging.md"), @"scripts/[\w-]+\.(sh|ps1)").Select(match => match.Value).Distinct().ToList();
+
+        Assert.Contains("scripts/package.sh", scripts);
+        Assert.Contains("scripts/github-release.sh", scripts);
+        Assert.All(scripts, script => Assert.True(File.Exists(Path.Combine([Root, .. script.Split('/')])), script));
+    }
+
     [Fact]
     public void TheManifestNamesThePackageAndItsKeyVariable()
     {
@@ -176,6 +198,7 @@ public sealed partial class PackageFilesTests
     [Theory]
     [InlineData("waymark.sh")]
     [InlineData("package.sh")]
+    [InlineData("github-release.sh")]
     public void ShellScriptsHaveUnixLineEndings(string script)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "A checkout on Windows may convert line endings.");
