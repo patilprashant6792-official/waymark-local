@@ -3,7 +3,7 @@
   "name": "io.github.patilprashant6792-official/waymark-local",
   "title": "Waymark",
   "description": "Your real codebase for Claude: code memory, verified package APIs, commands you approve.",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0",
   "repository": {
     "url": "https://github.com/patilprashant6792-official/waymark-local",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "nuget",
       "identifier": "Waymark.Local",
-      "version": "1.0.0-rc.1",
+      "version": "1.0.0",
       "runtimeHint": "dnx",
       "transport": {
         "type": "stdio"

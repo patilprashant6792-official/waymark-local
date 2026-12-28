@@ -1,6 +1,6 @@
 # What changed
 
-## On main since 0.7
+## 1.0
 
 - **Install without cloning.** `dotnet tool install -g Waymark.Local`, then `waymark install`. The same command updates, starts, stops and removes Waymark, and it can take over from a clone without losing data. See [docs/install.md](docs/install.md#install-from-nuget).
 - **`waymark mcp` for clients that can only start a program**, such as Claude Desktop: they share the Waymark that already runs, with an access key.

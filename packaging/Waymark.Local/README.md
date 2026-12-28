@@ -17,6 +17,14 @@ dotnet tool install -g Waymark.Local
 waymark install
 ```
 
+**Mac says `command not found: waymark`?** Your terminal does not look in .NET's tools folder yet. Run this once, then `waymark install` again:
+
+```bash
+echo 'export PATH="$PATH:$HOME/.dotnet/tools"' >> ~/.zprofile && source ~/.zprofile
+```
+
+On Windows, open a new terminal instead.
+
 `waymark install` starts Waymark in the background, makes it start when you sign in, and opens its page at <http://localhost:47100>. Add the folders Claude may work in under **Workspaces**.
 
 ## Connect Claude

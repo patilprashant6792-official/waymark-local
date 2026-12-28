@@ -29,11 +29,12 @@ There are five packages. `Waymark.Local` is the one people install; it only poin
 
 1. Create an account on [nuget.org](https://www.nuget.org) and an [API key](https://www.nuget.org/account/apikeys) that may push new packages with the pattern `Waymark.Local*`.
 2. Install the registry's publisher: `brew install mcp-publisher`, or download it from [its releases](https://github.com/modelcontextprotocol/registry/releases/latest).
-3. Try the package on a real Windows computer. The tests here run on a Mac, so `waymark.ps1` is only read there, not run.
+
+The tests here run on a Mac, so `waymark.ps1` is only read there, not run. When it changed, publish a [preview](#previews) first and try it on a real Windows computer.
 
 ## Publishing a version
 
-1. Bump `<Version>` in `Directory.Build.props` and both versions in `packaging/Waymark.Local/.mcp/server.json`. A test fails when they differ. Commit, and merge into `main`.
+1. On a `release/vX.Y` branch, bump `<Version>` in `Directory.Build.props` and both versions in `packaging/Waymark.Local/.mcp/server.json`. A test fails when they differ. `mcp-publisher validate packaging/Waymark.Local/.mcp/server.json` asks the registry whether it accepts the file. Commit and push the branch.
 2. Build and check the packages. Nothing leaves your computer:
 
    ```bash
@@ -47,7 +48,9 @@ There are five packages. `Waymark.Local` is the one people install; it only poin
    ```
 
    The script pushes the package people install last, so nobody can install a version whose parts are not all there.
-4. Wait until nuget.org shows the version (some minutes: it checks every package first), then list it in the [MCP registry](https://registry.modelcontextprotocol.io):
+4. Wait until nuget.org shows the version. It checks every package first, which can take an hour; until then they are under **Unlisted Packages** in your account, and there is nothing to fill in.
+5. Merge the branch into `main` without changing the commit (`git merge --ff-only`). Not earlier: the README on `main` tells people to install the version, and the update notice of clones follows `main`.
+6. List it in the [MCP registry](https://registry.modelcontextprotocol.io):
 
    ```bash
    mcp-publisher login github
@@ -58,7 +61,7 @@ There are five packages. `Waymark.Local` is the one people install; it only poin
 
 ## Previews
 
-A version with a dash, such as `1.0.0-rc.1`, is a preview. Publish it the same way, but leave out the MCP registry (step 4) and the merge into `main`: the README there tells everyone to install the release. Only people who ask get it:
+A version with a dash, such as `1.0.0-rc.1`, is a preview. Publish it the same way up to step 4, and leave out the merge into `main` and the MCP registry: the README there tells everyone to install the release. Only people who ask get it:
 
 ```bash
 dotnet tool install -g Waymark.Local --prerelease

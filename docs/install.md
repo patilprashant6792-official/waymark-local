@@ -11,7 +11,13 @@ dotnet tool install -g Waymark.Local
 waymark install
 ```
 
-`waymark install` does what `install.cmd` and `install.sh` do below, with two differences: it copies the built program out of the package instead of building it, and it does not touch your NuGet sources. If your terminal does not find `waymark` right after the first command, open a new one.
+`waymark install` does what `install.cmd` and `install.sh` do below, with two differences: it copies the built program out of the package instead of building it, and it does not touch your NuGet sources.
+
+| Symptom | What to do |
+|---|---|
+| macOS: "command not found: waymark" | Your terminal does not look in .NET's tools folder yet. Run this once: `echo 'export PATH="$PATH:$HOME/.dotnet/tools"' >> ~/.zprofile && source ~/.zprofile`. It is for zsh, the standard shell on a Mac; with bash, use `~/.bash_profile` in both places. |
+| Windows: "'waymark' is not recognized" | Open a new terminal. |
+| `dotnet tool install` does not find Waymark.Local | `dotnet nuget list source` must show `https://api.nuget.org/v3/index.json` as Enabled. If it is missing, run `dotnet nuget add source https://api.nuget.org/v3/index.json -n nuget.org`; if it is disabled, `dotnet nuget enable source nuget.org`. |
 
 | Command | What it does |
 |---|---|
