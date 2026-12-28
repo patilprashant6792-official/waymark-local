@@ -18,7 +18,7 @@ public sealed class AgentsViewTests
             tools: ["code_read", "memory_save"],
             workspaces: ["Api", "Shop"],
             mode: AgentApprovalMode.Ask,
-            limits: new AgentLimits(12, 2048, 90, 1_000),
+            limits: new AgentLimits(12, 90, 1_000),
             delegates: [4, 2]);
 
         var form = AgentForm.From(settings);
@@ -104,7 +104,6 @@ public sealed class AgentsViewTests
     {
         var form = AgentForm.From(AgentSamples.Settings());
         form.MaxTurns = "0";
-        form.MaxOutputTokens = "-5";
         form.TimeLimitMinutes = "0.1";
         form.DailyTokenBudget = "1.5e3";
 
@@ -112,7 +111,7 @@ public sealed class AgentsViewTests
 
         Assert.Null(settings);
         Assert.Equal(
-            ["Daily token budget must be a whole number.", "Max turns must be between 1 and 100.", "Max output tokens must be between 256 and 64,000.", "Time limit (minutes) must be between 0.5 and 120."],
+            ["Daily token budget must be a whole number.", "Max turns must be between 1 and 100.", "Time limit (minutes) must be between 0.5 and 120."],
             errors);
     }
 
@@ -177,7 +176,7 @@ public sealed class AgentsViewTests
         Assert.NotEqual(refused, form);
     }
 
-    public static TheoryData<string> FormChanges => ["name", "description", "provider", "model", "instructions", "approvals", "kind", "turns", "output", "time", "budget", "workspaces", "delegates"];
+    public static TheoryData<string> FormChanges => ["name", "description", "provider", "model", "instructions", "approvals", "kind", "turns", "time", "budget", "workspaces", "delegates"];
 
     [Theory]
     [MemberData(nameof(FormChanges))]
@@ -193,9 +192,8 @@ public sealed class AgentsViewTests
             case "model": form.Model = "other"; break;
             case "instructions": form.Instructions = "Other."; break;
             case "approvals": form.ApprovalMode = AgentApprovalMode.Ask; break;
-            case "kind": form.ChooseKind(AgentKind.Conversation); break;
+            case "kind": form.Kind = AgentKind.Conversation; break;
             case "turns": form.MaxTurns = "9"; break;
-            case "output": form.MaxOutputTokens = "9000"; break;
             case "time": form.TimeLimitMinutes = "9"; break;
             case "budget": form.DailyTokenBudget = "9"; break;
             case "workspaces": form.Workspaces.Add("Shop"); break;

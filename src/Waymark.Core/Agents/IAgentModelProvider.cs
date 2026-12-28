@@ -38,13 +38,13 @@ public sealed record ModelMessage(ModelRole Role, IReadOnlyList<ModelPart> Parts
 /// <summary>A tool as the model sees it: the name, the description and the JSON schema of its input, exactly as tools/list gave them.</summary>
 public sealed record ModelToolSpec(string Name, string Description, JsonElement InputSchema);
 
+/// <summary>One turn to complete. It names no length: the provider gives every reply the most its model can write.</summary>
 /// <param name="CompactionTriggerTokens">Above this many input tokens the provider summarizes what came before; null for no summaries.</param>
 public sealed record ModelRequest(
     string Model,
     string System,
     IReadOnlyList<ModelMessage> Messages,
     IReadOnlyList<ModelToolSpec> Tools,
-    int MaxOutputTokens,
     int? CompactionTriggerTokens = null);
 
 /// <summary>Why the model stopped. Paused: a long turn the provider paused; send the conversation back as it is to let it continue.</summary>

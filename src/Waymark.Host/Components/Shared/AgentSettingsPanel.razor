@@ -35,7 +35,7 @@
             <div class="wm-setting">
                 <div class="wm-setting-label"><h3>How it answers @FixedLock</h3><p>@AgentsView.KindText(form.Kind)</p></div>
                 <div class="wm-setting-body">
-                    <WmSegmented TValue="AgentKind" Label="How it answers" Options="KindOptions" Value="form.Kind" ValueChanged="form.ChooseKind" Disabled="Fixed" />
+                    <WmSegmented TValue="AgentKind" Label="How it answers" Options="KindOptions" Value="form.Kind" ValueChanged="kind => form.Kind = kind" Disabled="Fixed" />
                 </div>
             </div>
             <div class="wm-setting" id="@AgentSections.ModelAnchor">
@@ -150,10 +150,9 @@
                 <div class="wm-setting-body"><WmTextField Label="Daily token budget" @bind-Value="form.DailyTokenBudget" Width="FieldWidth.Full" /></div>
             </div>
             <div class="wm-setting">
-                <div class="wm-setting-label"><h3>One task @LimitLock</h3><p>It stops, and says so, when it reaches one of these.</p></div>
+                <div class="wm-setting-label"><h3>One task @LimitLock</h3><p>It stops, and says so, when it reaches one of these. An answer has no length limit.</p></div>
                 <div class="wm-setting-body wm-setting-fields">
                     <WmTextField Label="Max turns" @bind-Value="form.MaxTurns" Disabled="IsBuiltIn" HelperText="@($"Model replies, {AgentRules.MinTurns} to {AgentRules.MaxTurns}")" Width="FieldWidth.Full" />
-                    <WmTextField Label="Max output tokens" @bind-Value="form.MaxOutputTokens" Disabled="IsBuiltIn" HelperText="Per reply" Width="FieldWidth.Full" />
                     <WmTextField Label="Time limit (minutes)" @bind-Value="form.TimeLimitMinutes" Disabled="IsBuiltIn" Width="FieldWidth.Full" />
                 </div>
             </div>

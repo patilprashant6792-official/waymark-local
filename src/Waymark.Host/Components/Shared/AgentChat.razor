@@ -111,7 +111,7 @@
                 {
                     <p class="wm-chat-held" role="status">@Held What you ask now waits until then. <AgentHoldLink Fix="HeldFix" App="@App" /></p>
                 }
-                <AgentMessageBox @key="BoxKey" Placeholder="@($"Ask {Agent.Name} more")" Action="Ask" Hint="It knows everything above: write only what is still open."
+                <AgentMessageBox @key="BoxKey" Placeholder="@($"Ask {Agent.Name} more")" Action="Ask" Hint="@AgentChatView.AskMoreHint(talk)"
                                  FixedWorkspace="@talk.Thread?.Workspace" Draft="Draft" OnSend="AskMoreAsync" />
             }
         }

@@ -55,6 +55,35 @@ public sealed class AgentChatViewTests
     }
 
     [Fact]
+    public void ACutOffAnswerIsShownAsFarAsItWasWritten()
+    {
+        var written = new string('a', 5_000);
+        var cut = AgentSamples.Task(status: AgentTaskStatus.Failed) with { Summary = written, EndReason = AgentEndReason.OutputLimit };
+
+        var part = Assert.Single(AgentChatView.Parts(cut, [Row(TranscriptKind.Said, written[..4_000] + "…")]));
+
+        Assert.Equal(written, part.Text);
+    }
+
+    [Theory]
+    [InlineData(2, 2, "It knows everything above")]
+    [InlineData(1, 2, "The last turn did not finish")]
+    [InlineData(1, 3, "The last 2 turns did not finish")]
+    [InlineData(0, 1, "No turn here finished")]
+    [InlineData(0, 2, "No turn here finished")]
+    public void TheHintSaysWhatTheAgentStillKnows(int savedTurn, int turns, string expected)
+    {
+        var talk = new AgentConversationView(
+            5,
+            new AgentThread(5, 1, null, null, turns, savedTurn, Now, Now),
+            [.. Enumerable.Range(1, turns).Select(turn => AgentSamples.Task(id: turn, status: AgentTaskStatus.Failed) with { ThreadId = 5, ThreadTurn = turn, StartedUtc = Now })]);
+
+        Assert.StartsWith(expected, AgentChatView.AskMoreHint(talk), StringComparison.Ordinal);
+        // One withdrawn before it started had read nothing to lose.
+        var withdrawn = talk with { Turns = [.. talk.Turns, AgentSamples.Task(id: 99, status: AgentTaskStatus.Cancelled) with { ThreadId = 5, ThreadTurn = turns + 1, StartedUtc = null }] };
+        Assert.Equal(AgentChatView.AskMoreHint(talk), AgentChatView.AskMoreHint(withdrawn));
+    }
+    [Fact]
     public void AnAnswerThatIsNotTheLastThingSaidIsAdded()
     {
         var parts = AgentChatView.Parts(Done("Finished without a summary."), [Row(TranscriptKind.Said, "Looking.")]);

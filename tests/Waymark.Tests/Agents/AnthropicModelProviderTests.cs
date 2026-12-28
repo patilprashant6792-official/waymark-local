@@ -25,8 +25,7 @@ public sealed class AnthropicModelProviderTests
         "claude-haiku-5-5",
         "You are an agent.",
         messages.Length == 0 ? [new ModelMessage(ModelRole.User, [new ModelText("Go.")])] : messages,
-        [AgentSamples.Spec("code_read"), AgentSamples.Spec("memory_save")],
-        2048);
+        [AgentSamples.Spec("code_read"), AgentSamples.Spec("memory_save")]);
 
     private static StubHttpHandler Handler(params Func<HttpRequestMessage, HttpResponseMessage>[] script) => new(script);
 
@@ -38,10 +37,11 @@ public sealed class AnthropicModelProviderTests
     [Fact]
     public void TheBodyCachesTheSystemPromptTheToolsAndTheNewestMessage()
     {
-        var body = AnthropicModelProvider.BuildBody(Request());
+        var body = AnthropicModelProvider.BuildBody(Request(), 2048);
 
         Assert.Equal("claude-haiku-5-5", (string?)body["model"]);
         Assert.Equal(2048, (int?)body["max_tokens"]);
+        Assert.True((bool?)body["stream"]);
         var system = Assert.Single(body["system"]!.AsArray())!;
         Assert.Equal("You are an agent.", (string?)system["text"]);
         Assert.Equal("ephemeral", (string?)system["cache_control"]!["type"]);

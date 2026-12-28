@@ -5,7 +5,8 @@
 - **One line for each piece of work on Home.** A conversation with an agent is one line, however often it is asked more. Open it to read the whole conversation.
 - **Work that is still going stays on top.** A test run, a build or an agent is pinned under **Working now** until it ends, however many calls come after it.
 - **What an agent calls is under its own work**, not mixed into your list. What waits for your approval still shows on Home.
-- **Longer answers.** An agent's answer reaches Claude whole, up to 50,000 characters.
+- **Longer answers.** An agent's answer has no length limit of its own any more: it writes what the question needs, and it reaches Claude whole, up to 50,000 characters. The **Max output tokens** setting is gone.
+- **An agent keeps what it read when a turn ends early.** After a time limit or a failed connection, the next question goes on from there instead of looking everything up again.
 - **A new README**, with the version history here.
 
 ## 0.7

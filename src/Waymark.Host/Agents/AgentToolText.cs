@@ -74,7 +74,8 @@ public static class AgentToolText
     /// <param name="note">One more line, such as why Waymark did not wait.</param>
     /// <param name="held">Why a queued task cannot start now, for the client to pass on to the owner; null when it only waits its turn.</param>
     /// <param name="maxTurns">How many turns a conversation may have; the line on how to go on says when they are used up.</param>
-    public static string Task(AgentTask task, int? ahead, DateTimeOffset now, string? note, string? held = null, int maxTurns = AgentOptions.DefaultMaxTurnsPerThread)
+    /// <param name="savedTurn">The last turn whose messages the task's conversation keeps, so the line says whether the agent still has this one's.</param>
+    public static string Task(AgentTask task, int? ahead, DateTimeOffset now, string? note, string? held = null, int maxTurns = AgentOptions.DefaultMaxTurnsPerThread, int? savedTurn = null)
     {
         ArgumentNullException.ThrowIfNull(task);
         var text = new StringBuilder();
@@ -101,6 +102,11 @@ public static class AgentToolText
                 break;
             case AgentTaskStatus.Failed:
                 text.AppendLine(CultureInfo.InvariantCulture, $"failed after {Ran(task)}: {task.Error ?? "no reason was recorded"}");
+                if (task.EndReason == AgentEndReason.OutputLimit && !string.IsNullOrWhiteSpace(task.Summary))
+                {
+                    text.AppendLine("What it wrote until then:");
+                    text.AppendLine(task.Summary.Trim());
+                }
                 break;
             case AgentTaskStatus.Cancelled:
                 text.AppendLine(CultureInfo.InvariantCulture, $"cancelled: {task.Error ?? "stopped before it finished"}");
@@ -118,7 +124,7 @@ public static class AgentToolText
                 ? $"Wait for it: agents(action='status', taskId={task.Id}, waitSeconds={AgentDelegation.MaxWaitSeconds})."
                 : $"Look again later: agents(action='status', taskId={task.Id}).");
         }
-        else if (GoOn(task, maxTurns) is { } goOn)
+        else if (GoOn(task, maxTurns, savedTurn) is { } goOn)
         {
             text.AppendLine(goOn);
         }
@@ -143,7 +149,7 @@ public static class AgentToolText
         {
             text.Append(CultureInfo.InvariantCulture, $"It is still working: agents(action='status', conversationId={thread.Id}, waitSeconds={AgentDelegation.MaxWaitSeconds}).");
         }
-        else if (turns.Count > 0 && GoOn(turns[^1], maxTurns) is { } goOn)
+        else if (turns.Count > 0 && GoOn(turns[^1], maxTurns, thread.SavedTurn) is { } goOn)
         {
             text.AppendLine(goOn);
             text.Append("A whole answer: agents(action='status', taskId=<id>).");
@@ -153,7 +159,7 @@ public static class AgentToolText
     }
 
     /// <summary>How to go on after a turn of a conversation ended; null for a task that stands alone or a conversation that is lost.</summary>
-    private static string? GoOn(AgentTask task, int maxTurns)
+    private static string? GoOn(AgentTask task, int maxTurns, int? savedTurn)
     {
         if (task.ThreadId is not { } id || task.EndReason == AgentEndReason.ConversationLost)
         {
@@ -166,9 +172,15 @@ public static class AgentToolText
         }
 
         var ask = $"agents(action='ask', conversationId={id}, prompt='<what is still open>', waitSeconds={AgentDelegation.MaxWaitSeconds})";
-        return task.Status == AgentTaskStatus.Succeeded
-            ? $"Conversation {id}, turn {task.ThreadTurn} of at most {maxTurns}. The agent keeps everything it read. If the answer is thin, unclear, unproven or asks you something, go on in the same conversation: {ask}. If it is enough, there is nothing to close."
-            : $"Conversation {id}, turn {task.ThreadTurn} of at most {maxTurns}, is still open: {ask} goes on{(task.StartedUtc is null ? string.Empty : ", and the agent is told that this turn did not finish and what it was asked")}.";
+        if (task.Status == AgentTaskStatus.Succeeded)
+        {
+            return $"Conversation {id}, turn {task.ThreadTurn} of at most {maxTurns}. The agent keeps everything it read. If the answer is thin, unclear, unproven or asks you something, go on in the same conversation: {ask}. If it is enough, there is nothing to close.";
+        }
+
+        var knows = task.StartedUtc is null ? "."
+            : savedTurn == task.ThreadTurn ? ". The agent still has what it read in this turn, so ask only for what is missing."
+            : ", and the agent is told that this turn did not finish and what it was asked. It no longer has what it read in this turn.";
+        return $"Conversation {id}, turn {task.ThreadTurn} of at most {maxTurns}, is still open: {ask} goes on{knows}";
     }
 
     private static string Outcome(AgentTask task) => task.Status switch

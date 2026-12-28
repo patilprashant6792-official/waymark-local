@@ -97,4 +97,19 @@ public sealed class AgentsMigrationTests
         await db.CreateMigrator().MigrateAsync(_ct);
         Assert.Equal(2, await db.CountAsync("agent_jobs", _ct));
     }
+
+    [Fact]
+    public async Task TheOutputLimitGoesAndEveryOtherSettingStays()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var agents = new AgentStore(db.Connections, db.Writes);
+        var saved = (await agents.CreateAsync(AgentSamples.Settings(limits: new AgentLimits(12, 600, 50_000)), "test", DateTimeOffset.UnixEpoch, _ct))!;
+        await db.UndoAnswersUncutMigrationAsync(_ct);
+        Assert.Equal(1, await db.ScalarLongAsync("SELECT COUNT(*) FROM pragma_table_info('agents') WHERE name = 'max_output_tokens'", _ct));
+
+        await db.CreateMigrator().MigrateAsync(_ct);
+
+        Assert.Equal(0, await db.ScalarLongAsync("SELECT COUNT(*) FROM pragma_table_info('agents') WHERE name = 'max_output_tokens'", _ct));
+        Assert.Equal(saved.Settings.Limits, (await agents.GetAsync(saved.Id, _ct))!.Settings.Limits);
+    }
 }

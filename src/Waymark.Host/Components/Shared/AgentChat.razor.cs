@@ -20,6 +20,7 @@ public partial class AgentChat : LiveComponentBase
     private const int RunsOffered = 20;
     private const string LogId = "agent-chat-log";
     private const string AnyWorkspace = "";
+    private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);
 
     private readonly Dictionary<long, AgentChatTurn> _ended = [];
     private readonly Dictionary<long, LineItem> _lines = [];
@@ -177,6 +178,7 @@ public partial class AgentChat : LiveComponentBase
             _approvals = Admin.PendingApprovals;
             return Task.CompletedTask;
         });
+        _ = CountAsync();
     }
 
     protected override async Task OnParametersSetAsync()
@@ -294,6 +296,26 @@ public partial class AgentChat : LiveComponentBase
             Logger.LogError(ex, "The work of agent {AgentId} could not be loaded (conversation {ThreadId}, task {TaskId})", Agent.Id, ThreadId, TaskId);
             _error = "This could not be loaded. The Live page has the details.";
             _loaded = true;
+        }
+    }
+
+    // While the model thinks no event arrives: the running time still moves, so the owner sees that the agent is at it.
+    private async Task CountAsync()
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(Tick, Time);
+            while (await timer.WaitForNextTickAsync(Cancel))
+            {
+                if (OpenTask is { Status: AgentTaskStatus.Running })
+                {
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The page was closed.
         }
     }
 

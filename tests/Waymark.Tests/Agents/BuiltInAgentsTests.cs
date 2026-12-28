@@ -22,7 +22,7 @@ internal static class BuiltInSamples
         string approval = "auto",
         int schema = 1) =>
         new(schema, id, version, "Keeps memory current.", "anthropic", "claude-haiku-5-5", instructions, approval,
-            tools ?? ["code_read", "memory_recall", "memory_save"], calls ?? [], new BuiltInLimits(20, 4096, 600, 500_000), jobs ?? [], triggers ?? []);
+            tools ?? ["code_read", "memory_recall", "memory_save"], calls ?? [], new BuiltInLimits(20, 600, 500_000), jobs ?? [], triggers ?? []);
 
     public static BuiltInTeamManifest Team(params string[] ids) => new(1, "Waymark team", "Keeps Waymark's memory current.", ids);
 
@@ -188,7 +188,7 @@ public sealed class BuiltInCatalogReaderTests
     [InlineData(600, true)]
     public void TheTimeLimitMustBeWholeMinutes(int seconds, bool valid)
     {
-        var catalog = BuiltInSamples.Catalog(BuiltInSamples.Agent() with { Limits = new BuiltInLimits(20, 4096, seconds, 500_000) });
+        var catalog = BuiltInSamples.Catalog(BuiltInSamples.Agent() with { Limits = new BuiltInLimits(20, seconds, 500_000) });
 
         Assert.Equal(valid, catalog.IsValid);
         Assert.Equal(!valid, catalog.Errors.Any(error => error.Contains("whole minutes", StringComparison.Ordinal)));
@@ -227,7 +227,7 @@ public sealed class BuiltInAgentRulesTests
         Assert.Equal("Keep flows and notes current.", settings.Instructions);
         Assert.Equal(["code_read", "memory_save"], settings.Tools);
         Assert.Equal([3L, 7L], settings.Delegates);
-        Assert.Equal(new AgentLimits(20, 4096, 600, 9_000), settings.Limits);
+        Assert.Equal(new AgentLimits(20, 600, 9_000), settings.Limits);
         Assert.True(settings.Enabled);
         Assert.Equal("claude-sonnet-5-5", settings.Model);
         Assert.Equal(["Shop"], settings.Workspaces);

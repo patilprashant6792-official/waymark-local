@@ -15,6 +15,9 @@ public static class AgentConversation
     public const int StubChars = 300;
     public const string TrimmedNote = "\n[Earlier tool result shortened to save context. Call the tool again if you need it.]";
 
+    /// <summary>Stands for a reply without any text, so that turns keep alternating.</summary>
+    public const string NoAnswer = "(no answer)";
+
     private const string CutStart = "\n[Cut: ";
     private const string CutEnd = " more characters.]";
 
@@ -147,6 +150,22 @@ public static class AgentConversation
         return false;
     }
 
+    /// <summary>
+    /// Makes a conversation whose last reply was cut off fit to go on from. What the model wrote stays; its tool calls go, because they never ran and
+    /// a call without its result is refused; so does all reasoning, because the last of it may be cut too and a provider accepts none, but not some.
+    /// </summary>
+    public static void KeepCutReply(List<ModelMessage> messages)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        if (messages.Count == 0 || messages[^1].Role != ModelRole.Assistant)
+        {
+            return;
+        }
+
+        DropReasoning(messages);
+        List<ModelPart> kept = [.. messages[^1].Parts.Where(part => part is ModelOpaque || part is ModelText { Text: var text } && !string.IsNullOrWhiteSpace(text))];
+        messages[^1] = messages[^1] with { Parts = kept.Count > 0 ? kept : [new ModelText(NoAnswer)] };
+    }
     /// <summary>
     /// Adds what the asker says. A turn that stopped at its limit ends on tool results, which are a user message: the text then joins them, because
     /// a tool call must be followed by its results and turns must alternate.

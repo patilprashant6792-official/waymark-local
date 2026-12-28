@@ -45,6 +45,12 @@ public interface IAgentRunObserver
     Task StepAsync(AgentStep step, CancellationToken ct);
 
     Task ProgressAsync(AgentUsage usage, int turns, int toolCalls, CancellationToken ct);
+
+    /// <summary>
+    /// The conversation after a finished step, every tool call with its result: what the next turn starts from when this one stops later without
+    /// an ending of its own (out of time, the provider failed). Only a turn of a conversation reports it.
+    /// </summary>
+    void Checkpoint(AgentHistory history);
 }
 
 /// <summary>Everything one run needs, resolved before it starts.</summary>
@@ -64,7 +70,6 @@ public sealed record AgentRunPlan(
     AgentApprovalMode ApprovalMode,
     IReadOnlySet<string> ConfirmTools,
     int MaxTurns,
-    int MaxOutputTokens,
     AgentConversationPlan? Conversation = null,
     Func<string, JsonElement, string?>? DescribeCall = null,
     IReadOnlyDictionary<string, AgentToolLabel>? AppTools = null);
@@ -75,7 +80,7 @@ public sealed record AgentConversationPlan(AgentHistory? History, int Compaction
 
 /// <param name="ProviderFailure">Set when the run ended because the provider refused or failed, so the worker can stop picking up work for it a while.</param>
 /// <param name="EndReason">Why the run ended, recorded with the task.</param>
-/// <param name="History">The conversation to save: set when a conversation's turn ended whole (done, or at its turn limit), else null.</param>
+/// <param name="History">The conversation to save: set when a conversation's turn was done, at its turn limit, or its answer was cut off; else null, and what it did until then is the observer's last checkpoint.</param>
 public sealed record AgentRunResult(
     AgentTaskStatus Status,
     string? Summary,

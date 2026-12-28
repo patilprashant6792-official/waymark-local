@@ -154,6 +154,108 @@ public sealed class AgentConversationFlowTests
     }
 
     [Fact]
+    public async Task ACutOffAnswerReachesTheAskerAndItsReadingReachesTheNextTurn()
+    {
+        var (h, _) = await StartAsync(null, AgentSamples.CallTurn(("c1", "code_read", "{}")), AgentSamples.TextTurn("1. Read-only intent does not stop writes. 2. ", ModelStop.MaxTokens), AgentSamples.TextTurn("2. Yes."));
+        await using var _h = h;
+        await OpenAsync(h);
+        var cut = await WorkAsync(h);
+
+        Assert.Equal((AgentTaskStatus.Failed, AgentEndReason.OutputLimit), (cut.Status, cut.EndReason));
+        Assert.Equal((1, 1), await SavedAsync(h));
+        var report = await h.Delegation().StatusAsync(McpClient, cut.Id, null, _ct);
+        Assert.Contains("1. Read-only intent does not stop writes.", report, StringComparison.Ordinal);
+        Assert.Contains("still has what it read in this turn", report, StringComparison.Ordinal);
+        Assert.Contains("still has what it read in this turn", await h.Delegation().ConversationAsync(McpClient, 1, _ct), StringComparison.Ordinal);
+        Assert.StartsWith("It knows everything above", Waymark.Host.Ui.AgentChatView.AskMoreHint((await h.Admin().ConversationAsync(cut, _ct))!), StringComparison.Ordinal);
+
+        await AskAsync(h, "The rest, from what you read.");
+        await WorkAsync(h);
+
+        var sent = h.Provider.Requests[2].Messages;
+        Assert.Contains("Where all must I change?", TextOf(sent[0]), StringComparison.Ordinal);
+        Assert.Equal("code_read result", Assert.IsType<ModelToolResult>(sent[2].Parts[0]).Text);
+        Assert.Contains("1. Read-only intent", TextOf(sent[3]), StringComparison.Ordinal);
+        Assert.Contains("Your answer to turn 1 was cut off", TextOf(sent[4]), StringComparison.Ordinal);
+        Assert.DoesNotContain("is not in this conversation", TextOf(sent[4]), StringComparison.Ordinal);
+        Assert.Equal((2, 2), await SavedAsync(h));
+    }
+
+    [Theory]
+    [InlineData(ModelFailure.Transient)]
+    [InlineData(ModelFailure.RateLimited)]
+    [InlineData(ModelFailure.Unauthorized)]
+    public async Task WhatWasReadBeforeTheProviderFailedIsKept(ModelFailure failure)
+    {
+        var h = await AgentHarness.CreateAsync(
+            new ScriptedProvider(_ => AgentSamples.CallTurn(("c1", "code_read", "{}")), _ => throw new ModelProviderException(failure, "The provider is down."), _ => AgentSamples.TextTurn("done")), _ct);
+        await using var _h = h;
+        await h.AgentAsync(_ct, Talker());
+        await OpenAsync(h);
+        await WorkAsync(h);
+        Assert.Equal((1, 1), await SavedAsync(h));
+
+        await AskAsync(h, "Go on.");
+        await WorkAsync(h);
+
+        var last = h.Provider.Requests[2].Messages[^1];
+        Assert.Equal(3, h.Provider.Requests[2].Messages.Count);
+        Assert.IsType<ModelToolResult>(last.Parts[0]);
+        Assert.Contains("Turn 1 ended early: The provider is down.", TextOf(last), StringComparison.Ordinal);
+        Assert.EndsWith("Go on.", TextOf(last), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WhatWasReadBeforeTheTimeLimitIsKept()
+    {
+        var provider = ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "code_read", "{}")), AgentSamples.TextTurn("done"));
+        provider.Before = ct => provider.Requests.Count == 2 ? Task.Delay(Timeout.Infinite, ct) : Task.CompletedTask;
+        var h = await AgentHarness.CreateAsync(provider, _ct);
+        await using var _h = h;
+        await h.AgentAsync(_ct, Talker() with { Limits = AgentRules.DefaultLimits with { TaskTimeoutSeconds = 2 } });
+        await OpenAsync(h);
+
+        Assert.Equal(AgentEndReason.TimeLimit, (await WorkAsync(h)).EndReason);
+        Assert.Equal((1, 1), await SavedAsync(h));
+        await AskAsync(h, "Go on.");
+        await WorkAsync(h);
+
+        Assert.IsType<ModelToolResult>(provider.Requests[2].Messages[^1].Parts[0]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACancelledOrRefusedTurnLeavesTheConversationAsItWas(bool cancelled)
+    {
+        var provider = new ScriptedProvider(
+            _ => AgentSamples.TextTurn("a"),
+            _ => AgentSamples.CallTurn(("c1", "code_read", "{}")),
+            _ => throw new ModelProviderException(ModelFailure.BadRequest, "no"));
+        var h = await AgentHarness.CreateAsync(provider, _ct);
+        await using var _h = h;
+        await h.AgentAsync(_ct, Talker());
+        await OpenAsync(h);
+        await WorkAsync(h);
+        await AskAsync(h);
+        provider.Before = _ =>
+        {
+            if (cancelled && provider.Requests.Count == 3)
+            {
+                h.Runs.Cancel(2, AgentStopReason.Owner);
+            }
+
+            return Task.CompletedTask;
+        };
+
+        var ended = await WorkAsync(h);
+
+        Assert.Equal(cancelled ? AgentEndReason.CancelledByOwner : AgentEndReason.RequestRejected, ended.EndReason);
+        Assert.Equal((2, 1), await SavedAsync(h));
+        Assert.Contains("no longer has what it read in this turn", await h.Delegation().StatusAsync(McpClient, ended.Id, null, _ct), StringComparison.Ordinal);
+        Assert.Contains("what it read is gone", Waymark.Host.Ui.AgentChatView.AskMoreHint((await h.Admin().ConversationAsync(ended, _ct))!), StringComparison.Ordinal);
+    }
+    [Fact]
     public async Task ATurnWithdrawnBeforeItStartedIsNotMentioned()
     {
         var (h, _) = await StartAsync(null, AgentSamples.TextTurn("a"), AgentSamples.TextTurn("b"));

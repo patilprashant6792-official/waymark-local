@@ -26,22 +26,13 @@ public static partial class AgentRules
 
     public const int MinTurns = 1;
     public const int MaxTurns = 100;
-    public const int MinOutputTokens = 256;
-    public const int MaxOutputTokens = 64_000;
     public const int MinTimeoutSeconds = 30;
     public const int MaxTimeoutSeconds = 7_200;
     public const int MaxDelegates = 50;
     public const long MaxDailyTokenBudget = 10_000_000_000;
 
-    /// <summary>30 turns, 4,096 output tokens a reply, 15 minutes a task, 2 million tokens a day.</summary>
-    public static AgentLimits DefaultLimits { get; } = new(30, 4_096, 900, 2_000_000);
-
-    /// <summary>
-    /// The output tokens the editor suggests for a conversation agent: a model's reasoning and the summary of a long conversation both count as
-    /// output, and a summary needs about this many.
-    /// </summary>
-    public const int ConversationOutputTokens = 16_000;
-
+    /// <summary>30 turns, 15 minutes a task, 2 million tokens a day.</summary>
+    public static AgentLimits DefaultLimits { get; } = new(30, 900, 2_000_000);
     /// <summary>
     /// How much of an agent's answer is kept and handed on whole. An agent already boils down what it read, so a cut loses what the asker needs; this
     /// stays below what one tool call returns (<c>Waymark:Tools:MaxOutputChars</c>, 60,000), with room for the lines around the answer.
@@ -142,11 +133,6 @@ public static partial class AgentRules
         if (limits.MaxTurns is < MinTurns or > MaxTurns)
         {
             errors.Add($"Max turns must be between {MinTurns} and {MaxTurns}.");
-        }
-
-        if (limits.MaxOutputTokens is < MinOutputTokens or > MaxOutputTokens)
-        {
-            errors.Add($"Max output tokens must be between {MinOutputTokens:N0} and {MaxOutputTokens:N0}.");
         }
 
         if (limits.TaskTimeoutSeconds is < MinTimeoutSeconds or > MaxTimeoutSeconds)

@@ -95,7 +95,7 @@ public static class AgentChatView
         }
 
         CloseCalls();
-        if (task.Status == AgentTaskStatus.Succeeded && task.Summary is { Length: > 0 } answer)
+        if ((task.Status == AgentTaskStatus.Succeeded || task.EndReason == AgentEndReason.OutputLimit) && task.Summary is { Length: > 0 } answer)
         {
             var last = parts.FindLastIndex(part => part.Kind == ChatPartKind.Said);
             if (last >= 0 && SameStart(parts[last].Text, answer))
@@ -476,6 +476,21 @@ public static class AgentChatView
             (AgentEndReason.CancelledByOwner or AgentEndReason.CancelledByCaller, "Cancelled before it started.") => "It had not started.",
             (AgentEndReason.CancelledWithParent, _) => null,
             _ => task.Error,
+        };
+    }
+
+    /// <summary>What to write in a conversation's box: only what is open, unless the agent lost what it read in the last turn it worked on.</summary>
+    public static string AskMoreHint(AgentConversationView talk)
+    {
+        ArgumentNullException.ThrowIfNull(talk);
+        var saved = talk.Thread?.SavedTurn ?? int.MaxValue;
+        var lost = talk.Turns.Count(turn => turn.StartedUtc is not null && turn.ThreadTurn > saved);
+        return (lost, saved) switch
+        {
+            (0, _) => "It knows everything above: write only what is still open.",
+            (_, 0) => "No turn here finished, so what it read is gone. It is told what was asked.",
+            (1, _) => "The last turn did not finish and what it read is gone; it knows everything before that.",
+            _ => $"The last {lost} turns did not finish and what they read is gone; it knows everything before that.",
         };
     }
 

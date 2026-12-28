@@ -13,10 +13,15 @@ namespace Waymark.Core.Agents;
 /// </summary>
 public static class AgentPrompt
 {
-    /// <summary>The MCP tool that gives work to agents and follows it.</summary>
     /// <summary>A question of a turn that failed is repeated to the agent up to this length.</summary>
     public const int MaxMissedPromptChars = 2_000;
+
+    /// <summary>The MCP tool that gives work to agents and follows it.</summary>
     public const string AgentToolName = "agents";
+
+    /// <summary>What keeps an answer short instead of a limit: a limit cannot tell a long answer from a wordy one, and cuts both.</summary>
+    private const string AnswerLength =
+        "- Your final message is as long as the information asked for, 5 lines or 200, and no longer: every fact needed to act on it, each said once. No retelling of your steps, no repeated or decorative quotes, no closing recap.";
 
     public static string Compose(AgentDefinition agent, AgentTask task, DateTimeOffset now)
     {
@@ -43,9 +48,10 @@ public static class AgentPrompt
         text.AppendLine(agent.IsConnector
             ? "- Keep each result small: search first, then open only what fits."
             : "- Keep each result small: memory_recall before exploring, outlines and single members before whole files.");
+        text.AppendLine(AnswerLength);
         text.AppendLine(agent.IsConnector
-            ? "- Finish with a short summary: what you found or changed in the app, what you checked, and what you left for later."
-            : "- Finish with a short summary: what you changed (names and ids of flows and notes), what you checked, and what you left for later.");
+            ? "- Finish with a summary: what you found or changed in the app, what you checked, and what you left for later."
+            : "- Finish with a summary: what you changed (names and ids of flows and notes), what you checked, and what you left for later.");
         text.AppendLine();
         text.AppendLine("This task:");
         text.AppendLine(CultureInfo.InvariantCulture, $"- Task #{task.Id}, from {task.Source}, at {now.UtcDateTime:yyyy-MM-dd HH:mm} UTC.");
@@ -109,6 +115,7 @@ public static class AgentPrompt
         text.AppendLine("- Build on what you already read. Read again what may have changed since an earlier turn, and what was shortened or summarized when you need its exact words.");
         text.AppendLine();
         text.AppendLine("How to answer:");
+        text.AppendLine(AnswerLength);
         text.AppendLine("- The answer first, complete enough to act on: what you found or changed, with exact names, paths and ids. The asker sees only your final message, never your tool calls or earlier drafts.");
         text.AppendLine("- Then what the asker cannot see: what you checked, what you did not check, and anything you cut short or are unsure of. They decide from this whether to ask more, so an unstated gap is an error.");
         text.AppendLine("- On a later turn answer the new question; do not repeat an earlier answer. Say so plainly when something you said before was wrong.");
@@ -160,9 +167,14 @@ public static class AgentPrompt
             text.AppendLine(AgentConversation.Cut(missed.Prompt, MaxMissedPromptChars));
         }
 
-        if (earlier.Any(turn => turn.ThreadTurn == task.ThreadTurn - 1 && turn.ThreadTurn <= savedTurn && turn.EndReason == AgentEndReason.TurnLimit))
+        if (earlier.FirstOrDefault(turn => turn.ThreadTurn == savedTurn && turn.Status is AgentTaskStatus.Failed) is { } stopped)
         {
-            text.AppendLine("[The turn before this one was stopped at its limit of model turns, without an answer. Its work so far is above.]");
+            text.AppendLine(stopped.EndReason switch
+            {
+                AgentEndReason.TurnLimit => $"[Turn {stopped.ThreadTurn} was stopped at its limit of model turns, without an answer. Its work so far is above.]",
+                AgentEndReason.OutputLimit => $"[Your answer to turn {stopped.ThreadTurn} was cut off, because it was longer than you can write in one reply. Its work so far is above: answer from it, and do not read the same again.]",
+                _ => $"[Turn {stopped.ThreadTurn} ended early: {stopped.Error ?? "no reason was recorded"} Its work so far is above: go on from it, and do not read the same again. A call that was still running is not there and may have taken effect.]",
+            });
         }
 
         text.AppendLine();

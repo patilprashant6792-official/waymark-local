@@ -13,7 +13,8 @@ namespace Waymark.Host.Agents;
 /// Runs one claimed task from start to end: resolves the agent, its provider and key, issues the task's grant (its tools and workspaces), opens
 /// Waymark's MCP endpoint with it, runs the tool loop and writes how it ended. Every way it can end is recorded: done, failed with a reason,
 /// cancelled by the owner, out of time, or put back in the queue because Waymark is stopping. The grant is always revoked at the end.
-/// A turn of a conversation starts from the saved messages, with the agent's settings as they are now, and saves the messages when it ends whole.
+/// A turn of a conversation starts from the saved messages, with the agent's settings as they are now, and saves the messages when it ends, also
+/// when its answer was cut off, its time ran out or the provider failed: what it read is not read and paid for twice.
 /// </summary>
 public sealed class AgentTaskExecutor(
     IAgentStore agents,
@@ -136,7 +137,6 @@ public sealed class AgentTaskExecutor(
                         app is not null ? AgentApprovalMode.Ask : agent.Settings.ApprovalMode,
                         asking.ToHashSet(StringComparer.Ordinal),
                         agent.Settings.Limits.MaxTurns,
-                        agent.Settings.Limits.MaxOutputTokens,
                         turn.Conversation,
                         app is not null ? null : DescribeCall,
                         app?.Tools.ToDictionary(tool => tool.Name, tool => new AgentToolLabel(tool.Label, app.Connector!.Name), StringComparer.Ordinal));
@@ -267,6 +267,7 @@ public sealed class AgentTaskExecutor(
 
     private async Task EndAsync(AgentTask task, StoreObserver observer, AgentTaskStatus status, string? summary, string? error, string? model, AgentEndReason reason, AgentRunResult? result = null)
     {
+        var kept = result?.History ?? (AgentEndReasons.KeepsFinishedSteps(reason) ? observer.FinishedSteps : null);
         var outcome = new AgentTaskOutcome(
             status,
             summary,
@@ -276,7 +277,7 @@ public sealed class AgentTaskExecutor(
             result?.ToolCalls ?? observer.ToolCalls,
             model,
             reason,
-            task.ThreadId is { } threadId && result?.History is { } history ? new AgentThreadSave(threadId, task.ThreadTurn, AgentHistoryJson.Write(history)) : null);
+            task.ThreadId is { } threadId && kept is not null ? new AgentThreadSave(threadId, task.ThreadTurn, AgentHistoryJson.Write(kept)) : null);
         try
         {
             // The runner writes the error line itself only when the provider failed; every other failure gets it here.
@@ -306,6 +307,9 @@ public sealed class AgentTaskExecutor(
 
         public int ToolCalls { get; private set; }
 
+        /// <summary>The conversation up to the last finished step of this turn; null before the first.</summary>
+        public AgentHistory? FinishedSteps { get; private set; }
+
         // Steps are written even while the run is being cancelled: the transcript should say how far it got.
         public async Task StepAsync(AgentStep step, CancellationToken ct)
         {
@@ -321,5 +325,7 @@ public sealed class AgentTaskExecutor(
             await tasks.UpdateProgressAsync(task.Id, usage, turns, toolCalls, CancellationToken.None).ConfigureAwait(false);
             await events.PublishAsync(new AgentTaskChanged(task.Id, task.AgentId, AgentTaskStatus.Running)).ConfigureAwait(false);
         }
+
+        public void Checkpoint(AgentHistory history) => FinishedSteps = history;
     }
 }

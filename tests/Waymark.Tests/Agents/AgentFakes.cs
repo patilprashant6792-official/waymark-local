@@ -46,7 +46,7 @@ internal static class AgentSamples
         AgentApprovalMode mode = AgentApprovalMode.Auto,
         int maxTurns = 10,
         IReadOnlySet<string>? confirmTools = null) =>
-        new(7, 1, "memory-curator", "fake-model", "key", "system", "Refresh the flows.", "Shop", mode, confirmTools ?? new HashSet<string> { "file_write" }, maxTurns, 1024);
+        new(7, 1, "memory-curator", "fake-model", "key", "system", "Refresh the flows.", "Shop", mode, confirmTools ?? new HashSet<string> { "file_write" }, maxTurns);
 
     public static ModelToolSpec Spec(string name) => new(name, name + " description", Json("{\"type\":\"object\",\"properties\":{}}"));
 
@@ -186,6 +186,10 @@ internal sealed class RecordingObserver : IAgentRunObserver
         Progress.Add((usage, turns, toolCalls));
         return Task.CompletedTask;
     }
+
+    public List<AgentHistory> Checkpoints { get; } = [];
+
+    public void Checkpoint(AgentHistory history) => Checkpoints.Add(history);
 }
 
 internal sealed class FakeToolRegistry(IReadOnlyList<ToolDescriptor> tools) : IToolRegistry
@@ -213,8 +217,19 @@ internal sealed class StubHttpHandler(params Func<HttpRequestMessage, HttpRespon
         return response;
     }
 
+    /// <summary>What the provider hears when it asks how much a model can write; those requests are counted, not kept among the others.</summary>
+    public Func<HttpResponseMessage> ModelAnswer { get; set; } = () => Json(HttpStatusCode.OK, "{\"id\":\"m\",\"max_tokens\":128000}");
+
+    public int ModelLookups { get; private set; }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath.Contains("/v1/models/", StringComparison.Ordinal))
+        {
+            ModelLookups++;
+            return ModelAnswer();
+        }
+
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         Requests.Add((request, body));
         if (!_script.TryDequeue(out var next))

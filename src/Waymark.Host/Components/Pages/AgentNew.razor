@@ -85,7 +85,7 @@
                 <div class="wm-setting">
                     <div class="wm-setting-label"><h3>How it answers</h3><p>Whether whoever gave it work can go on asking.</p></div>
                     <div class="wm-setting-body">
-                        <WmSegmented TValue="AgentKind" Label="How it answers" Options="KindOptions" Value="form.Kind" ValueChanged="form.ChooseKind" />
+                        <WmSegmented TValue="AgentKind" Label="How it answers" Options="KindOptions" Value="form.Kind" ValueChanged="kind => form.Kind = kind" />
                         <p class="wm-muted wm-setup-small wm-flush">@AgentsView.KindText(form.Kind)</p>
                     </div>
                 </div>
@@ -173,7 +173,6 @@
                             <div class="wm-setting-fields">
                                 <WmTextField Label="Daily token budget" @bind-Value="form.DailyTokenBudget" HelperText="0 = none" Width="FieldWidth.Full" />
                                 <WmTextField Label="Max turns" @bind-Value="form.MaxTurns" HelperText="@($"Model replies per task, {AgentRules.MinTurns} to {AgentRules.MaxTurns}")" Width="FieldWidth.Full" />
-                                <WmTextField Label="Max output tokens" @bind-Value="form.MaxOutputTokens" HelperText="Per reply" Width="FieldWidth.Full" />
                                 <WmTextField Label="Time limit (minutes)" @bind-Value="form.TimeLimitMinutes" HelperText="Per task" Width="FieldWidth.Full" />
                             </div>
                         }

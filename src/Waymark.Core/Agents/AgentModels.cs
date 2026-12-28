@@ -20,8 +20,11 @@ public enum AgentApprovalMode
     Ask
 }
 
-/// <summary>Bounds of one task. A daily token budget of 0 means no budget.</summary>
-public sealed record AgentLimits(int MaxTurns, int MaxOutputTokens, int TaskTimeoutSeconds, long DailyTokenBudget);
+/// <summary>
+/// Bounds of one task. A daily token budget of 0 means no budget. How long one answer may be is not among them: an answer is as long as the
+/// question takes, and the provider gives every reply the room its model has.
+/// </summary>
+public sealed record AgentLimits(int MaxTurns, int TaskTimeoutSeconds, long DailyTokenBudget);
 
 /// <summary>
 /// What the owner configures for one agent. Tools are tool names (the allowlist the server enforces); Workspaces are workspace names, empty meaning
@@ -218,7 +221,7 @@ public sealed record AgentTaskOutcome(
 
 /// <summary>
 /// A conversation with one agent: its workspace is fixed when it opens. Turns counts the turns asked for; SavedTurn is the last one whose messages
-/// are in the saved history (a turn that failed leaves the history as it was).
+/// are in the saved history, also when it ended early but what it read was kept (a turn that was cancelled or refused leaves the history as it was).
 /// </summary>
 /// <param name="OpenedBy">The client or agent that opened it; null for the owner.</param>
 public sealed record AgentThread(

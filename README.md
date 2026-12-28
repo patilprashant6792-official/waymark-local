@@ -340,7 +340,7 @@ Waymark is free under the [MIT License](LICENSE). claude.ai needs a plan that al
 Not yet. Windows and macOS.
 
 **Is it stable?**
-It is early (v0.x), so tools and options may still change. It has 6,073 automated tests and is tested on Windows and macOS.
+It is early (v0.x), so tools and options may still change. It has 6,119 automated tests and is tested on Windows and macOS.
 
 **How does it work inside?**
 [Ask DeepWiki](https://deepwiki.com/patilprashant6792-official/waymark-local) about the architecture, or read the [docs](docs/): [install and update](docs/install.md) · [connecting](docs/auth-and-setup.md) · [safety](docs/safety.md) · [commands](docs/commands-policy.md) · [agents](docs/agents.md) · [connectors](docs/connectors.md) · [languages](docs/language-support/) · [what changed](CHANGELOG.md)

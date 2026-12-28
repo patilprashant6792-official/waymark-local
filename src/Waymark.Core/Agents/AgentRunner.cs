@@ -73,7 +73,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             try
             {
                 turn = await provider.CompleteAsync(
-                    new ModelRequest(plan.Model, plan.System, messages, specs, plan.MaxOutputTokens, compactAt),
+                    new ModelRequest(plan.Model, plan.System, messages, specs, compactAt),
                     plan.ApiKey,
                     ct).ConfigureAwait(false);
             }
@@ -115,7 +115,13 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             switch (turn.Stop)
             {
                 case ModelStop.MaxTokens:
-                    return Failed($"A reply hit the limit of {plan.MaxOutputTokens:N0} output tokens before it was complete. Raise 'Max output tokens' for this agent.", AgentEndReason.OutputLimit);
+                    // Everything it read is worth keeping: the next turn can finish the answer without reading it again.
+                    AgentConversation.KeepCutReply(messages);
+                    return Failed("The answer was cut off: it reached the most output tokens the model can write in one reply. Ask for the rest, or for one part at a time.", AgentEndReason.OutputLimit) with
+                    {
+                        Summary = text.Length > 0 ? text : null,
+                        History = HistoryNow(),
+                    };
                 case ModelStop.Refusal:
                     return Failed("The model declined to continue this task.", AgentEndReason.ModelRefused);
                 case ModelStop.ContextExceeded:
@@ -150,6 +156,11 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             }
 
             messages.Add(new ModelMessage(ModelRole.User, results));
+            if (HistoryNow() is { } checkpoint)
+            {
+                observer.Checkpoint(checkpoint);
+            }
+
             await observer.ProgressAsync(usage, turns, toolCalls, ct).ConfigureAwait(false);
         }
 
@@ -167,7 +178,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             // A reply without any part added no message; the next turn's text must still follow a reply.
             return new AgentHistory(fingerprint, messages[^1].Role == ModelRole.Assistant || messages[^1].Parts.Any(part => part is ModelToolResult)
                 ? [.. messages]
-                : [.. messages, new ModelMessage(ModelRole.Assistant, [new ModelText("(no answer)")])]);
+                : [.. messages, new ModelMessage(ModelRole.Assistant, [new ModelText(AgentConversation.NoAnswer)])]);
         }
     }
 

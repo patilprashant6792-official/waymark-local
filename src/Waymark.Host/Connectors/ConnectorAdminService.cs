@@ -483,7 +483,6 @@ public sealed class ConnectorAdminService(
         AgentApprovalMode.Ask,
         AgentRules.DefaultLimits with
         {
-            MaxOutputTokens = AgentRules.ConversationOutputTokens,
             DailyTokenBudget = plan.Manifest?.Agent?.DailyTokens ?? ConnectorManifests.DefaultDailyTokens,
         },
         [],

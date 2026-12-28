@@ -8,7 +8,7 @@ namespace Waymark.Host.Agents;
 
 public static class AgentServiceCollectionExtensions
 {
-    /// <summary>A reply with thousands of output tokens takes a while; the run's own time limit is the real bound.</summary>
+    /// <summary>How long a provider may take to begin an answer. How long the answer itself takes is bounded by the run's own time limit.</summary>
     private static readonly TimeSpan ProviderTimeout = TimeSpan.FromMinutes(5);
 
     /// <summary>

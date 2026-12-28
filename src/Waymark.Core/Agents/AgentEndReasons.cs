@@ -12,7 +12,7 @@ public enum AgentEndReason
     /// <summary>It used every turn the agent allows.</summary>
     TurnLimit,
 
-    /// <summary>A reply hit the agent's output token limit.</summary>
+    /// <summary>A reply reached the most its model can write at once, so it was cut off.</summary>
     OutputLimit,
 
     /// <summary>The conversation outgrew the model's context window.</summary>
@@ -85,7 +85,7 @@ public enum AgentEndFix
     /// <summary>Queue the same task again.</summary>
     RunAgain,
 
-    /// <summary>Raise the agent's limits (turns, output tokens or time), then run it again.</summary>
+    /// <summary>Raise the agent's limits (turns or time), then run it again.</summary>
     RaiseLimits,
 
     /// <summary>Save or test the provider key on the Setup page.</summary>
@@ -114,11 +114,19 @@ public static class AgentEndReasons
         ModelFailure.BadRequest => AgentEndReason.RequestRejected,
         _ => AgentEndReason.ProviderFailed,
     };
+
+    /// <summary>
+    /// Whether a conversation's turn that ended this way without an ending of its own still hands its finished steps to the next turn. Not one
+    /// somebody stopped, and not one whose messages the provider refused or could not hold: with those saved, every later turn could fail too.
+    /// </summary>
+    public static bool KeepsFinishedSteps(AgentEndReason reason) =>
+        reason is AgentEndReason.TimeLimit or AgentEndReason.ProviderFailed or AgentEndReason.KeyRejected or AgentEndReason.ConnectFailed;
+
     public static AgentEndFix FixOf(AgentEndReason? reason) => reason switch
     {
         null => AgentEndFix.RunAgain,
         AgentEndReason.Done or AgentEndReason.CancelledByOwner or AgentEndReason.CancelledByCaller or AgentEndReason.CancelledWithParent => AgentEndFix.None,
-        AgentEndReason.TurnLimit or AgentEndReason.OutputLimit or AgentEndReason.TimeLimit => AgentEndFix.RaiseLimits,
+        AgentEndReason.TurnLimit or AgentEndReason.TimeLimit => AgentEndFix.RaiseLimits,
         AgentEndReason.NoKey or AgentEndReason.KeyRejected => AgentEndFix.AddKey,
         AgentEndReason.RequestRejected => AgentEndFix.ChangeModel,
         AgentEndReason.NoTools => AgentEndFix.ChangeTools,
@@ -134,7 +142,7 @@ public static class AgentEndReasons
         (AgentTaskStatus.Running, _) => "Working",
         (AgentTaskStatus.Succeeded, _) => "Done",
         (_, AgentEndReason.TurnLimit) => "Stopped at the turn limit",
-        (_, AgentEndReason.OutputLimit) => "A reply hit the output token limit",
+        (_, AgentEndReason.OutputLimit) => "The answer was cut off",
         (_, AgentEndReason.TimeLimit) => "Stopped at the time limit",
         (_, AgentEndReason.ContextFull) => "The conversation outgrew the model's context",
         (_, AgentEndReason.ModelRefused) => "The model declined to go on",

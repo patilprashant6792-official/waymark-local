@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.ServerSentEvents;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -20,6 +22,8 @@ public sealed record AnthropicOptions(Uri BaseUrl, string ApiVersion, int MaxAtt
     /// <summary>The newest API version (docs, Dec 2026). Waymark sends no parameter it removed (temperature, top_p, top_k).</summary>
     public const string DefaultApiVersion = "2026-10-21";
 
+    /// <summary>A stream that sends nothing for this long, not even a ping, is given up.</summary>
+    public TimeSpan MaxSilence { get; init; } = TimeSpan.FromMinutes(5);
     public static AnthropicOptions Default { get; } = new(new Uri(DefaultBaseUrl), DefaultApiVersion, 3, (delay, ct) => Task.Delay(delay, ct));
 
     public static AnthropicOptions FromConfiguration(IConfiguration configuration)
@@ -52,6 +56,9 @@ public sealed record AnthropicOptions(Uri BaseUrl, string ApiVersion, int MaxAtt
 /// The model's thinking blocks go back exactly as they came, as the API requires for tool loops; without them the model loses its reasoning. In a
 /// conversation the API summarizes the older part itself (compaction, a beta) once the input passes the request's trigger.
 /// </para>
+/// <para>
+/// Replies are streamed and may be as long as the model can make them: a set limit would cut off an answer after all its reading was paid for.
+/// </para>
 /// </summary>
 public sealed partial class AnthropicModelProvider(IHttpClientFactory http, AnthropicOptions options, ILogger<AnthropicModelProvider> logger) : IAgentModelProvider
 {
@@ -72,12 +79,18 @@ public sealed partial class AnthropicModelProvider(IHttpClientFactory http, Anth
         "what you changed; what you checked and what you did not; what is still open and the next step. " +
         "Copy identifiers, counts and times exactly, and write every path in full from the workspace root, never a file name alone: you would guess its folder later. Leave out raw tool output, but say how to get it again.";
 
+    /// <summary>Asked for when the API does not say what a model's most is: below the most of every current model, so none refuses it.</summary>
+    public const int FallbackMaxOutputTokens = 32_000;
+
+    private const string EventStream = "text/event-stream";
     private const string ThinkingBlock = "thinking";
     private const string RedactedThinkingBlock = "redacted_thinking";
     private const string CompactionBlock = "compaction";
     private const int MaxErrorChars = 300;
     private const int MaxModels = 100;
     private static readonly TimeSpan MaxRetryWait = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan LookupWait = TimeSpan.FromSeconds(15);
+    private readonly ConcurrentDictionary<string, int> _maxOutputTokens = new(StringComparer.Ordinal);
 
     public string Id => ProviderId;
 
@@ -171,7 +184,7 @@ public sealed partial class AnthropicModelProvider(IHttpClientFactory http, Anth
             throw new ModelProviderException(ModelFailure.Unauthorized, "No Anthropic key is saved. Add one on the Setup page.");
         }
 
-        var body = BuildBody(request).ToJsonString();
+        var body = BuildBody(request, await MaxOutputTokensAsync(request.Model, apiKey, ct).ConfigureAwait(false)).ToJsonString();
         var client = http.CreateClient(HttpClientName);
         for (var attempt = 1; ; attempt++)
         {
@@ -206,7 +219,20 @@ public sealed partial class AnthropicModelProvider(IHttpClientFactory http, Anth
             {
                 if (response.IsSuccessStatusCode)
                 {
-                    return await ParseAsync(response, ct).ConfigureAwait(false);
+                    try
+                    {
+                        return await ReadTurnAsync(response, ct).ConfigureAwait(false);
+                    }
+                    catch (BrokenReplyException ex) when (attempt < options.MaxAttempts)
+                    {
+                        logger.LogInformation(ex, "{What} Trying again (attempt {Attempt} of {Max}).", ex.Message, attempt + 1, options.MaxAttempts);
+                        await options.Delay(Backoff(attempt), ct).ConfigureAwait(false);
+                        continue;
+                    }
+                    catch (BrokenReplyException ex)
+                    {
+                        throw new ModelProviderException(ModelFailure.Transient, ex.Message, null, ex);
+                    }
                 }
 
                 var failure = await FailureAsync(response, ct).ConfigureAwait(false);
@@ -223,13 +249,15 @@ public sealed partial class AnthropicModelProvider(IHttpClientFactory http, Anth
     }
 
     /// <summary>The Messages API body for a provider-neutral request. Public for tests: the mapping is the part most likely to drift.</summary>
-    public static JsonObject BuildBody(ModelRequest request)
+    /// <param name="maxOutputTokens">The most the model can write in one reply.</param>
+    public static JsonObject BuildBody(ModelRequest request, int maxOutputTokens = FallbackMaxOutputTokens)
     {
         ArgumentNullException.ThrowIfNull(request);
         var body = new JsonObject
         {
             ["model"] = request.Model,
-            ["max_tokens"] = request.MaxOutputTokens,
+            ["max_tokens"] = maxOutputTokens,
+            ["stream"] = true,
             ["system"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = request.System, ["cache_control"] = Ephemeral() }),
         };
 
@@ -412,18 +440,117 @@ public sealed partial class AnthropicModelProvider(IHttpClientFactory http, Anth
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
 
-    private static async Task<ModelTurn> ParseAsync(HttpResponseMessage response, CancellationToken ct)
+    private async Task<ModelTurn> ReadTurnAsync(HttpResponseMessage response, CancellationToken ct)
     {
         try
         {
-            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-            return ParseTurn(document.RootElement);
+            // A gateway in between may answer with the whole message at once although a stream was asked for.
+            if (!string.Equals(response.Content.Headers.ContentType?.MediaType, EventStream, StringComparison.OrdinalIgnoreCase))
+            {
+                await using var whole = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                using var document = await JsonDocument.ParseAsync(whole, cancellationToken: ct).ConfigureAwait(false);
+                return ParseTurn(document.RootElement);
+            }
+
+            return ParseTurn(await ReadStreamAsync(response, ct).ConfigureAwait(false));
         }
-        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
             throw new ModelProviderException(ModelFailure.Transient, "Anthropic sent an answer of an unexpected shape.", null, ex);
         }
+    }
+
+    // A long reply may take many minutes, so only silence is a failure: the wait starts again with every event, and the API sends pings in between.
+    private async Task<JsonElement> ReadStreamAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        silence.CancelAfter(options.MaxSilence);
+        var message = new AnthropicStreamMessage();
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(silence.Token).ConfigureAwait(false);
+            await foreach (var item in SseParser.Create(stream).EnumerateAsync(silence.Token).ConfigureAwait(false))
+            {
+                silence.CancelAfter(options.MaxSilence);
+                using var data = JsonDocument.Parse(item.Data);
+                if (item.EventType == "error" || (string?)data.RootElement.GetProperty("type").GetString() == "error")
+                {
+                    throw StreamFailure(data.RootElement);
+                }
+
+                message.Add(data.RootElement);
+                if (message.IsComplete)
+                {
+                    return message.ToMessage();
+                }
+            }
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new BrokenReplyException("Anthropic stopped sending in the middle of a reply.", ex);
+        }
+        catch (Exception ex) when (ex is IOException or HttpRequestException)
+        {
+            throw new BrokenReplyException("The connection to Anthropic broke in the middle of a reply.", ex);
+        }
+
+        throw new BrokenReplyException("Anthropic ended a reply before it was whole.");
+    }
+
+    // An error after the reply began: the status was 200 already, so its type says what it is.
+    private static Exception StreamFailure(JsonElement root)
+    {
+        var type = root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object && error.TryGetProperty("type", out var kind) ? kind.GetString() : null;
+        var text = $"Anthropic stopped a reply{(DetailOf(root) is { } detail ? ": " + detail : ".")}";
+        return type switch
+        {
+            "authentication_error" or "permission_error" => new ModelProviderException(ModelFailure.Unauthorized, text + " (check the key on the Setup page)"),
+            "rate_limit_error" => new ModelProviderException(ModelFailure.RateLimited, text),
+            "invalid_request_error" or "not_found_error" or "request_too_large" => new ModelProviderException(ModelFailure.BadRequest, text),
+            _ => new BrokenReplyException(text),
+        };
+    }
+
+    /// <summary>
+    /// The most this model can write in one reply, as the API itself says, asked once per model. The Messages API wants a number in every request,
+    /// and any lower one would cut answers off. Without an answer the request goes out with a number every current model takes.
+    /// </summary>
+    private async Task<int> MaxOutputTokensAsync(string model, string apiKey, CancellationToken ct)
+    {
+        if (_maxOutputTokens.TryGetValue(model, out var known))
+        {
+            return known;
+        }
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(LookupWait);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(options.BaseUrl, "v1/models/" + Uri.EscapeDataString(model)));
+            AddHeaders(request, apiKey);
+            using var response = await http.CreateClient(HttpClientName).SendAsync(request, limit.Token).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                // A gateway without this list, or a model id nobody knows: asking again would not help.
+                return _maxOutputTokens.GetOrAdd(model, FallbackMaxOutputTokens);
+            }
+
+            if (response.IsSuccessStatusCode)
+            {
+                await using var stream = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
+                using var document = await JsonDocument.ParseAsync(stream, cancellationToken: limit.Token).ConfigureAwait(false);
+                var most = document.RootElement.ValueKind == JsonValueKind.Object ? Long(document.RootElement, "max_tokens") : 0;
+                return _maxOutputTokens.GetOrAdd(model, most is > 0 and <= int.MaxValue ? (int)most : FallbackMaxOutputTokens);
+            }
+
+            logger.LogInformation("Anthropic answered {Status} when asked how much {Model} can write; using {Tokens} tokens for this reply.", (int)response.StatusCode, model, FallbackMaxOutputTokens);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            logger.LogInformation(ex, "Anthropic did not say how much {Model} can write; using {Tokens} tokens for this reply.", model, FallbackMaxOutputTokens);
+        }
+
+        return FallbackMaxOutputTokens;
     }
 
     // Null: do not retry. Otherwise how long to wait first.
@@ -488,23 +615,31 @@ public sealed partial class AnthropicModelProvider(IHttpClientFactory http, Anth
         {
             var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             using var document = JsonDocument.Parse(body);
-            if (document.RootElement.TryGetProperty("error", out var error)
-                && error.ValueKind == JsonValueKind.Object
-                && error.TryGetProperty("message", out var message)
-                && message.ValueKind == JsonValueKind.String
-                && !string.IsNullOrWhiteSpace(message.GetString()))
-            {
-                var flat = SensitiveDataScanner.Redact(message.GetString()!.Replace('\n', ' ').Replace('\r', ' ').Trim()).Text;
-                return flat.Length <= MaxErrorChars ? flat : flat[..MaxErrorChars] + "…";
-            }
-
-            return null;
+            return DetailOf(document.RootElement);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException)
         {
             return null;
         }
     }
+
+    private static string? DetailOf(JsonElement root)
+    {
+        if (root.TryGetProperty("error", out var error)
+            && error.ValueKind == JsonValueKind.Object
+            && error.TryGetProperty("message", out var message)
+            && message.ValueKind == JsonValueKind.String
+            && !string.IsNullOrWhiteSpace(message.GetString()))
+        {
+            var flat = SensitiveDataScanner.Redact(message.GetString()!.Replace('\n', ' ').Replace('\r', ' ').Trim()).Text;
+            return flat.Length <= MaxErrorChars ? flat : flat[..MaxErrorChars] + "…";
+        }
+
+        return null;
+    }
+
+    /// <summary>The reply broke off before it was whole. Nothing of it was used, so the same request may be sent again.</summary>
+    private sealed class BrokenReplyException(string message, Exception? inner = null) : Exception(message, inner);
 
     // The API wants an object schema. An MCP tool always has one; a missing type is filled in rather than failing the whole request.
     private static JsonNode Schema(JsonElement schema)

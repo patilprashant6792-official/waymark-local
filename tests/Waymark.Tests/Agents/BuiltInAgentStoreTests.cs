@@ -83,13 +83,13 @@ public sealed class BuiltInAgentStoreTests
     {
         await using var db = await TestDatabase.CreateAsync(_ct);
         await db.ExecuteAsync(
-            "INSERT INTO agents (name, provider, model, instructions, tools_json, approval_mode, max_turns, max_output_tokens, task_timeout_seconds, created_utc, updated_utc, changed_by, builtin_id) " +
-            "VALUES ('a', 'p', 'm', 'i', '[]', 'auto', 1, 256, 30, 'x', 'x', 'x', 'wm-x')",
+            "INSERT INTO agents (name, provider, model, instructions, tools_json, approval_mode, max_turns, task_timeout_seconds, created_utc, updated_utc, changed_by, builtin_id) " +
+            "VALUES ('a', 'p', 'm', 'i', '[]', 'auto', 1, 30, 'x', 'x', 'x', 'wm-x')",
             _ct);
 
         await Assert.ThrowsAsync<SqliteException>(() => db.ExecuteAsync(
-            "INSERT INTO agents (name, provider, model, instructions, tools_json, approval_mode, max_turns, max_output_tokens, task_timeout_seconds, created_utc, updated_utc, changed_by, builtin_id) " +
-            "VALUES ('b', 'p', 'm', 'i', '[]', 'auto', 1, 256, 30, 'x', 'x', 'x', 'wm-x')",
+            "INSERT INTO agents (name, provider, model, instructions, tools_json, approval_mode, max_turns, task_timeout_seconds, created_utc, updated_utc, changed_by, builtin_id) " +
+            "VALUES ('b', 'p', 'm', 'i', '[]', 'auto', 1, 30, 'x', 'x', 'x', 'wm-x')",
             _ct));
     }
 

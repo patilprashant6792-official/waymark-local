@@ -299,7 +299,13 @@ public sealed class AgentDelegationService(
         CallFacts.AddAgentTask(task.Id);
         if (!task.IsOpen)
         {
-            return AgentToolText.Task(task, null, time.GetUtcNow(), "It had already ended, so nothing was cancelled.", maxTurns: options.MaxTurnsPerThread);
+            return AgentToolText.Task(
+                task,
+                null,
+                time.GetUtcNow(),
+                "It had already ended, so nothing was cancelled.",
+                maxTurns: options.MaxTurnsPerThread,
+                savedTurn: await SavedTurnAsync(task, ct).ConfigureAwait(false));
         }
 
         var cancelled = await queue.CancelAsync(task.Id, ct).ConfigureAwait(false);
@@ -309,7 +315,8 @@ public sealed class AgentDelegationService(
             null,
             time.GetUtcNow(),
             cancelled ? latest.IsOpen ? "Asked it to stop; it ends after its current step." : null : "It ended before it could be cancelled.",
-            maxTurns: options.MaxTurnsPerThread);
+            maxTurns: options.MaxTurnsPerThread,
+            savedTurn: await SavedTurnAsync(latest, ct).ConfigureAwait(false));
     }
 
     /// <summary>The calling agent and its place in the chain, read from the store; nulls for an MCP client.</summary>
@@ -429,8 +436,12 @@ public sealed class AgentDelegationService(
         }
 
         var ahead = task.Status == AgentTaskStatus.Queued ? await tasks.AheadOfAsync(task.Id, ct).ConfigureAwait(false) : null;
-        return AgentToolText.Task(task, ahead, time.GetUtcNow(), note, held, options.MaxTurnsPerThread);
+        return AgentToolText.Task(task, ahead, time.GetUtcNow(), note, held, options.MaxTurnsPerThread, await SavedTurnAsync(task, ct).ConfigureAwait(false));
     }
+
+    // Only asked for a turn that did not succeed: one that did is always kept.
+    private async Task<int?> SavedTurnAsync(AgentTask task, CancellationToken ct) =>
+        task is { ThreadId: { } threadId, Status: AgentTaskStatus.Failed or AgentTaskStatus.Cancelled } ? (await tasks.GetThreadAsync(threadId, ct).ConfigureAwait(false))?.SavedTurn : null;
 
     private async Task<string?> HeldAsync(AgentTask task, CancellationToken ct)
     {

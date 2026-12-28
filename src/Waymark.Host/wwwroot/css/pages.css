@@ -1170,7 +1170,8 @@
 .wm-chat-start { display: flex; flex-direction: column; align-items: center; gap: var(--wm-space-3); margin-block: auto; text-align: center; }
 .wm-chat-start h2, .wm-chat-start p { margin: 0; }
 .wm-chat-start p { max-width: 60ch; }
-.wm-chat-recent { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+/* as wide as the page, not as its longest question: without it long ones ran off both edges */
+.wm-chat-recent { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; width: 100%; }
 .wm-chat-recent .wm-toggle { max-width: min(100%, 32rem); }
 .wm-chat-recent .wm-toggle > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1000px) {

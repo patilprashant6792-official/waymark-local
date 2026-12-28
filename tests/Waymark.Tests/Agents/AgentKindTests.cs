@@ -14,28 +14,14 @@ public sealed class AgentKindTests
         AgentSamples.Task(id: 40 + number, prompt: prompt, status: status, requestedBy: "claude") with { ThreadId = 5, ThreadTurn = number, Error = error, EndReason = reason, StartedUtc = started ? Now : null };
 
     [Fact]
-    public void TheFormKeepsTheKindAndMakesRoomForAConversation()
+    public void TheFormKeepsTheKind()
     {
         var form = AgentForm.From(AgentSamples.Settings());
 
-        form.ChooseKind(AgentKind.Conversation);
-        Assert.Equal((AgentKind.Conversation, AgentRules.ConversationOutputTokens), (form.ToSettings().Settings!.Kind, form.ToSettings().Settings!.Limits.MaxOutputTokens));
+        form.Kind = AgentKind.Conversation;
+
+        Assert.Equal(AgentKind.Conversation, form.ToSettings().Settings!.Kind);
         Assert.Equal(AgentKind.Conversation, AgentForm.From(form.ToSettings().Settings!).Kind);
-
-        form.ChooseKind(AgentKind.Task);
-        Assert.Equal(AgentRules.DefaultLimits.MaxOutputTokens, form.ToSettings().Settings!.Limits.MaxOutputTokens);
-    }
-
-    [Fact]
-    public void ALimitTheOwnerTypedIsNotTouched()
-    {
-        var form = AgentForm.From(AgentSamples.Settings());
-        form.MaxOutputTokens = "9000";
-
-        form.ChooseKind(AgentKind.Conversation);
-        form.ChooseKind(AgentKind.Conversation);
-
-        Assert.Equal("9000", form.MaxOutputTokens);
     }
 
     [Fact]
@@ -69,11 +55,10 @@ public sealed class AgentKindTests
         var cartographer = text.Single(file => file.Key.EndsWith("wm-cartographer", StringComparison.Ordinal)).Value;
         var steward = text.Single(file => file.Key.EndsWith("wm-memory-steward", StringComparison.Ordinal)).Value;
         Assert.Equal("conversation", cartographer.GetProperty("kind").GetString());
-        Assert.True(cartographer.GetProperty("limits").GetProperty("maxOutputTokens").GetInt32() >= AgentRules.ConversationOutputTokens);
         Assert.False(steward.TryGetProperty("kind", out _));
         Assert.Contains("agents(action='ask', conversationId", steward.GetProperty("instructions").GetString(), StringComparison.Ordinal);
-        // Thinking counts as output: with 8,192 a brief of several facts ended unfinished on a real run.
-        Assert.True(steward.GetProperty("limits").GetProperty("maxOutputTokens").GetInt32() >= AgentRules.ConversationOutputTokens);
+        // No length limit of its own: thinking counts as output, and set limits ended real runs before their answer was whole.
+        Assert.All([cartographer, steward], agent => Assert.False(agent.GetProperty("limits").TryGetProperty("maxOutputTokens", out _)));
     }
 
     [Fact]
@@ -123,6 +108,51 @@ public sealed class AgentKindTests
         var stopped = Turn(1, AgentTaskStatus.Failed, error: "Reached the limit.", reason: AgentEndReason.TurnLimit);
 
         Assert.Contains("Its work so far is above.", AgentPrompt.ComposeTurn(Turn(2), [stopped], 1, Now), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(AgentEndReason.OutputLimit, "Your answer to turn 1 was cut off")]
+    [InlineData(AgentEndReason.TimeLimit, "Turn 1 ended early: Stopped at the time limit. Its work so far is above")]
+    [InlineData(AgentEndReason.ProviderFailed, "A call that was still running is not there and may have taken effect.")]
+    public void ATurnAfterOneWhoseWorkIsKeptIsToldNotToReadItAgain(AgentEndReason reason, string expected)
+    {
+        var stopped = Turn(1, AgentTaskStatus.Failed, error: "Stopped at the time limit.", reason: reason);
+
+        var text = AgentPrompt.ComposeTurn(Turn(2), [stopped], 1, Now);
+
+        Assert.Contains(expected, text, StringComparison.Ordinal);
+        Assert.Contains("do not read the same again", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("is not in this conversation", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void KeptWorkIsStillNamedAfterALaterTurnWasLost()
+    {
+        var text = AgentPrompt.ComposeTurn(
+            Turn(3),
+            [Turn(1, AgentTaskStatus.Failed, reason: AgentEndReason.OutputLimit), Turn(2, AgentTaskStatus.Cancelled, "second", "Cancelled by the owner.", AgentEndReason.CancelledByOwner)],
+            1,
+            Now);
+
+        Assert.Contains("Turn 2 did not finish and is not in this conversation", text, StringComparison.Ordinal);
+        Assert.Contains("Your answer to turn 1 was cut off", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ThePromptAsksForAnAnswerAsLongAsItNeedsToBe()
+    {
+        var connected = AgentSamples.Definition() with { ConnectorId = 3 };
+
+        foreach (var prompt in new[]
+        {
+            AgentPrompt.ComposeConversation(AgentSamples.Definition(), "Shop"),
+            AgentPrompt.ComposeConversation(connected, null),
+            AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now),
+            AgentPrompt.Compose(connected, AgentSamples.Task(), Now),
+        })
+        {
+            Assert.Contains("as long as the information asked for, 5 lines or 200, and no longer", prompt, StringComparison.Ordinal);
+        }
     }
 
     [Theory]

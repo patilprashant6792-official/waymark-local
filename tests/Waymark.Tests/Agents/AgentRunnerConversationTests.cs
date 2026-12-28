@@ -60,12 +60,75 @@ public sealed class AgentRunnerConversationTests
     }
 
     [Fact]
-    public async Task AFailedTurnLeavesNoHistoryToSave()
+    public async Task ACutOffAnswerKeepsWhatWasReadAndWritten()
     {
-        var provider = new ScriptedProvider(_ => throw new ModelProviderException(ModelFailure.Transient, "down"));
+        var provider = ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "code_read", "{}")), new ModelTurn([Thinking, new ModelText("Six places: ")], ModelStop.MaxTokens, AgentUsage.Zero), AgentSamples.TextTurn("done"));
 
-        Assert.Null((await RunAsync(provider, Turn(null))).History);
-        Assert.Null((await RunAsync(ScriptedProvider.Of(AgentSamples.TextTurn("cut", ModelStop.MaxTokens)), Turn(null))).History);
+        var cut = await RunAsync(provider, Turn(null, "Where?"));
+        await RunAsync(provider, Turn(AgentHistoryJson.Read(AgentHistoryJson.Write(cut.History!)), "The rest?"));
+
+        Assert.Equal((AgentTaskStatus.Failed, AgentEndReason.OutputLimit, "Six places:"), (cut.Status, cut.EndReason, cut.Summary));
+        var sent = provider.Requests[2].Messages;
+        Assert.Equal([ModelRole.User, ModelRole.Assistant, ModelRole.User, ModelRole.Assistant, ModelRole.User], sent.Select(message => message.Role));
+        Assert.Equal("code_read result", Assert.IsType<ModelToolResult>(sent[2].Parts[0]).Text);
+        Assert.Equal("Six places: ", Assert.IsType<ModelText>(Assert.Single(sent[3].Parts)).Text);
+        Assert.False(AgentConversation.HasReasoning(sent));
+    }
+
+    [Fact]
+    public async Task ACallInsideACutOffReplyIsNeitherRunNorKept()
+    {
+        var tools = FakeToolHost.With("code_read");
+        var provider = ScriptedProvider.Of(new ModelTurn([Thinking, new ModelToolCall("c1", "code_read", AgentSamples.Json("{}"))], ModelStop.MaxTokens, AgentUsage.Zero));
+
+        var cut = await new AgentRunner(provider, new AgentRunnerOptions()).RunAsync(Turn(null), tools, new FakeApprovalGate(), _observer, _ct);
+
+        Assert.Empty(tools.Calls);
+        Assert.Null(cut.Summary);
+        Assert.Equal(AgentConversation.NoAnswer, Assert.IsType<ModelText>(Assert.Single(cut.History!.Messages[^1].Parts)).Text);
+    }
+
+    [Fact]
+    public async Task ASummaryInACutOffReplyStays()
+    {
+        var summary = new ModelOpaque("compaction", ModelOpaqueUse.Summary, AgentSamples.Json("{\"type\":\"compaction\",\"content\":\"x\"}"));
+        var provider = ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "code_read", "{}")), new ModelTurn([summary, new ModelText("part")], ModelStop.MaxTokens, AgentUsage.Zero));
+        provider.Compacts = true;
+
+        var cut = await RunAsync(provider, Turn(null));
+
+        Assert.Equal([summary, new ModelText("part")], Assert.Single(cut.History!.Messages).Parts);
+    }
+
+    [Fact]
+    public async Task EveryFinishedStepIsAWholeConversationToGoOnFrom()
+    {
+        var provider = new ScriptedProvider(
+            _ => AgentSamples.CallTurn(("c1", "code_read", "{}")),
+            _ => AgentSamples.CallTurn(("c2", "code_read", "{}")),
+            _ => throw new ModelProviderException(ModelFailure.Transient, "down"));
+
+        var failed = await RunAsync(provider, Turn(null));
+
+        Assert.Null(failed.History);
+        Assert.Equal([3, 5], _observer.Checkpoints.Select(history => history.Messages.Count));
+        Assert.All(_observer.Checkpoints, history => Assert.IsType<ModelToolResult>(history.Messages[^1].Parts[^1]));
+    }
+
+    [Theory]
+    [InlineData(ModelStop.Refusal)]
+    [InlineData(ModelStop.ContextExceeded)]
+    [InlineData(ModelStop.Other)]
+    public async Task ATurnThatWouldFailAgainLeavesNoHistoryToSave(ModelStop stop) =>
+        Assert.Null((await RunAsync(ScriptedProvider.Of(AgentSamples.TextTurn("x", stop)), Turn(null))).History);
+
+    [Fact]
+    public async Task ATaskAloneHasNothingToGoOnFrom()
+    {
+        var provider = ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "code_read", "{}")), AgentSamples.TextTurn("cut", ModelStop.MaxTokens));
+
+        Assert.Null((await RunAsync(provider, AgentSamples.Plan())).History);
+        Assert.Empty(_observer.Checkpoints);
     }
 
     [Fact]

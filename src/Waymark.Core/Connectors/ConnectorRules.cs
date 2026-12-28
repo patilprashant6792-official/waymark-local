@@ -282,7 +282,7 @@ public static partial class ConnectorRules
         text.AppendLine("- If a call is refused or denied by the owner, stop trying it and say so.");
         text.AppendLine();
         text.AppendLine("How to answer:");
-        text.AppendLine("- Give the finding first, in a few sentences. Then the evidence: exact quotes, names, ids and links.");
+        text.AppendLine("- Give the finding first. Then the evidence for it: names, ids and links, and a short quote only where the exact words matter.");
         text.AppendLine("- Say what you searched and which period, and what you did not check.");
         text.AppendLine("- Leave out personal details nobody asked for, and never repeat a password, key or token.");
         text.Append("- If more than one thing fits the question, list them and ask which one is meant.");

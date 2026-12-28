@@ -48,7 +48,7 @@ public sealed class AgentRulesTests
     [Fact]
     public void EveryProblemIsListedAtOnce()
     {
-        var input = new AgentSettings("X", new string('d', 301), "", "has space", "", [], ["*"], AgentApprovalMode.Auto, new AgentLimits(0, 10, 5, -1), [.. Enumerable.Range(1, AgentRules.MaxDelegates + 1).Select(i => (long)i)], true);
+        var input = new AgentSettings("X", new string('d', 301), "", "has space", "", [], ["*"], AgentApprovalMode.Auto, new AgentLimits(0, 5, -1), [.. Enumerable.Range(1, AgentRules.MaxDelegates + 1).Select(i => (long)i)], true);
 
         var errors = AgentRules.Normalize(input, out _);
 
@@ -60,7 +60,6 @@ public sealed class AgentRulesTests
         Assert.Contains(errors, e => e.Contains("tool", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(errors, e => e.Contains("workspaces by name", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(errors, e => e.Contains("Max turns", StringComparison.Ordinal));
-        Assert.Contains(errors, e => e.Contains("Max output tokens", StringComparison.Ordinal));
         Assert.Contains(errors, e => e.Contains("time limit", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(errors, e => e.Contains("budget", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(errors, e => e.Contains($"at most {AgentRules.MaxDelegates} other agents", StringComparison.Ordinal));

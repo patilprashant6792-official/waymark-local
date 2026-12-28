@@ -28,12 +28,10 @@ public sealed class AgentForm
 
     public AgentApprovalMode ApprovalMode { get; set; }
 
-    public AgentKind Kind { get; private set; }
+    public AgentKind Kind { get; set; }
     public bool Enabled { get; set; } = true;
 
     public string MaxTurns { get; set; } = string.Empty;
-
-    public string MaxOutputTokens { get; set; } = string.Empty;
 
     public string TimeLimitMinutes { get; set; } = string.Empty;
 
@@ -42,22 +40,6 @@ public sealed class AgentForm
     /// <summary>The ids of the agents this one may give work to.</summary>
     public HashSet<long> Delegates { get; } = [];
 
-    /// <summary>
-    /// Changes the kind. Reasoning and summaries need room in a conversation, so the output limit follows as long as it is the one Waymark suggested
-    /// for the other kind; a number the owner typed stays.
-    /// </summary>
-    public void ChooseKind(AgentKind kind)
-    {
-        var (from, to) = kind == AgentKind.Conversation
-            ? (AgentRules.DefaultLimits.MaxOutputTokens, AgentRules.ConversationOutputTokens)
-            : (AgentRules.ConversationOutputTokens, AgentRules.DefaultLimits.MaxOutputTokens);
-        if (kind != Kind && MaxOutputTokens == Text(from))
-        {
-            MaxOutputTokens = Text(to);
-        }
-
-        Kind = kind;
-    }
     public static AgentForm From(AgentSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -72,7 +54,6 @@ public sealed class AgentForm
             Kind = settings.Kind,
             Enabled = settings.Enabled,
             MaxTurns = Text(settings.Limits.MaxTurns),
-            MaxOutputTokens = Text(settings.Limits.MaxOutputTokens),
             TimeLimitMinutes = (settings.Limits.TaskTimeoutSeconds / 60d).ToString("0.##", CultureInfo.InvariantCulture),
             DailyTokenBudget = Text(settings.Limits.DailyTokenBudget),
         };
@@ -93,11 +74,6 @@ public sealed class AgentForm
         if (Number(MaxTurns, "Max turns") is { } turns)
         {
             limits = limits with { MaxTurns = (int)Math.Clamp(turns, int.MinValue, int.MaxValue) };
-        }
-
-        if (Number(MaxOutputTokens, "Max output tokens") is { } output)
-        {
-            limits = limits with { MaxOutputTokens = (int)Math.Clamp(output, int.MinValue, int.MaxValue) };
         }
 
         if (Number(DailyTokenBudget, "Daily token budget") is { } budget)
@@ -159,7 +135,6 @@ public sealed class AgentForm
             && ApprovalMode == other.ApprovalMode
             && Kind == other.Kind
             && SameNumber(MaxTurns, other.MaxTurns)
-            && SameNumber(MaxOutputTokens, other.MaxOutputTokens)
             && SameMinutes(TimeLimitMinutes, other.TimeLimitMinutes)
             && SameNumber(DailyTokenBudget, other.DailyTokenBudget)
             && Tools.SetEquals(other.Tools)
@@ -181,7 +156,6 @@ public sealed class AgentForm
             Kind = Kind,
             Enabled = Enabled,
             MaxTurns = MaxTurns,
-            MaxOutputTokens = MaxOutputTokens,
             TimeLimitMinutes = TimeLimitMinutes,
             DailyTokenBudget = DailyTokenBudget,
         };
@@ -209,7 +183,6 @@ public sealed class AgentForm
         ApprovalMode = ApprovalMode == was.ApprovalMode ? now.ApprovalMode : ApprovalMode;
         Kind = Kind == was.Kind ? now.Kind : Kind;
         MaxTurns = SameNumber(MaxTurns, was.MaxTurns) ? now.MaxTurns : MaxTurns;
-        MaxOutputTokens = SameNumber(MaxOutputTokens, was.MaxOutputTokens) ? now.MaxOutputTokens : MaxOutputTokens;
         TimeLimitMinutes = SameMinutes(TimeLimitMinutes, was.TimeLimitMinutes) ? now.TimeLimitMinutes : TimeLimitMinutes;
         DailyTokenBudget = SameNumber(DailyTokenBudget, was.DailyTokenBudget) ? now.DailyTokenBudget : DailyTokenBudget;
         TakeOver(Tools, was.Tools, now.Tools);

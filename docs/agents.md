@@ -48,7 +48,7 @@ You create agents on the **Agents** page (**New agent**). Each has:
 | **Tools** | The Waymark tools it may use. Waymark enforces this list on its side: the agent cannot see or call any other tool. Presets: **Memory** (code reading plus `memory_recall` and `memory_save`), **Reader** (every reading tool for code, memory and packages), **Editor** (Reader plus creating, editing and moving files, never deleting), **Orchestrator** (Reader plus the `agents` tool), or **Custom**. A tool switched off on the **Tools** page is off for agents too, and the command gates on **Commands** still apply. |
 | **Workspaces** | The workspaces it may name. None selected means every workspace. A task can narrow it to one. |
 | **Approvals** | **Run at once** or **Ask me first**, for tools that change files. Reading tools and memory never ask. With Ask, a call waits on your approvals bell like any other, and is refused if nobody decides within 10 minutes. |
-| **Limits** | Model turns per task (default 30), output tokens per reply (4,096), time per task (15 minutes) and a daily token budget (2 million, per UTC day; 0 means none). An agent that spent its budget waits until the next day. |
+| **Limits** | Model turns per task (default 30), time per task (15 minutes) and a daily token budget (2 million, per UTC day; 0 means none). An agent that spent its budget waits until the next day. Answers have no length limit: Waymark tells every agent to write as much as the question needs and no more, and lets a reply be as long as its model can write. Whole answers are kept up to 50,000 characters. |
 | **May call** | The other agents it may give work to with the `agents` tool. Needs the `agents` tool, so the editor warns until you pick the Orchestrator preset or tick `agents` yourself. |
 | **Jobs** | Scheduled work, added on the agent's page once it is saved. See [Scheduled jobs](#scheduled-jobs). |
 
@@ -194,7 +194,8 @@ wm-cartographer        "The installer copies ..., line 40. The test is ..."  con
 - Every turn is an ordinary task: same queue, budget, approvals, transcript and Cancel. Nothing runs between turns, and a restart loses nothing.
 - The agent starts each turn with everything said and read before, but with its settings **as they are now**: take a tool or a workspace away and the next turn no longer has it.
 - A conversation stays in the workspace it began in, and works on one turn at a time.
-- A turn that failed or was cancelled leaves the conversation as it was. The next turn tells the agent what it was asked and that anything it changed stays changed. A turn stopped at its limit of model turns keeps its work, so asking again carries on from there.
+- **What an agent read is not lost when its turn ends early.** Out of turns, out of time, an answer cut off or a provider that failed: the finished steps stay, and the next turn goes on from them. The step it was on is not kept.
+- A turn that was cancelled, paused or refused by the provider leaves the conversation as it was. The next turn tells the agent what it was asked and that anything it changed stays changed.
 - A turn doesn't count as a level when agents call agents.
 - Scheduled jobs and Waymark's own events never open a conversation, because nobody is there to answer.
 
@@ -212,7 +213,7 @@ wm-cartographer        "The installer copies ..., line 40. The test is ..."  con
 | `ThreadRetentionDays`: days a conversation is kept after its last use | 7 | 1 to 365 |
 | `CompactionTriggerTokens`: input tokens above which the older part is summarized | 80,000 | 50,000 to 800,000 |
 
-**Which kind to choose.** Conversations suit questions, research and anything that takes a few rounds. Single tasks suit upkeep, jobs and work that is done when it is done. The editor raises **Max output tokens** to 16,000 for a conversation agent, because reasoning and summaries count as output.
+**Which kind to choose.** Conversations suit questions, research and anything that takes a few rounds. Single tasks suit upkeep, jobs and work that is done when it is done.
 ## Agents that call agents
 
 An agent with the `agents` tool (the **Orchestrator** preset) can give work to other agents and wait for their answers, from inside its own task. That's what lets a planner break a job into parts and hand them out.
@@ -335,7 +336,7 @@ You review changes for correctness. Tools: code_changes_since, code_outline, cod
 | | |
 |---|---|
 | Running at once | 4 by default, `Waymark:Agents:MaxConcurrent` 1 to 8; one task per agent |
-| Per task | 30 model turns, 4,096 output tokens a reply, 15 minutes (each set per agent: 1 to 100 turns, 256 to 64,000 tokens, 30 seconds to 2 hours) |
+| Per task | 30 model turns, 15 minutes (each set per agent: 1 to 100 turns, 30 seconds to 2 hours). An answer has no length limit of its own |
 | Per day | 2 million tokens per agent by default, counted per UTC day; 0 means no budget |
 | Agents calling agents | only those under May call, never itself, no loops, 3 levels (`Waymark:Agents:MaxDepth`, 0 to 8), 10 open tasks per asking task, waits that would deadlock refused |
 | Conversations | 30 turns each (`Waymark:Agents:MaxTurnsPerThread`), one open turn at a time, kept 7 days after the last use (`Waymark:Agents:ThreadRetentionDays`) |
@@ -365,6 +366,7 @@ You review changes for correctness. Tools: code_changes_since, code_outline, cod
 | "no longer kept" or "has used its turns" when asking more | The conversation expired or is full. Start a new one, and say what the old one settled. |
 | "still works on turn" when asking more | One turn at a time: wait for the answer, then ask. |
 | A job never runs | It's switched off, its agent is off, or its workspace was switched off. The agent's **Settings** show each job's next run, or Off. |
+| "The answer was cut off" | Rare: the answer was longer than the model can write in one reply. What it wrote and read is kept: ask for the rest, or for one part at a time. |
 | A task failed | Open it in the agent's chat: the reason is under the answer, with a button for what to do next. Open its calls to see their full input and output; they are also in **Audit** under `agent:<name>`. |
 | "The provider did not accept the key" | Save a working key on **Setup > Agent providers** and press **Test**. |
 | "The provider refused the request" | Most often a model id it does not know: **Check the model** opens that setting. |

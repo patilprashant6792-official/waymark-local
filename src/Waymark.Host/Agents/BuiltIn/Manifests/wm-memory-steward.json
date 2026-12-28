@@ -25,7 +25,6 @@
   ],
   "limits": {
     "maxTurns": 60,
-    "maxOutputTokens": 16000,
     "taskTimeoutSeconds": 1200,
     "dailyTokenBudget": 1000000
   },

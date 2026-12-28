@@ -35,7 +35,6 @@ public sealed class AgentRunnerTests
         var request = Assert.Single(provider.Requests);
         Assert.Equal("fake-model", request.Model);
         Assert.Equal("system", request.System);
-        Assert.Equal(1024, request.MaxOutputTokens);
         Assert.Equal(["code_read", "memory_save"], request.Tools.Select(tool => tool.Name));
         var first = Assert.Single(request.Messages);
         Assert.Equal(ModelRole.User, first.Role);

@@ -20,7 +20,7 @@ public sealed class AgentStoreTests
             tools: ["code_read", "memory_save"],
             workspaces: ["Shop", "Api"],
             mode: AgentApprovalMode.Ask,
-            limits: new AgentLimits(12, 2048, 600, 50_000),
+            limits: new AgentLimits(12, 600, 50_000),
             delegates: [7, 11]);
 
         var created = await store.CreateAsync(settings, "owner", T1, _ct);

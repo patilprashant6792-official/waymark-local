@@ -73,7 +73,7 @@ public static class BuiltInAgents
             [.. (manifest.Tools ?? []).Select(tool => tool.Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
             dials.Workspaces,
             dials.ApprovalMode,
-            new AgentLimits(limits.MaxTurns, limits.MaxOutputTokens, limits.TaskTimeoutSeconds, dials.DailyTokenBudget),
+            new AgentLimits(limits.MaxTurns, limits.TaskTimeoutSeconds, dials.DailyTokenBudget),
             [.. delegates.Distinct().Order()],
             dials.Enabled,
             KindOf(manifest.Kind) ?? AgentKind.Task);
@@ -95,7 +95,6 @@ public static class BuiltInAgents
         if (!current.Tools.ToHashSet(StringComparer.Ordinal).SetEquals(requested.Tools)) changes.Add("tools");
         if (!current.Delegates.ToHashSet().SetEquals(requested.Delegates)) changes.Add("the agents it may call");
         if (current.Limits.MaxTurns != requested.Limits.MaxTurns) changes.Add("max turns");
-        if (current.Limits.MaxOutputTokens != requested.Limits.MaxOutputTokens) changes.Add("max output tokens");
         if (current.Limits.TaskTimeoutSeconds != requested.Limits.TaskTimeoutSeconds) changes.Add("the time limit");
         if (current.Kind != requested.Kind) changes.Add("whether it holds conversations");
         return changes;
@@ -135,7 +134,7 @@ public static class BuiltInAgents
         "conversation" => AgentKind.Conversation,
         _ => null,
     };
-    internal static BuiltInLimits Fallback { get; } = new(AgentRules.DefaultLimits.MaxTurns, AgentRules.DefaultLimits.MaxOutputTokens, AgentRules.DefaultLimits.TaskTimeoutSeconds, AgentRules.DefaultLimits.DailyTokenBudget);
+    internal static BuiltInLimits Fallback { get; } = new(AgentRules.DefaultLimits.MaxTurns, AgentRules.DefaultLimits.TaskTimeoutSeconds, AgentRules.DefaultLimits.DailyTokenBudget);
 }
 
 /// <summary>The events a built-in agent can be woken by, besides its jobs.</summary>
@@ -160,7 +159,7 @@ public static class BuiltInTriggerKinds
 public sealed record BuiltInDials(bool Enabled, string Model, long DailyTokenBudget, IReadOnlyList<string> Workspaces, AgentApprovalMode ApprovalMode);
 
 /// <summary>A built-in agent's limits per task, and the daily token budget it starts with (a dial the owner may change).</summary>
-public sealed record BuiltInLimits(int MaxTurns, int MaxOutputTokens, int TaskTimeoutSeconds, long DailyTokenBudget);
+public sealed record BuiltInLimits(int MaxTurns, int TaskTimeoutSeconds, long DailyTokenBudget);
 
 /// <summary>A job a built-in agent ships with: a cron expression (in this computer's time zone) or every N minutes, and whether it starts on.</summary>
 public sealed record BuiltInJob(string Name, string? Cron, int? EveryMinutes, string Prompt, bool Enabled = true);

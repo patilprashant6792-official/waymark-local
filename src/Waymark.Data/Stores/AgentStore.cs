@@ -10,7 +10,7 @@ namespace Waymark.Data.Stores;
 public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue writes) : IAgentStore
 {
     private const string Columns =
-        "id, name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, max_output_tokens, " +
+        "id, name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
         "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by, builtin_id, builtin_version, builtin_retired, " +
         "connector_id, connector_access, connector_main";
 
@@ -50,8 +50,8 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             var parameters = Parameters(settings, changedBy, now);
             var id = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
                 "INSERT INTO agents (name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
-                "max_output_tokens, task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by) " +
-                "VALUES (@name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @maxOutputTokens, @timeout, " +
+                "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by) " +
+                "VALUES (@name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @timeout, " +
                 "@budget, @delegates, @enabled, @kind, @now, @now, @changedBy) " +
                 "RETURNING id",
                 parameters,
@@ -76,7 +76,7 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             parameters.Add("id", id);
             var changed = await connection.ExecuteAsync(new CommandDefinition(
                 "UPDATE agents SET name = @name, description = @description, provider = @provider, model = @model, instructions = @instructions, " +
-                "tools_json = @tools, workspaces_json = @workspaces, approval_mode = @mode, max_turns = @maxTurns, max_output_tokens = @maxOutputTokens, " +
+                "tools_json = @tools, workspaces_json = @workspaces, approval_mode = @mode, max_turns = @maxTurns, " +
                 "task_timeout_seconds = @timeout, daily_token_budget = @budget, delegates_json = @delegates, enabled = @enabled, kind = @kind, updated_utc = @now, " +
                 "changed_by = @changedBy WHERE id = @id",
                 parameters,
@@ -125,7 +125,7 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
                 parameters.Add("id", existing);
                 var changed = await connection.ExecuteAsync(new CommandDefinition(
                     "UPDATE agents SET name = @name, description = @description, provider = @provider, model = @model, instructions = @instructions, " +
-                    "tools_json = @tools, workspaces_json = @workspaces, approval_mode = @mode, max_turns = @maxTurns, max_output_tokens = @maxOutputTokens, " +
+                    "tools_json = @tools, workspaces_json = @workspaces, approval_mode = @mode, max_turns = @maxTurns, " +
                     "task_timeout_seconds = @timeout, daily_token_budget = @budget, delegates_json = @delegates, enabled = @enabled, kind = @kind, updated_utc = @now, " +
                     "changed_by = @changedBy, builtin_id = @builtinId, builtin_version = @builtinVersion, builtin_retired = @builtinRetired WHERE id = @id",
                     parameters,
@@ -142,9 +142,9 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             {
                 target = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
                     "INSERT INTO agents (name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
-                    "max_output_tokens, task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by, " +
+                    "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by, " +
                     "builtin_id, builtin_version, builtin_retired) " +
-                    "VALUES (@name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @maxOutputTokens, @timeout, " +
+                    "VALUES (@name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @timeout, " +
                     "@budget, @delegates, @enabled, @kind, @now, @now, @changedBy, @builtinId, @builtinVersion, @builtinRetired) " +
                     "RETURNING id",
                     parameters,
@@ -180,7 +180,6 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
         workspaces = JsonSerializer.Serialize(settings.Workspaces),
         mode = EnumText.ToDb(settings.ApprovalMode),
         maxTurns = settings.Limits.MaxTurns,
-        maxOutputTokens = settings.Limits.MaxOutputTokens,
         timeout = settings.Limits.TaskTimeoutSeconds,
         budget = settings.Limits.DailyTokenBudget,
         delegates = JsonSerializer.Serialize(settings.Delegates),
@@ -201,7 +200,7 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             ReadList<string>(row.ToolsJson),
             ReadList<string>(row.WorkspacesJson),
             EnumText.FromDb<AgentApprovalMode>(row.ApprovalMode),
-            new AgentLimits((int)row.MaxTurns, (int)row.MaxOutputTokens, (int)row.TaskTimeoutSeconds, row.DailyTokenBudget),
+            new AgentLimits((int)row.MaxTurns, (int)row.TaskTimeoutSeconds, row.DailyTokenBudget),
             ReadList<long>(row.DelegatesJson),
             row.Enabled != 0,
             EnumText.FromDb<AgentKind>(row.Kind));
@@ -244,8 +243,6 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
         public string ApprovalMode { get; set; } = "auto";
 
         public long MaxTurns { get; set; }
-
-        public long MaxOutputTokens { get; set; }
 
         public long TaskTimeoutSeconds { get; set; }
 

@@ -12,7 +12,7 @@ public sealed class AgentEndReasonsTests
     [InlineData(AgentEndReason.CancelledWithParent, AgentEndFix.None)]
     [InlineData(AgentEndReason.CancelledByCaller, AgentEndFix.None)]
     [InlineData(AgentEndReason.TurnLimit, AgentEndFix.RaiseLimits)]
-    [InlineData(AgentEndReason.OutputLimit, AgentEndFix.RaiseLimits)]
+    [InlineData(AgentEndReason.OutputLimit, AgentEndFix.RunAgain)]
     [InlineData(AgentEndReason.TimeLimit, AgentEndFix.RaiseLimits)]
     [InlineData(AgentEndReason.NoKey, AgentEndFix.AddKey)]
     [InlineData(AgentEndReason.KeyRejected, AgentEndFix.AddKey)]
