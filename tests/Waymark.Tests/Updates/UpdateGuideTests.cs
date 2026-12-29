@@ -3,58 +3,52 @@ using Waymark.Host.Updates;
 
 namespace Waymark.Tests.Updates;
 
-/// <summary>What the update notice tells the owner to run and to copy.</summary>
+/// <summary>What the update notice tells the owner to run.</summary>
 public sealed class UpdateGuideTests
 {
     [Fact]
     public void OnMacTheScriptIsMadeRunnableFirst() =>
-        Assert.Equal(["chmod +x update.sh", "./update.sh"], UpdateGuide.For(windows: false).Commands.Split('\n'));
+        Assert.Equal(["chmod +x update.sh", "./update.sh"], UpdateGuide.ForClone(windows: false).Commands.Split('\n'));
 
     [Fact]
-    public void OnWindowsItIsTheCommandFile()
-    {
-        var guide = UpdateGuide.For(windows: true);
-
-        Assert.Equal(@".\update.cmd", guide.Commands);
-        Assert.DoesNotContain("/", guide.Prompt + guide.Skills + guide.Help, StringComparison.Ordinal);
-    }
+    public void OnWindowsItIsTheCommandFile() => Assert.Equal(@".\update.cmd", UpdateGuide.ForClone(windows: true).Commands);
 
     [Fact]
     public void ThisComputerGetsItsOwnCommands() =>
-        Assert.Equal(UpdateGuide.For(OperatingSystem.IsWindows()), UpdateGuide.ForThisComputer(new PackageLayout("/x", IsTool: false, InstalledPackage: null)));
+        Assert.Equal(UpdateGuide.ForClone(OperatingSystem.IsWindows()), UpdateGuide.ForThisComputer(new PackageLayout("/x", IsTool: false, InstalledPackage: null)));
 
-    // Whoever installed the package has no clone: one command for every system, and the prompts are on GitHub.
+    // Whoever installed the package has no clone: one command for every system, and nothing to switch to.
     [Theory]
     [InlineData(true, "Command Prompt")]
     [InlineData(false, "Terminal")]
     public void ACopyFromThePackageIsUpdatedWithItsCommand(bool windows, string terminal)
     {
-        var guide = UpdateGuide.ForPackage(windows, new BuildSource("octo", "waymark", new string('a', 40)));
+        var guide = UpdateGuide.ForPackage(windows);
 
         Assert.True(guide.FromPackage);
         Assert.Equal(terminal, guide.Terminal);
         Assert.Equal("waymark update", guide.Commands);
-        Assert.Equal("https://github.com/octo/waymark", guide.RepositoryUrl);
-        Assert.Equal("prompts/skills", guide.Skills);
-        Assert.Null(UpdateGuide.ForPackage(windows, null).RepositoryUrl);
+        Assert.Null(guide.SwitchCommands);
         Assert.True(UpdateGuide.ForThisComputer(new PackageLayout("/x", IsTool: false, InstalledPackage: "0.7.0")).FromPackage);
     }
 
-    /// <summary>A file that is renamed or moved must not leave the notice pointing at nothing.</summary>
+    // A clone keeps its script, and is told how to become a package copy.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void EverythingItNamesIsInTheRepository(bool windows)
+    public void ACloneCanSwitchToThePackage(bool windows)
     {
-        var root = Root();
-        var guide = UpdateGuide.For(windows);
-        string At(string path) => Path.Combine([root, .. path.Split('/', '\\')]);
+        var guide = UpdateGuide.ForClone(windows);
 
-        Assert.True(File.Exists(At(windows ? "update.cmd" : "update.sh")));
-        Assert.True(File.Exists(At(guide.Prompt)), guide.Prompt);
-        Assert.True(File.Exists(At(guide.Help)), guide.Help);
-        Assert.NotEmpty(Directory.GetFiles(At(guide.Skills), "SKILL.md", SearchOption.AllDirectories));
+        Assert.False(guide.FromPackage);
+        Assert.Equal(["dotnet tool install -g Waymark.Local", "waymark install"], guide.SwitchCommands!.Split('\n'));
     }
+
+    /// <summary>A script that is renamed or moved must not leave the notice pointing at nothing.</summary>
+    [Theory]
+    [InlineData("update.cmd")]
+    [InlineData("update.sh")]
+    public void TheScriptItNamesIsInTheRepository(string script) => Assert.True(File.Exists(Path.Combine(Root(), script)), script);
 
     private static string Root()
     {

@@ -90,6 +90,10 @@ public sealed record MemorySettingsChanged;
 
 /// <summary>The embedding index changed state or counts (for the Setup page).</summary>
 public sealed record MemoryIndexStatusChanged;
+
+/// <summary>The owner copied or downloaded a prompt on the Setup page, or said "not now" to the reminder.</summary>
+public sealed record PromptsTaken;
+
 /// <summary>The NuGet index or its stored results were reloaded, cleared or changed from the admin UI.</summary>
 public sealed record NuGetCacheChanged;
 

@@ -35,6 +35,10 @@ public static class UiServiceCollectionExtensions
         services.AddSingleton(Waymark.Host.Feedback.FeedbackSystemInfo.ForThisProcess());
         services.AddSingleton<Waymark.Host.Feedback.FeedbackComposer>();
 
+        // The prompts and skills on the Setup page, and which of them the owner already took.
+        services.AddSingleton(_ => Waymark.Host.Prompts.PromptCatalog.Load());
+        services.AddSingleton<Waymark.Host.Prompts.PromptCopies>();
+
         // Desktop notifications about waiting approvals: they only point to the admin UI, where deciding stays.
         services.AddSingleton<IDesktopNotifier>(_ => DesktopNotifiers.ForThisComputer());
         services.AddSingleton<DesktopNotificationSettings>();

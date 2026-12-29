@@ -1,7 +1,8 @@
 ﻿// Small helpers the admin pages call through IJSRuntime. Nothing here talks to the network.
 window.waymark = {
-    download: function (fileName, text, contentType) {
-        const blob = new Blob([text], { type: contentType || 'application/json' });
+    // The content is text, or bytes (a byte[] from C# arrives here as a Uint8Array).
+    download: function (fileName, content, contentType) {
+        const blob = new Blob([content], { type: contentType || 'application/json' });
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;

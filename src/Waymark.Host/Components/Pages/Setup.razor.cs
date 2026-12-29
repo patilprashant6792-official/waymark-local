@@ -9,6 +9,7 @@ using Waymark.Host.Components.Ui;
 using Waymark.Host.Edge;
 using Waymark.Host.Memory;
 using Waymark.Host.Notifications;
+using Waymark.Host.Prompts;
 
 namespace Waymark.Host.Components.Pages;
 
@@ -19,6 +20,7 @@ public partial class Setup : LiveComponentBase
     private NgrokAuthInfo _authInfo = new(false, null);
     private PublicUrlCheck? _check;
     private bool _searchOn;
+    private PromptState _prompts;
     private bool _verified;
     private bool _busy;
     private bool _autoRunning;
@@ -46,6 +48,10 @@ public partial class Setup : LiveComponentBase
     /// <summary>Search by meaning: its state shows in the strip at the top, which jumps to its section.</summary>
     [Inject]
     private MemoryAdminService Search { get; set; } = default!;
+
+    /// <summary>The prompts for Claude: their state shows in the strip at the top, which jumps to their section.</summary>
+    [Inject]
+    private PromptCopies Prompts { get; set; } = default!;
 
     [Inject]
     private EdgeOptions Edge { get; set; } = default!;
@@ -104,6 +110,13 @@ public partial class Setup : LiveComponentBase
         new(3, "Claude connector", ConnectorUnlocked ? "Ready to add" : "Locked", ConnectorUnlocked, "setup-3"),
     ];
 
+    private string PromptsDetail => _prompts switch
+    {
+        PromptState.Changed => "New version",
+        PromptState.Current => "Up to date",
+        _ => "Not copied yet",
+    };
+
     // The search-by-meaning link at the end of the strip: off, or on with what the index is doing.
     private string SearchDetail => !_searchOn
         ? "Off"
@@ -159,6 +172,7 @@ public partial class Setup : LiveComponentBase
         });
         RefreshOn<PublicUrlChanged>(LoadAsync);
         RefreshOn<MemorySettingsChanged>(LoadAsync);
+        RefreshOn<PromptsTaken>(LoadAsync);
         RefreshOn<MemoryIndexStatusChanged>(() => Task.CompletedTask);
         _ = AutoVerifyAsync();
     }
@@ -169,6 +183,7 @@ public partial class Setup : LiveComponentBase
         {
             _authInfo = await AuthStore.GetInfoAsync(Cancel);
             _searchOn = (await Search.GetAsync(Cancel)).Enabled;
+            _prompts = PromptCopies.Overall(await Prompts.ListAsync(Cancel));
             _notifyEnabled = await NotifySettings.IsEnabledAsync(Cancel);
         }
         catch (OperationCanceledException)

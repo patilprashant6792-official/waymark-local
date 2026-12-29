@@ -3,11 +3,12 @@
 @using MudBlazor
 @using Waymark.Core.Edge
 @using Waymark.Host.Components.Shared
+@using Waymark.Host.Prompts
 @using Waymark.Host.Ui
 
 <PageFrame Title="Setup">
     <LeadContent>
-        <p class="wm-lead">Three steps let Claude reach this computer from the internet. An agent that runs on this computer can skip them: see <a href="setup#setup-local">Agents on this computer</a>.</p>
+        <p class="wm-lead">Three steps let Claude reach this computer from the internet. An agent that runs on this computer can skip them: see <a href="setup#setup-local">Agents on this computer</a>. Either way, give Claude <a href="setup#setup-prompts">the prompts</a>.</p>
     </LeadContent>
     <ChildContent>
         @if (_error is not null)
@@ -41,7 +42,14 @@
                     </span>
                 </a>
             }
-            @* Not a step but an option further down: it shows its state, not a number, and jumps to its section. *@
+            @* Not steps but parts further down: each shows its state, not a number, and jumps to its section. *@
+            <a class="wm-setup-step" href="setup#setup-prompts">
+                <span class="wm-mark @(_prompts == PromptState.Current ? "done" : null)" aria-hidden="true"><MudIcon Icon="@Icons.Material.Outlined.ContentCopy" Size="Size.Small" /></span>
+                <span class="wm-setup-step-text">
+                    <span class="wm-setup-step-name">Prompts</span>
+                    <span class="wm-muted">@PromptsDetail</span>
+                </span>
+            </a>
             <a class="wm-setup-step" href="setup#setup-search">
                 <span class="wm-mark @(_searchOn ? "done" : null)" aria-hidden="true"><MudIcon Icon="@Icons.Material.Outlined.ManageSearch" Size="Size.Small" /></span>
                 <span class="wm-setup-step-text">
@@ -222,6 +230,8 @@
                 </div>
             </div>
         </section>
+
+        <PromptsCard />
 
         <MemorySearchCard />
 

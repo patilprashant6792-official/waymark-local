@@ -21,6 +21,9 @@ public static class SettingKeys
     /// <summary>True (the default) to show a desktop notification when a command or an app connection waits for the owner's approval.</summary>
     public const string DesktopNotifications = "ui.desktop_notifications";
 
+    /// <summary>Which version of each prompt and skill the owner copied or downloaded on the Setup page, as JSON by its id.</summary>
+    public const string PromptsTaken = "ui.prompts_taken";
+
     /// <summary>True to make notes and flows searchable by meaning through the chosen provider. False by default: nothing is sent.</summary>
     public const string MemorySemanticEnabled = "memory.semantic_enabled";
 

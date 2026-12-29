@@ -23,18 +23,24 @@ else
     [Parameter]
     public bool Compact { get; set; }
 
+    /// <summary>Raised after the text really reached the clipboard.</summary>
+    [Parameter]
+    public EventCallback OnCopied { get; set; }
+
     private async Task<bool?> CopyAsync()
     {
         try
         {
             await Js.InvokeVoidAsync("navigator.clipboard.writeText", Text);
-            return true;
         }
         catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException)
         {
             Snackbar.Add("Copying is blocked by the browser. Select the text and copy it by hand.", Severity.Warning);
             return false;
         }
+
+        await OnCopied.InvokeAsync();
+        return true;
     }
 
     private async Task CopyWithSnackbarAsync()

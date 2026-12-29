@@ -298,15 +298,15 @@ Claude Desktop on its own, or another client that can only start a program? It u
 
 </details>
 
-**4. Give Claude the prompts.** Please do not skip this one. Waymark gives Claude the hands. The prompts give it the habits: look in the memory first, check an API before using it, build and test before saying "done".
+**4. Give Claude the prompts.** Please do not skip this one. Waymark gives Claude the hands. The prompts give it the habits: look in the memory first, check an API before using it, build and test before saying "done". In Waymark open **Setup > Prompts for Claude**:
 
 | What | Where it goes |
 |---|---|
-| [expert-programmer.md](prompts/expert-programmer.md): how a careful senior engineer works | claude.ai: **Settings > Your Claude > Instructions**. Claude Code: `~/.claude/CLAUDE.md` |
-| [Three skills](prompts/skills/): deep work, whole features in one pass, better prompts | claude.ai: upload them as skills. Claude Code: `~/.claude/skills/` |
+| **Copy the prompt**: how a careful senior engineer works ([read it](prompts/expert-programmer.md)) | claude.ai: **Settings > Your Claude > Instructions**. Claude Code: `~/.claude/CLAUDE.md` |
+| **Download** the [three skills](prompts/skills/): deep work, whole features in one pass, better prompts | claude.ai: upload each ZIP as a skill. Claude Code: unzip into `~/.claude/skills/` |
 | Your project's own rules | Waymark: the workspace's **Instructions** tab |
 
-[How to add them](prompts/README.md)
+An update can change them. A blue icon in Waymark's header then tells you to copy the new ones. [More about them](prompts/README.md)
 
 **Then say something like:**
 
@@ -362,7 +362,7 @@ Waymark is free under the [MIT License](LICENSE). claude.ai needs a plan that al
 Not yet. Windows and macOS.
 
 **Is it stable?**
-Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 6,226 automated tests and is tested on Windows and macOS.
+Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 6,244 automated tests and is tested on Windows and macOS.
 
 **How does it work inside?**
 [Ask DeepWiki](https://deepwiki.com/patilprashant6792-official/waymark-local) about the architecture, or read the [docs](docs/): [install and update](docs/install.md) · [connecting](docs/auth-and-setup.md) · [safety](docs/safety.md) · [commands](docs/commands-policy.md) · [agents](docs/agents.md) · [connectors](docs/connectors.md) · [languages](docs/language-support/) · [the NuGet package](docs/packaging.md) · [what changed](CHANGELOG.md)
