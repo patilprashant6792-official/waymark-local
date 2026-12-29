@@ -33,9 +33,10 @@ public interface IAgentTaskStore
     /// <summary>
     /// Queues the task, or returns the waiting one with the same agent and dedupe key (Duplicate true). A task that opens a conversation creates it;
     /// one that continues a conversation becomes its next turn, or returns the turn still waiting or running (Duplicate true), so a conversation
-    /// has one open turn at most.
+    /// has one open turn at most. One that carries the owner's answer to a point marks the point as answered in the same write; when the point is no
+    /// longer open, the task that already answers it is returned (Duplicate true).
     /// </summary>
-    /// <exception cref="InvalidOperationException">The conversation to continue is gone.</exception>
+    /// <exception cref="InvalidOperationException">The conversation to continue, or the point to answer, is gone.</exception>
     Task<(AgentTask Task, bool Duplicate)> EnqueueAsync(NewAgentTask task, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>
@@ -45,8 +46,8 @@ public interface IAgentTaskStore
     Task<AgentTask?> ClaimNextAsync(IReadOnlyCollection<long> excludedAgentIds, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>
-    /// Writes how a running task ended and, in the same write, the conversation it leaves (<see cref="AgentTaskOutcome.Thread"/>). False when it was
-    /// no longer running; nothing is written then.
+    /// Writes how a running task ended and, in the same write, the conversation it leaves (<see cref="AgentTaskOutcome.Thread"/>) and what its
+    /// answer holds for the trail (<see cref="AgentTaskOutcome.Report"/>). False when it was no longer running; nothing is written then.
     /// </summary>
     Task<bool> CompleteAsync(long taskId, AgentTaskOutcome outcome, DateTimeOffset now, CancellationToken ct);
 

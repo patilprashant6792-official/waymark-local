@@ -125,7 +125,8 @@ public static class AgentPriorities
 /// <summary>
 /// A request for work. DedupeKey: while a task of the same agent with the same key is queued or running, a new one is skipped (a job that
 /// fires while its last run still works). Higher Priority runs first. ParentTaskId, RequestedBy, Depth and JobId record who asked (see <see cref="AgentTask"/>).
-/// ThreadId continues that conversation; OpensThread starts one with this task (the queue sets it for a conversation agent).
+/// ThreadId continues that conversation; OpensThread starts one with this task (the queue sets it for a conversation agent). Answers: the task carries
+/// the owner's answer to a point; when that point is no longer open, the task that already answers it is returned as a duplicate.
 /// </summary>
 public sealed record NewAgentTask(
     long AgentId,
@@ -139,7 +140,8 @@ public sealed record NewAgentTask(
     int Depth = 0,
     long? JobId = null,
     long? ThreadId = null,
-    bool OpensThread = false);
+    bool OpensThread = false,
+    AgentPointAnswer? Answers = null);
 
 public sealed record AgentUsage(long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens)
 {
@@ -206,7 +208,8 @@ public sealed record AgentTask(
 
 /// <summary>
 /// How a run ended, written once when it ends. EndReason says why, so the pages can offer the fix that matches. Thread is the conversation as it
-/// is after this turn, saved in the same write; null when the turn leaves the saved conversation as it was.
+/// is after this turn, saved in the same write; null when the turn leaves the saved conversation as it was. Report is what the answer holds for the
+/// trail, kept in that write too; null for a run that did not succeed.
 /// </summary>
 public sealed record AgentTaskOutcome(
     AgentTaskStatus Status,
@@ -217,7 +220,8 @@ public sealed record AgentTaskOutcome(
     int ToolCalls,
     string? Model,
     AgentEndReason? EndReason = null,
-    AgentThreadSave? Thread = null);
+    AgentThreadSave? Thread = null,
+    AgentReport? Report = null);
 
 /// <summary>
 /// A conversation with one agent: its workspace is fixed when it opens. Turns counts the turns asked for; SavedTurn is the last one whose messages

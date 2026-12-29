@@ -1,0 +1,42 @@
+@using Waymark.Core.Agents
+
+@* The runs of one job as small cairns, the newest last, so a run that did much or failed stands out before it is opened. *@
+<nav class="wm-run-strip" aria-label="Runs of this job, newest last">
+    @if (OnOlder.HasDelegate)
+    {
+        <WmButton Kind="ButtonKind.Ghost" Small="true" Disabled="Busy" OnClick="() => OnOlder.InvokeAsync()">Older</WmButton>
+    }
+    @foreach (var run in Runs)
+    {
+        var (state, word) = AgentsView.TaskState(run);
+        var on = run.Id == Open;
+        <a @key="run.Id" class="wm-run-strip-run @(on ? "on" : null)" href="@AgentSections.TaskHref(run.AgentId, run.Id)" aria-current="@(on ? "page" : null)"
+           title="@($"{DisplayFormat.DayAndClock(run.CreatedUtc)}, {word.ToLowerInvariant()}, {AgentTrailView.CallsText(run)}")">
+            <span class="wm-run-strip-up"><CairnMark Cairn="Cairns.GetValueOrDefault(run.Id)" Scale="0.9" MaxWidth="46" MaxHeight="44" /></span>
+            <span>@DisplayFormat.DayAndClock(run.CreatedUtc)</span>
+            @if (state is StatusState.Failed or StatusState.Working)
+            {
+                <span class="@(state == StatusState.Failed ? "wm-err-text" : null)">@word.ToLowerInvariant()</span>
+            }
+        </a>
+    }
+</nav>
+
+@code {
+    /// <summary>The runs, oldest first.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentTask> Runs { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyDictionary<long, CairnDrawing?> Cairns { get; set; } = new Dictionary<long, CairnDrawing?>();
+
+    [Parameter]
+    public long Open { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    /// <summary>Set while there may be older runs.</summary>
+    [Parameter]
+    public EventCallback OnOlder { get; set; }
+}

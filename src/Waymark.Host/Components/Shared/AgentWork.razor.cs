@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 using Waymark.Core.Agents;
 using Waymark.Host.Agents;
 using Waymark.Host.Ui;
@@ -7,7 +8,7 @@ namespace Waymark.Host.Components.Shared;
 
 /// <summary>
 /// An agent's work: on the left its conversations, what was asked of it once and what it does on its own; on the right the one that is open.
-/// The address says which one, so a link and the back button work.
+/// The address says which one, so a link and the back button work. The list can be hidden to give the chat all the room; this browser remembers it.
 /// </summary>
 public partial class AgentWork : LiveComponentBase
 {
@@ -18,9 +19,17 @@ public partial class AgentWork : LiveComponentBase
     private const int AskedStep = 30;
     private const int HitLimit = 30;
     private const int MaxQuery = 100;
+    private const string ListId = "agent-work-list";
+    private const string HideId = "agent-work-hide";
+    private const string ShowId = "agent-work-show";
+    private const string ListPref = "agent-list";
+    private const string Hidden = "hidden";
     private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(250);
 
     private readonly Dictionary<string, string> _clients = new(StringComparer.Ordinal);
+    private readonly Dictionary<long, CairnDrawing?> _cairns = [];
+    // Those of runs that ended, which do not change any more.
+    private readonly HashSet<long> _built = [];
     private IReadOnlyList<AgentWorkRow> _conversations = [];
     private IReadOnlyList<AgentWorkRow> _asked = [];
     private IReadOnlyList<AgentWorkRow> _routines = [];
@@ -36,6 +45,9 @@ public partial class AgentWork : LiveComponentBase
     private int _find;
     private bool _loaded;
     private bool _picked;
+    private bool _listRead;
+    private bool _listHidden;
+    private string? _focus;
 
     [Parameter, EditorRequired]
     public AgentDefinition Agent { get; set; } = default!;
@@ -72,6 +84,11 @@ public partial class AgentWork : LiveComponentBase
     private HomeFactsService Facts { get; set; } = default!;
 
     [Inject]
+    private AgentTrailService Trail { get; set; } = default!;
+
+    [Inject]
+    private IJSRuntime Js { get; set; } = default!;
+    [Inject]
     private TimeProvider Time { get; set; } = default!;
 
     [Inject]
@@ -80,7 +97,8 @@ public partial class AgentWork : LiveComponentBase
     private IEnumerable<(string Title, IReadOnlyList<AgentWorkRow> Rows)> Sections =>
         new[] { ("Conversations", _conversations), ("Asked for", _asked), ("On its own", _routines) }.Where(section => section.Item2.Count > 0);
 
-    protected override void OnInitialized() =>
+    protected override async Task OnInitializedAsync()
+    {
         RefreshOn<AgentTaskChanged>(async change =>
         {
             if (change.AgentId == Agent.Id)
@@ -88,6 +106,51 @@ public partial class AgentWork : LiveComponentBase
                 await LoadAsync();
             }
         });
+
+        // Read before anything is drawn, so a hidden list never shows for a moment first.
+        _listHidden = await PrefAsync(null) == Hidden;
+        _listRead = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus is not { } button)
+        {
+            return;
+        }
+
+        _focus = null;
+        try
+        {
+            await Js.InvokeVoidAsync("waymark.focusById", Cancel, button);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
+        {
+            Logger.LogDebug(ex, "The button of the list could not be focused");
+        }
+    }
+
+    private async Task HideListAsync(bool hide)
+    {
+        _listHidden = hide;
+        // The button that was pressed is gone: the other one takes its place, for whoever uses the keyboard.
+        _focus = hide ? ShowId : HideId;
+        await PrefAsync(hide ? Hidden : "shown");
+    }
+
+    // What this browser remembers of the list; saves first when a value is given. Without it the list shows, which is what a first visit wants.
+    private async Task<string?> PrefAsync(string? value)
+    {
+        try
+        {
+            return await Js.InvokeAsync<string?>("wmConsole.pref", Cancel, ListPref, value);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
+        {
+            Logger.LogDebug(ex, "Whether the list of work is hidden could not be read or kept");
+            return null;
+        }
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -128,6 +191,7 @@ public partial class AgentWork : LiveComponentBase
             _routines = [.. routines.Select(routine => AgentChatView.Row(Agent.Id, routine, Jobs))];
             _error = null;
             _loaded = true;
+            await DrawAsync([.. _conversations.Concat(_asked).Concat(_routines)]);
         }
         catch (OperationCanceledException)
         {
@@ -139,6 +203,18 @@ public partial class AgentWork : LiveComponentBase
             _error = "Its work could not be listed. The Live page has the details.";
             _loaded = true;
         }
+    }
+
+    // The cairn of each row's newest run. One that ended is drawn once; one that is still open with every load.
+    private async Task DrawAsync(IReadOnlyList<AgentWorkRow> rows)
+    {
+        var wanted = rows.Where(row => !_built.Contains(row.LastTaskId)).ToList();
+        foreach (var (id, facts) in await Trail.FactsAsync([.. wanted.Select(row => row.LastTaskId)], Cancel))
+        {
+            _cairns[id] = facts.Cairn;
+        }
+
+        _built.UnionWith(wanted.Where(row => row.State is StatusState.Healthy or StatusState.Failed).Select(row => row.LastTaskId));
     }
 
     /// <summary>What to open: what the address names, else the newest work, else the empty box. Work that arrives later never takes its place.</summary>
@@ -195,6 +271,7 @@ public partial class AgentWork : LiveComponentBase
         _talkLimit = Math.Min(MaxConversations, _talkLimit + ConversationStep);
         await LoadAsync();
     }
+
     private async Task FindAsync(ChangeEventArgs change)
     {
         _query = change.Value?.ToString() ?? string.Empty;

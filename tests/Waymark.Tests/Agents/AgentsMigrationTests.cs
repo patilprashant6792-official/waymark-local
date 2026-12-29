@@ -13,7 +13,7 @@ public sealed class AgentsMigrationTests
     {
         await using var db = await TestDatabase.CreateAsync(_ct);
 
-        foreach (var table in new[] { "agents", "agent_tasks", "agent_task_steps", "agent_jobs" })
+        foreach (var table in new[] { "agents", "agent_tasks", "agent_task_steps", "agent_jobs", "agent_trail", "agent_points", "agent_trail_place" })
         {
             Assert.Equal(1, await db.ScalarLongAsync($"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '{table}'", _ct));
         }
@@ -111,5 +111,27 @@ public sealed class AgentsMigrationTests
 
         Assert.Equal(0, await db.ScalarLongAsync("SELECT COUNT(*) FROM pragma_table_info('agents') WHERE name = 'max_output_tokens'", _ct));
         Assert.Equal(saved.Settings.Limits, (await agents.GetAsync(saved.Id, _ct))!.Settings.Limits);
+    }
+
+    [Fact]
+    public async Task TheTrailTakesUpEveryRunThatHadEndedInTheOrderTheyEnded()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var agent = (await new AgentStore(db.Connections, db.Writes).CreateAsync(AgentSamples.Settings(), "test", DateTimeOffset.UnixEpoch, _ct))!;
+        await db.UndoTrailMigrationAsync(_ct);
+        const string Insert = "INSERT INTO agent_tasks (id, agent_id, prompt, source, status, created_utc, finished_utc) VALUES ";
+        await db.ExecuteAsync(
+            Insert + $"(1, {agent.Id}, 'a', 'manual', 'succeeded', '2026-12-01T00:00:00.000Z', '2026-12-01T03:00:00.000Z'), " +
+            $"(2, {agent.Id}, 'b', 'manual', 'failed', '2026-12-01T00:00:00.000Z', '2026-12-01T01:00:00.000Z'), " +
+            $"(3, {agent.Id}, 'c', 'manual', 'running', '2026-12-01T00:00:00.000Z', NULL)",
+            _ct);
+
+        await db.CreateMigrator().MigrateAsync(_ct);
+
+        var trail = new AgentTrailStore(db.Connections, db.Writes);
+        Assert.Equal([2L, 1], (await trail.ListAsync(0, null, 10, _ct)).Select(run => run.Task.Id));
+        // What was running then gets its number when it ends.
+        await db.ExecuteAsync("UPDATE agent_tasks SET status = 'succeeded', finished_utc = '2026-12-01T02:00:00.000Z' WHERE id = 3", _ct);
+        Assert.Equal([2L, 1, 3], (await trail.ListAsync(0, null, 10, _ct)).Select(run => run.Task.Id));
     }
 }

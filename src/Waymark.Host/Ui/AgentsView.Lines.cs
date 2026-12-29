@@ -453,7 +453,7 @@ public static partial class AgentsView
         };
     }
 
-    /// <summary>Ctrl K entries: give work to each agent that is on, open each agent, open each job's agent page.</summary>
+    /// <summary>Ctrl K entries: give work to each agent that is on, open each agent, open each job's agent page, the trail of what they all did.</summary>
     public static IReadOnlyList<AgentPaletteEntry> PaletteEntries(IReadOnlyList<AgentDefinition> agents, IReadOnlyList<AgentJob> jobs)
     {
         ArgumentNullException.ThrowIfNull(agents);
@@ -480,6 +480,7 @@ public static partial class AgentsView
                 "job schedule cron " + names[job.AgentId]));
         }
 
+        entries.Add(new AgentPaletteEntry("Open the trail", AgentSections.Trail, "Agents · from where you were", "trail activity history what happened runs cairn left for you"));
         foreach (var template in AgentTemplates.All)
         {
             entries.Add(new AgentPaletteEntry($"New agent: {template.Title}", $"agents/new?from={template.Id}", "Agents · " + template.Line, "new create agent template"));

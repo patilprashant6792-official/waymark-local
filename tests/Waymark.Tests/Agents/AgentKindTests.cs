@@ -59,6 +59,9 @@ public sealed class AgentKindTests
         Assert.Contains("agents(action='ask', conversationId", steward.GetProperty("instructions").GetString(), StringComparison.Ordinal);
         // No length limit of its own: thinking counts as output, and set limits ended real runs before their answer was whole.
         Assert.All([cartographer, steward], agent => Assert.False(agent.GetProperty("limits").TryGetProperty("maxOutputTokens", out _)));
+        // Both use the heading and the line the trail reads.
+        Assert.All([cartographer, steward], agent => Assert.Contains(AgentReportRules.OwnerHeading, agent.GetProperty("instructions").GetString(), StringComparison.Ordinal));
+        Assert.Contains(AgentReportRules.QuietLine, steward.GetProperty("instructions").GetString(), StringComparison.Ordinal);
     }
 
     [Fact]

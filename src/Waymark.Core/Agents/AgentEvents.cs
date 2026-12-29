@@ -8,6 +8,10 @@ public sealed record AgentTaskChanged(long TaskId, long AgentId, AgentTaskStatus
 
 /// <summary>A running task's transcript grew by a line: the model said something, made a call, or got its result back.</summary>
 public sealed record AgentStepAdded(long TaskId, long AgentId);
+
+/// <summary>An agent left points for the owner, or one was answered, settled or opened again.</summary>
+public sealed record AgentPointsChanged;
+
 /// <summary>An agent call started or stopped waiting for the owner's approval.</summary>
 public sealed record AgentApprovalsChanged;
 

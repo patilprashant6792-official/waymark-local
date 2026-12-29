@@ -85,6 +85,10 @@
             <p class="wm-chat-note">Changed: @changes</p>
         }
 
+        @if (Turn.Care is { } care)
+        {
+            <p class="wm-trail-care"><MudIcon Icon="@Icons.Material.Outlined.WarningAmber" Size="Size.Small" /> @care</p>
+        }
         @if (task is { IsFinished: true, Status: not AgentTaskStatus.Succeeded })
         {
             <div class="wm-chat-failed @(task.Status == AgentTaskStatus.Cancelled ? "off" : null)" role="note">
@@ -113,6 +117,11 @@
                     }
                 </div>
             </div>
+        }
+
+        @if (Foot is not null)
+        {
+            <div class="wm-chat-turn-foot">@Foot</div>
         }
     </div>
 </article>
@@ -164,6 +173,10 @@
     /// <summary>Makes the owner's own copy of a built-in agent, whose limits and tools Waymark keeps.</summary>
     [Parameter]
     public EventCallback OnDuplicate { get; set; }
+
+    /// <summary>What can be done with it, below the answer, where there is no message box.</summary>
+    [Parameter]
+    public RenderFragment? Foot { get; set; }
 
     public static string ElementId(long taskId) => $"turn-{taskId}";
 

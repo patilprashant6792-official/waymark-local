@@ -3,14 +3,15 @@
 @inject IJSRuntime Js
 @inject ILogger<AgentMessageBox> Logger
 
-@* Where the owner writes to an agent. What was typed is kept by the chat, so it stays when this box leaves the page or the queue refuses it. *@
+@* Where the owner writes to an agent: Enter sends, Shift and Enter starts a new line (waymark.js, data-wm-enter). What was typed is kept by the
+   chat, so it stays when this box leaves the page or the queue refuses it. *@
 <div class="wm-chat-box">
     @if (_refused is not null)
     {
         <p class="wm-chat-refused" role="alert">@_refused</p>
     }
     <WmTextField Placeholder="@Placeholder" Value="@Draft.Text" ValueChanged="text => Draft.Text = text" Immediate="true" Lines="3" MaxLength="@AgentRules.MaxPromptLength" Width="FieldWidth.Full"
-                 Disabled="_sending" OnKeyDown="KeyAsync" aria-label="@Placeholder" data-wm-field="@Field" />
+                 Disabled="_sending" OnKeyDown="KeyAsync" aria-label="@Placeholder" data-wm-field="@Field" data-wm-enter="send" />
     <div class="wm-chat-box-foot">
         @if (Workspaces.Count > 0)
         {
@@ -21,7 +22,7 @@
             <WmTag Text="@name" Title="The workspace of this conversation" />
         }
         <span class="wm-muted wm-chat-hint">@Hint</span>
-        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Send" Disabled="@(!CanSend)" OnClick="SendAsync" title="Ctrl or Cmd and Enter">@Action</WmButton>
+        <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Send" Disabled="@(!CanSend)" OnClick="SendAsync" title="Enter sends, Shift and Enter starts a new line">@Action</WmButton>
     </div>
 </div>
 
@@ -72,7 +73,7 @@
         }
     }
 
-    private Task KeyAsync(KeyboardEventArgs key) => key is { Key: "Enter" } && (key.CtrlKey || key.MetaKey) ? SendAsync() : Task.CompletedTask;
+    private Task KeyAsync(KeyboardEventArgs key) => key is { Key: "Enter", ShiftKey: false } ? SendAsync() : Task.CompletedTask;
 
     private async Task SendAsync()
     {
@@ -112,6 +113,12 @@
         finally
         {
             _sending = false;
+        }
+
+        if (_refused is not null)
+        {
+            // The box was off while it was sent, which took the cursor out of it.
+            await TypedText.FocusAsync(Js, Field, Logger);
         }
     }
 }

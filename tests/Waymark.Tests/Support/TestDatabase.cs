@@ -189,9 +189,16 @@ internal sealed class TestDatabase : IAsyncDisposable
         await ExecuteAsync("DROP INDEX IF EXISTS ix_audit_agent_task; ALTER TABLE audit_entries DROP COLUMN agent_task_id; PRAGMA user_version = 41;", ct);
     }
 
-    /// <summary>Takes the schema back to before migration 044 (agents without an output limit), so a test can run it again as an existing database would.</summary>
-    public Task UndoAnswersUncutMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync("ALTER TABLE agents ADD COLUMN max_output_tokens INTEGER NOT NULL DEFAULT 4096; PRAGMA user_version = 43;", ct);
+    /// <summary>Takes the schema back to before migration 044 (agents without an output limit), so a test can run it again as an existing database would. Migration 045 is undone first.</summary>
+    public async Task UndoAnswersUncutMigrationAsync(CancellationToken ct)
+    {
+        await UndoTrailMigrationAsync(ct);
+        await ExecuteAsync("ALTER TABLE agents ADD COLUMN max_output_tokens INTEGER NOT NULL DEFAULT 4096; PRAGMA user_version = 43;", ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 045 (the trail of agent work), so a test can run it as an existing database would. The trigger goes first: it writes to the tables.</summary>
+    public Task UndoTrailMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync("DROP TRIGGER IF EXISTS trg_agent_tasks_ended; DROP TABLE IF EXISTS agent_trail; DROP TABLE IF EXISTS agent_points; DROP TABLE IF EXISTS agent_trail_place; PRAGMA user_version = 44;", ct);
 
     public async ValueTask DisposeAsync()
     {

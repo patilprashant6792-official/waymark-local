@@ -32,6 +32,38 @@ public static class AgentSections
 
     public static IReadOnlyList<AgentSection> All { get; } = [Work, Settings];
 
+    /// <summary>The Agents page: what every agent did, from where the owner was.</summary>
+    public const string Trail = "agents";
+
+    /// <summary>Its other side: the agents themselves, as cards.</summary>
+    public const string TeamView = "team";
+    public const string Team = $"{Trail}?view={TeamView}";
+
+    /// <summary>The trail with one run open, and as narrow as it was: one agent's runs, or those that failed today.</summary>
+    public static string TrailHref(long? run = null, long? who = null, bool failed = false)
+    {
+        var parts = new List<string>(3);
+        if (run is { } task)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"run={task}"));
+        }
+
+        if (who is { } agent)
+        {
+            parts.Add(string.Create(CultureInfo.InvariantCulture, $"who={agent}"));
+        }
+
+        if (failed)
+        {
+            parts.Add("failed=true");
+        }
+
+        return parts.Count == 0 ? Trail : $"{Trail}?{string.Join('&', parts)}";
+    }
+
+    /// <summary>The id of a run's entry on the trail, to bring it into view.</summary>
+    public static string RunId(long taskId) => string.Create(CultureInfo.InvariantCulture, $"run-{taskId}");
+
     /// <summary>The half an address segment names, the tabs of the older page included; Work for none or an unknown one.</summary>
     public static AgentSection Find(string? slug) => slug?.ToLowerInvariant() switch
     {

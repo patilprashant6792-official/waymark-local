@@ -20,12 +20,14 @@ public sealed record ChatPart(ChatPartKind Kind, string Text, IReadOnlyList<Tran
 /// <summary>One question and its answer in the chat.</summary>
 /// <param name="Chain">Where the task sits when it was handed on, came from a job or handed work on; null when it stands alone.</param>
 /// <param name="Changes">What it changed: "2 file changes, 1 flow saved".</param>
-public sealed record AgentChatTurn(AgentTask Task, IReadOnlyList<ChatPart> Parts, AgentTaskChain? Chain, string? Changes);
+/// <param name="Care">A warning when most of its calls failed although it says it is done; null otherwise.</param>
+public sealed record AgentChatTurn(AgentTask Task, IReadOnlyList<ChatPart> Parts, AgentTaskChain? Chain, string? Changes, string? Care = null);
 
 /// <summary>A line of the list on the left: a conversation, something asked, or what one job does.</summary>
 /// <param name="Key">Which piece of work it is; <see cref="AgentChatView.KeyOf"/> gives the same key for the task that is open.</param>
 /// <param name="ThreadId">The conversation it opens, or null.</param>
 /// <param name="TaskId">The task it opens; null for a conversation, which opens at its end.</param>
+/// <param name="LastTaskId">Its newest run, whose cairn stands beside it.</param>
 public sealed record AgentWorkRow(
     string Key,
     string Href,
@@ -36,7 +38,8 @@ public sealed record AgentWorkRow(
     bool Live,
     DateTimeOffset At,
     long? ThreadId,
-    long? TaskId);
+    long? TaskId,
+    long LastTaskId);
 
 /// <summary>A task a search found: where it opens, its title, and the words around the match.</summary>
 public sealed record AgentWorkHit(long TaskId, string Href, string Title, string Agent, string Excerpt, StatusState State, string StateText, DateTimeOffset At);
@@ -265,7 +268,8 @@ public static class AgentChatView
             talk.LastStatus == AgentTaskStatus.Running,
             talk.LastAtUtc,
             talk.ThreadId,
-            null);
+            null,
+            talk.LastTaskId);
     }
 
     public static AgentWorkRow Row(AgentTask task, IReadOnlyDictionary<string, string> clients)
@@ -283,6 +287,7 @@ public static class AgentChatView
             task.Status == AgentTaskStatus.Running,
             LastAt(task),
             task.ThreadId,
+            task.Id,
             task.Id);
     }
 
@@ -302,6 +307,7 @@ public static class AgentChatView
             routine.LastStatus == AgentTaskStatus.Running,
             routine.LastAtUtc,
             null,
+            routine.LastTaskId,
             routine.LastTaskId);
     }
 

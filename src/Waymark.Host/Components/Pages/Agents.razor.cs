@@ -6,15 +6,17 @@ using Waymark.Core.Connectors;
 using Waymark.Host.Agents;
 using Waymark.Host.Agents.BuiltIn;
 using Waymark.Host.Components.Shared;
+using Waymark.Host.Components.Ui;
 using Waymark.Host.Connectors;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Pages;
 
 /// <summary>
-/// The Agents page: every agent as a card (those Waymark keeps, then the owner's own) and a search over the agents and what they were asked and
-/// answered. Work is given on an agent's own page, or through the give-work dialog when another page links here with ?give=&lt;agent id&gt;.
-/// It follows the queue live. Calls that wait for the owner are decided in the bell; a card only says that one waits.
+/// The Agents page, with two sides. The trail: what every agent did since the owner was here, and what they left for them (<see cref="AgentTrail"/>).
+/// The team: every agent as a card. The address says which side, which run is open and what is filtered, so links and the back button work. Work is
+/// given here, on an agent's own page, or by a link with ?give=&lt;agent id&gt;. Calls that wait for the owner are decided in the bell; this page only
+/// says that one waits.
 /// </summary>
 public partial class Agents : LiveComponentBase
 {
@@ -22,25 +24,49 @@ public partial class Agents : LiveComponentBase
     private const string SearchId = "agents-search";
     private const int HitLimit = 20;
     private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(250);
+    private static readonly IReadOnlyList<WmOption<bool>> ViewOptions = [new(false, "Trail"), new(true, "Team")];
 
+    private readonly Dictionary<long, CairnDrawing?> _drawn = [];
     private IReadOnlyList<AgentOverviewRow> _rows = [];
     private IReadOnlyList<AgentTask> _failed = [];
     private IReadOnlyList<PendingAgentApproval> _approvals = [];
     private IReadOnlyList<AgentJob> _jobs = [];
     private IReadOnlyDictionary<long, AgentNow> _now = new Dictionary<long, AgentNow>();
+    private IReadOnlyDictionary<long, IReadOnlyList<CairnDrawing?>> _cairns = new Dictionary<long, IReadOnlyList<CairnDrawing?>>();
     private IReadOnlyDictionary<long, string> _apps = new Dictionary<long, string>();
     private IReadOnlyDictionary<long, string> _slugs = new Dictionary<long, string>();
     private IReadOnlyList<string> _waymarkWorkspaces = [];
     private IReadOnlyList<AgentWorkHit>? _hits;
     private string _query = string.Empty;
+    // What the trail shows: the query once the owner stopped typing.
+    private string _searched = string.Empty;
     private int _search;
-    private bool _showFailed;
+    private int _load;
     private bool _hasKey = true;
     private bool _busy;
     private bool _loaded;
+    private bool _due;
+    private bool _unchanged;
+    private bool? _shownTeam;
     private string? _error;
     private BuiltInTeamView? _team;
     private (long Agent, string? Workspace)? _give;
+
+    /// <summary>"team" for the cards; the trail for anything else.</summary>
+    [SupplyParameterFromQuery(Name = "view")]
+    public string? View { get; set; }
+
+    /// <summary>The run that is open on the trail.</summary>
+    [SupplyParameterFromQuery(Name = "run")]
+    public long? Run { get; set; }
+
+    /// <summary>The agent whose runs the trail shows.</summary>
+    [SupplyParameterFromQuery(Name = "who")]
+    public long? Who { get; set; }
+
+    /// <summary>True for the runs that failed today.</summary>
+    [SupplyParameterFromQuery(Name = "failed")]
+    public bool? Failed { get; set; }
 
     /// <summary>An agent to give work to, from a link (Ctrl K, a workspace): opens the dialog once, then leaves the address.</summary>
     [SupplyParameterFromQuery(Name = "give")]
@@ -71,6 +97,9 @@ public partial class Agents : LiveComponentBase
     private BuiltInTeamService Team { get; set; } = default!;
 
     [Inject]
+    private AgentTrailService TrailWork { get; set; } = default!;
+
+    [Inject]
     private NavigationManager Nav { get; set; } = default!;
 
     [Inject]
@@ -78,6 +107,7 @@ public partial class Agents : LiveComponentBase
 
     private AgentsPulse Pulse => AgentsView.Pulse(_rows, _jobs, _approvals.Count);
 
+    private bool OnTeam => string.Equals(View, AgentSections.TeamView, StringComparison.OrdinalIgnoreCase);
     private bool Searching => _query.Trim().Length > 0;
 
     private IReadOnlyList<AgentOverviewRow> Shown => AgentChatView.Matching(_rows, _query);
@@ -90,7 +120,17 @@ public partial class Agents : LiveComponentBase
         await LoadAsync();
         RefreshOn<AgentsChanged>(LoadAsync);
         RefreshOn<ConnectorsChanged>(LoadAsync);
-        RefreshOn<AgentTaskChanged>(LoadAsync);
+        RefreshOn<AgentTaskChanged>(change =>
+        {
+            // Every step of a running task says so. Only the cards show what it does now; the trail draws running work by itself.
+            if (change.Status == AgentTaskStatus.Running && !OnTeam && _rows.Any(row => row.Agent.Id == change.AgentId && row.Summary.Running > 0))
+            {
+                _unchanged = true;
+                return Task.CompletedTask;
+            }
+
+            return SoonAsync();
+        });
         RefreshOn<AgentProviderChanged>(LoadAsync);
         RefreshOn<Waymark.Core.Events.WorkspaceChanged>(LoadAsync);
         RefreshOn<AgentApprovalsChanged>(() =>
@@ -98,6 +138,25 @@ public partial class Agents : LiveComponentBase
             _approvals = Admin.PendingApprovals;
             return Task.CompletedTask;
         });
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _unchanged = false;
+        if (_loaded && OnTeam && _shownTeam != true)
+        {
+            // The cards show more than the trail needs, so it is read when they come into view.
+            await LoadAsync();
+        }
+
+        _shownTeam = OnTeam;
+    }
+
+    protected override bool ShouldRender()
+    {
+        var draw = !_unchanged;
+        _unchanged = false;
+        return draw;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -114,7 +173,7 @@ public partial class Agents : LiveComponentBase
             if (_give is null)
             {
                 _give = (wanted, GiveWorkspace);
-                Nav.NavigateTo("agents", replace: true);
+                Nav.NavigateTo(OnTeam ? AgentSections.Team : AgentSections.Trail, replace: true);
             }
         }
         else if (_give is var (agentId, workspace))
@@ -125,20 +184,56 @@ public partial class Agents : LiveComponentBase
         }
     }
 
-    private async Task LoadAsync()
+    // Steps come several a second while agents work: one load a moment later shows them all.
+    private async Task SoonAsync()
     {
+        if (_due)
+        {
+            _unchanged = true;
+            return;
+        }
+
+        _due = true;
         try
         {
-            _apps = await Connect.NamesAsync(Cancel);
-            _slugs = await Connect.SlugsAsync(Cancel);
-            _rows = await Admin.OverviewAsync(Cancel);
-            _jobs = await Admin.ListJobsAsync(null, Cancel);
-            _now = (await Admin.ListNowAsync(Cancel)).GroupBy(now => now.AgentId).ToDictionary(group => group.Key, group => group.Last());
-            _failed = await Admin.ListFailedTodayAsync(Cancel);
+            await Task.Delay(TypingPause, Cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            _due = false;
+        }
+
+        _unchanged = false;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        // Events can overlap: only the newest load may draw, so an older answer never replaces a newer one.
+        var load = ++_load;
+        try
+        {
+            var apps = await Connect.NamesAsync(Cancel);
+            var slugs = await Connect.SlugsAsync(Cancel);
+            var rows = await Admin.OverviewAsync(Cancel);
+            var jobs = await Admin.ListJobsAsync(null, Cancel);
+            var now = OnTeam ? (await Admin.ListNowAsync(Cancel)).GroupBy(now => now.AgentId).ToDictionary(group => group.Key, group => group.Last()) : [];
+            var cairns = OnTeam ? await CairnsAsync() : _cairns;
+            var failed = await Admin.ListFailedTodayAsync(Cancel);
+            var team = await Team.GetAsync(Cancel);
+            var hasKey = (await Admin.ProvidersAsync(Cancel)).Any(view => view.Key.Saved);
+            IReadOnlyList<string> waymarkWorkspaces = [.. (await Admin.WorkspacesAsync(Cancel)).Where(BuiltInAgents.WorksIn).Select(workspace => workspace.Name)];
+            if (load != _load)
+            {
+                return;
+            }
+
+            (_apps, _slugs, _rows, _jobs, _now, _cairns, _failed, _team, _hasKey, _waymarkWorkspaces) = (apps, slugs, rows, jobs, now, cairns, failed, team, hasKey, waymarkWorkspaces);
             _approvals = Admin.PendingApprovals;
-            _team = await Team.GetAsync(Cancel);
-            _hasKey = (await Admin.ProvidersAsync(Cancel)).Any(view => view.Key.Saved);
-            _waymarkWorkspaces = [.. (await Admin.WorkspacesAsync(Cancel)).Where(BuiltInAgents.WorksIn).Select(workspace => workspace.Name)];
             _loaded = true;
         }
         catch (OperationCanceledException)
@@ -153,15 +248,31 @@ public partial class Agents : LiveComponentBase
         }
     }
 
+    // The last day of every agent. A run that ended is drawn once.
+    private async Task<IReadOnlyDictionary<long, IReadOnlyList<CairnDrawing?>>> CairnsAsync()
+    {
+        var day = await TrailWork.LastDayAsync(Cancel);
+        var runs = day.SelectMany(group => group).Select(run => run.Task.Id).ToList();
+        foreach (var (id, facts) in await TrailWork.FactsAsync([.. runs.Where(id => !_drawn.ContainsKey(id))], Cancel))
+        {
+            _drawn[id] = facts.Cairn;
+        }
+
+        return day.ToDictionary(group => group.Key, group => (IReadOnlyList<CairnDrawing?>)[.. group.Select(run => _drawn.GetValueOrDefault(run.Task.Id))]);
+    }
+
+    private void ShowTeam(bool team) => Nav.NavigateTo(team ? AgentSections.Team : AgentSections.Trail);
+
+    private Task GiveWorkAsync() => RunAsync(async () => await GiveWorkDialog.OpenAsync(Dialogs, Admin, Snackbar, Nav, Cancel));
     private async Task SearchAsync(ChangeEventArgs change)
     {
         _query = change.Value?.ToString() ?? string.Empty;
-        _showFailed = false;
         var search = ++_search;
         if (_query.Trim().Length < AgentChatView.MinQuery)
         {
             // One letter filters the cards; it would match nearly every task.
             _hits = null;
+            _searched = string.Empty;
             return;
         }
 
@@ -170,6 +281,14 @@ public partial class Agents : LiveComponentBase
             await Task.Delay(TypingPause, Cancel);
             if (search != _search)
             {
+                return;
+            }
+
+            _searched = _query;
+            if (!OnTeam)
+            {
+                // The trail looks for it itself.
+                _hits = null;
                 return;
             }
 
@@ -194,6 +313,7 @@ public partial class Agents : LiveComponentBase
     {
         _search++;
         _query = string.Empty;
+        _searched = string.Empty;
         _hits = null;
         try
         {
@@ -220,7 +340,7 @@ public partial class Agents : LiveComponentBase
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
             $"Delete the agent {agent.Name}?",
-            "Its running task is stopped, and the agent is deleted with its jobs, its queued tasks and their transcripts. Notes and flows it wrote stay, and its tool calls stay in the audit trail.",
+            "Its running task is stopped, and the agent is deleted with its jobs, its queued tasks, their transcripts and the points it left for you. Notes and flows it wrote stay, and its tool calls stay in the audit trail.",
             "Delete",
             destructive: true);
         if (!confirmed)
