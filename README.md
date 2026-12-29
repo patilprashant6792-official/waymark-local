@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-0078D4" alt="Platform: Windows | macOS">
   <img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10">
   <img src="https://img.shields.io/badge/MCP-server-black" alt="MCP server">
-  <img src="https://img.shields.io/badge/status-v1.0-brightgreen" alt="Status: v1.0">
+  <img src="https://img.shields.io/badge/status-v1.1-brightgreen" alt="Status: v1.1">
   <a href="https://mcpservers.org/servers/patilprashant6792-official/waymark-local"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
   <a href="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local"><img src="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local/badges/score.svg" alt="patilprashant6792-official/waymark-local MCP server"></a>
   <a href="https://mcptoplist.com/server/glama%2Fpatilprashant6792-official%2Fwaymark-local"><img src="https://mcptoplist.com/badge/glama%2Fpatilprashant6792-official%2Fwaymark-local.svg" alt="MCP Toplist"></a>
