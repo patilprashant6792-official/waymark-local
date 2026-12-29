@@ -1,47 +1,60 @@
 @using Microsoft.AspNetCore.Components.Web
+@using Waymark.Core.Events
+@using Waymark.Host.Prompts
 @using Waymark.Host.Updates
-@implements IDisposable
+@inherits LiveComponentBase
 @inject UpdateStatus Updates
 @inject UpdateGuide Guide
+@inject PromptCopies Copies
+@inject ILogger<UpdateNotice> Logger
 
-@* The update icon in the header. It is drawn only while a newer Waymark is known; a click says so and shows the two steps, for this computer's system. *@
-@if (Updates.Available)
+@* The one blue icon in the header, drawn only while there is something to do. First a newer Waymark; once that runs, the prompts it changed. The order
+   matters: the copy that runs before an update still has the old prompts. *@
+@if (Updates.Available || _remind)
 {
     <div class="wm-update" @onkeydown="OnKeyDown">
-        <button type="button" class="wm-update-btn" aria-label="Update available" title="Update available" aria-expanded="@(_open ? "true" : "false")" aria-controls="wm-update-pop" @onclick="Toggle">
-            <MudIcon Icon="@Icons.Material.Outlined.SystemUpdateAlt" Size="Size.Small" />
+        <button type="button" class="wm-update-btn" aria-label="@Title" title="@Title" aria-expanded="@(_open ? "true" : "false")" aria-controls="wm-update-pop" @onclick="Toggle">
+            <MudIcon Icon="@(Updates.Available ? Icons.Material.Outlined.SystemUpdateAlt : Icons.Material.Outlined.ContentCopy)" Size="Size.Small" />
         </button>
         @if (_open)
         {
             <div class="wm-update-scrim" aria-hidden="true" @onclick="Close"></div>
-            <div id="wm-update-pop" class="wm-update-pop" role="dialog" aria-label="Update available">
-                <strong>Update available</strong>
-                <p>You're using an older version of Waymark. Please update to get the latest changes.</p>
-                <ol class="wm-update-steps">
-                    <li>
-                        <strong>Update Waymark.</strong> Open @Guide.Terminal @(Guide.FromPackage ? "and run:" : "in your Waymark folder (the one you cloned) and run:")
-                        <div class="wm-snippet">
-                            <code class="wm-code">@Guide.Commands</code>
-                            <CopyButton Text="@Guide.Commands" Label="Copy the update command" Compact="true" />
-                        </div>
-                    </li>
-                    <li>
-                        <strong>Then update your own Claude.</strong> It keeps the old prompts until you copy the new ones from
-                        @if (Guide.RepositoryUrl is { } repository)
-                        {
-                            <a href="@repository" target="_blank" rel="noopener noreferrer">Waymark on GitHub</a><text>:</text>
-                        }
-                        else
-                        {
-                            @(Guide.FromPackage ? "Waymark's GitHub repository:" : "the same folder:")
-                        }
-                        <ul>
-                            <li><code>@Guide.Prompt</code> into your Claude instructions</li>
-                            <li><code>@Guide.Skills</code> into your Claude skills</li>
-                        </ul>
-                        <code>@Guide.Help</code> shows how.
-                    </li>
-                </ol>
+            <div id="wm-update-pop" class="wm-update-pop" role="dialog" aria-label="@Title">
+                <strong>@Title</strong>
+                @if (Updates.Available)
+                {
+                    <p>You're using an older version of Waymark. Please update to get the latest changes.</p>
+                    <ol class="wm-update-steps">
+                        <li>
+                            <strong>Update Waymark.</strong> Open @Guide.Terminal @(Guide.FromPackage ? "and run:" : "in your Waymark folder (the one you cloned) and run:")
+                            <div class="wm-snippet">
+                                <code class="wm-code">@Guide.Commands</code>
+                                <CopyButton Text="@Guide.Commands" Label="Copy the update command" Compact="true" />
+                            </div>
+                            @if (Guide.SwitchCommands is { } switchCommands)
+                            {
+                                <p>Or switch to the package, once. You keep your data and need no folder any more; the next update is just <code>@UpdateGuide.PackageCommand</code>.</p>
+                                <div class="wm-snippet">
+                                    <code class="wm-code">@switchCommands</code>
+                                    <CopyButton Text="@switchCommands" Label="Copy the commands that switch to the package" Compact="true" />
+                                </div>
+                            }
+                        </li>
+                        <li>
+                            <strong>Then give Claude the new prompts.</strong> If the update changed them, this icon comes back and takes you to the copy button.
+                        </li>
+                    </ol>
+                }
+                else
+                {
+                    <p>@(_first
+                        ? "They teach your Claude to use Waymark well: look in the memory first, check before it guesses, build and test before it says \"done\". Copy them once; Waymark tells you when they change."
+                        : "This version has newer ones. Your own Claude keeps the old text until you copy the new one.")</p>
+                    <div class="wm-row wm-update-acts">
+                        <WmButton Kind="ButtonKind.Primary" Small="true" Href="setup#setup-prompts" OnClick="Close">Open Setup</WmButton>
+                        <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="DismissAsync">Not now</WmButton>
+                    </div>
+                }
             </div>
         }
     </div>
@@ -49,12 +62,59 @@
 
 @code {
     private bool _open;
+    private bool _remind;
+    // Nothing was ever copied, as opposed to a copied prompt that changed.
+    private bool _first;
 
-    protected override void OnInitialized() => Updates.Changed += OnChanged;
+    private string Title => Updates.Available ? "Update available" : _first ? "Give Claude the Waymark prompts" : "New prompts for Claude";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Updates.Changed += OnChanged;
+        RefreshOn<PromptsTaken>(LoadAsync);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var views = await Copies.ListAsync(Cancel);
+            _remind = views.Any(view => view.Remind);
+            _first = !views.Any(view => view.Remind && view.State == PromptState.Changed);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            // The header is on every page, so it stays without the reminder rather than failing.
+            Logger.LogError(ex, "Whether the prompts changed could not be read");
+            _remind = false;
+        }
+    }
 
     private void Toggle() => _open = !_open;
 
     private void Close() => _open = false;
+
+    private async Task DismissAsync()
+    {
+        _open = false;
+        try
+        {
+            await Copies.DismissAsync(Cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The prompt reminder could not be dismissed");
+        }
+    }
 
     private void OnKeyDown(KeyboardEventArgs e)
     {
@@ -77,9 +137,10 @@
         }
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         Updates.Changed -= OnChanged;
+        base.Dispose();
         GC.SuppressFinalize(this);
     }
 }

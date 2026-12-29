@@ -52,6 +52,8 @@ On Windows, open a new terminal instead.
 
   If the client does not find `waymark`, give the full path: `~/.dotnet/tools/waymark` on macOS (written out, without `~`), `%USERPROFILE%\.dotnet\tools\waymark.exe` on Windows.
 
+Then give Claude the prompts: **Setup > Prompts for Claude** copies the main one and downloads the skills. They teach Claude to use Waymark well, and Waymark tells you when an update changed them.
+
 ## Commands
 
 | Command | What it does |

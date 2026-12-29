@@ -1,0 +1,65 @@
+@inherits LiveComponentBase
+@using Waymark.Host.Prompts
+
+<section id="setup-prompts" class="wm-panel wm-setup-section" aria-labelledby="setup-prompts-title">
+    <div class="wm-panel-head">
+        <h2 id="setup-prompts-title">Prompts for Claude</h2>
+        <WmStatus State="@Overall.State" Text="@Overall.Text" />
+    </div>
+    <p class="wm-muted wm-setup-intro">Waymark gives Claude the hands; these give it the habits: look in the memory first, check an API before using it, build and test before saying "done". An update can change them. Then a blue icon in the header brings you back here.</p>
+
+    @if (_error is not null)
+    {
+        <div class="wm-setup-intro"><InlineAlert Severity="Severity.Warning">@_error</InlineAlert></div>
+    }
+
+    @if (_views.FirstOrDefault(view => !view.Item.IsSkill) is { } main)
+    {
+        <div class="wm-setting">
+            <div class="wm-setting-label">
+                <h3>@main.Item.Name</h3>
+                <p>@main.Item.Summary</p>
+            </div>
+            <div class="wm-setting-body">
+                <div class="wm-row">
+                    <CopyButton Text="@main.Item.Text" Label="Copy the prompt" OnCopied="() => TakeAsync(main.Item)" />
+                    <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="() => _reading = !_reading" aria-expanded="@(_reading ? "true" : "false")" aria-controls="setup-prompt-text">@(_reading ? "Hide it" : "Read it first")</WmButton>
+                    <span class="wm-setup-small @(main.State == PromptState.Changed ? "wm-prompt-new" : "wm-muted")">@StateText(main)</span>
+                </div>
+                @if (_reading)
+                {
+                    <pre id="setup-prompt-text" class="wm-code wm-prompt-text" tabindex="0">@main.Item.Text</pre>
+                }
+                <p class="wm-muted wm-setup-small"><strong>claude.ai:</strong> open Settings &gt; Your Claude &gt; Instructions and paste it in place of the old one. It applies to new chats.</p>
+                <p class="wm-muted wm-setup-small"><strong>Claude Code:</strong> paste it into <code>~/.claude/CLAUDE.md</code>.</p>
+            </div>
+        </div>
+    }
+
+    @if (_views.Any(view => view.Item.IsSkill))
+    {
+        <div class="wm-setting">
+            <div class="wm-setting-label">
+                <h3>Skills</h3>
+                <p>Optional. The main prompt uses a skill only when you have added it.</p>
+            </div>
+            <div class="wm-setting-body">
+                <ul class="wm-prompt-skills">
+                    @foreach (var view in _views.Where(view => view.Item.IsSkill))
+                    {
+                        <li @key="view.Item.Id">
+                            <span class="wm-prompt-skill">
+                                <strong>@view.Item.Name</strong>
+                                <span class="wm-muted">@view.Item.Summary</span>
+                                <span class="@(view.State == PromptState.Changed ? "wm-prompt-new" : "wm-muted")">@StateText(view)</span>
+                            </span>
+                            <WmActionIcon Icon="@Icons.Material.Outlined.Download" Label="@($"Download {view.Item.ZipName}")" ResultText="Downloaded" OnRun="() => DownloadAsync(view.Item)" />
+                        </li>
+                    }
+                </ul>
+                <p class="wm-muted wm-setup-small"><strong>claude.ai:</strong> open Customize &gt; Skills, choose + and upload the ZIP as it is.</p>
+                <p class="wm-muted wm-setup-small"><strong>Claude Code:</strong> unzip it into <code>~/.claude/skills</code>.</p>
+            </div>
+        </div>
+    }
+</section>

@@ -11,6 +11,8 @@ Waymark gives Claude your code and your computer. The files here tell Claude how
 
 The main prompt works on its own. It uses each skill only when that skill is installed.
 
+**The easy way:** open Waymark's **Setup** page, **Prompts for Claude**. It copies the main prompt and downloads each skill as a ZIP, always the ones of the version you run, and it tells you when an update changed them. The rest of this page is for doing it from these files.
+
 ## Use the main prompt
 
 Copy the whole of [expert-programmer.md](expert-programmer.md) and paste it where Claude reads your standing instructions:
@@ -51,4 +53,4 @@ See the [Claude Code skills documentation](https://code.claude.com/docs/en/skill
 
 ## Change them
 
-The copies in this folder are the source of truth. Edit them here, then paste the main prompt again or upload the skill ZIP again. Ask Claude to use `prompt-smith` when you rewrite a prompt, so it keeps every rule while getting shorter. Do not put secrets, personal paths or machine names in these files; the Host prompt page refuses secrets because every connected agent receives that text.
+The copies in this folder are the source of truth. Edit them here, then paste the main prompt again or upload the skill ZIP again. The build puts them into Waymark for its Setup page; a new skill folder also needs a line in `src/Waymark.Host/Prompts/PromptCatalog.cs`, and a test fails without it. Ask Claude to use `prompt-smith` when you rewrite a prompt, so it keeps every rule while getting shorter. Do not put secrets, personal paths or machine names in these files; the Host prompt page refuses secrets because every connected agent receives that text.

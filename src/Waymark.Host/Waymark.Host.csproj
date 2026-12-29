@@ -31,6 +31,9 @@
     <EmbeddedResource Include="Guide.md" LogicalName="Waymark.Guides.host.md" />
     <!-- The built-in agents' manifests (one per agent, plus team.json), read at start-up by BuiltInAgentCatalogProvider. -->
     <EmbeddedResource Include="Agents\BuiltIn\Manifests\*.json" LogicalName="Waymark.Host.Agents.BuiltIn.%(Filename)%(Extension)" />
+    <!-- The prompts and skills the Setup page offers to copy (PromptCatalog). Built in, because a copy from the package has no prompts folder. -->
+    <EmbeddedResource Include="..\..\prompts\expert-programmer.md" LogicalName="Waymark.Prompts/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\prompts\skills\**\*.md" LogicalName="Waymark.Prompts/skills/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <!-- The installers of a clone also install the NuGet package (packaging/Waymark.Local): its waymark command runs them from the program's folder. -->

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Prompts on the Setup page.** Copy the main prompt with one button and download each skill as a ZIP that claude.ai takes as it is. They are built into Waymark, so you need no clone. When an update changes one you have, the blue icon in the header takes you to the new version.
+- **The update notice fits a package.** Its second step no longer sends you to look for files. In a clone it also shows how to switch to the package, so the next update is just `waymark update`.
 - **A clone updates from release to release.** `main` now moves only when a version is published, so the update notice and the update command bring releases, not work in progress. New work collects on `develop`.
 
 ## 1.0

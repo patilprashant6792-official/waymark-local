@@ -29,6 +29,10 @@ waymark install
 
 `waymark uninstall` leaves the command itself. Remove it with `dotnet tool uninstall -g Waymark.Local`.
 
+**After an update,** look at the header of the admin page: a blue icon means the update changed the prompts you gave Claude. It takes you to **Setup > Prompts for Claude**, where you copy the new ones.
+
+**Coming from a clone?** Run the two commands at the top. Your data stays, and from then on you update with `waymark update`.
+
 The sections below describe the install from a clone, Windows first; [macOS](#macos) has its own section with the differences. Where things live, the ports, the start log and the troubleshooting are the same for both ways.
 
 ## What you need
