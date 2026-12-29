@@ -33,32 +33,53 @@ There are five packages. `Waymark.Local` is the one people install; it only poin
 | The registry's publisher | `brew install mcp-publisher` |
 | GitHub's tool, signed in | `brew install gh`, then `gh auth login` |
 
+## Branches
+
+| Branch | What it holds |
+|---|---|
+| `main` | The latest release, and nothing newer. Clones update from it. It moves only in step 5, to the commit that was published. |
+| `develop` | Finished work that waits for the next release. |
+| `feature/...`, `fix/...` | One piece of work, started from `develop` and merged back into it. |
+| `release/vX.Y` | Marks the commit being published, so `develop` can go on meanwhile. Deleted after the release; the tag stays. |
+| `hotfix/vX.Y.Z` | An urgent fix of the released version, started from `main`. |
+
+Everything is committed on `develop` first, the version number and the changelog too. So `main` never has a commit that `develop` lacks, and a release needs no merge back. Two cases differ: a fix made on the release branch (step 2) and [an urgent fix](#an-urgent-fix-while-develop-is-not-ready).
+
 ## Publishing a version
 
 Written for an agent that does this together with the owner. The agent does what is marked **Agent**, one step at a time, and gives the owner each **Owner** step with its commands ready to copy, one command per block, saying where to run it and what they should see. The owner's steps need a password, a key or a decision, so an agent never does them and never asks for a key in a chat.
 
-In short: prepare, preview, publish to nuget.org, wait, merge, GitHub release, registry, update the computers, tidy up. **A published version can be hidden, but never replaced or deleted**, so nothing is published before the owner says so.
+In short: prepare on `develop`, preview, publish to nuget.org, wait, move `main`, GitHub release, registry, update the computers, tidy up. **A published version can be hidden, but never replaced or deleted**, so nothing is published before the owner says so.
 
 ### 1. Prepare (Agent)
 
 1. Agree on the number with the owner. 1.x keeps commands, settings and tool names working, as the README promises: a fix is 1.0.1, something new is 1.1.0, a change that breaks something is 2.0.0.
-2. Start a `release/vX.Y` branch from an up-to-date `main`.
+2. Switch to an up-to-date `develop`: `git switch develop && git pull --ff-only`. The changes below are committed there, not on the release branch.
 3. Change the version in all of these. A test fails when the first three do not agree:
 
    | Where | What |
    |---|---|
    | `Directory.Build.props` | `<Version>` |
    | `packaging/Waymark.Local/.mcp/server.json` | `version`, in two places |
-   | `CHANGELOG.md` | The heading `On main since ...` becomes the version: `1.1` for 1.1.0, `1.1.1` for a fix |
+   | `CHANGELOG.md` | The heading `Unreleased` becomes the version: `1.1` for 1.1.0, `1.1.1` for a fix |
    | `README.md` | The status badge, and the number of tests under "Is it stable?" |
 
 4. Check that the registry accepts the listing: `mcp-publisher validate packaging/Waymark.Local/.mcp/server.json`
 5. Rebuild with 0 errors and 0 warnings, run the whole test suite, and check the packages with `bash scripts/package.sh`.
-6. Read the whole diff. Commit and push the branch, each on the owner's word.
+6. Read everything this release brings: `git diff main...develop`. Commit and push `develop`, each on the owner's word.
+7. Mark that commit with the release branch, `release/vX.Y`, or `release/vX.Y.Z` for a fix:
+
+   ```bash
+   git switch -c release/vX.Y develop && git push -u origin release/vX.Y
+   ```
 
 ### 2. Preview, when the installer changed (both)
 
-The tests run on a Mac, so `scripts/waymark.ps1` is only read there, not run. When it, `scripts/waymark.sh` or `src/Waymark.Host/Cli/` changed, publish a preview first: use `X.Y.Z-rc.1` as the version in step 1 (the changelog and the badge can wait), do steps 3 and 4, and stop there. No merge and no registry: the README on `main` would send everyone to a version that is not out.
+The tests run on a Mac, so `scripts/waymark.ps1` is only read there, not run. When it, `scripts/waymark.sh` or `src/Waymark.Host/Cli/` changed, publish a preview first: use `X.Y.Z-rc.1` as the version in step 1 (the changelog and the badge can wait), do steps 3 and 4, tag it, and stop there. `main` stays where it is, and the registry too: the README on `main` would send everyone to a version that is not out. A preview gets a tag, but no release page:
+
+```bash
+git tag -a vX.Y.Z-rc.1 -m "Waymark X.Y.Z-rc.1" release/vX.Y && git push origin vX.Y.Z-rc.1
+```
 
 The owner then tries it on a real Windows computer, one line at a time:
 
@@ -71,7 +92,15 @@ waymark uninstall
 waymark install
 ```
 
-Also after a restart, `waymark status` must say that it runs. Whoever runs a preview gets newer previews and the release with `waymark update`; everyone else never sees one. When it works, go back to step 1 with the final number.
+Also after a restart, `waymark status` must say that it runs. Whoever runs a preview gets newer previews and the release with `waymark update`; everyone else never sees one.
+
+Fixes from the preview, and then the final number, are committed on `develop` as in step 1. The release branch already exists, so move it forward instead of making it again:
+
+```bash
+git switch release/vX.Y && git merge --ff-only develop && git push
+```
+
+When `develop` already has work that does not belong in this release, commit on the release branch instead, and merge that branch into `develop` before step 5.
 
 ### 3. Publish to nuget.org (Owner)
 
@@ -108,15 +137,19 @@ It must say "All five are live." The packages do not come in a fixed order, and 
 T="$(mktemp -d)" && dotnet tool install Waymark.Local --tool-path "$T" --no-cache && "$T/waymark" --version; rm -rf "$T"
 ```
 
-### 5. Merge into main (Agent, on the owner's word)
+### 5. Move main to the release (Agent, on the owner's word)
 
-The same commit that was published, so nothing is tested twice. Not earlier: the README on `main` tells people to install the version, and the update notice of clones follows `main`.
+The same commit that was published, so nothing is tested twice. Not earlier: the README on `main` tells people to install the version, and the update notice of clones follows `main`. Not with GitHub's merge button: it makes a new commit, which `develop` does not have.
 
 ```bash
 git fetch origin && git switch main && git merge --ff-only release/vX.Y && git push origin main
 ```
 
-When `main` moved meanwhile, `--ff-only` refuses. Stop and ask the owner; do not rewrite the published commit.
+`--ff-only` refuses when `main` has a commit the release lacks. Stop and ask the owner; do not rewrite the published commit. Then check that `develop` has everything `main` has:
+
+```bash
+git merge-base --is-ancestor origin/main origin/develop && echo "develop is complete"
+```
 
 ### 6. GitHub release (Agent, on the owner's word)
 
@@ -150,7 +183,29 @@ curl -s 'https://registry.modelcontextprotocol.io/v0.1/servers?search=waymark-lo
 1. `waymark update`, then `waymark status`, on each computer. An agent that works through Waymark loses its connection for a minute, and clients that use `waymark mcp` on Windows must be restarted.
 2. Delete the API key on nuget.org.
 
-The agent corrects the memory notes that name the version as not yet published, and starts the next `On main since X.Y` heading in the changelog with the next change.
+The agent deletes the release branch, whose commit the tag keeps, and goes back to `develop`:
+
+```bash
+git switch develop && git branch -d release/vX.Y && git push origin --delete release/vX.Y
+```
+
+It also corrects the memory notes that name the version as not yet published. The next change that users notice starts a new `Unreleased` heading at the top of the changelog.
+
+### An urgent fix, while develop is not ready
+
+When `develop` can be released, fix it there and release as usual. Otherwise start from the released version:
+
+```bash
+git fetch origin && git switch --no-track -c hotfix/vX.Y.Z origin/main
+```
+
+Commit the fix, its tests and the version changes of step 1 on this branch, push it, and go through steps 2 to 8 with it in place of the release branch. In step 5 the check of `develop` fails, because the fix is not there yet. Merge it right away:
+
+```bash
+git switch develop && git pull --ff-only && git merge main
+```
+
+In a conflict, keep the higher version number and both changelog sections. Run the whole test suite, then push `develop`. Skip this, and the next release stops at `--ff-only`.
 
 ## Trying a package before it is published
 

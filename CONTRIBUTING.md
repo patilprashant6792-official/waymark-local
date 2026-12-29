@@ -19,6 +19,17 @@ dotnet build Waymark.slnx -c Release
 
 The build should finish with 0 errors and 0 warnings. To try your change in a running copy, run `install.cmd`; it builds the working tree and restarts Waymark.
 
+## Branches
+
+`main` is the latest release. Work happens on `develop`, so start there:
+
+```powershell
+git switch develop
+git switch -c feature/short-name
+```
+
+Use `feature/` for something new and `fix/` for a bug. [docs/packaging.md](docs/packaging.md#branches) explains how `develop` becomes a release.
+
 ## Tests
 
 Every change comes with unit tests in `tests/Waymark.Tests` (xUnit) that cover its scenarios, error and edge cases included. Run the whole suite before you push; it needs no accounts or keys:
@@ -31,9 +42,11 @@ Then use the feature yourself, and say in the pull request what you tried and on
 
 ## Pull requests
 
+- Open it against `develop`. GitHub suggests `main`, so change the base branch.
 - One idea per pull request, with a short description of what changed and why.
 - Follow the style of the code around your change. Prefer plain, readable code over clever code.
 - Update the page in `docs/` if your change alters what users see or what a setting does.
+- Add a line under `## Unreleased` at the top of [CHANGELOG.md](CHANGELOG.md) if users will notice your change. Leave the version number alone; it changes with the release.
 - UI changes: build pages from the `Ui` and `Patterns` components, no inline styles or colours, and run `powershell -ExecutionPolicy Bypass -File scripts/ui-check.ps1` before you push.
 - Do not add secrets, personal paths or machine names to code, docs or screenshots.
 

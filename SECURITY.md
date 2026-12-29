@@ -16,7 +16,7 @@ This is a one-person open-source project, so replies are best effort and there i
 
 ## Supported versions
 
-The latest release and the latest commit on `main` are supported. Fixes are not back-ported to older versions.
+The latest release is supported; `main` always holds it. Fixes are not back-ported to older versions. A problem you find only on `develop` is worth reporting too.
 
 ## What counts as a vulnerability
 
