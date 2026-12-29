@@ -1,5 +1,9 @@
 # What changed
 
+## Unreleased
+
+- **A clone updates from release to release.** `main` now moves only when a version is published, so the update notice and the update command bring releases, not work in progress. New work collects on `develop`.
+
 ## 1.0
 
 - **Install without cloning.** `dotnet tool install -g Waymark.Local`, then `waymark install`. The same command updates, starts, stops and removes Waymark, and it can take over from a clone without losing data. See [docs/install.md](docs/install.md#install-from-nuget).
