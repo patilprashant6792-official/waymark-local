@@ -1,0 +1,31 @@
+@using Waymark.Core.Agents
+@implements IDisposable
+@inject TimeProvider Time
+
+@* How long a temporary agent is still there. It counts by itself, so the page around it need not. *@
+<span class="wm-agents-left" title="@(EndsAt is { } end ? $"Deleted at {DisplayFormat.DateAndClock(end)} unless it gets work or you keep it" : "It is deleted some time after its work is done, unless you keep it")">@("Temporary · " + AgentCreationRules.LifeText(EndsAt, Time.GetUtcNow()))</span>
+
+@code {
+    private static readonly TimeSpan Every = TimeSpan.FromSeconds(10);
+    private ITimer? _timer;
+
+    /// <summary>Null while it has work: no time runs then.</summary>
+    [Parameter, EditorRequired]
+    public DateTimeOffset? EndsAt { get; set; }
+
+    protected override void OnInitialized() => _timer = Time.CreateTimer(_ => Redraw(), null, Every, Every);
+
+    private void Redraw()
+    {
+        try
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The circuit ended.
+        }
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

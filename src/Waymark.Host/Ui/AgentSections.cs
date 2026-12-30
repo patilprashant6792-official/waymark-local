@@ -39,6 +39,9 @@ public static class AgentSections
     public const string TeamView = "team";
     public const string Team = $"{Trail}?view={TeamView}";
 
+    /// <summary>What Claude may do with agents: create them, ask to change them, and the limits.</summary>
+    public const string Rules = $"{Trail}/rules";
+
     /// <summary>The trail with one run open, and as narrow as it was: one agent's runs, or those that failed today.</summary>
     public static string TrailHref(long? run = null, long? who = null, bool failed = false)
     {

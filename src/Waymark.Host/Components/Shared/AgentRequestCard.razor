@@ -1,0 +1,92 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* A request to create agents or to change one, whole: what the owner approves is what is shown. On the Approvals page and in the approval details. *@
+<section class="wm-card wm-request-card@(Embedded ? " embedded" : string.Empty)" aria-label="@AgentRequestView.Title(Request)">
+    <div class="wm-row spread">
+        <h2 class="wm-card-title">@_who wants to @(IsChange ? "change an agent" : Request.Items.Count == 1 ? "create an agent" : $"create {Request.Items.Count} agents")</h2>
+        <WmStatus State="StatusState.Attention" Text="@($"Expires in {PendingDecisionList.LeftText(Requests.ExpiresAt(Request) - Time.GetUtcNow())}")" />
+    </div>
+    <p class="wm-muted">@(IsChange ? "Nothing changes until you approve. A task it is running now ends with the old settings." : "No agent exists until you approve. Claude can never delete an agent, raise a budget or approve a call itself.")</p>
+
+    @if (IsChange && Request.Items.Count > 0)
+    {
+        var plan = Request.Items[0].Plan;
+        <p class="wm-flush"><strong>@plan.Settings.Name</strong></p>
+        @if (AgentRequestView.MoreAccess(plan))
+        {
+            <InlineAlert Severity="Severity.Warning" Title="It gets more access">Look at the marked lines before you approve.</InlineAlert>
+        }
+        <dl class="wm-request-changes">
+            @foreach (var change in AgentCreationRules.Changes(plan.Before ?? plan.Settings, plan.Settings, NameOf))
+            {
+                <dt>@change.Field @if (change.MoreAccess) { <WmTag Tone="Tone.Warn" Text="more access" /> }</dt>
+                <dd>
+                    <span class="wm-request-was"><span class="visually-hidden">Before: </span>@change.Before</span>
+                    <span class="wm-request-now"><span class="visually-hidden">After: </span>@change.After</span>
+                </dd>
+            }
+        </dl>
+    }
+    else
+    {
+        @foreach (var item in Request.Items)
+        {
+            var position = item.Position;
+            var plan = item.Plan;
+            var settings = plan.Settings;
+            <article class="wm-request-agent @(_picked.Contains(position) ? null : "is-out")" aria-label="@settings.Name">
+                <div class="wm-row spread">
+                    <div class="wm-row">
+                        @if (Request.Items.Count > 1)
+                        {
+                            <WmSwitch Value="_picked.Contains(position)" ValueChanged="on => Pick(position, on)" Disabled="_busy" Label="@($"Create {settings.Name}")" Tooltip="@(_picked.Contains(position) ? "Included" : "Left out")" />
+                        }
+                        <h3 class="wm-flush">@settings.Name</h3>
+                    </div>
+                    <WmTag Text="@(plan.IsTemporary ? "temporary" : "permanent")" />
+                </div>
+                <p class="wm-flush">@settings.Description</p>
+                <dl class="wm-dl">
+                    <dt>Life</dt>
+                    <dd>@AgentRequestView.Life(plan)</dd>
+                    <dt>May use</dt>
+                    <dd>
+                        @if (plan.ConnectorId is not null)
+                        {
+                            @:The tools of @plan.ConnectorName
+                        }
+                        else
+                        {
+                            @:It @AgentsView.DoesText(settings.Tools)
+                            <div class="wm-mono wm-muted wm-setup-small">@string.Join(", ", settings.Tools)</div>
+                        }
+                    </dd>
+                    <dt>Where</dt>
+                    <dd>@AgentRequestView.Where(plan)</dd>
+                    <dt>Changes anything?</dt>
+                    <dd>@if (plan.CanChange) { <WmTag Tone="Tone.Warn" Text="can change" /> } @AgentRequestView.Changes(plan)</dd>
+                    <dt>May hand work to</dt>
+                    <dd>@(settings.Delegates.Count == 0 ? "Nobody" : string.Join(", ", settings.Delegates.Select(id => NameOf(id) ?? "an agent that is gone")))</dd>
+                    <dt>Model</dt>
+                    <dd class="wm-mono">@settings.Model</dd>
+                    <dt>First task</dt>
+                    <dd class="wm-prewrap">@(plan.Prompt ?? "None yet")</dd>
+                    <dt>Instructions</dt>
+                    <dd><pre class="wm-cmd-pre wm-prewrap" tabindex="0">@settings.Instructions</pre></dd>
+                </dl>
+            </article>
+        }
+    }
+
+    @if (_problem is not null)
+    {
+        <InlineAlert Severity="Severity.Warning">@_problem</InlineAlert>
+    }
+
+    <div class="wm-actions wm-card-actions">
+        <WmButton Kind="ButtonKind.Danger" Disabled="_busy" OnClick="() => DecideAsync(false)">Deny</WmButton>
+        <WmButton Kind="ButtonKind.Primary" Busy="_busy" Disabled="@(!IsChange && _picked.Count == 0)" OnClick="() => DecideAsync(true)">@AgentRequestView.ApproveLabel(Request, _picked.Count)</WmButton>
+    </div>
+</section>

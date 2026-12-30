@@ -1262,6 +1262,22 @@ a.wm-trail-map-run:focus-visible { outline: 2px solid var(--wm-primary); outline
 .wm-agents-node { display: flex; align-items: center; gap: var(--wm-space-2); margin-left: calc(var(--wm-level, 0) * 1.5rem); padding: 4px var(--wm-space-3); border: 1px solid var(--wm-line); border-radius: var(--wm-r-sm); }
 @media (max-width: 1000px) { .wm-agents-settings { grid-template-columns: minmax(0, 1fr); } }
 
+/* A request to create or change agents: each agent in a frame of its own, a change as before and after */
+.wm-request-card { display: flex; flex-direction: column; gap: var(--wm-space-3); }
+.wm-request-card > p { margin: 0; }
+.wm-request-card.embedded { margin: 0; padding: 0; background: transparent; border: 0; }
+.wm-request-agent { display: flex; flex-direction: column; gap: var(--wm-space-2); min-width: 0; padding: var(--wm-space-3) var(--wm-space-4); border: 1px solid var(--wm-line); border-radius: var(--wm-r-card); }
+.wm-request-agent.is-out > :not(:first-child) { opacity: 0.5; }
+.wm-request-agent h3 { font-size: var(--wm-text-md); font-weight: 600; }
+.wm-request-agent dd { min-width: 0; }
+.wm-request-changes { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.wm-request-changes dt { display: flex; align-items: center; gap: var(--wm-space-2); font-size: var(--wm-text-xs); font-weight: 600; color: var(--wm-muted); }
+.wm-request-changes dd { display: flex; flex-direction: column; gap: 2px; margin: 0 0 var(--wm-space-2); }
+.wm-request-was, .wm-request-now { max-height: 40vh; padding: 4px var(--wm-space-3); overflow-y: auto; font-size: var(--wm-text-sm); white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid var(--wm-line-input); }
+.wm-request-was { color: var(--wm-muted); text-decoration: line-through; text-decoration-color: var(--wm-hint); }
+.wm-request-now { border-left-color: var(--wm-ok); }
+.wm-agents-left { font-size: var(--wm-text-xs); font-variant-numeric: tabular-nums; color: var(--wm-warn); }
+
 /* An agent's work: the list on the left, the chat on the right. The frame fills the window; each side scrolls on its own. */
 .wm-chat-frame { display: grid; grid-template-columns: 288px minmax(0, 1fr); height: max(460px, calc(100dvh - var(--wm-header-h) - 92px)); overflow: hidden; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-card); }
 .wm-chat-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--wm-bg); border-right: 1px solid var(--wm-line); }

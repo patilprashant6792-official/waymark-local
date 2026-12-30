@@ -32,6 +32,10 @@ public abstract class ApprovalViewBase : ComponentBase, IDisposable
     [Inject]
     protected AgentApprovals AgentCalls { get; set; } = default!;
 
+    /// <summary>Requests to create or change agents; a change of these comes from the bus as well.</summary>
+    [Inject]
+    protected AgentRequests AgentRequests { get; set; } = default!;
+
     [Inject]
     protected IEventBus Events { get; set; } = default!;
 
@@ -69,7 +73,9 @@ public abstract class ApprovalViewBase : ComponentBase, IDisposable
     protected void Snapshot()
     {
         Now = Time.GetUtcNow();
-        Items = PendingDecisionList.Build(Status.WaitingCommands, Status.WaitingPairings, CommandOptions.ApprovalTimeout, Now, AgentCalls.List());
+        Items = PendingDecisionList.Build(
+            Status.WaitingCommands, Status.WaitingPairings, CommandOptions.ApprovalTimeout, Now, AgentCalls.List(),
+            [.. AgentRequests.Waiting.Select(request => PendingDecisionList.FromAgentRequest(request, AgentRequests.ExpiresAt(request)))]);
         OnSnapshot();
     }
 

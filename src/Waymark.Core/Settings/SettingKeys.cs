@@ -48,5 +48,8 @@ public static class SettingKeys
     /// <summary>Whether the owner started the built-in agent team ("started") or declined it ("dismissed"); absent until either.</summary>
     public const string AgentsBuiltInTeam = "agents.builtin_team";
 
+    /// <summary>What Claude may do with agents: create them, ask to change them, and the limits of temporary ones (<see cref="Waymark.Core.Agents.AgentCreationPolicy"/>).</summary>
+    public const string AgentCreation = "agents.creation";
+
     public static string MemoryKey(string provider) => MemoryKeyPrefix + provider;
 }

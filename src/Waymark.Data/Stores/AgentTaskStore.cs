@@ -44,104 +44,117 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
 
     private const string Ended = "('succeeded', 'failed', 'cancelled')";
 
+    /// <summary>The id of a new task: never one a task had before, because ids are kept in other places (a task's parent, audit rows).</summary>
+    private const string NextId =
+        "(SELECT MAX(COALESCE((SELECT MAX(id) FROM agent_tasks), 0), COALESCE((SELECT last_id FROM agent_id_floors WHERE name = 'agent_tasks'), 0)) + 1)";
+
     public Task<(AgentTask Task, bool Duplicate)> EnqueueAsync(NewAgentTask task, DateTimeOffset now, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(task);
-        return writes.ExecuteAsync<(AgentTask, bool)>(async (connection, tx, k) =>
+        return writes.ExecuteAsync<(AgentTask, bool)>((connection, tx, k) => EnqueueAsync(connection, tx, task, now, k), ct);
+    }
+
+    /// <summary>Queues the task inside a write that may do more.</summary>
+    internal static async Task<(AgentTask Task, bool Duplicate)> EnqueueAsync(SqliteConnection connection, SqliteTransaction tx, NewAgentTask task, DateTimeOffset now, CancellationToken k)
+    {
+        // Deleted since the caller looked: a temporary agent whose time was over, or the owner did it.
+        if (await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT COUNT(*) FROM agents WHERE id = @AgentId", new { task.AgentId }, tx, cancellationToken: k)) == 0)
         {
-            if (task.DedupeKey is { } key)
-            {
-                var waiting = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
-                    "SELECT id FROM agent_tasks WHERE agent_id = @agentId AND dedupe_key = @key AND status IN ('queued', 'running') ORDER BY id LIMIT 1",
-                    new { agentId = task.AgentId, key },
-                    tx,
-                    cancellationToken: k));
-                if (waiting is { } existing)
-                {
-                    return ((await ReadAsync(connection, tx, existing, k))!, true);
-                }
-            }
+            throw new KeyNotFoundException("That agent no longer exists.");
+        }
 
-            if (task.Answers is { } answered)
-            {
-                var point = await connection.QuerySingleOrDefaultAsync<AnswerRow>(new CommandDefinition(
-                    "SELECT status, answer_task_id FROM agent_points WHERE id = @id AND agent_id = @agentId",
-                    new { id = answered.PointId, agentId = task.AgentId },
-                    tx,
-                    cancellationToken: k)) ?? throw new InvalidOperationException($"Point {answered.PointId} no longer exists.");
-                if (point.Status != EnumText.ToDb(AgentPointStatus.Open))
-                {
-                    // Pressed twice, or in two tabs: the first answer is on its way, or did its work.
-                    var first = point.AnswerTaskId is { } taskId ? await ReadAsync(connection, tx, taskId, k) : null;
-                    return (first ?? throw new InvalidOperationException($"Point {answered.PointId} is no longer open."), true);
-                }
-            }
-
-            long? threadId = null;
-            long threadTurn = 0;
-            if (task.ThreadId is { } continued)
-            {
-                var open = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
-                    "SELECT id FROM agent_tasks WHERE thread_id = @continued AND status IN ('queued', 'running') LIMIT 1",
-                    new { continued },
-                    tx,
-                    cancellationToken: k));
-                if (open is { } busy)
-                {
-                    return ((await ReadAsync(connection, tx, busy, k))!, true);
-                }
-
-                threadId = continued;
-                threadTurn = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
-                    "UPDATE agent_threads SET turns = turns + 1, last_used_utc = @now WHERE id = @continued AND agent_id = @agentId RETURNING turns",
-                    new { continued, agentId = task.AgentId, now = Timestamp.Format(now) },
-                    tx,
-                    cancellationToken: k)) ?? throw new InvalidOperationException($"Conversation {continued} no longer exists.");
-            }
-            else if (task.OpensThread)
-            {
-                threadTurn = 1;
-                threadId = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-                    "INSERT INTO agent_threads (agent_id, workspace, opened_by, turns, created_utc, last_used_utc) " +
-                    "VALUES (@agentId, @workspace, @openedBy, 1, @now, @now) RETURNING id",
-                    new { agentId = task.AgentId, workspace = task.Workspace, openedBy = task.RequestedBy, now = Timestamp.Format(now) },
-                    tx,
-                    cancellationToken: k));
-            }
-
-            var id = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-                "INSERT INTO agent_tasks (agent_id, prompt, workspace, source, dedupe_key, priority, status, created_utc, parent_task_id, requested_by, depth, job_id, thread_id, thread_turn) " +
-                "VALUES (@agentId, @prompt, @workspace, @source, @dedupeKey, @priority, 'queued', @now, @parentTaskId, @requestedBy, @depth, @jobId, @threadId, @threadTurn) RETURNING id",
-                new
-                {
-                    agentId = task.AgentId,
-                    prompt = task.Prompt,
-                    workspace = task.Workspace,
-                    source = task.Source,
-                    dedupeKey = task.DedupeKey,
-                    priority = task.Priority,
-                    now = Timestamp.Format(now),
-                    parentTaskId = task.ParentTaskId,
-                    requestedBy = task.RequestedBy,
-                    depth = task.Depth,
-                    jobId = task.JobId,
-                    threadId,
-                    threadTurn,
-                },
+        if (task.DedupeKey is { } key)
+        {
+            var waiting = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
+                "SELECT id FROM agent_tasks WHERE agent_id = @agentId AND dedupe_key = @key AND status IN ('queued', 'running') ORDER BY id LIMIT 1",
+                new { agentId = task.AgentId, key },
                 tx,
                 cancellationToken: k));
-            if (task.Answers is { } answer)
+            if (waiting is { } existing)
             {
-                // In the same write as the task: a point is never answered without the work that acts on it, nor the other way round.
-                await connection.ExecuteAsync(new CommandDefinition(
-                    "UPDATE agent_points SET status = 'answered', answer = @text, answer_task_id = @id, settled_utc = NULL WHERE id = @pointId",
-                    new { id, text = answer.Text, pointId = answer.PointId },
-                    tx,
-                    cancellationToken: k));
+                return ((await ReadAsync(connection, tx, existing, k))!, true);
+            }
+        }
+
+        if (task.Answers is { } answered)
+        {
+            var point = await connection.QuerySingleOrDefaultAsync<AnswerRow>(new CommandDefinition(
+                "SELECT status, answer_task_id FROM agent_points WHERE id = @id AND agent_id = @agentId",
+                new { id = answered.PointId, agentId = task.AgentId },
+                tx,
+                cancellationToken: k)) ?? throw new InvalidOperationException($"Point {answered.PointId} no longer exists.");
+            if (point.Status != EnumText.ToDb(AgentPointStatus.Open))
+            {
+                // Pressed twice, or in two tabs: the first answer is on its way, or did its work.
+                var first = point.AnswerTaskId is { } taskId ? await ReadAsync(connection, tx, taskId, k) : null;
+                return (first ?? throw new InvalidOperationException($"Point {answered.PointId} is no longer open."), true);
+            }
+        }
+
+        long? threadId = null;
+        long threadTurn = 0;
+        if (task.ThreadId is { } continued)
+        {
+            var open = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
+                "SELECT id FROM agent_tasks WHERE thread_id = @continued AND status IN ('queued', 'running') LIMIT 1",
+                new { continued },
+                tx,
+                cancellationToken: k));
+            if (open is { } busy)
+            {
+                return ((await ReadAsync(connection, tx, busy, k))!, true);
             }
 
-            return ((await ReadAsync(connection, tx, id, k))!, false);
-        }, ct);
+            threadId = continued;
+            threadTurn = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
+                "UPDATE agent_threads SET turns = turns + 1, last_used_utc = @now WHERE id = @continued AND agent_id = @agentId RETURNING turns",
+                new { continued, agentId = task.AgentId, now = Timestamp.Format(now) },
+                tx,
+                cancellationToken: k)) ?? throw new InvalidOperationException($"Conversation {continued} no longer exists.");
+        }
+        else if (task.OpensThread)
+        {
+            threadTurn = 1;
+            threadId = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+                "INSERT INTO agent_threads (agent_id, workspace, opened_by, turns, created_utc, last_used_utc) " +
+                "VALUES (@agentId, @workspace, @openedBy, 1, @now, @now) RETURNING id",
+                new { agentId = task.AgentId, workspace = task.Workspace, openedBy = task.RequestedBy, now = Timestamp.Format(now) },
+                tx,
+                cancellationToken: k));
+        }
+
+        var id = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+            "INSERT INTO agent_tasks (id, agent_id, prompt, workspace, source, dedupe_key, priority, status, created_utc, parent_task_id, requested_by, depth, job_id, thread_id, thread_turn) " +
+            $"VALUES ({NextId}, @agentId, @prompt, @workspace, @source, @dedupeKey, @priority, 'queued', @now, @parentTaskId, @requestedBy, @depth, @jobId, @threadId, @threadTurn) RETURNING id",
+            new
+            {
+                agentId = task.AgentId,
+                prompt = task.Prompt,
+                workspace = task.Workspace,
+                source = task.Source,
+                dedupeKey = task.DedupeKey,
+                priority = task.Priority,
+                now = Timestamp.Format(now),
+                parentTaskId = task.ParentTaskId,
+                requestedBy = task.RequestedBy,
+                depth = task.Depth,
+                jobId = task.JobId,
+                threadId,
+                threadTurn,
+            },
+            tx,
+            cancellationToken: k));
+        if (task.Answers is { } answer)
+        {
+            // In the same write as the task: a point is never answered without the work that acts on it, nor the other way round.
+            await connection.ExecuteAsync(new CommandDefinition(
+                "UPDATE agent_points SET status = 'answered', answer = @text, answer_task_id = @id, settled_utc = NULL WHERE id = @pointId",
+                new { id, text = answer.Text, pointId = answer.PointId },
+                tx,
+                cancellationToken: k));
+        }
+
+        return ((await ReadAsync(connection, tx, id, k))!, false);
     }
 
     public Task<AgentTask?> ClaimNextAsync(IReadOnlyCollection<long> excludedAgentIds, DateTimeOffset now, CancellationToken ct)

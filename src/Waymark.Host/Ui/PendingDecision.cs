@@ -1,4 +1,5 @@
 using System.Globalization;
+using Waymark.Core.Agents;
 using Waymark.Core.Approvals;
 using Waymark.Core.Commands;
 using Waymark.Host.Agents;
@@ -12,7 +13,10 @@ public enum DecisionKind
     Pairing,
 
     /// <summary>A background agent's call to a tool that changes files, from an agent set to ask first.</summary>
-    Agent
+    Agent,
+
+    /// <summary>Claude, or an agent the owner allows, wants to create agents or change one.</summary>
+    AgentRequest
 }
 
 /// <summary>Points at one waiting request. Command runs and pairings are numbered apart, so the kind is part of the key.</summary>
@@ -35,7 +39,8 @@ public sealed record PendingDecision(
     DateTimeOffset ExpiresUtc,
     CommandRun? Run,
     Approval? Pairing,
-    PendingAgentApproval? AgentCall = null)
+    PendingAgentApproval? AgentCall = null,
+    AgentRequest? Request = null)
 {
     public TimeSpan Left(DateTimeOffset now) => ExpiresUtc > now ? ExpiresUtc - now : TimeSpan.Zero;
 
@@ -61,15 +66,16 @@ public static class PendingDecisionList
     public static readonly TimeSpan UrgentBelow = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// Commands first (they hold up the client that is working now), then agents' calls, then pairings; each kind oldest first; expired requests
-    /// are left out.
+    /// Commands first (they hold up the client that is working now), then agents' calls, then requests to create or change agents, then pairings; each
+    /// kind oldest first; expired requests are left out.
     /// </summary>
     public static IReadOnlyList<PendingDecision> Build(
         IReadOnlyList<CommandRun> commands,
         IReadOnlyList<Approval> pairings,
         TimeSpan commandTimeout,
         DateTimeOffset now,
-        IReadOnlyList<PendingAgentApproval>? agentCalls = null)
+        IReadOnlyList<PendingAgentApproval>? agentCalls = null,
+        IReadOnlyList<PendingDecision>? agentRequests = null)
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(pairings);
@@ -85,6 +91,7 @@ public static class PendingDecisionList
             .OrderBy(call => call.RequestedUtc)
             .ThenBy(call => call.Id)
             .Select(FromAgentCall));
+        list.AddRange(agentRequests ?? []);
         list.AddRange(pairings
             .Where(approval => approval.Status == ApprovalStatus.Pending)
             .OrderBy(approval => approval.RequestedUtc)
@@ -115,6 +122,26 @@ public static class PendingDecisionList
             null,
             null,
             call);
+    }
+
+    /// <summary>A request to create or change agents. Never approved from a row: the owner first sees the whole instructions, tools and tasks.</summary>
+    public static PendingDecision FromAgentRequest(AgentRequest request, DateTimeOffset expires)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return new PendingDecision(
+            new DecisionRef(DecisionKind.AgentRequest, request.Id),
+            AgentRequestView.Title(request),
+            AgentRequestView.Who(request.RequestedBy),
+            AgentRequestView.Purpose(request),
+            null,
+            null,
+            AgentRequestView.Caution(request),
+            true,
+            request.CreatedUtc,
+            expires,
+            null,
+            null,
+            Request: request);
     }
 
     public static PendingDecision FromRun(CommandRun run, TimeSpan commandTimeout)

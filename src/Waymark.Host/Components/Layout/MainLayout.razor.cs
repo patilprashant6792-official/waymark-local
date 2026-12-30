@@ -54,6 +54,9 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
     private Waymark.Host.Agents.AgentApprovals AgentApprovals { get; set; } = default!;
 
     [Inject]
+    private Waymark.Host.Agents.AgentRequests AgentRequests { get; set; } = default!;
+
+    [Inject]
     private Waymark.Core.Events.IEventBus Events { get; set; } = default!;
 
     [Inject]
@@ -76,8 +79,8 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
         _ => Status.PublicUrl is null ? (StatusState.Off, "No public address") : (StatusState.Off, "Tunnel off")
     };
 
-    // Everything that waits for the owner (commands and app connections): the Approvals badge and the tab title count it, like the bell.
-    private int WaitingTotal => Status.PendingApprovals + Status.PendingCommands;
+    // Everything that waits for the owner on the Approvals page (commands, app connections, requests for agents): its badge and the tab title count it.
+    private int WaitingTotal => Status.PendingApprovals + Status.PendingCommands + AgentRequests.Waiting.Count;
 
     private string ApprovalText => WaitingTotal == 1 ? "1 request waiting for your decision" : $"{WaitingTotal} requests waiting for your decision";
 

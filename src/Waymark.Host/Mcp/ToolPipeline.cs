@@ -92,6 +92,10 @@ public sealed class ToolPipeline(
     {
         var tool = context.Params?.Name ?? UnknownClient;
         var isConnector = ConnectorRules.IsConnectorTool(tool);
+        if (context.MatchedPrimitive is McpServerTool matched)
+        {
+            ToolArguments.Unwrap(matched.ProtocolTool.InputSchema, context.Params?.Arguments);
+        }
         // The client id comes from the bearer token over HTTP; over stdio there is no token, so the name the client gave at connection is used.
         // The same value is the audit row's client and the author of the notes the call writes.
         var client = CallerContext.ClientOf(context.User?.FindFirst(BearerAuthHandler.ClientClaim)?.Value, context.Server?.ClientInfo?.Name);

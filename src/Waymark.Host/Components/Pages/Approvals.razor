@@ -2,7 +2,7 @@
 @inherits LiveComponentBase
 @using Waymark.Host.Ui
 
-<PageFrame Title="Approvals" Lead="Apps ask to connect here, and so do commands that are set to Ask. Nothing connects or runs until you say yes. The approvals bell in the header shows the same requests on every page.">
+<PageFrame Title="Approvals" Lead="Apps ask to connect here, and so do commands that are set to Ask and requests to create or change agents. Nothing happens until you say yes. The approvals bell in the header shows the same requests on every page.">
     @if (_error is not null)
     {
         <InlineAlert Severity="Severity.Warning">@_error</InlineAlert>
@@ -13,7 +13,11 @@
     {
         <CommandApprovalCard @key="waitingCommand.Id" Run="waitingCommand" OnDecided="LoadAsync" />
     }
-    @if (_pending.Count == 0 && _commandsWaiting.Count == 0)
+    @foreach (var request in _agentRequests)
+    {
+        <AgentRequestCard @key="request.Id" Request="request" OnDecided="LoadAsync" />
+    }
+    @if (_pending.Count == 0 && _commandsWaiting.Count == 0 && _agentRequests.Count == 0)
     {
         <EmptyState Icon="@Icons.Material.Outlined.CheckCircle" Title="Nothing is waiting for you." Text="A pairing request stays open for five minutes." />
     }

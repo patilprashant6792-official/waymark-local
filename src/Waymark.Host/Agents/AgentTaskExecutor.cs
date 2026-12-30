@@ -54,6 +54,8 @@ public sealed class AgentTaskExecutor(
                 return;
             }
 
+            observer.Temporary = agent.IsTemporary;
+
             // Waymark agents may have been switched off in the task's workspace while it waited: it does not start there.
             if (agent.IsBuiltIn)
             {
@@ -253,7 +255,10 @@ public sealed class AgentTaskExecutor(
         try
         {
             var points = AgentReportReader.Points(summary);
-            return new AgentReport(AgentReportRules.IsQuiet(task, AgentReportReader.SaysNothingNew(summary), points.Count, observer.FailedCalls, observer.Tools), points);
+            var quiet = AgentReportRules.IsQuiet(task, AgentReportReader.SaysNothingNew(summary), points.Count, observer.FailedCalls, observer.Tools);
+
+            // A temporary agent leaves the owner no points: they would vanish with it. Whoever asked has them in the answer.
+            return new AgentReport(quiet, observer.Temporary ? [] : points);
         }
         catch (Exception ex)
         {
@@ -357,6 +362,9 @@ public sealed class AgentTaskExecutor(
         public HashSet<string> Tools { get; } = new(StringComparer.Ordinal);
 
         public int FailedCalls { get; private set; }
+
+        /// <summary>Whether the agent is a temporary one; set once it is read.</summary>
+        public bool Temporary { get; set; }
 
         /// <summary>The conversation up to the last finished step of this turn; null before the first.</summary>
         public AgentHistory? FinishedSteps { get; private set; }

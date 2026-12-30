@@ -58,6 +58,10 @@ public sealed record BuiltInAgentInfo(string Id, int Version, bool Retired);
 /// such an agent may go, and <paramref name="IsConnectorMain"/> marks the one the app was connected with: its connector decides its name and
 /// instructions, and only disconnecting the app ends it. The owner may add others and delete them.
 /// </summary>
+/// <param name="MadeBy">The client that created it through the agents tool; null when the owner or Waymark did.</param>
+/// <param name="MadeByAgentId">The agent that created it, when one did: that agent may give it work and ask to change it.</param>
+/// <param name="IdleMinutes">Set for a temporary agent: it is deleted, with everything it did, this long after its last work ended.</param>
+/// <param name="MayCreate">The owner lets this agent create agents (<see cref="AgentCreationRules.MayMake"/>).</param>
 public sealed record AgentDefinition(
     long Id,
     AgentSettings Settings,
@@ -67,7 +71,11 @@ public sealed record AgentDefinition(
     BuiltInAgentInfo? BuiltIn = null,
     long? ConnectorId = null,
     ConnectorAccess Access = ConnectorAccess.Look,
-    bool IsConnectorMain = false)
+    bool IsConnectorMain = false,
+    string? MadeBy = null,
+    long? MadeByAgentId = null,
+    int? IdleMinutes = null,
+    bool MayCreate = false)
 {
     public string Name => Settings.Name;
 
@@ -78,6 +86,8 @@ public sealed record AgentDefinition(
 
     /// <summary>Its tools come from its connector: it works in that app and nowhere else.</summary>
     public bool IsConnector => ConnectorId is not null;
+
+    public bool IsTemporary => IdleMinutes is not null;
 }
 
 public enum AgentTaskStatus

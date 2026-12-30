@@ -125,6 +125,27 @@ public sealed class ConnectorStore(ISqliteConnectionFactory connections, IWriteQ
         }, ct);
     }
 
+    /// <summary>Adds an agent for an app inside a write that may do more; the caller has checked that the name is free.</summary>
+    /// <exception cref="AgentCreationException">The app is no longer connected, or has as many agents as it may have.</exception>
+    internal static async Task<long> InsertForAsync(
+        SqliteConnection db, SqliteTransaction tx, long connectorId, AgentSettings settings, ConnectorAccess access, IReadOnlyList<ConnectorTool> tools, int maxAgents, string changedBy, DateTimeOffset now, CancellationToken ct)
+    {
+        if (await db.ExecuteScalarAsync<long>(new CommandDefinition(
+            "SELECT COUNT(*) FROM connectors WHERE id = @connectorId AND state <> 'disconnected'", new { connectorId }, tx, cancellationToken: ct)) == 0)
+        {
+            throw new AgentCreationException("The app this agent works in is no longer connected.");
+        }
+
+        if (await db.ExecuteScalarAsync<long>(new CommandDefinition("SELECT COUNT(*) FROM agents WHERE connector_id = @connectorId", new { connectorId }, tx, cancellationToken: ct)) >= maxAgents)
+        {
+            throw new AgentCreationException($"An app can have at most {maxAgents} agents.");
+        }
+
+        var id = await InsertAgentAsync(db, tx, connectorId, settings, access, false, changedBy, Timestamp.Format(now), ct);
+        await ReplaceChoicesAsync(db, tx, connectorId, id, tools, ct);
+        return id;
+    }
+
     public Task<bool> SaveToolsAsync(long connectorId, IReadOnlyDictionary<long, IReadOnlyList<ConnectorTool>> byAgent, DateTimeOffset now, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(byAgent);
@@ -276,9 +297,9 @@ public sealed class ConnectorStore(ISqliteConnectionFactory connections, IWriteQ
     private static Task<long> InsertAgentAsync(
         SqliteConnection db, SqliteTransaction tx, long connectorId, AgentSettings agent, ConnectorAccess access, bool main, string changedBy, string now, CancellationToken ct) =>
         db.ExecuteScalarAsync<long>(new CommandDefinition(
-            "INSERT INTO agents (name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
+            "INSERT INTO agents (id, name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
             "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by, connector_id, connector_access, connector_main) " +
-            "VALUES (@name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @timeout, @budget, @delegates, @enabled, @kind, " +
+            $"VALUES ({AgentStore.NextId}, @name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @timeout, @budget, @delegates, @enabled, @kind, " +
             "@now, @now, @changedBy, @connectorId, @access, @main) RETURNING id",
             new
             {

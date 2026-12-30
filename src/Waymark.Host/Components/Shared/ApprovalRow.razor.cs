@@ -35,6 +35,7 @@ public partial class ApprovalRow
     {
         DecisionKind.Command => $"Claude wants to run {Item.Title}",
         DecisionKind.Agent => $"Agent {Item.AgentCall?.Request.AgentName} wants to call {Item.Title}",
+        DecisionKind.AgentRequest => $"{Item.Where} asks: {Item.Title}",
         _ => "An app wants to connect",
     };
 
@@ -42,13 +43,14 @@ public partial class ApprovalRow
     {
         DecisionKind.Command => "Claude wants to run",
         DecisionKind.Agent => Item.AgentCall?.Request.Label is { } app ? $"An agent wants to change something in {app.App}" : "An agent wants to change files",
+        DecisionKind.AgentRequest => $"{Item.Where} asks for agents",
         _ => "An app wants to connect",
     };
 
     private string KindIcon => Item.Ref.Kind switch
     {
         DecisionKind.Command => MudBlazor.Icons.Material.Outlined.Terminal,
-        DecisionKind.Agent => MudBlazor.Icons.Material.Outlined.SmartToy,
+        DecisionKind.Agent or DecisionKind.AgentRequest => MudBlazor.Icons.Material.Outlined.SmartToy,
         _ => MudBlazor.Icons.Material.Outlined.Link,
     };
 

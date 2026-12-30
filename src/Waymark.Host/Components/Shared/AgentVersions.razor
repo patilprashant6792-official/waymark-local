@@ -1,0 +1,43 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* The settings an agent had before, the newest first, each with what it changed. *@
+<section class="wm-panel" aria-labelledby="agent-versions">
+    <div class="wm-panel-head">
+        <h2 id="agent-versions">Versions</h2>
+        <span class="wm-muted wm-setup-small">The last @AgentCreationRules.MaxVersions are kept</span>
+    </div>
+    <div class="wm-setup-body">
+        @if (_error is not null)
+        {
+            <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+        }
+        @if (_versions.Count == 0)
+        {
+            <p class="wm-muted wm-setup-small wm-flush">Its settings have not been changed yet. From the first change on you can go back here.</p>
+        }
+        @for (var index = 0; index < _versions.Count; index++)
+        {
+            var version = _versions[index];
+            var older = index + 1 < _versions.Count ? _versions[index + 1] : null;
+            var now = AgentCreationRules.SameWork(version.Settings, Agent.Settings) && version.Settings.Limits == Agent.Settings.Limits;
+            <div class="wm-agent-job" @key="version.Id">
+                <div class="wm-agent-job-main">
+                    <strong>@DisplayFormat.DateAndClock(version.CreatedUtc)</strong>
+                    <span class="wm-muted">@By(version) · @WhatChanged(older, version)</span>
+                </div>
+                <div class="wm-agent-job-actions">
+                    @if (now)
+                    {
+                        <WmTag Text="now" Tone="Tone.Ok" />
+                    }
+                    else
+                    {
+                        <WmButton Small="true" Disabled="_busy" OnClick="() => RestoreAsync(version)">Go back to this</WmButton>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+</section>

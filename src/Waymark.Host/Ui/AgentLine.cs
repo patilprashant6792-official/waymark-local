@@ -48,6 +48,8 @@ public static partial class AgentLineView
     public const string TaskArgument = "taskId";
     public const string TasksArgument = "taskIds";
     public const string ConversationArgument = "conversationId";
+    public const string SpecsArgument = "specs";
+    public const string RequestArgument = "requestId";
 
     /// <summary>The first letter of the keys of the lines of whole pieces of work on Home: a task that stands alone, and a conversation.</summary>
     private const char TaskKey = 't';
@@ -87,9 +89,11 @@ public static partial class AgentLineView
     {
         ArgumentNullException.ThrowIfNull(get);
         var tasks = (get(TasksArgument) ?? get(TaskArgument)) is { } ids ? "#" + ids.Replace(" ", string.Empty, StringComparison.Ordinal).Replace(",", ", #", StringComparison.Ordinal) : null;
-        var talk = get(ConversationArgument) is { } conversation ? "conversation " + conversation : null;
+        var talk = get(ConversationArgument) is { } conversation ? "conversation " + conversation : get(RequestArgument) is { } request ? "request " + request : null;
         return get("action")?.ToLowerInvariant() switch
         {
+            "create" => "Create " + (get(SpecsArgument) ?? "agents"),
+            "update" => "Change " + (get(AgentArgument) ?? "an agent"),
             "list" => get("query") is { } query ? $"Agents that match “{query}”" : "Which agents there are",
             "tasks" => talk is not null ? "The turns of " + talk : get(AgentArgument) is { } one ? "The tasks of " + one : "The tasks it asked for",
             "status" => "How " + (tasks ?? talk ?? "a task") + " stands",
@@ -97,6 +101,13 @@ public static partial class AgentLineView
             _ => string.Join(": ", new[] { get(AgentArgument) ?? talk ?? tasks, get(PromptArgument) }.Where(part => part is not null)) is { Length: > 0 } words ? words : null,
         };
     }
+
+    /// <summary>The names in the specs of a create call, read as text because the kept copy of a long call holds only its start. Null when there are none.</summary>
+    public static string? SpecNames(string? specs) =>
+        specs is null ? null : string.Join(", ", SpecName().Matches(specs).Select(match => match.Groups[1].Value)) is { Length: > 0 } names ? names : null;
+
+    [GeneratedRegex("\"name\"\\s*:\\s*\"([A-Za-z0-9-]{2,40})\"", RegexOptions.CultureInvariant, 200)]
+    private static partial Regex SpecName();
 
     /// <summary>The line with how its tasks stand now. Without any task left it keeps the words of the call, and there is nothing to open.</summary>
     /// <param name="tasks">The tasks that are still kept, by id.</param>

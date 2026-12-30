@@ -93,7 +93,7 @@ public static class AgentPrompt
             text.AppendLine(CultureInfo.InvariantCulture, $"- Asked by {requestedBy}{from}. Your final message is returned to it as the answer: make it complete and self-contained (what you found, what you changed, with names and ids), and say plainly what you could not do.");
         }
 
-        AppendAgentsLine(text, settings);
+        AppendAgentsLine(text, agent);
         AppendOpenPoints(text, openPoints);
 
         text.AppendLine();
@@ -155,7 +155,7 @@ public static class AgentPrompt
             text.AppendLine("- In any workspace.");
         }
 
-        AppendAgentsLine(text, settings);
+        AppendAgentsLine(text, agent);
         text.AppendLine();
         text.AppendLine("The owner's instructions for you:");
         text.Append(settings.Instructions);
@@ -215,11 +215,16 @@ public static class AgentPrompt
         }
     }
 
-    private static void AppendAgentsLine(StringBuilder text, AgentSettings settings)
+    private static void AppendAgentsLine(StringBuilder text, AgentDefinition agent)
     {
-        if (settings.Tools.Contains(AgentToolName, StringComparer.Ordinal))
+        if (agent.Settings.Tools.Contains(AgentToolName, StringComparer.Ordinal))
         {
             text.AppendLine("- You may give work to other agents with the agents tool: action list shows the ones you may call. With waitSeconds you wait for the answer (at most 45 seconds a call; action status waits again); with 0 you go on and check later. Give each one a precise, self-contained task. An agent marked 'conversation' answers with a conversation id: when its answer leaves something open, ask it more with action ask and that id instead of starting over.");
+        }
+
+        if (AgentCreationRules.MayMake(agent))
+        {
+            text.AppendLine("- The owner lets you create agents (action create), with no more tools, workspaces and agents to call than you have. Create one only for work that is worth its own context and that no agent you may call fits; give it its first task with prompt. The owner may have to approve it first: go on with other work, and say in your answer what still waits.");
         }
     }
 }

@@ -6,7 +6,8 @@ using Waymark.Host.Ui;
 namespace Waymark.Host.Agents;
 
 /// <summary>One agent as the agents tool lists it: the agent, its queue today, its jobs, and why its tasks cannot start now (null when they can).</summary>
-public sealed record AgentListItem(AgentDefinition Agent, AgentTaskSummary? Summary, IReadOnlyList<AgentJob> Jobs, string? Held = null);
+/// <param name="Life">For a temporary agent: that it is one, and how long it is still there.</param>
+public sealed record AgentListItem(AgentDefinition Agent, AgentTaskSummary? Summary, IReadOnlyList<AgentJob> Jobs, string? Held = null, string? Life = null);
 
 /// <summary>
 /// What the agents tool answers, in plain text for a model: short lines, every id it needs for the next call, and the exact next call where one
@@ -42,7 +43,8 @@ public static class AgentToolText
             var calls = settings.Tools.Contains(AgentPrompt.AgentToolName, StringComparer.Ordinal) ? ", can call agents" : string.Empty;
             var talks = settings.Kind == AgentKind.Conversation ? " · conversation" : string.Empty;
             var tools = item.Agent.IsConnector ? "the app's own tools" : AgentWords.Count(settings.Tools.Count, "tool");
-            text.AppendLine(CultureInfo.InvariantCulture, $"  {settings.Model} · {workspaces} · {tools}{calls}{talks} · {StateOf(item)}");
+            var life = item.Life is { } left ? " · " + left : string.Empty;
+            text.AppendLine(CultureInfo.InvariantCulture, $"  {settings.Model} · {workspaces} · {tools}{calls}{talks}{life} · {StateOf(item)}");
             if (item.Held is { } held && settings.Enabled)
             {
                 text.AppendLine("  cannot start work now: " + held);

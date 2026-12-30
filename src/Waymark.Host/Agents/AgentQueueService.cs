@@ -97,7 +97,17 @@ public sealed class AgentQueueService(
                 && agent.Settings.Kind == AgentKind.Conversation
                 && task.Source is AgentTaskSources.Manual or AgentTaskSources.Api or AgentTaskSources.Agent,
         };
-        var (stored, duplicate) = await tasks.EnqueueAsync(clean, time.GetUtcNow(), ct).ConfigureAwait(false);
+        AgentTask stored;
+        bool duplicate;
+        try
+        {
+            (stored, duplicate) = await tasks.EnqueueAsync(clean, time.GetUtcNow(), ct).ConfigureAwait(false);
+        }
+        catch (KeyNotFoundException)
+        {
+            // Deleted between the check above and the write; a temporary agent can end at any moment.
+            return new EnqueueOutcome(EnqueueResult.UnknownAgent, null, $"The agent '{agent.Name}' no longer exists.");
+        }
         if (duplicate && clean.ThreadId is { } busy)
         {
             return new EnqueueOutcome(EnqueueResult.ConversationBusy, stored, $"Conversation {busy} still works on turn {stored.ThreadTurn} (task #{stored.Id}, {stored.Status.ToString().ToLowerInvariant()}). Ask again when it has answered.");

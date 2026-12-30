@@ -15,5 +15,8 @@ public sealed record AgentPointsChanged;
 /// <summary>An agent call started or stopped waiting for the owner's approval.</summary>
 public sealed record AgentApprovalsChanged;
 
+/// <summary>A request to create or change agents was made, decided or ended.</summary>
+public sealed record AgentRequestChanged(long RequestId, AgentRequestStatus Status);
+
 /// <summary>A provider's key was saved, tested or removed, so what the worker may pick up can change.</summary>
 public sealed record AgentProviderChanged(string Provider);

@@ -7,12 +7,16 @@ using Waymark.Data.Sqlite;
 
 namespace Waymark.Data.Stores;
 
-public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue writes) : IAgentStore
+public sealed partial class AgentStore(ISqliteConnectionFactory connections, IWriteQueue writes) : IAgentStore
 {
+    /// <summary>The id of a new agent: never one an agent had before, because ids are kept in other places (whom an agent may call, audit rows).</summary>
+    internal const string NextId =
+        "(SELECT MAX(COALESCE((SELECT MAX(id) FROM agents), 0), COALESCE((SELECT last_id FROM agent_id_floors WHERE name = 'agents'), 0)) + 1)";
+
     private const string Columns =
         "id, name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
         "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by, builtin_id, builtin_version, builtin_retired, " +
-        "connector_id, connector_access, connector_main";
+        "connector_id, connector_access, connector_main, made_by, made_by_agent_id, idle_minutes, may_create";
 
     public async Task<IReadOnlyList<AgentDefinition>> ListAsync(CancellationToken ct)
     {
@@ -47,19 +51,21 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
                 return null;
             }
 
-            var parameters = Parameters(settings, changedBy, now);
-            var id = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-                "INSERT INTO agents (name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
-                "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by) " +
-                "VALUES (@name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @timeout, " +
-                "@budget, @delegates, @enabled, @kind, @now, @now, @changedBy) " +
-                "RETURNING id",
-                parameters,
-                tx,
-                cancellationToken: k));
+            var id = await InsertAsync(connection, tx, settings, changedBy, now, k);
             return await ReadAsync(connection, tx, id, k);
         }, ct);
     }
+
+    /// <summary>Adds the agent inside a write that may do more; the caller has checked that the name is free.</summary>
+    internal static Task<long> InsertAsync(SqliteConnection connection, SqliteTransaction tx, AgentSettings settings, string changedBy, DateTimeOffset now, CancellationToken ct) =>
+        connection.ExecuteScalarAsync<long>(new CommandDefinition(
+            "INSERT INTO agents (id, name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
+            "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by) " +
+            $"VALUES ({NextId}, @name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @timeout, " +
+            "@budget, @delegates, @enabled, @kind, @now, @now, @changedBy) RETURNING id",
+            Parameters(settings, changedBy, now),
+            tx,
+            cancellationToken: ct));
 
     public Task<AgentDefinition?> UpdateAsync(long id, AgentSettings settings, string changedBy, DateTimeOffset now, CancellationToken ct)
     {
@@ -72,6 +78,7 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
                 return null;
             }
 
+            var before = await ReadAsync(connection, tx, id, k);
             var parameters = new DynamicParameters(Parameters(settings, changedBy, now));
             parameters.Add("id", id);
             var changed = await connection.ExecuteAsync(new CommandDefinition(
@@ -82,7 +89,13 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
                 parameters,
                 tx,
                 cancellationToken: k));
-            return changed == 0 ? null : await ReadAsync(connection, tx, id, k);
+            var after = changed == 0 ? null : await ReadAsync(connection, tx, id, k);
+            if (before is not null && after is not null)
+            {
+                await RecordVersionsAsync(connection, tx, before, after, k);
+            }
+
+            return after;
         }, ct);
     }
 
@@ -141,10 +154,10 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             else
             {
                 target = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-                    "INSERT INTO agents (name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
+                    "INSERT INTO agents (id, name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
                     "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by, " +
                     "builtin_id, builtin_version, builtin_retired) " +
-                    "VALUES (@name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @timeout, " +
+                    $"VALUES ({NextId}, @name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @timeout, " +
                     "@budget, @delegates, @enabled, @kind, @now, @now, @changedBy, @builtinId, @builtinVersion, @builtinRetired) " +
                     "RETURNING id",
                     parameters,
@@ -156,7 +169,7 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
         }, ct);
     }
 
-    private static async Task<bool> NameTakenAsync(SqliteConnection connection, SqliteTransaction tx, string name, long? exceptId, CancellationToken ct) =>
+    internal static async Task<bool> NameTakenAsync(SqliteConnection connection, SqliteTransaction tx, string name, long? exceptId, CancellationToken ct) =>
         await connection.ExecuteScalarAsync<long>(new CommandDefinition(
             "SELECT COUNT(*) FROM agents WHERE name = @name AND (@exceptId IS NULL OR id <> @exceptId)",
             new { name, exceptId },
@@ -206,7 +219,9 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
             EnumText.FromDb<AgentKind>(row.Kind));
         var builtIn = row.BuiltinId is { Length: > 0 } builtInId ? new BuiltInAgentInfo(builtInId, (int)(row.BuiltinVersion ?? 0), row.BuiltinRetired != 0) : null;
         var access = row.ConnectorAccess is { Length: > 0 } stored ? EnumText.FromDb<ConnectorAccess>(stored) : ConnectorAccess.Look;
-        return new AgentDefinition(row.Id, settings, Timestamp.Parse(row.CreatedUtc), Timestamp.Parse(row.UpdatedUtc), row.ChangedBy, builtIn, row.ConnectorId, access, row.ConnectorMain != 0);
+        return new AgentDefinition(
+            row.Id, settings, Timestamp.Parse(row.CreatedUtc), Timestamp.Parse(row.UpdatedUtc), row.ChangedBy, builtIn, row.ConnectorId, access, row.ConnectorMain != 0,
+            row.MadeBy, row.MadeByAgentId, (int?)row.IdleMinutes, row.MayCreate != 0);
     }
 
     // A list that cannot be read is empty rather than an exception: the editor shows it and the owner saves it again.
@@ -270,5 +285,13 @@ public sealed class AgentStore(ISqliteConnectionFactory connections, IWriteQueue
         public string? ConnectorAccess { get; set; }
 
         public long ConnectorMain { get; set; }
+
+        public string? MadeBy { get; set; }
+
+        public long? MadeByAgentId { get; set; }
+
+        public long? IdleMinutes { get; set; }
+
+        public long MayCreate { get; set; }
     }
 }

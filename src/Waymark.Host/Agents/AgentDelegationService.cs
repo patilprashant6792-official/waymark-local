@@ -51,7 +51,7 @@ public sealed class AgentDelegationService(
         var callerAgent = caller.Grant is { } grant ? all.FirstOrDefault(agent => agent.Id == grant.AgentId) ?? throw Gone() : null;
         var wanted = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
         var visible = all
-            .Where(agent => callerAgent is null || (agent.Id != callerAgent.Id && callerAgent.Settings.Delegates.Contains(agent.Id)))
+            .Where(agent => callerAgent is null || AgentDelegation.MayCall(callerAgent, agent))
             .Where(agent => wanted is null
                 || agent.Name.Contains(wanted, StringComparison.OrdinalIgnoreCase)
                 || agent.Settings.Description.Contains(wanted, StringComparison.OrdinalIgnoreCase))
@@ -73,7 +73,8 @@ public sealed class AgentDelegationService(
         {
             var summary = summaries.GetValueOrDefault(agent.Id);
             var held = await readiness.WaitReasonAsync(agent, summary?.TokensToday ?? 0, ct).ConfigureAwait(false);
-            items.Add(new AgentListItem(agent, summary, [.. allJobs.Where(job => job.AgentId == agent.Id)], held));
+            var life = agent.IsTemporary ? "temporary, " + AgentCreationRules.LifeText(AgentCreationRules.EndsAt(agent, summary), time.GetUtcNow()) : null;
+            items.Add(new AgentListItem(agent, summary, [.. allJobs.Where(job => job.AgentId == agent.Id)], held, life));
         }
         return AgentToolText.List(items, number, pages, visible.Count, wanted, caller.IsAgent);
     }
@@ -401,7 +402,7 @@ public sealed class AgentDelegationService(
 
         var thread = await tasks.GetThreadAsync(wanted, ct).ConfigureAwait(false);
         return thread is null || (caller.IsAgent && !string.Equals(thread.OpenedBy, caller.ClientId, StringComparison.Ordinal))
-            ? throw new KeyNotFoundException($"There is no conversation {wanted} you can continue. One is kept {AgentWords.Count(options.ThreadRetentionDays, "day")} after it was last used; after that, start a new one with action run and say what the agent needs to know.")
+            ? throw new KeyNotFoundException($"There is no conversation {wanted} you can continue. One is kept {AgentWords.Count(options.ThreadRetentionDays, "day")} after it was last used, and one with a temporary agent ends with it; after that, start a new one with action run and say what the agent needs to know.")
             : thread;
     }
 
@@ -416,7 +417,7 @@ public sealed class AgentDelegationService(
         if (task is null || (caller.IsAgent && !string.Equals(task.RequestedBy, caller.ClientId, StringComparison.Ordinal)))
         {
             // An agent is not told whether a task it did not ask for exists.
-            throw new KeyNotFoundException($"There is no task #{id} that you asked for. agents(action='tasks') lists yours.");
+            throw new KeyNotFoundException($"There is no task #{id} that you asked for. A temporary agent's tasks are deleted with it. agents(action='tasks') lists yours.");
         }
 
         return task;

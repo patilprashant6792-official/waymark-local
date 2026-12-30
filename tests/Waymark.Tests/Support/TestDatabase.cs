@@ -196,9 +196,21 @@ internal sealed class TestDatabase : IAsyncDisposable
         await ExecuteAsync("ALTER TABLE agents ADD COLUMN max_output_tokens INTEGER NOT NULL DEFAULT 4096; PRAGMA user_version = 43;", ct);
     }
 
-    /// <summary>Takes the schema back to before migration 045 (the trail of agent work), so a test can run it as an existing database would. The trigger goes first: it writes to the tables.</summary>
-    public Task UndoTrailMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync("DROP TRIGGER IF EXISTS trg_agent_tasks_ended; DROP TABLE IF EXISTS agent_trail; DROP TABLE IF EXISTS agent_points; DROP TABLE IF EXISTS agent_trail_place; PRAGMA user_version = 44;", ct);
+    /// <summary>Takes the schema back to before migration 045 (the trail of agent work), so a test can run it as an existing database would. The trigger goes first: it writes to the tables. Migration 046 is undone before it.</summary>
+    public async Task UndoTrailMigrationAsync(CancellationToken ct)
+    {
+        await UndoCreatedAgentsMigrationAsync(ct);
+        await ExecuteAsync("DROP TRIGGER IF EXISTS trg_agent_tasks_ended; DROP TABLE IF EXISTS agent_trail; DROP TABLE IF EXISTS agent_points; DROP TABLE IF EXISTS agent_trail_place; PRAGMA user_version = 44;", ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 046 (agents that are created through the agents tool), so a test can run it as an existing database would. The triggers go first: they name the columns.</summary>
+    public Task UndoCreatedAgentsMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync(
+            "DROP TRIGGER IF EXISTS trg_agents_floor; DROP TRIGGER IF EXISTS trg_agent_tasks_floor; DROP TRIGGER IF EXISTS trg_agents_temporary_usage; DROP TRIGGER IF EXISTS trg_agents_deleted; " +
+            "DROP TABLE IF EXISTS agent_id_floors; DROP TABLE IF EXISTS agent_temporary_usage; DROP TABLE IF EXISTS agent_request_items; DROP TABLE IF EXISTS agent_requests; DROP TABLE IF EXISTS agent_versions; " +
+            "DROP INDEX IF EXISTS ix_agents_temporary; ALTER TABLE agents DROP COLUMN made_by; ALTER TABLE agents DROP COLUMN made_by_agent_id; " +
+            "ALTER TABLE agents DROP COLUMN idle_minutes; ALTER TABLE agents DROP COLUMN may_create; PRAGMA user_version = 45;",
+            ct);
 
     public async ValueTask DisposeAsync()
     {

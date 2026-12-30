@@ -357,6 +357,15 @@ public partial class Agents : LiveComponentBase
         });
     }
 
+    private async Task KeepAsync(AgentDefinition agent)
+    {
+        if (await KeepAgentDialog.ShowAsync(Dialogs, agent) is { } kept)
+        {
+            Snackbar.Add($"{kept.Name} stays.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
     private Task StartTeamAsync() =>
         RunAsync(async () =>
         {

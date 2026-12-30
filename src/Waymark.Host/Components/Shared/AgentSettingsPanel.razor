@@ -204,6 +204,8 @@
             </div>
             }
         </section>
+
+        <AgentVersions Agent="Agent" All="All" />
         </div>
     </div>
 
@@ -297,7 +299,14 @@
                         {
                             <InlineAlert Severity="Severity.Error">@string.Join(" ", _jobErrors)</InlineAlert>
                         }
-                        <div class="wm-row"><WmButton Small="true" Icon="@Icons.Material.Outlined.Add" Disabled="_busy" OnClick="NewJob">Add job</WmButton></div>
+                        @if (Agent.IsTemporary)
+                        {
+                            <p class="wm-muted wm-setup-small wm-flush">A temporary agent has no jobs, as they would end with it. Keep it first.</p>
+                        }
+                        else
+                        {
+                            <div class="wm-row"><WmButton Small="true" Icon="@Icons.Material.Outlined.Add" Disabled="_busy" OnClick="NewJob">Add job</WmButton></div>
+                        }
                     }
                 </div>
             </div>

@@ -158,6 +158,7 @@ Waymark runs agents of its own in the background. Each is a Claude model you cho
 
 - **They hold conversations.** Claude asks one, reads the answer, and asks for what is missing. The agent remembers everything it already read.
 - **They ask each other.** One splits a job, hands out the parts, waits, and writes a single report.
+- **It grows for the job.** When no agent fits, Claude can make up to five for one piece of work, after you said yes once. They answer, and an hour after their last work they are gone. One was good? Press **Keep**.
 - **They keep hours.** Every weekday at eight, or every thirty minutes, whether a chat is open or not.
 - **They keep your chat small.** An agent reads fifty files and hands back five sentences. Your chat pays for the five sentences.
 - **You can watch them.** Every agent's work is one live line on the Home page. Open it and follow along, call by call.
@@ -363,7 +364,7 @@ Waymark is free under the [MIT License](LICENSE). claude.ai needs a plan that al
 Not yet. Windows and macOS.
 
 **Is it stable?**
-Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 6,397 automated tests and is tested on Windows and macOS.
+Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 6,577 automated tests and is tested on Windows and macOS.
 
 **How does it work inside?**
 [Ask DeepWiki](https://deepwiki.com/patilprashant6792-official/waymark-local) about the architecture, or read the [docs](docs/): [install and update](docs/install.md) · [connecting](docs/auth-and-setup.md) · [safety](docs/safety.md) · [commands](docs/commands-policy.md) · [agents](docs/agents.md) · [connectors](docs/connectors.md) · [languages](docs/language-support/) · [the NuGet package](docs/packaging.md) · [what changed](CHANGELOG.md)

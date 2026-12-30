@@ -26,6 +26,7 @@ public static partial class CallIntent
         "startLine", "endLine", "pathGlob", "find", "with", "packageId", "version", "ecosystem", "identifiers", "ids", "noteIds", "name",
         "runId", "revision", "since", "searchPattern", "script", "text", "workspace", "filesJson",
         AgentLineView.AgentArgument, AgentLineView.PromptArgument, AgentLineView.TaskArgument, AgentLineView.TasksArgument, AgentLineView.ConversationArgument,
+        AgentLineView.SpecsArgument, AgentLineView.RequestArgument,
     ];
 
     // The first word of a tool's name after its group (code_, file_, pkg_...) gives the verb; an unknown word is used as it is.
@@ -48,8 +49,8 @@ public static partial class CallIntent
 
         if (string.Equals(tool, Waymark.Core.Agents.AgentPrompt.AgentToolName, StringComparison.Ordinal))
         {
-            // Which agent, and what about: neither is in the names other tools use.
-            return AgentLineView.Asks(Get);
+            // Which agent, and what about: neither is in the names other tools use. Of new agents only the names, taken before the text is cut.
+            return AgentLineView.Asks(name => name == AgentLineView.SpecsArgument ? AgentLineView.SpecNames(arguments.GetValueOrDefault(name)) : Get(name));
         }
         var parts = new List<string>();
         var verb = VerbOf(tool);
