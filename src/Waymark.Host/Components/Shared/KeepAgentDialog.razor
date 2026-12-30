@@ -1,0 +1,18 @@
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* Makes a temporary agent stay: its own name and its own daily budget. *@
+<MudDialog DefaultFocus="MudBlazor.DefaultFocus.None">
+    <DialogContent>
+        <div class="wm-stack wm-give">
+            <p class="wm-flush">It stops counting down and stays with its settings, its work and its conversations. It no longer spends from the budget temporary agents share.</p>
+            <WmTextField Label="Name" @bind-Value="_name" MaxLength="@AgentRules.MaxNameLength" HelperText="Lower-case letters, digits and single hyphens" Width="FieldWidth.Full" />
+            <WmTextField Label="Tokens a day" @bind-Value="_tokens" HelperText="Input and output together, per UTC day; 0 for no limit" Width="FieldWidth.Full" />
+            <FormErrors Errors="_errors" Failure="@_failure" />
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <WmButton Disabled="_busy" OnClick="() => Dialog.Cancel()">Cancel</WmButton>
+        <WmButton Kind="ButtonKind.Primary" Busy="_busy" OnClick="KeepAsync">Keep it</WmButton>
+    </DialogActions>
+</MudDialog>

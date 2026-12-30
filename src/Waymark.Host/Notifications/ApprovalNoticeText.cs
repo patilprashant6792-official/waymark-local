@@ -21,7 +21,7 @@ public static class ApprovalNoticeText
             return null;
         }
 
-        var parts = new List<string>(2);
+        var parts = new List<string>(3);
         if (pending.Commands > 0)
         {
             parts.Add(Count(pending.Commands, "command", "commands"));
@@ -32,11 +32,17 @@ public static class ApprovalNoticeText
             parts.Add(Count(pending.Pairings, "app connection", "app connections"));
         }
 
+        if (pending.AgentRequests > 0)
+        {
+            parts.Add(Count(pending.AgentRequests, "request for agents", "requests for agents"));
+        }
+
         // Commands first: they hold up the agent that is working right now. The link also opens the approvals tray over that page.
         var (path, page) = pending.Commands > 0 ? ("console", "Console") : ("approvals", "Approvals");
         var verb = pending.Total == 1 ? "is" : "are";
         var host = Host(adminPort);
-        var message = $"{string.Join(" and ", parts)} {verb} waiting. Open the {page} page of Waymark at {host} to decide.";
+        var what = parts.Count < 3 ? string.Join(" and ", parts) : $"{parts[0]}, {parts[1]} and {parts[2]}";
+        var message = $"{what} {verb} waiting. Open the {page} page of Waymark at {host} to decide.";
         return new DesktopNotice(Title, message, new Uri($"http://{host}/{path}?{OpenTrayQuery}"));
     }
 

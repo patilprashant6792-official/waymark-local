@@ -111,6 +111,7 @@ Exa Web Search
 - Two agents that may change things can touch the same item. They are told to look at its state first, but only one should own a kind of change.
 - At most 20 agents for one app. How many run at once is `Waymark:Agents:MaxConcurrent` (4 by default) for agents of all kinds.
 - You can delete the ones you added. The first goes only with the connection.
+- Claude can make one too, for a single piece of work or to stay, when you allow it: see [Agents that Claude creates](agents.md#agents-that-claude-creates). It only looks unless the request asks for changes and you approve that, and then each change still asks you first.
 
 ## What is stored
 

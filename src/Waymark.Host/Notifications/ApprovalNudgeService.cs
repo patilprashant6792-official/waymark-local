@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using Waymark.Core.Agents;
 using Waymark.Core.Commands;
 using Waymark.Core.Events;
 using Waymark.Host.Edge;
@@ -15,7 +16,7 @@ internal enum NudgeOutcome
 }
 
 /// <summary>
-/// Tells the owner on the desktop that a command or an app connection waits for approval, so it is noticed from any app. It only
+/// Tells the owner on the desktop that a command, an app connection or a request for agents waits for approval, so it is noticed from any app. It only
 /// points to the admin UI: approving and denying stay there, through the same calls as before.
 /// <para>
 /// A request only sets a signal, so the code that published the event never waits for a notification. The loop then waits a short
@@ -62,6 +63,7 @@ public sealed class ApprovalNudgeService : BackgroundService
         // Subscribed here rather than in ExecuteAsync, so a request made while the host is still starting is not missed.
         _subscriptions.Add(events.Subscribe<CommandRunChanged>(OnCommandRunChanged));
         _subscriptions.Add(events.Subscribe<ApprovalRequested>(_ => Signal()));
+        _subscriptions.Add(events.Subscribe<AgentRequestChanged>(change => change.Status == AgentRequestStatus.Waiting ? Signal() : ValueTask.CompletedTask));
     }
 
     /// <summary>True when a request arrived that no notification has covered yet.</summary>
@@ -120,7 +122,7 @@ public sealed class ApprovalNudgeService : BackgroundService
             // Set before showing, so a notifier that keeps failing is not started again for every request.
             _lastAttempt = _time.GetUtcNow();
             await _notifier.ShowAsync(notice, ct).ConfigureAwait(false);
-            _logger.LogDebug("Desktop notification shown: {Commands} command(s) and {Pairings} app connection(s) waiting", pending.Commands, pending.Pairings);
+            _logger.LogDebug("Desktop notification shown: {Commands} command(s), {Pairings} app connection(s) and {AgentRequests} request(s) for agents waiting", pending.Commands, pending.Pairings, pending.AgentRequests);
             return NudgeOutcome.Shown;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

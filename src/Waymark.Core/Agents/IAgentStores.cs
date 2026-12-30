@@ -25,6 +25,27 @@ public interface IAgentStore
     /// another agent, or the agent to replace no longer exists.
     /// </summary>
     Task<AgentDefinition?> SaveBuiltInAsync(long? id, AgentSettings settings, BuiltInAgentInfo info, string changedBy, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Lets an agent create agents, or no longer. False when it does not exist.</summary>
+    Task<bool> SetMayCreateAsync(long id, bool allowed, CancellationToken ct);
+
+    /// <summary>
+    /// Makes a temporary agent stay: its time ends, and it gets its own name and daily budget. Null when it is not temporary (any more), does not
+    /// exist, or the name belongs to another agent. Of this, new work and its deletion exactly one happens first; the others see the result.
+    /// </summary>
+    Task<AgentDefinition?> KeepAsync(long id, string name, long dailyTokenBudget, string changedBy, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Deletes the temporary agents whose idle time is over and that have no open work, with everything they did. Returns their ids and names.</summary>
+    Task<IReadOnlyList<(long Id, string Name)>> DeleteIdleAsync(DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>What all temporary agents spent since the start of a UTC day, those already deleted included.</summary>
+    Task<long> TemporaryTokensAsync(DateTimeOffset startOfDay, CancellationToken ct);
+
+    /// <summary>What agents that are deleted by now, temporary or not, spent since the start of a UTC day: a day's total does not shrink with them.</summary>
+    Task<long> DeletedTokensAsync(DateTimeOffset startOfDay, CancellationToken ct);
+
+    /// <summary>An agent's settings over time, the newest first; empty until it is changed for the first time.</summary>
+    Task<IReadOnlyList<AgentVersion>> ListVersionsAsync(long agentId, CancellationToken ct);
 }
 
 /// <summary>The queue and history of agent tasks with their transcripts.</summary>
@@ -37,6 +58,7 @@ public interface IAgentTaskStore
     /// longer open, the task that already answers it is returned (Duplicate true).
     /// </summary>
     /// <exception cref="InvalidOperationException">The conversation to continue, or the point to answer, is gone.</exception>
+    /// <exception cref="KeyNotFoundException">The agent no longer exists.</exception>
     Task<(AgentTask Task, bool Duplicate)> EnqueueAsync(NewAgentTask task, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>
@@ -51,7 +73,7 @@ public interface IAgentTaskStore
     /// </summary>
     Task<bool> CompleteAsync(long taskId, AgentTaskOutcome outcome, DateTimeOffset now, CancellationToken ct);
 
-    /// <summary>Puts a running task back in the queue (Waymark stops while it runs). False when it was not running.</summary>
+    /// <summary>Puts a running task back in the queue (Waymark stops while it runs). What it spent stays on record for its day. False when it was not running.</summary>
     Task<bool> RequeueAsync(long taskId, CancellationToken ct);
 
     /// <summary>Cancels a task that is still queued, recording why. False when it already started or ended.</summary>
@@ -77,7 +99,7 @@ public interface IAgentTaskStore
     /// <summary>One row per agent with tasks: waiting and running counts, the last end, and the tokens of the tasks started since the given moment.</summary>
     Task<IReadOnlyList<AgentTaskSummary>> SummarizeAsync(DateTimeOffset tokensSince, CancellationToken ct);
 
-    /// <summary>Tokens of the agent's tasks started at or after the moment.</summary>
+    /// <summary>Tokens of the agent's runs started at or after the moment, those of a task that was put back in the queue included.</summary>
     Task<long> TokensSinceAsync(long agentId, DateTimeOffset since, CancellationToken ct);
 
     Task AppendStepAsync(long taskId, AgentStep step, DateTimeOffset now, CancellationToken ct);

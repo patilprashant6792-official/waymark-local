@@ -69,7 +69,8 @@ public static class AgentDelegation
             return "An agent cannot give work to itself: it runs one task at a time, so the new task would wait behind the one asking for it. Do the work yourself.";
         }
 
-        if (!callerAgent.Settings.Delegates.Contains(target.Id))
+        // An agent the caller made itself needs no place on the owner's list: the owner allowed the making.
+        if (!MayCall(callerAgent, target))
         {
             var allowed = callerAgent.Settings.Delegates.Select(nameOf).OfType<string>().Order(StringComparer.Ordinal).ToList();
             return allowed.Count == 0
@@ -93,6 +94,14 @@ public static class AgentDelegation
         return openRequested >= MaxOpenPerTask
             ? $"This task already has {openRequested} agent tasks queued or running, the most one task may have. Wait for some to finish (action status) first."
             : null;
+    }
+
+    /// <summary>Whether an agent may give another one work at all: the owner listed it, or the caller made it.</summary>
+    public static bool MayCall(AgentDefinition caller, AgentDefinition target)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        ArgumentNullException.ThrowIfNull(target);
+        return caller.Id != target.Id && (caller.Settings.Delegates.Contains(target.Id) || target.MadeByAgentId == caller.Id);
     }
 
     /// <summary>

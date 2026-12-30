@@ -74,6 +74,9 @@ public enum AgentEndReason
 
     /// <summary>The client or the agent that had asked for it cancelled it.</summary>
     CancelledByCaller,
+
+    /// <summary>While the task waited, the owner took its workspace away from the agent, or switched the workspace off.</summary>
+    WorkspaceTaken,
 }
 
 /// <summary>The one thing a task's page offers after it ended, besides reading the transcript.</summary>
@@ -102,6 +105,9 @@ public enum AgentEndFix
 
     /// <summary>Pick a model the provider knows.</summary>
     ChangeModel,
+
+    /// <summary>Let the agent work in the task's workspace again.</summary>
+    ChangeWorkspaces,
 }
 
 /// <summary>What each ending means for the owner. Pure.</summary>
@@ -132,6 +138,7 @@ public static class AgentEndReasons
         AgentEndReason.NoTools => AgentEndFix.ChangeTools,
         AgentEndReason.Paused => AgentEndFix.Resume,
         AgentEndReason.WorkspaceOff => AgentEndFix.AllowWorkspace,
+        AgentEndReason.WorkspaceTaken => AgentEndFix.ChangeWorkspaces,
         _ => AgentEndFix.RunAgain,
     };
 
@@ -157,6 +164,7 @@ public static class AgentEndReasons
         (_, AgentEndReason.AgentDeleted) => "The agent was deleted",
         (_, AgentEndReason.Paused) => "Stopped because Waymark was paused",
         (_, AgentEndReason.WorkspaceOff) => "Waymark agents are off in this workspace",
+        (_, AgentEndReason.WorkspaceTaken) => "It may no longer work in this workspace",
         (_, AgentEndReason.ConversationLost) => "Its conversation could not be read",
         (_, AgentEndReason.CancelledByOwner) => "Cancelled by you",
         (_, AgentEndReason.CancelledByCaller) => "Cancelled by whoever asked for it",

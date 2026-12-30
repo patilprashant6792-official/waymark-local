@@ -1,11 +1,25 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-@* The team: every agent as a card, in three groups. While the owner searches, only what matches. *@
+@* The team: every agent as a card, in groups. While the owner searches, only what matches. *@
 @{
-    var builtInRows = Rows.Where(row => row.Agent.IsBuiltIn).ToList();
-    var ownRows = Rows.Where(row => !row.Agent.IsBuiltIn && !row.Agent.IsConnector).ToList();
-    var connectorRows = ConnectorsView.ByApp(Rows.Where(row => row.Agent.IsConnector), Apps);
+    var temporaryRows = Rows.Where(row => row.Agent.IsTemporary).ToList();
+    var lasting = Rows.Where(row => !row.Agent.IsTemporary).ToList();
+    var builtInRows = lasting.Where(row => row.Agent.IsBuiltIn).ToList();
+    var ownRows = lasting.Where(row => !row.Agent.IsBuiltIn && !row.Agent.IsConnector).ToList();
+    var connectorRows = ConnectorsView.ByApp(lasting.Where(row => row.Agent.IsConnector), Apps);
+}
+@if (temporaryRows.Count > 0)
+{
+    <section class="wm-agents-group" aria-labelledby="agents-temporary">
+        <div class="wm-agents-group-head"><h2 id="agents-temporary">Temporary</h2><span class="wm-muted">Made for one piece of work, deleted with it when they were idle. <a href="@AgentSections.Rules">What Claude may do</a></span></div>
+        <div class="wm-agents-cards">
+            @foreach (var row in temporaryRows)
+            {
+                @CardOf(row)
+            }
+        </div>
+    </section>
 }
 @if (builtInRows.Count > 0)
 {
@@ -93,8 +107,11 @@
     [Parameter]
     public EventCallback<AgentDefinition> OnDelete { get; set; }
 
+    [Parameter]
+    public EventCallback<AgentDefinition> OnKeep { get; set; }
+
     private RenderFragment CardOf(AgentOverviewRow row) =>
         @<AgentCard @key="row.Agent.Id" Row="row" Line="LineOf(row)" App="@(row.Agent.ConnectorId is { } app ? Slugs.GetValueOrDefault(app) : null)" Text="@ConnectorsView.CardLine(row.Agent, Apps)"
                     Runs="@(Cairns.GetValueOrDefault(row.Agent.Id) ?? [])" Busy="Busy" OnEnabled="on => OnEnabled.InvokeAsync((row.Agent, on))"
-                    OnDuplicate="() => OnDuplicate.InvokeAsync(row.Agent)" OnDelete="() => OnDelete.InvokeAsync(row.Agent)" />;
+                    OnDuplicate="() => OnDuplicate.InvokeAsync(row.Agent)" OnDelete="() => OnDelete.InvokeAsync(row.Agent)" OnKeep="() => OnKeep.InvokeAsync(row.Agent)" />;
 }

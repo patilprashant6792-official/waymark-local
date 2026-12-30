@@ -34,7 +34,8 @@ public sealed record AgentHold(string Reason, string Owner, string Brief, AgentH
 /// Why an agent's queued tasks do not start now, in one place: the Agents page shows it to the owner and the agents tool tells it to the client
 /// that gave the work. A busy agent has no reason here: its next task starts when the current one ends.
 /// </summary>
-public sealed class AgentReadiness(IAgentProviders providers, AgentKeyStore keys, AgentProviderHealth health, TimeProvider? time = null, IConnectorStore? connectors = null)
+public sealed class AgentReadiness(
+    IAgentProviders providers, AgentKeyStore keys, AgentProviderHealth health, TimeProvider? time = null, IConnectorStore? connectors = null, AgentTemporaryBudget? temporary = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -76,20 +77,47 @@ public sealed class AgentReadiness(IAgentProviders providers, AgentKeyStore keys
             return AgentHold.Of(blocked);
         }
 
+        if (await TemporaryHoldAsync(agent, ct).ConfigureAwait(false) is { } shared)
+        {
+            return shared;
+        }
+
         var budget = agent.Settings.Limits.DailyTokenBudget;
         if (budget <= 0 || tokensToday < budget)
         {
             return null;
         }
 
-        // Budgets follow the UTC day; the owner reads when that ends on their own clock.
-        var midnight = new DateTimeOffset(_time.GetUtcNow().UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
-        var clock = TimeZoneInfo.ConvertTime(midnight, _time.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture);
+        var clock = BudgetClock();
         var spent = AgentsView.Budget(tokensToday, budget);
         return new AgentHold(
             $"Today's token budget is spent ({spent}): tasks wait until midnight UTC, or until the owner raises the budget on the agent's page.",
             $"Today's token budget is spent ({spent}). Its tasks wait until {clock}, or until you raise the budget in its settings.",
             $"Budget spent until {clock}");
+    }
+
+    /// <summary>Why a temporary agent has to wait: all of them together spent what they may a day. Null for every other agent.</summary>
+    public async Task<AgentHold?> TemporaryHoldAsync(AgentDefinition agent, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        if (!agent.IsTemporary || temporary is null || await temporary.SpentAsync(ct).ConfigureAwait(false) is not { } today)
+        {
+            return null;
+        }
+
+        var clock = BudgetClock();
+        var spent = AgentsView.Budget(today.Spent, today.Limit);
+        return new AgentHold(
+            $"The daily token budget that all temporary agents share is spent ({spent}): their tasks wait until midnight UTC, or until the owner raises it or keeps the agent.",
+            $"The daily budget all temporary agents share is spent ({spent}). Its tasks wait until {clock}, or until you raise it under What Claude may do, or keep the agent.",
+            $"Shared budget spent until {clock}");
+    }
+
+    // Budgets follow the UTC day; the owner reads when that ends on their own clock.
+    private string BudgetClock()
+    {
+        var midnight = new DateTimeOffset(_time.GetUtcNow().UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
+        return TimeZoneInfo.ConvertTime(midnight, _time.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture);
     }
 
     /// <summary>Why a connected app's agent has to wait: the app is signed out or no longer connected. Null for every other agent.</summary>

@@ -83,6 +83,21 @@ Before you plan a change, search for its guide (`memory_recall(ws, action='list'
 | You lost the thread, or another chat began it | `agents(action='tasks', conversationId=12)` lists its turns |
 | The agent is not marked `conversation` | It forgets when it ends: each `run` must say everything |
 
+### Making an agent
+
+When no listed agent fits work that is worth its own context, `agents(action='create', specs=[...], waitSeconds=45)` makes 1 to 5 agents in one call. Look at `list` first: an agent that is there costs no approval.
+
+```json
+{"action":"create","waitSeconds":45,"specs":[{"name":"scan-tests","description":"Finds untested error paths in Billing",
+  "instructions":"Read only. For each public method ... Return file:line, the path, a suggested test.",
+  "preset":"reader","workspaces":["Shop"],"prompt":"Check src/Billing ..."}]}
+```
+
+- **Temporary** is the default. Its name gets `tmp-` in front. It is deleted, with its answers and conversations, once it was idle for its time after its last work; new work starts the time again. Take what you need from its answers before that. `permanent` is for work that comes back; the owner can also keep a temporary one, you cannot.
+- **Least access.** `preset` reader, memory, editor or orchestrator, or named `tools`; always name `workspaces`. For a connected app give `connector` (and `access` 'change' only if it must) instead. `prompt` is its first task: it sees nothing of your chat.
+- **It may wait for the owner.** The reply then has a request id and no agent exists yet. Tell the owner it is under the approvals bell, go on with other work, and follow it with `agents(action='status', requestId=7, waitSeconds=45)`. One request covers all its agents; the owner may leave some out. A no is final.
+- **Changing one:** `agents(action='update', agent='<name>', specs=[{only the fields to change}])` always waits for the owner. Lists replace the old ones.
+- You cannot delete an agent, keep a temporary one, or set budgets, limits or approvals. Say so when the user asks for it: they do that on the Agents page.
 ### Agents of connected apps
 
 The owner may have connected apps such as Context7, DeepWiki or MDN; the live setup lists them. You have no tools for them: each app has one agent or several, and only they use the app. Several agents of one app have different purposes and permissions and work at the same time: pick the one whose line fits, and give independent parts to different ones.

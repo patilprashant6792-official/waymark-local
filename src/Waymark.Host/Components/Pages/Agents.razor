@@ -21,6 +21,10 @@
     <Actions>
         <WmSegmented TValue="bool" Label="Show" Options="ViewOptions" Value="OnTeam" ValueChanged="ShowTeam" />
         <input id="@SearchId" class="wm-input wm-agents-search" type="search" placeholder="Search agents and their work" aria-label="Search agents and their work" maxlength="@MaxQuery" value="@_query" @oninput="SearchAsync" />
+        @if (OnTeam)
+        {
+            <WmButton Href="@AgentSections.Rules" title="Whether Claude may create and change agents, and the limits">What Claude may do</WmButton>
+        }
         <WmButton Kind="@(_team is { OfferStart: true } ? ButtonKind.Secondary : ButtonKind.Primary)" Disabled="@(_busy || !_loaded)" OnClick="GiveWorkAsync">Give work</WmButton>
     </Actions>
     <ChildContent>
@@ -93,7 +97,7 @@
         {
             var shown = Shown;
             <AgentCards Rows="shown" Apps="_apps" Slugs="_slugs" Searching="Searching" Busy="_busy" LineOf="LineOf" Cairns="_cairns"
-                        OnEnabled="change => SetEnabledAsync(change.Agent, change.On)" OnDuplicate="DuplicateAsync" OnDelete="DeleteAsync" />
+                        OnEnabled="change => SetEnabledAsync(change.Agent, change.On)" OnDuplicate="DuplicateAsync" OnDelete="DeleteAsync" OnKeep="KeepAsync" />
 
             @if (Searching && _hits is { Count: > 0 } hits)
             {

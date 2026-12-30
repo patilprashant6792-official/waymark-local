@@ -23,8 +23,8 @@ public sealed class AgentTrailStore(ISqliteConnectionFactory connections, IWrite
 
     private const string SelectRun =
         "SELECT r.no, r.quiet, t.id, t.agent_id, a.name AS agent_name, substr(t.prompt, 1, @promptChars) AS prompt, t.workspace, t.source, t.priority, t.status, t.attempts, " +
-        "t.created_utc, t.started_utc, t.finished_utc, substr(t.summary, 1, @summaryChars) AS summary, t.error, t.input_tokens, t.output_tokens, t.cache_read_tokens, " +
-        "t.cache_write_tokens, t.turns, t.tool_calls, t.model, t.parent_task_id, t.requested_by, t.depth, t.job_id, t.end_reason, t.thread_id, t.thread_turn " +
+        "t.created_utc, t.started_utc, t.finished_utc, substr(t.summary, 1, @summaryChars) AS summary, t.error, " + AgentTaskStore.SpentColumns + ", " +
+        "t.turns, t.tool_calls, t.model, t.parent_task_id, t.requested_by, t.requested_by_agent_id, t.depth, t.job_id, t.end_reason, t.thread_id, t.thread_turn " +
         "FROM agent_trail r JOIN agent_tasks t ON t.id = r.task_id JOIN agents a ON a.id = t.agent_id ";
 
     private const string SelectPoint =

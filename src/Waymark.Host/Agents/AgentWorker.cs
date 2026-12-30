@@ -9,7 +9,8 @@ namespace Waymark.Host.Agents;
 /// The background loop that turns the queue into runs. At start it recovers tasks left running by a crash and prunes old ones. Then, until
 /// Waymark stops: it queues the agents' jobs that are due, and starts queued tasks while fewer than MaxConcurrent work, one per agent at a time,
 /// highest priority first, skipping agents whose provider has no key or is blocked and agents over their daily budget (their tasks wait). A run
-/// that waits for another agent's task leaves its place free. It does nothing while Waymark is paused, and nothing at all in --stdio mode.
+/// that waits for another agent's task leaves its place free. Each pass also ends the temporary agents whose idle time is over and the requests to
+/// create agents nobody decided in time, also while paused. It does nothing else while Waymark is paused, and nothing at all in --stdio mode.
 /// </summary>
 public sealed class AgentWorker(
     IAgentStore agents,
@@ -29,7 +30,9 @@ public sealed class AgentWorker(
     Waymark.Core.Workspaces.IWorkspaceStore workspaces,
     IAgentTrailStore trail,
     ILogger<AgentWorker> logger,
-    AgentReadiness? readiness = null) : BackgroundService
+    AgentReadiness? readiness = null,
+    AgentLife? life = null,
+    AgentRequests? requests = null) : BackgroundService
 {
     /// <summary>At most this many times MaxConcurrent runs at once, waiting ones included: waits free a place, but not without bound.</summary>
     public const int MaxRunsFactor = 4;
@@ -44,6 +47,7 @@ public sealed class AgentWorker(
             logger.LogInformation(options.McpAvailable
                 ? "Agents are switched off (Waymark:Agents:Enabled); queued tasks wait."
                 : "Agents do not run in --stdio mode: there is no MCP listener for them to connect to.");
+            await SweepOnlyAsync(stoppingToken).ConfigureAwait(false);
             return;
         }
 
@@ -66,6 +70,7 @@ public sealed class AgentWorker(
             {
                 running.RemoveAll(run => run.IsCompleted);
                 var now = time.GetUtcNow();
+                await SweepAsync(stoppingToken).ConfigureAwait(false);
                 if (now >= nextSchedule)
                 {
                     await QueueDueJobsAsync(stoppingToken).ConfigureAwait(false);
@@ -152,7 +157,8 @@ public sealed class AgentWorker(
             var budget = agent.Settings.Limits.DailyTokenBudget;
             var spent = budget > 0 && usage.TryGetValue(agent.Id, out var summary) && summary.TokensToday >= budget;
             var signedOut = readiness is not null && await readiness.ConnectorHoldAsync(agent, ct).ConfigureAwait(false) is not null;
-            if (!ok || spent || signedOut)
+            var sharedSpent = readiness is not null && await readiness.TemporaryHoldAsync(agent, ct).ConfigureAwait(false) is not null;
+            if (!ok || spent || signedOut || sharedSpent)
             {
                 excluded.Add(agent.Id);
             }
@@ -219,6 +225,40 @@ public sealed class AgentWorker(
         running - Math.Min(waiting, running) < maxConcurrent && running < maxConcurrent * MaxRunsFactor;
 
     public static DateTimeOffset StartOfDay(DateTimeOffset now) => new(now.UtcDateTime.Date, TimeSpan.Zero);
+
+    /// <summary>
+    /// Ends the temporary agents whose time is over and the requests nobody decided. On its own error it says so and lets the rest of the pass go on:
+    /// work must not stop because a clean-up failed.
+    /// </summary>
+    public async Task SweepAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (life is not null)
+            {
+                await life.EndIdleAsync(ct).ConfigureAwait(false);
+            }
+
+            if (requests is not null)
+            {
+                await requests.SweepAsync(ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Temporary agents and requests that are over could not be ended; it is tried again shortly");
+        }
+    }
+
+    // Agents switched off in configuration: nothing runs, but temporary agents still end. In --stdio mode another Waymark may own the database.
+    private async Task SweepOnlyAsync(CancellationToken ct)
+    {
+        while (options.McpAvailable && !ct.IsCancellationRequested)
+        {
+            await SweepAsync(ct).ConfigureAwait(false);
+            await signal.WaitAsync(options.PollInterval, ct).ConfigureAwait(false);
+        }
+    }
 
     private async Task StartUpAsync(CancellationToken ct)
     {

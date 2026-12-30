@@ -192,6 +192,7 @@
     {
         AgentEndFix.RaiseLimits => AgentSections.LimitsHref(Agent.Id),
         AgentEndFix.ChangeTools => Agent.ConnectorId is { } connectorId ? ConnectorLinks.Item(connectorId, Agent.Id) : AgentSections.ToolsHref(Agent.Id),
+        AgentEndFix.ChangeWorkspaces => AgentSections.ToolsHref(Agent.Id),
         AgentEndFix.ChangeModel => AgentSections.ModelHref(Agent.Id),
         AgentEndFix.AddKey => "setup#setup-agents",
         AgentEndFix.AllowWorkspace => WorkspaceHref,

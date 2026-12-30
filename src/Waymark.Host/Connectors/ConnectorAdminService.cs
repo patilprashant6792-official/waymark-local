@@ -220,9 +220,9 @@ public sealed class ConnectorAdminService(
         var errors = AgentRules.Normalize(
             main.Settings with { Name = request.Name, Description = request.Description, Instructions = request.Instructions, Model = request.Model, Tools = [AgentPrompt.AgentToolName], Enabled = true },
             out var clean).ToList();
-        if (BuiltInAgents.IsReservedName(clean.Name))
+        if (AgentAdminService.NameError(null, clean.Name) is { } nameError)
         {
-            errors.Add($"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark. Pick another name.");
+            errors.Add(nameError);
         }
 
         if (clean.Description.Length == 0)
@@ -328,15 +328,22 @@ public sealed class ConnectorAdminService(
             return false;
         }
 
-        foreach (var agent in (await agents.ListAsync(ct)).Where(agent => agent.ConnectorId == id))
+        var own = (await agents.ListAsync(ct)).Where(agent => agent.ConnectorId == id).Select(agent => agent.Id).ToList();
+        foreach (var agentId in own)
         {
-            runs.CancelAgent(agent.Id);
+            runs.CancelAgent(agentId);
         }
 
         await hub.CloseAsync(id);
         if (!await store.DisconnectAsync(id, remove: connector.Source == ConnectorSource.Address, AuthDefaults.AdminActor, time.GetUtcNow(), ct))
         {
             return false;
+        }
+
+        // Again, now that they are off or gone: a task claimed meanwhile had read its agent before its run could be stopped above.
+        foreach (var agentId in own)
+        {
+            runs.CancelAgent(agentId);
         }
 
         if (connector.IsProgram)
@@ -515,9 +522,9 @@ public sealed class ConnectorAdminService(
         {
             errors.Add($"The agent's name must be 2 to {AgentRules.MaxNameLength} lower-case letters, digits or single hyphens, such as shop-orders.");
         }
-        else if (BuiltInAgents.IsReservedName(plan.Slug))
+        else if (AgentAdminService.NameError(null, plan.Slug) is { } nameError)
         {
-            errors.Add($"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark. Pick another name.");
+            errors.Add(nameError);
         }
         else if (existing is not null || shipped)
         {

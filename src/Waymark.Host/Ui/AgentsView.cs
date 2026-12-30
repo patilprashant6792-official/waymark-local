@@ -113,7 +113,7 @@ public sealed class AgentForm
 
         long? Number(string text, string field)
         {
-            var value = Whole(text);
+            var value = NumberText.Whole(text);
             if (value is null)
             {
                 errors.Add($"{field} must be a whole number.");
@@ -201,17 +201,11 @@ public sealed class AgentForm
 
     private static string Text(long value) => value.ToString(CultureInfo.InvariantCulture);
 
-    private static long? Whole(string? text)
-    {
-        var clean = (text ?? string.Empty).Replace(",", string.Empty, StringComparison.Ordinal).Replace("_", string.Empty, StringComparison.Ordinal).Trim();
-        return long.TryParse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value : null;
-    }
-
     private static double? Minutes(string? text) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && double.IsFinite(value) ? value : null;
 
     // 030 is 30, and 2,000 is 2000: only another number is a change.
-    private static bool SameNumber(string one, string other) => one == other || (Whole(one) is { } number && number == Whole(other));
+    private static bool SameNumber(string one, string other) => one == other || (NumberText.Whole(one) is { } number && number == NumberText.Whole(other));
 
     private static bool SameMinutes(string one, string other) => one == other || (Minutes(one) is { } number && number.Equals(Minutes(other)));
 }

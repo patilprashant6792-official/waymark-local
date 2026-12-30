@@ -224,6 +224,20 @@ public sealed class AgentTaskExecutorTests
         Assert.Contains("  - Pick a name.", h.Provider.Requests[1].System, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task ATemporaryAgentLeavesNoPointsBecauseTheyWouldGoWithIt()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.TextTurn("Done.\n\n## For the owner\n- Pick a name.")), _ct);
+        var agent = await h.AgentAsync(_ct);
+        await h.Db.ExecuteAsync($"UPDATE agents SET idle_minutes = 60, made_by = 'claude' WHERE id = {agent.Id}", _ct);
+        var task = await h.ClaimedTaskAsync(agent, _ct);
+
+        await h.Executor.RunAsync(task, _ct);
+
+        Assert.Equal(0, await h.Trail.CountOpenPointsAsync(_ct));
+        // Whoever asked still reads them in the answer.
+        Assert.Contains("Pick a name.", (await h.Tasks.GetAsync(task.Id, _ct))!.Summary, StringComparison.Ordinal);
+    }
     [Theory]
     [InlineData("code_read", true)]
     [InlineData("file_write", false)]

@@ -93,6 +93,7 @@ public sealed class AgentAdminCreateTests
     [InlineData("   ", AgentNameStatus.Empty)]
     [InlineData("Not A Name!", AgentNameStatus.Invalid)]
     [InlineData("wm-helper", AgentNameStatus.Reserved)]
+    [InlineData("tmp-helper", AgentNameStatus.Reserved)]
     [InlineData("memory-curator", AgentNameStatus.Taken)]
     [InlineData("MEMORY-CURATOR", AgentNameStatus.Taken)]
     [InlineData("release-scribe", AgentNameStatus.Free)]
@@ -114,6 +115,28 @@ public sealed class AgentAdminCreateTests
         Assert.Equal(AgentNameStatus.Taken, await h.Admin().NameStatusAsync(agent.Name, agent.Id + 1, _ct));
     }
 
+    [Fact]
+    public async Task TheMarkOfATemporaryAgentIsOnlyForThose()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);
+        var admin = h.Admin();
+        var temporary = await h.AgentAsync(_ct, AgentSamples.Settings(name: "tmp-scan"));
+        await h.Db.ExecuteAsync($"UPDATE agents SET idle_minutes = 60, made_by = 'claude' WHERE id = {temporary.Id}", _ct);
+        // Made before the mark was protected: it keeps its name.
+        var old = await h.AgentAsync(_ct, AgentSamples.Settings(name: "tmp-old"));
+        var stays = await h.AgentAsync(_ct);
+
+        Assert.Contains("kept for temporary agents", Assert.Single((await admin.SaveAsync(null, AgentSamples.Settings(name: "tmp-forever"), _ct)).Errors), StringComparison.Ordinal);
+        Assert.Contains("kept for temporary agents", Assert.Single((await admin.SaveAsync(stays.Id, stays.Settings with { Name = "tmp-stays" }, _ct)).Errors), StringComparison.Ordinal);
+        Assert.Contains("Keep the agent", Assert.Single((await admin.SaveAsync(temporary.Id, temporary.Settings with { Name = "looks-permanent" }, _ct)).Errors), StringComparison.Ordinal);
+        Assert.Empty((await admin.SaveAsync(temporary.Id, temporary.Settings with { Name = "tmp-other" }, _ct)).Errors);
+        Assert.Empty((await admin.SaveAsync(old.Id, old.Settings with { Description = "Other." }, _ct)).Errors);
+
+        Assert.Equal(AgentNameStatus.NeedsMark, await admin.NameStatusAsync("looks-permanent", temporary.Id, _ct));
+        Assert.Equal(AgentNameStatus.Free, await admin.NameStatusAsync("tmp-new", temporary.Id, _ct));
+        Assert.Equal(AgentNameStatus.Free, await admin.NameStatusAsync("tmp-old", old.Id, _ct));
+        Assert.Equal(AgentNameStatus.Reserved, await admin.NameStatusAsync("tmp-new", old.Id, _ct));
+    }
     [Fact]
     public async Task RecentPromptsAreTheLastThreeTheOwnerGave()
     {

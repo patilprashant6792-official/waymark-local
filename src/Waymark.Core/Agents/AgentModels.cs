@@ -58,6 +58,10 @@ public sealed record BuiltInAgentInfo(string Id, int Version, bool Retired);
 /// such an agent may go, and <paramref name="IsConnectorMain"/> marks the one the app was connected with: its connector decides its name and
 /// instructions, and only disconnecting the app ends it. The owner may add others and delete them.
 /// </summary>
+/// <param name="MadeBy">The client that created it through the agents tool; null when the owner or Waymark did.</param>
+/// <param name="MadeByAgentId">The agent that created it, when one did: that agent may give it work and ask to change it.</param>
+/// <param name="IdleMinutes">Set for a temporary agent: it is deleted, with everything it did, this long after its last work ended.</param>
+/// <param name="MayCreate">The owner lets this agent create agents (<see cref="AgentCreationRules.MayMake"/>).</param>
 public sealed record AgentDefinition(
     long Id,
     AgentSettings Settings,
@@ -67,7 +71,11 @@ public sealed record AgentDefinition(
     BuiltInAgentInfo? BuiltIn = null,
     long? ConnectorId = null,
     ConnectorAccess Access = ConnectorAccess.Look,
-    bool IsConnectorMain = false)
+    bool IsConnectorMain = false,
+    string? MadeBy = null,
+    long? MadeByAgentId = null,
+    int? IdleMinutes = null,
+    bool MayCreate = false)
 {
     public string Name => Settings.Name;
 
@@ -78,6 +86,8 @@ public sealed record AgentDefinition(
 
     /// <summary>Its tools come from its connector: it works in that app and nowhere else.</summary>
     public bool IsConnector => ConnectorId is not null;
+
+    public bool IsTemporary => IdleMinutes is not null;
 }
 
 public enum AgentTaskStatus
@@ -127,6 +137,7 @@ public static class AgentPriorities
 /// fires while its last run still works). Higher Priority runs first. ParentTaskId, RequestedBy, Depth and JobId record who asked (see <see cref="AgentTask"/>).
 /// ThreadId continues that conversation; OpensThread starts one with this task (the queue sets it for a conversation agent). Answers: the task carries
 /// the owner's answer to a point; when that point is no longer open, the task that already answers it is returned as a duplicate.
+/// RequestedByAgentId is the agent behind RequestedBy, when an agent asked: names can change and be used again, its number never is.
 /// </summary>
 public sealed record NewAgentTask(
     long AgentId,
@@ -141,7 +152,8 @@ public sealed record NewAgentTask(
     long? JobId = null,
     long? ThreadId = null,
     bool OpensThread = false,
-    AgentPointAnswer? Answers = null);
+    AgentPointAnswer? Answers = null,
+    long? RequestedByAgentId = null);
 
 public sealed record AgentUsage(long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens)
 {
@@ -173,6 +185,7 @@ public sealed record AgentUsage(long InputTokens, long OutputTokens, long CacheR
 /// <param name="EndReason">Why it ended, once it has; null while it is open, and for tasks that ended before reasons were recorded.</param>
 /// <param name="ThreadId">The conversation this task is a turn of; null for a task that stands alone. The number stays when the conversation is gone.</param>
 /// <param name="ThreadTurn">Which turn of the conversation it is, from 1; 0 without one.</param>
+/// <param name="RequestedByAgentId">The agent that asked, when one did: what decides whose task it is, whatever that agent is called by now.</param>
 public sealed record AgentTask(
     long Id,
     long AgentId,
@@ -199,7 +212,8 @@ public sealed record AgentTask(
     long? JobId = null,
     AgentEndReason? EndReason = null,
     long? ThreadId = null,
-    int ThreadTurn = 0)
+    int ThreadTurn = 0,
+    long? RequestedByAgentId = null)
 {
     public bool IsFinished => Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Cancelled;
 
@@ -227,7 +241,8 @@ public sealed record AgentTaskOutcome(
 /// A conversation with one agent: its workspace is fixed when it opens. Turns counts the turns asked for; SavedTurn is the last one whose messages
 /// are in the saved history, also when it ended early but what it read was kept (a turn that was cancelled or refused leaves the history as it was).
 /// </summary>
-/// <param name="OpenedBy">The client or agent that opened it; null for the owner.</param>
+/// <param name="OpenedBy">The client or agent that opened it, by the name it had then; null for the owner.</param>
+/// <param name="OpenedByAgentId">The agent that opened it, when one did: only that one may go on with it.</param>
 public sealed record AgentThread(
     long Id,
     long AgentId,
@@ -236,7 +251,8 @@ public sealed record AgentThread(
     int Turns,
     int SavedTurn,
     DateTimeOffset CreatedUtc,
-    DateTimeOffset LastUsedUtc);
+    DateTimeOffset LastUsedUtc,
+    long? OpenedByAgentId = null);
 
 /// <param name="Json">The saved messages (<see cref="AgentHistoryJson"/>); null while no turn has ended yet, or when they cannot be read.</param>
 /// <param name="Unreadable">Something is saved but cannot be decrypted here (the key of this computer's account changed).</param>
@@ -261,7 +277,7 @@ public sealed record AgentStep(AgentStepKind Kind, string Text, string? Tool = n
 public sealed record StoredAgentStep(long Id, long TaskId, int Seq, AgentStep Step, DateTimeOffset CreatedUtc);
 
 /// <summary>
-/// Newest first; BeforeId pages towards older tasks. RequestedBy keeps the tasks one client asked for (an agent's client id or an MCP client's);
+/// Newest first; BeforeId pages towards older tasks. RequestedBy keeps the tasks one client asked for, RequestedByAgentId those one agent asked for;
 /// ParentTaskId the tasks one running task asked for. Source keeps one kind of asker (<see cref="AgentTaskSources"/>); OpenOnly keeps the queued
 /// and running tasks; JobId the tasks one job queued; ThreadId the turns of one conversation. AskedOnly keeps the tasks someone asked for that are
 /// no turn of a conversation; Text those whose prompt, answer or error contains it, ignoring case.
@@ -278,7 +294,8 @@ public sealed record AgentTaskQuery(
     long? JobId = null,
     long? ThreadId = null,
     bool AskedOnly = false,
-    string? Text = null);
+    string? Text = null,
+    long? RequestedByAgentId = null);
 
 /// <summary>
 /// Pieces of work, each by its newest task: a conversation counts once, whatever its number of turns, and a task that stands alone is one of its

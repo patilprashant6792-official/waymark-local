@@ -37,6 +37,9 @@ public enum AgentNameStatus
     Empty,
     Invalid,
     Reserved,
+
+    /// <summary>The agent is temporary, and this name lacks the mark of one.</summary>
+    NeedsMark,
     Taken,
     Free
 }
@@ -148,6 +151,9 @@ public sealed class AgentAdminService(
         return rows;
     }
 
+    /// <summary>What agents that are deleted by now spent today, for the day's total.</summary>
+    public Task<long> SpentByDeletedAsync(CancellationToken ct) => agents.DeletedTokensAsync(AgentWorker.StartOfDay(time.GetUtcNow()), ct);
+
     /// <summary>One agent with why its queued work waits, as <see cref="OverviewAsync"/> gives it; null when there is no such agent.</summary>
     public async Task<AgentOverviewRow?> OverviewOfAsync(long agentId, CancellationToken ct) =>
         await agents.GetAsync(agentId, ct) is { } agent
@@ -164,12 +170,13 @@ public sealed class AgentAdminService(
     public Task<AgentDefinition?> GetAsync(long id, CancellationToken ct) => agents.GetAsync(id, ct);
 
     /// <param name="basedOn">When the agent was last changed as the caller read it; a newer change refuses the save. Null saves whatever happened since.</param>
-    public async Task<AgentSaveResult> SaveAsync(long? id, AgentSettings settings, CancellationToken ct, DateTimeOffset? basedOn = null)
+    /// <param name="actor">Who the change comes from; null: the owner. A change Claude asked for keeps its name, also after the owner approved it.</param>
+    public async Task<AgentSaveResult> SaveAsync(long? id, AgentSettings settings, CancellationToken ct, DateTimeOffset? basedOn = null, string? actor = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (id is { } connected && await agents.GetAsync(connected, ct) is { IsConnector: true } app)
         {
-            return await SaveConnectorAgentAsync(app, settings, basedOn, ct);
+            return await SaveConnectorAgentAsync(app, settings, basedOn, actor ?? AuthDefaults.AdminActor, ct);
         }
 
         var errors = AgentRules.Normalize(settings, out var clean).ToList();
@@ -229,15 +236,15 @@ public sealed class AgentAdminService(
 
         var now = time.GetUtcNow();
         var saved = id is { } existingId
-            ? await agents.UpdateAsync(existingId, clean, AuthDefaults.AdminActor, now, ct)
-            : await agents.CreateAsync(clean, AuthDefaults.AdminActor, now, ct);
+            ? await agents.UpdateAsync(existingId, clean, actor ?? AuthDefaults.AdminActor, now, ct)
+            : await agents.CreateAsync(clean, actor ?? AuthDefaults.AdminActor, now, ct);
         if (saved is null)
         {
             var taken = await agents.GetByNameAsync(clean.Name, ct);
             return new AgentSaveResult(null, [taken is not null && taken.Id != id ? $"An agent named '{clean.Name}' already exists." : "That agent no longer exists."]);
         }
 
-        await AuditAsync(id is null ? "agent.created" : "agent.updated", saved.ClientId, $"{saved.Settings.Provider}/{saved.Settings.Model}, {saved.Settings.Tools.Count} tools, {saved.Settings.ApprovalMode.ToString().ToLowerInvariant()}", ct);
+        await AuditAsync(id is null ? "agent.created" : "agent.updated", saved.ClientId, $"{saved.Settings.Provider}/{saved.Settings.Model}, {saved.Settings.Tools.Count} tools, {saved.Settings.ApprovalMode.ToString().ToLowerInvariant()}", ct, actor: actor);
         await events.PublishAsync(new AgentsChanged(saved.Id));
         signal.Notify();
         return new AgentSaveResult(saved, []);
@@ -247,7 +254,7 @@ public sealed class AgentAdminService(
     /// Saves what the owner may set on an agent of a connected app: its model, its limits and whether it is on, and for one the owner added also its
     /// name, purpose and instructions. A request that changes anything else is refused rather than half applied.
     /// </summary>
-    private async Task<AgentSaveResult> SaveConnectorAgentAsync(AgentDefinition agent, AgentSettings requested, DateTimeOffset? basedOn, CancellationToken ct)
+    private async Task<AgentSaveResult> SaveConnectorAgentAsync(AgentDefinition agent, AgentSettings requested, DateTimeOffset? basedOn, string actor, CancellationToken ct)
     {
         if (basedOn is { } read && agent.UpdatedUtc != read)
         {
@@ -267,9 +274,9 @@ public sealed class AgentAdminService(
             errors.Add($"There is no provider '{clean.Provider}'.");
         }
 
-        if (!agent.IsConnectorMain && BuiltInAgents.IsReservedName(clean.Name))
+        if (!agent.IsConnectorMain && NameError(agent, clean.Name) is { } nameError)
         {
-            errors.Add($"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark. Pick another name.");
+            errors.Add(nameError);
         }
 
         if (!agent.IsConnectorMain && clean.Description.Length == 0)
@@ -289,14 +296,14 @@ public sealed class AgentAdminService(
             return new AgentSaveResult(null, errors);
         }
 
-        var saved = await agents.UpdateAsync(agent.Id, clean with { Tools = agent.Settings.Tools }, AuthDefaults.AdminActor, time.GetUtcNow(), ct);
+        var saved = await agents.UpdateAsync(agent.Id, clean with { Tools = agent.Settings.Tools }, actor, time.GetUtcNow(), ct);
         if (saved is null)
         {
             var taken = await agents.GetByNameAsync(clean.Name, ct);
             return new AgentSaveResult(null, [taken is not null && taken.Id != agent.Id ? $"An agent named '{clean.Name}' already exists." : "That agent no longer exists."]);
         }
 
-        await AuditAsync("agent.updated", saved.ClientId, $"{saved.Settings.Provider}/{saved.Settings.Model}", ct);
+        await AuditAsync("agent.updated", saved.ClientId, $"{saved.Settings.Provider}/{saved.Settings.Model}", ct, actor: actor);
         await events.PublishAsync(new AgentsChanged(saved.Id));
         signal.Notify();
         return new AgentSaveResult(saved, []);
@@ -332,6 +339,9 @@ public sealed class AgentAdminService(
         {
             return false;
         }
+
+        // Again, now that it is gone: a task claimed meanwhile had read the agent before its run could be stopped above.
+        runs.CancelAgent(id);
 
         await AuditAsync("agent.deleted", agent.ClientId, null, ct);
         await events.PublishAsync(new AgentsChanged(id));
@@ -468,7 +478,12 @@ public sealed class AgentAdminService(
             return AgentNameStatus.Taken;
         }
 
-        return BuiltInAgents.IsReservedName(clean) && taken is null ? AgentNameStatus.Reserved : AgentNameStatus.Free;
+        if (exceptId is { } kept && await agents.GetAsync(kept, ct) is { IsTemporary: true })
+        {
+            return AgentCreationRules.IsTemporaryName(clean) ? AgentNameStatus.Free : AgentNameStatus.NeedsMark;
+        }
+
+        return taken is null && (BuiltInAgents.IsReservedName(clean) || AgentCreationRules.IsTemporaryName(clean)) ? AgentNameStatus.Reserved : AgentNameStatus.Free;
     }
 
     /// <summary>The last few tasks the owner gave this agent, newest first, to give again with one click.</summary>
@@ -609,6 +624,11 @@ public sealed class AgentAdminService(
         if (agent is null)
         {
             return new AgentJobSaveResult(null, ["That agent no longer exists."]);
+        }
+
+        if (agent.IsTemporary)
+        {
+            return new AgentJobSaveResult(null, [$"{agent.Name} is temporary: a job would end with it. Keep it first."]);
         }
 
         var now = time.GetUtcNow();
@@ -760,8 +780,12 @@ public sealed class AgentAdminService(
         }
 
         var names = (await agents.ListAsync(ct)).Select(agent => agent.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var name = BuiltInAgents.CopyName(source.Name, names.Contains);
-        return await SaveAsync(null, source.Settings with { Name = name, Enabled = false }, ct);
+        // The copy of a temporary agent stays, so it gets a name and a daily budget of its own.
+        var name = BuiltInAgents.CopyName(AgentCreationRules.WithoutPrefix(source.Name), names.Contains);
+        var limits = source.IsTemporary && source.Settings.Limits.DailyTokenBudget == 0
+            ? source.Settings.Limits with { DailyTokenBudget = AgentRules.DefaultLimits.DailyTokenBudget }
+            : source.Settings.Limits;
+        return await SaveAsync(null, source.Settings with { Name = name, Enabled = false, Limits = limits }, ct);
     }
 
     /// <summary>
@@ -785,17 +809,38 @@ public sealed class AgentAdminService(
             yield break;
         }
 
-        var renamed = existing is null || !string.Equals(existing.Name, requested.Name, StringComparison.OrdinalIgnoreCase);
-        if (renamed && BuiltInAgents.IsReservedName(requested.Name))
+        if (NameError(existing, requested.Name) is { } nameError)
         {
-            yield return $"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark's built-in agents. Pick another name.";
+            yield return nameError;
         }
     }
-    private async Task AuditAsync(string action, string? target, string? args, CancellationToken ct, AuditOutcome outcome = AuditOutcome.Ok)
+
+    /// <summary>
+    /// Why an agent of the owner's cannot be given this name, or null: wm- is Waymark's, and tmp- marks the agents that are deleted by themselves, so
+    /// one that stays never has it and a temporary one always does. An agent that has its name already keeps it.
+    /// </summary>
+    internal static string? NameError(AgentDefinition? existing, string name)
+    {
+        if (existing is not null && string.Equals(existing.Name, name, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (BuiltInAgents.IsReservedName(name))
+        {
+            return $"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark's built-in agents. Pick another name.";
+        }
+
+        return existing is { IsTemporary: true }
+            ? AgentCreationRules.IsTemporaryName(name) ? null : $"A temporary agent's name starts with '{AgentCreationRules.TemporaryPrefix}'. Keep the agent to give it another name."
+            : AgentCreationRules.IsTemporaryName(name) ? $"Names starting with '{AgentCreationRules.TemporaryPrefix}' are kept for temporary agents. Pick another name." : null;
+    }
+
+    private async Task AuditAsync(string action, string? target, string? args, CancellationToken ct, AuditOutcome outcome = AuditOutcome.Ok, string? actor = null)
     {
         try
         {
-            await audit.AppendAsync(AuditEntries.Create(time, AuditCategory.Config, action, AuthDefaults.AdminActor, target, outcome, args), ct);
+            await audit.AppendAsync(AuditEntries.Create(time, AuditCategory.Config, action, actor ?? AuthDefaults.AdminActor, target, outcome, args), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

@@ -14,7 +14,7 @@ public sealed class AgentOptionsTests
 
         Assert.True(options.CanRun);
         Assert.Equal(4, options.MaxConcurrent);
-        Assert.Equal(TimeSpan.FromMinutes(10), options.ApprovalTimeout);
+        Assert.Equal((TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)), (options.ApprovalTimeout, options.RequestTimeout));
     }
 
     [Fact]
@@ -27,6 +27,7 @@ public sealed class AgentOptionsTests
             ["Waymark:Agents:MaxConcurrent"] = "3",
                 ["Waymark:Agents:RetentionDays"] = "7",
                 ["Waymark:Agents:ApprovalTimeoutMinutes"] = "3",
+                ["Waymark:Agents:RequestTimeoutMinutes"] = "45",
             })
             .Build();
 
@@ -34,7 +35,7 @@ public sealed class AgentOptionsTests
 
         Assert.False(options.CanRun);
         Assert.Equal((3, 7), (options.MaxConcurrent, options.RetentionDays));
-        Assert.Equal(TimeSpan.FromMinutes(3), options.ApprovalTimeout);
+        Assert.Equal((TimeSpan.FromMinutes(3), TimeSpan.FromMinutes(45)), (options.ApprovalTimeout, options.RequestTimeout));
     }
 
     [Fact]
@@ -57,6 +58,8 @@ public sealed class AgentOptionsTests
         Assert.Equal((0, 5, 2, 50_000), (options.MaxDepth, options.MaxTurnsPerThread, options.ThreadRetentionDays, options.CompactionTriggerTokens));
     }
     [Theory]
+    [InlineData("RequestTimeoutMinutes", "0")]
+    [InlineData("RequestTimeoutMinutes", "1441")]
     [InlineData("MaxConcurrent", "0")]
     [InlineData("MaxConcurrent", "99")]
     [InlineData("RetentionDays", "lots")]

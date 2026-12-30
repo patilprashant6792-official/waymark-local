@@ -44,132 +44,17 @@ public sealed class AgentTaskExecutor(
     {
         ArgumentNullException.ThrowIfNull(task);
         var observer = new StoreObserver(tasks, events, time, task);
-        var model = (string?)null;
         try
         {
-            var agent = await agents.GetAsync(task.AgentId, shutdown).ConfigureAwait(false);
-            if (agent is null)
-            {
-                await EndAsync(task, observer, AgentTaskStatus.Failed, null, "The agent was deleted before the task started.", model, AgentEndReason.AgentDeleted).ConfigureAwait(false);
-                return;
-            }
-
-            // Waymark agents may have been switched off in the task's workspace while it waited: it does not start there.
-            if (agent.IsBuiltIn)
-            {
-                var place = task.Workspace is { } named ? await workspaces.GetByNameAsync(named, shutdown).ConfigureAwait(false) : null;
-                if (!BuiltInAgents.WorksIn(place))
-                {
-                    var why = task.Workspace is { } name ? BuiltInAgents.NotAllowedMessage(agent.Name, name) : BuiltInAgents.NoWorkspaceMessage(agent.Name);
-                    await EndAsync(task, observer, AgentTaskStatus.Failed, null, why, agent.Settings.Model, AgentEndReason.WorkspaceOff).ConfigureAwait(false);
-                    return;
-                }
-            }
-            model = agent.Settings.Model;
-            var provider = providers.Find(agent.Settings.Provider);
-            if (provider is null)
-            {
-                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"The provider '{agent.Settings.Provider}' is not available in this Waymark.", model, AgentEndReason.ProviderMissing).ConfigureAwait(false);
-                return;
-            }
-
-            var apiKey = await keys.GetAsync(provider.Id, shutdown).ConfigureAwait(false);
-            if (apiKey is null)
-            {
-                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"No {provider.DisplayName} key is saved. Add one on the Setup page.", model, AgentEndReason.NoKey).ConfigureAwait(false);
-                return;
-            }
-
-            // A connected app's agent has that app's tools and nothing else, read now: the owner may have switched one, or the app changed it.
-            var app = agent.IsConnector ? connectors is null ? new ConnectorRun(null, [], "Connectors are not available in this Waymark.") : await connectors.PrepareAsync(agent, shutdown).ConfigureAwait(false) : null;
-            if (app?.Problem is { } problem)
-            {
-                await EndAsync(task, observer, AgentTaskStatus.Failed, null, problem, model, AgentEndReason.NoTools).ConfigureAwait(false);
-                return;
-            }
-
-            var known = registry.Tools.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
-            // A withheld tool never reaches the grant, even when settings saved before it was withheld still name it.
-            var allowed = app is not null
-                ? [.. app.Tools.Select(tool => tool.Name)]
-                : agent.Settings.Tools.Where(tool => known.Contains(tool) && !AgentToolProfiles.IsWithheld(tool)).ToList();
-            IReadOnlyList<string>? scope = app is not null ? null : task.Workspace is { } only ? [only] : agent.Settings.Workspaces.Count == 0 ? null : agent.Settings.Workspaces;
-            var asking = app is not null
-                ? app.Tools.Where(tool => tool.WaitsForOwner).Select(tool => tool.Name)
-                : registry.Tools.Where(tool => tool.Gate == ToolGate.Confirm).Select(tool => tool.Name);
-            var where = app?.Connector is { } connected ? $"connected to {connected.Name}" : scope is null ? "every workspace" : "workspaces: " + string.Join(", ", scope);
-            var timeLimit = TimeSpan.FromSeconds(agent.Settings.Limits.TaskTimeoutSeconds);
-
-            var told = app?.Instructions is { } instructions ? agent with { Settings = agent.Settings with { Instructions = instructions } } : agent;
-            var turn = await PrepareAsync(told, task, shutdown).ConfigureAwait(false);
-            if (turn.Lost is { } lost)
-            {
-                await EndAsync(task, observer, AgentTaskStatus.Failed, null, lost, model, AgentEndReason.ConversationLost).ConfigureAwait(false);
-                return;
-            }
-
-            using var run = runs.Begin(task.Id, task.AgentId, timeLimit, shutdown);
-            var (bearer, grant) = grants.Issue(agent.Id, agent.Name, task.Id, allowed, scope, timeLimit + GrantSlack);
+            // Before anything is read: a cancel, a pause or a deletion from now on finds the run.
+            using var run = runs.Begin(task.Id, task.AgentId, shutdown);
             try
             {
-                await observer.StepAsync(
-                    new AgentStep(AgentStepKind.Note, $"Started with {provider.DisplayName} {model}; {allowed.Count} tools; {where}; approvals: {(app is not null ? "set per tool" : agent.Settings.ApprovalMode.ToString().ToLowerInvariant())}."),
-                    CancellationToken.None).ConfigureAwait(false);
-
-                if (turn.Conversation is { } conversation)
-                {
-                    await observer.StepAsync(
-                        new AgentStep(AgentStepKind.Note, $"Conversation {task.ThreadId}, turn {task.ThreadTurn}; {conversation.History?.Messages.Count ?? 0} earlier messages."),
-                        CancellationToken.None).ConfigureAwait(false);
-                }
-
-                AgentRunResult result;
-                try
-                {
-                    await using var tools = await toolHosts.ConnectAsync(bearer, agent.ClientId, run.Token).ConfigureAwait(false);
-                    var plan = new AgentRunPlan(
-                        task.Id,
-                        agent.Id,
-                        agent.Name,
-                        model,
-                        apiKey,
-                        turn.System,
-                        turn.Prompt,
-                        task.Workspace,
-                        app is not null ? AgentApprovalMode.Ask : agent.Settings.ApprovalMode,
-                        asking.ToHashSet(StringComparer.Ordinal),
-                        agent.Settings.Limits.MaxTurns,
-                        turn.Conversation,
-                        app is not null ? null : DescribeCall,
-                        app?.Tools.ToDictionary(tool => tool.Name, tool => new AgentToolLabel(tool.Label, app.Connector!.Name), StringComparer.Ordinal));
-                    result = await new AgentRunner(provider, options.Runner).RunAsync(plan, tools, approvals, observer, run.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (run.Reason != AgentStopReason.None)
-                {
-                    await StoppedAsync(task, observer, run.Reason, timeLimit, model).ConfigureAwait(false);
-                    return;
-                }
-                catch (Exception ex) when (ex is HttpRequestException or McpException)
-                {
-                    logger.LogWarning(ex, "Agent task {TaskId} could not reach Waymark's MCP endpoint", task.Id);
-                    await EndAsync(task, observer, AgentTaskStatus.Failed, null, "The agent could not connect to Waymark's MCP endpoint: " + ex.Message, model, AgentEndReason.ConnectFailed).ConfigureAwait(false);
-                    return;
-                }
-
-                if (result.ProviderFailure is { } failure)
-                {
-                    health.ReportFailure(provider.Id, failure, result.RetryAfter, result.Error ?? failure.ToString());
-                }
-                else
-                {
-                    health.ReportOk(provider.Id);
-                }
-
-                await EndAsync(task, observer, result.Status, result.Summary, result.Error, model, result.EndReason ?? (result.Status == AgentTaskStatus.Succeeded ? AgentEndReason.Done : AgentEndReason.Unexpected), result).ConfigureAwait(false);
+                await WorkAsync(task, observer, run).ConfigureAwait(false);
             }
-            finally
+            catch (OperationCanceledException) when (run.Reason != AgentStopReason.None)
             {
-                grants.Revoke(grant.Id);
+                await StoppedAsync(task, observer, run.Reason, run.TimeLimit).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
@@ -180,12 +65,166 @@ public sealed class AgentTaskExecutor(
         {
             var reference = Guid.NewGuid().ToString("N")[..8];
             logger.LogError(ex, "Agent task {TaskId} failed unexpectedly (reference {Reference})", task.Id, reference);
-            await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"Unexpected failure, reference {reference}. The Live page has the details.", model, AgentEndReason.Unexpected).ConfigureAwait(false);
+            await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"Unexpected failure, reference {reference}. The Live page has the details.", AgentEndReason.Unexpected).ConfigureAwait(false);
         }
         finally
         {
             signal.Notify();
         }
+    }
+
+    // From the claimed task to its end, stopped by the run's own token at any point.
+    private async Task WorkAsync(AgentTask task, StoreObserver observer, AgentRuns.Run run)
+    {
+        run.Token.ThrowIfCancellationRequested();
+        var agent = await agents.GetAsync(task.AgentId, run.Token).ConfigureAwait(false);
+        if (agent is null)
+        {
+            await EndAsync(task, observer, AgentTaskStatus.Failed, null, "The agent was deleted before the task started.", AgentEndReason.AgentDeleted).ConfigureAwait(false);
+            return;
+        }
+
+        var model = agent.Settings.Model;
+        observer.Temporary = agent.IsTemporary;
+        observer.Model = model;
+        if (await PlaceProblemAsync(agent, task, run.Token).ConfigureAwait(false) is { } place)
+        {
+            await EndAsync(task, observer, AgentTaskStatus.Failed, null, place.Why, place.Reason).ConfigureAwait(false);
+            return;
+        }
+        var provider = providers.Find(agent.Settings.Provider);
+        if (provider is null)
+        {
+            await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"The provider '{agent.Settings.Provider}' is not available in this Waymark.", AgentEndReason.ProviderMissing).ConfigureAwait(false);
+            return;
+        }
+
+        var apiKey = await keys.GetAsync(provider.Id, run.Token).ConfigureAwait(false);
+        if (apiKey is null)
+        {
+            await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"No {provider.DisplayName} key is saved. Add one on the Setup page.", AgentEndReason.NoKey).ConfigureAwait(false);
+            return;
+        }
+
+        // A connected app's agent has that app's tools and nothing else, read now: the owner may have switched one, or the app changed it.
+        var app = agent.IsConnector ? connectors is null ? new ConnectorRun(null, [], "Connectors are not available in this Waymark.") : await connectors.PrepareAsync(agent, run.Token).ConfigureAwait(false) : null;
+        if (app?.Problem is { } problem)
+        {
+            // Stopped while the app was being reached: that is why it did not answer.
+            run.Token.ThrowIfCancellationRequested();
+            await EndAsync(task, observer, AgentTaskStatus.Failed, null, problem, AgentEndReason.NoTools).ConfigureAwait(false);
+            return;
+        }
+
+        var known = registry.Tools.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
+        // A withheld tool never reaches the grant, even when settings saved before it was withheld still name it.
+        var allowed = app is not null
+            ? [.. app.Tools.Select(tool => tool.Name)]
+            : agent.Settings.Tools.Where(tool => known.Contains(tool) && !AgentToolProfiles.IsWithheld(tool)).ToList();
+        IReadOnlyList<string>? scope = app is not null ? null : task.Workspace is { } only ? [only] : agent.Settings.Workspaces.Count == 0 ? null : agent.Settings.Workspaces;
+        var asking = app is not null
+            ? app.Tools.Where(tool => tool.WaitsForOwner).Select(tool => tool.Name)
+            : registry.Tools.Where(tool => tool.Gate == ToolGate.Confirm).Select(tool => tool.Name);
+        var where = app?.Connector is { } connected ? $"connected to {connected.Name}" : scope is null ? "every workspace" : "workspaces: " + string.Join(", ", scope);
+        var timeLimit = TimeSpan.FromSeconds(agent.Settings.Limits.TaskTimeoutSeconds);
+
+        var told = app?.Instructions is { } instructions ? agent with { Settings = agent.Settings with { Instructions = instructions } } : agent;
+        var turn = await PrepareAsync(told, task, run.Token).ConfigureAwait(false);
+        if (turn.Lost is { } lost)
+        {
+            await EndAsync(task, observer, AgentTaskStatus.Failed, null, lost, AgentEndReason.ConversationLost).ConfigureAwait(false);
+            return;
+        }
+
+        run.Token.ThrowIfCancellationRequested();
+        run.StartTimer(timeLimit);
+        var (bearer, grant) = grants.Issue(agent.Id, agent.Name, task.Id, allowed, scope, timeLimit + GrantSlack);
+        try
+        {
+            await observer.StepAsync(
+                new AgentStep(AgentStepKind.Note, $"Started with {provider.DisplayName} {model}; {allowed.Count} tools; {where}; approvals: {(app is not null ? "set per tool" : agent.Settings.ApprovalMode.ToString().ToLowerInvariant())}."),
+                CancellationToken.None).ConfigureAwait(false);
+
+            if (turn.Conversation is { } conversation)
+            {
+                await observer.StepAsync(
+                    new AgentStep(AgentStepKind.Note, $"Conversation {task.ThreadId}, turn {task.ThreadTurn}; {conversation.History?.Messages.Count ?? 0} earlier messages."),
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+
+            AgentRunResult result;
+            try
+            {
+                await using var tools = await toolHosts.ConnectAsync(bearer, agent.ClientId, run.Token).ConfigureAwait(false);
+                var plan = new AgentRunPlan(
+                    task.Id,
+                    agent.Id,
+                    agent.Name,
+                    model,
+                    apiKey,
+                    turn.System,
+                    turn.Prompt,
+                    task.Workspace,
+                    app is not null ? AgentApprovalMode.Ask : agent.Settings.ApprovalMode,
+                    asking.ToHashSet(StringComparer.Ordinal),
+                    agent.Settings.Limits.MaxTurns,
+                    turn.Conversation,
+                    app is not null ? null : DescribeCall,
+                    app?.Tools.ToDictionary(tool => tool.Name, tool => new AgentToolLabel(tool.Label, app.Connector!.Name), StringComparer.Ordinal));
+                result = await new AgentRunner(provider, options.Runner).RunAsync(plan, tools, approvals, observer, run.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or McpException)
+            {
+                logger.LogWarning(ex, "Agent task {TaskId} could not reach Waymark's MCP endpoint", task.Id);
+                await EndAsync(task, observer, AgentTaskStatus.Failed, null, "The agent could not connect to Waymark's MCP endpoint: " + ex.Message, AgentEndReason.ConnectFailed).ConfigureAwait(false);
+                return;
+            }
+
+            if (result.ProviderFailure is { } failure)
+            {
+                health.ReportFailure(provider.Id, failure, result.RetryAfter, result.Error ?? failure.ToString());
+            }
+            else
+            {
+                health.ReportOk(provider.Id);
+            }
+
+            await EndAsync(task, observer, result.Status, result.Summary, result.Error, result.EndReason ?? (result.Status == AgentTaskStatus.Succeeded ? AgentEndReason.Done : AgentEndReason.Unexpected), result).ConfigureAwait(false);
+        }
+        finally
+        {
+            grants.Revoke(grant.Id);
+        }
+    }
+
+    /// <summary>
+    /// Why the task may not start where it was meant to, or null. Checked when it starts and not only when it was queued: meanwhile the owner may have
+    /// taken the workspace away from the agent, switched the workspace off, or Waymark's own agents in it.
+    /// </summary>
+    private async Task<(string Why, AgentEndReason Reason)?> PlaceProblemAsync(AgentDefinition agent, AgentTask task, CancellationToken ct)
+    {
+        if (agent.IsConnector)
+        {
+            return null;
+        }
+
+        if (task.Workspace is not { } name)
+        {
+            return agent.IsBuiltIn ? (BuiltInAgents.NoWorkspaceMessage(agent.Name), AgentEndReason.WorkspaceOff) : null;
+        }
+
+        if (!AgentRules.AllowsWorkspace(agent.Settings.Workspaces, name))
+        {
+            return ($"{agent.Name} may no longer work in '{name}': it was taken away while this task waited. It works in {string.Join(", ", agent.Settings.Workspaces.Order(StringComparer.OrdinalIgnoreCase))}.", AgentEndReason.WorkspaceTaken);
+        }
+
+        var place = await workspaces.GetByNameAsync(name, ct).ConfigureAwait(false);
+        if (agent.IsBuiltIn && !BuiltInAgents.WorksIn(place))
+        {
+            return (BuiltInAgents.NotAllowedMessage(agent.Name, name), AgentEndReason.WorkspaceOff);
+        }
+
+        return place is { Enabled: true } ? null : ($"The workspace '{name}' was removed or switched off while this task waited.", AgentEndReason.WorkspaceTaken);
     }
 
     // What a call asks for, for its transcript line; read from the arguments while they are still whole.
@@ -253,7 +292,10 @@ public sealed class AgentTaskExecutor(
         try
         {
             var points = AgentReportReader.Points(summary);
-            return new AgentReport(AgentReportRules.IsQuiet(task, AgentReportReader.SaysNothingNew(summary), points.Count, observer.FailedCalls, observer.Tools), points);
+            var quiet = AgentReportRules.IsQuiet(task, AgentReportReader.SaysNothingNew(summary), points.Count, observer.FailedCalls, observer.Tools);
+
+            // A temporary agent leaves the owner no points: they would vanish with it. Whoever asked has them in the answer.
+            return new AgentReport(quiet, observer.Temporary ? [] : points);
         }
         catch (Exception ex)
         {
@@ -263,7 +305,7 @@ public sealed class AgentTaskExecutor(
         }
     }
 
-    private async Task StoppedAsync(AgentTask task, StoreObserver observer, AgentStopReason reason, TimeSpan timeLimit, string? model)
+    private async Task StoppedAsync(AgentTask task, StoreObserver observer, AgentStopReason reason, TimeSpan timeLimit)
     {
         switch (reason)
         {
@@ -271,19 +313,19 @@ public sealed class AgentTaskExecutor(
                 await RequeueAsync(task).ConfigureAwait(false);
                 break;
             case AgentStopReason.Paused:
-                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Stopped because Waymark was paused. Queue it again after you resume.", model, AgentEndReason.Paused).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Stopped because Waymark was paused. Queue it again after you resume.", AgentEndReason.Paused).ConfigureAwait(false);
                 break;
             case AgentStopReason.TimeLimit:
-                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"Stopped at the time limit of {(timeLimit.TotalMinutes == 1 ? "1 minute" : $"{timeLimit.TotalMinutes:0.#} minutes")}. Raise the agent's time limit or split the task.", model, AgentEndReason.TimeLimit).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Failed, null, $"Stopped at the time limit of {(timeLimit.TotalMinutes == 1 ? "1 minute" : $"{timeLimit.TotalMinutes:0.#} minutes")}. Raise the agent's time limit or split the task.", AgentEndReason.TimeLimit).ConfigureAwait(false);
                 break;
             case AgentStopReason.ParentCancelled:
-                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled with the task that handed it on.", model, AgentEndReason.CancelledWithParent).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled with the task that handed it on.", AgentEndReason.CancelledWithParent).ConfigureAwait(false);
                 break;
             case AgentStopReason.Caller:
-                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled by whoever asked for it.", model, AgentEndReason.CancelledByCaller).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled by whoever asked for it.", AgentEndReason.CancelledByCaller).ConfigureAwait(false);
                 break;
             default:
-                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled by the owner.", model, AgentEndReason.CancelledByOwner).ConfigureAwait(false);
+                await EndAsync(task, observer, AgentTaskStatus.Cancelled, null, "Cancelled by the owner.", AgentEndReason.CancelledByOwner).ConfigureAwait(false);
                 break;
         }
     }
@@ -304,7 +346,7 @@ public sealed class AgentTaskExecutor(
         }
     }
 
-    private async Task EndAsync(AgentTask task, StoreObserver observer, AgentTaskStatus status, string? summary, string? error, string? model, AgentEndReason reason, AgentRunResult? result = null)
+    private async Task EndAsync(AgentTask task, StoreObserver observer, AgentTaskStatus status, string? summary, string? error, AgentEndReason reason, AgentRunResult? result = null)
     {
         var kept = result?.History ?? (AgentEndReasons.KeepsFinishedSteps(reason) ? observer.FinishedSteps : null);
         var report = ReportOf(task, observer, status, summary);
@@ -315,7 +357,7 @@ public sealed class AgentTaskExecutor(
             result?.Usage ?? observer.Usage,
             result?.Turns ?? observer.Turns,
             result?.ToolCalls ?? observer.ToolCalls,
-            model,
+            observer.Model,
             reason,
             task.ThreadId is { } threadId && kept is not null ? new AgentThreadSave(threadId, task.ThreadTurn, AgentHistoryJson.Write(kept)) : null,
             report);
@@ -357,6 +399,12 @@ public sealed class AgentTaskExecutor(
         public HashSet<string> Tools { get; } = new(StringComparer.Ordinal);
 
         public int FailedCalls { get; private set; }
+
+        /// <summary>Whether the agent is a temporary one; set once it is read.</summary>
+        public bool Temporary { get; set; }
+
+        /// <summary>The model the agent works with; null until the agent is read.</summary>
+        public string? Model { get; set; }
 
         /// <summary>The conversation up to the last finished step of this turn; null before the first.</summary>
         public AgentHistory? FinishedSteps { get; private set; }

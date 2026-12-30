@@ -30,21 +30,69 @@ public sealed class AgentRuns
     private readonly ConcurrentDictionary<long, long> _waits = new();
     private readonly Lock _waitLock = new();
 
+    // Stops for tasks the worker has claimed but whose run has not begun yet; the run takes its own when it begins.
+    private readonly Dictionary<long, AgentStopReason> _early = [];
+    private readonly Lock _beginLock = new();
+
     public int Count => _runs.Count;
 
     public bool IsRunning(long taskId) => _runs.ContainsKey(taskId);
 
-    /// <summary>Starts tracking a run. Its token ends at the time limit, on shutdown, or when the owner cancels; dispose the run when it ends.</summary>
-    public Run Begin(long taskId, long agentId, TimeSpan timeLimit, CancellationToken shutdown)
+    /// <summary>
+    /// Starts tracking a run, before anything is prepared for it, so a stop always finds it. Its token ends on shutdown, when the owner cancels, or at
+    /// the time limit once <see cref="Run.StartTimer"/> set one; dispose the run when it ends.
+    /// </summary>
+    public Run Begin(long taskId, long agentId, CancellationToken shutdown)
     {
-        var run = new Run(this, taskId, agentId, timeLimit, shutdown);
-        if (!_runs.TryAdd(taskId, run))
+        var run = new Run(this, taskId, agentId, shutdown);
+        lock (_beginLock)
         {
-            run.Dispose();
-            throw new InvalidOperationException($"Task {taskId} is already running.");
+            if (_runs.TryAdd(taskId, run))
+            {
+                if (_early.Remove(taskId, out var reason))
+                {
+                    run.Stop(reason);
+                }
+
+                return run;
+            }
         }
 
+        run.Dispose();
+        throw new InvalidOperationException($"Task {taskId} is already running.");
+    }
+
+    /// <summary>The same with its time limit running from now on.</summary>
+    public Run Begin(long taskId, long agentId, TimeSpan timeLimit, CancellationToken shutdown)
+    {
+        var run = Begin(taskId, agentId, shutdown);
+        run.StartTimer(timeLimit);
         return run;
+    }
+
+    /// <summary>Stops a task that is marked as running but may not have begun here yet: its run stops as soon as it begins.</summary>
+    public void StopWhenItBegins(long taskId, AgentStopReason reason)
+    {
+        lock (_beginLock)
+        {
+            if (_runs.TryGetValue(taskId, out var run))
+            {
+                run.Stop(reason);
+            }
+            else
+            {
+                _early.TryAdd(taskId, reason);
+            }
+        }
+    }
+
+    /// <summary>Takes back a stop no run took: its task had ended meanwhile. False when there is none.</summary>
+    public bool ForgetStop(long taskId)
+    {
+        lock (_beginLock)
+        {
+            return _early.Remove(taskId);
+        }
     }
 
     /// <summary>Asks a running task to stop, for the given reason (the owner, unless said otherwise). False when it is not running here.</summary>
@@ -134,19 +182,20 @@ public sealed class AgentRuns
         private readonly AgentRuns _owner;
         private readonly CancellationTokenSource _source;
         private readonly CancellationTokenRegistration _onShutdown;
-        private readonly CancellationTokenSource _timer;
+        private CancellationTokenSource? _timer;
         private int _reason;
 
-        internal Run(AgentRuns owner, long taskId, long agentId, TimeSpan timeLimit, CancellationToken shutdown)
+        internal Run(AgentRuns owner, long taskId, long agentId, CancellationToken shutdown)
         {
             _owner = owner;
             TaskId = taskId;
             AgentId = agentId;
             _source = new CancellationTokenSource();
             _onShutdown = shutdown.Register(() => Stop(AgentStopReason.Shutdown));
-            _timer = new CancellationTokenSource(timeLimit);
-            _timer.Token.Register(() => Stop(AgentStopReason.TimeLimit));
         }
+
+        /// <summary>The time limit, once the timer runs.</summary>
+        public TimeSpan TimeLimit { get; private set; }
 
         public long TaskId { get; }
 
@@ -156,6 +205,19 @@ public sealed class AgentRuns
 
         /// <summary>The first reason the run was stopped for; None while it was not.</summary>
         public AgentStopReason Reason => (AgentStopReason)Volatile.Read(ref _reason);
+
+        /// <summary>Starts the time limit. Called once, by whoever began the run, when the preparations are done.</summary>
+        public void StartTimer(TimeSpan timeLimit)
+        {
+            if (_timer is not null)
+            {
+                throw new InvalidOperationException($"The time limit of task {TaskId} already runs.");
+            }
+
+            TimeLimit = timeLimit;
+            _timer = new CancellationTokenSource(timeLimit);
+            _timer.Token.Register(() => Stop(AgentStopReason.TimeLimit));
+        }
 
         public void Stop(AgentStopReason reason)
         {
@@ -177,7 +239,7 @@ public sealed class AgentRuns
             // Only this run's own entry: a second Begin for the same task disposes its new run, which must not drop the one that is running.
             _owner._runs.TryRemove(new KeyValuePair<long, Run>(TaskId, this));
             _onShutdown.Dispose();
-            _timer.Dispose();
+            _timer?.Dispose();
             _source.Dispose();
         }
     }

@@ -1,0 +1,103 @@
+@page "/agents/rules"
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+<PageFrame Title="What Claude may do with agents" Back="@(new PageFrame.PageBack(AgentSections.Team, "Agents"))" Lead="@(_saved is null ? null : AgentRequestView.PolicySentence(_saved))">
+    <ChildContent>
+        @if (_error is not null)
+        {
+            <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+        }
+
+        @if (_form is { } form)
+        {
+            <section class="wm-panel wm-setup-section" aria-labelledby="making-what">
+                <div class="wm-panel-head"><h2 id="making-what">Creating and changing</h2></div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Temporary agents</h3><p>Made for one piece of work and deleted with everything they did once they were idle.</p></div>
+                    <div class="wm-setting-body"><WmSegmented TValue="AgentCreationMode" Label="Temporary agents" Options="ModeOptions" Value="form.Temporary" ValueChanged="mode => form.Temporary = mode" /></div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Permanent agents</h3><p>Stay until you delete them, each with a daily budget of @AgentsView.Tokens(AgentRules.DefaultLimits.DailyTokenBudget) tokens.</p></div>
+                    <div class="wm-setting-body"><WmSegmented TValue="AgentCreationMode" Label="Permanent agents" Options="ModeOptions" Value="form.Permanent" ValueChanged="mode => form.Permanent = mode" /></div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Still ask when it can change something</h3><p>On Auto, a new agent that could edit files, run commands or change things in an app waits for you all the same.</p></div>
+                    <div class="wm-setting-body"><WmSwitch Value="form.AskWhenItCanChange" ValueChanged="on => form.AskWhenItCanChange = on" Label="Still ask when it can change something" /></div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Changes to an agent</h3><p>Its instructions, tools, workspaces or model. You see before and after, and approve every change yourself.</p></div>
+                    <div class="wm-setting-body"><WmSegmented TValue="bool" Label="Changes to an agent" Options="EditOptions" Value="form.Edits" ValueChanged="on => form.Edits = on" /></div>
+                </div>
+            </section>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="making-limits">
+                <div class="wm-panel-head"><h2 id="making-limits">Limits of temporary agents</h2></div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>How long and how many</h3><p>The time starts when an agent's work is done, and starts again after more work. @(_alive == 1 ? "1 exists now." : $"{_alive} exist now.")</p></div>
+                    <div class="wm-setting-body wm-setting-fields">
+                        <WmTextField Label="Idle minutes" @bind-Value="form.IdleMinutes" HelperText="@($"{AgentCreationRules.MinIdleMinutes} to {AgentCreationRules.MaxIdleMinutes}")" Width="FieldWidth.Full" />
+                        <WmTextField Label="At once" @bind-Value="form.MaxAlive" HelperText="@($"1 to {AgentCreationRules.HighestMaxAlive}")" Width="FieldWidth.Full" />
+                    </div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Tokens a day</h3><p>All of them together, per UTC day; 0 for no limit. @AgentsView.Tokens(_spent) spent today.</p></div>
+                    <div class="wm-setting-body"><WmTextField Label="Shared daily budget" @bind-Value="form.DailyTokens" Width="FieldWidth.Full" /></div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Models</h3><p>What a new agent of any kind may run on. The first one is used when Claude names none.</p></div>
+                    <div class="wm-setting-body"><WmTextField Label="Model ids" @bind-Value="form.Models" HelperText="Separated by commas" Width="FieldWidth.Full" /></div>
+                </div>
+                <div class="wm-setup-body">
+                    <FormErrors Errors="_errors" Failure="@_failure" />
+                    <div class="wm-row">
+                        <WmButton Kind="ButtonKind.Primary" Busy="_busy" Disabled="@(!Changed)" OnClick="SaveAsync">Save</WmButton>
+                        <WmButton Kind="ButtonKind.Ghost" Disabled="@(_busy || !Changed)" OnClick="Undo">Undo</WmButton>
+                        <span class="wm-muted wm-setup-small">Saves both panels: what Claude may create and these limits.</span>
+                    </div>
+                </div>
+            </section>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="making-who">
+                <div class="wm-panel-head"><h2 id="making-who">Agents that may create agents</h2></div>
+                <div class="wm-setup-body">
+                    <p class="wm-muted wm-flush">Creating agents is Claude's job. An agent you switch on here may do it too, by the same rules, and never gives a new agent more than it has itself. Only agents that stay and have the @AgentPrompt.AgentToolName tool can.</p>
+                    @if (_candidates.Count == 0)
+                    {
+                        <p class="wm-muted wm-setup-small wm-flush">No agent has the @AgentPrompt.AgentToolName tool.</p>
+                    }
+                    @foreach (var agent in _candidates)
+                    {
+                        var current = agent;
+                        <div class="wm-agent-job" @key="current.Id">
+                            <div class="wm-agent-job-main">
+                                <a href="@AgentSections.Settings.Href(current.Id)"><strong>@current.Name</strong></a>
+                                <span class="wm-muted">@current.Settings.Description</span>
+                            </div>
+                            <div class="wm-agent-job-actions">
+                                <WmSwitch Value="current.MayCreate" ValueChanged="on => AllowAsync(current, on)" Disabled="_busy" Label="@($"{current.Name} may create agents")" Tooltip="@(current.MayCreate ? "May create agents" : "May not create agents")" />
+                            </div>
+                        </div>
+                    }
+                </div>
+            </section>
+
+            <section class="wm-panel wm-setup-section" aria-labelledby="making-always">
+                <div class="wm-panel-head"><h2 id="making-always">Always so</h2></div>
+                <div class="wm-setup-body">
+                    <ul class="wm-list">
+                        <li>Claude never deletes an agent, approves its own request, raises a budget or weakens an approval.</li>
+                        <li>A new agent asks you before it changes a file or runs a command, until you set that differently on its page.</li>
+                        <li>A temporary agent never creates agents.</li>
+                        <li>Only you keep a temporary agent. One that ends leaves nothing but its lines in the audit trail.</li>
+                    </ul>
+                </div>
+            </section>
+        }
+        else if (_error is null)
+        {
+            <p class="wm-lead" aria-live="polite">Loading...</p>
+        }
+    </ChildContent>
+</PageFrame>

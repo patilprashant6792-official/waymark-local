@@ -25,6 +25,7 @@ public partial class AgentPage : LiveComponentBase
 
     /// <summary>The id of the connector it works in.</summary>
     private string? _app;
+    private readonly Dictionary<string, string> _clients = [];
     private AgentPlace _place = new();
     private bool _settingsOpened;
     private bool _workOpened;
@@ -71,6 +72,8 @@ public partial class AgentPage : LiveComponentBase
     [Inject]
     private ILogger<AgentPage> Logger { get; set; } = default!;
 
+    [Inject]
+    private HomeFactsService Facts { get; set; } = default!;
     private static IReadOnlyList<WmOption<string>> SectionOptions { get; } = [.. AgentSections.All.Select(section => new WmOption<string>(section.Slug, section.Title))];
 
     private AgentSection Current => AgentSections.Find(Section);
@@ -134,6 +137,7 @@ public partial class AgentPage : LiveComponentBase
             _row = rows.FirstOrDefault(row => row.Agent.Id == Id);
             _agent = _row?.Agent;
             _app = _agent?.ConnectorId is { } connectorId ? (await Connect.SlugsAsync(Cancel)).GetValueOrDefault(connectorId) : null;
+            await NameMakerAsync();
             _approvals = Admin.PendingApprovals;
             _notFound = _agent is null;
         }
@@ -145,6 +149,26 @@ public partial class AgentPage : LiveComponentBase
         {
             Logger.LogError(ex, "Agent {AgentId} could not be loaded", Id);
             _error = "The agent could not be loaded.";
+        }
+    }
+
+    private string MakerName(string? maker) => maker is null ? AgentChatView.UnknownClient : AgentRequestView.Who(maker, _clients);
+
+    private async Task NameMakerAsync()
+    {
+        if (_agent?.MadeBy is { } maker && AgentRules.NameOf(maker) is null && !_clients.ContainsKey(maker)
+            && await Facts.ClientNameAsync(maker, Cancel) is var name && name != HomeFactsService.UnknownClient)
+        {
+            _clients[maker] = name;
+        }
+    }
+
+    private async Task KeepAsync()
+    {
+        if (_agent is { } agent && await KeepAgentDialog.ShowAsync(Dialogs, agent) is { } kept)
+        {
+            Snackbar.Add($"{kept.Name} stays.", Severity.Success);
+            await LoadAsync();
         }
     }
 

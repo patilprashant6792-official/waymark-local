@@ -33,6 +33,13 @@
     </div>
     <p class="wm-agents-card-text" title="@(Text ?? settings.Description)">@(Text ?? settings.Description)</p>
     <div class="wm-agents-card-state"><WmStatus State="Line.State" Text="@Line.Text" Live="Line.Live" Title="@(Line.Detail ?? Line.Text)" /></div>
+    @if (agent.IsTemporary)
+    {
+        <div class="wm-row spread">
+            <AgentTimeLeft EndsAt="AgentCreationRules.EndsAt(agent, Row.Summary)" />
+            <WmButton Small="true" Disabled="Busy" OnClick="() => OnKeep.InvokeAsync()" title="It stays, with its work">Keep</WmButton>
+        </div>
+    }
     <div class="wm-agents-card-foot">
         <div class="wm-agents-card-tokens" title="Tokens today against its daily budget">
             <span>@(budget > 0 ? $"{AgentsView.Tokens(Row.Summary.TokensToday)} of {AgentsView.Tokens(budget)} tokens" : $"{AgentsView.Tokens(Row.Summary.TokensToday)} tokens today")</span>
@@ -86,4 +93,8 @@
 
     [Parameter]
     public EventCallback OnDelete { get; set; }
+
+    /// <summary>The owner wants a temporary agent to stay.</summary>
+    [Parameter]
+    public EventCallback OnKeep { get; set; }
 }

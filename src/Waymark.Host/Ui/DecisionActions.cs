@@ -14,6 +14,7 @@ public sealed class DecisionActions(
     ICommandRuns runs,
     ApprovalService pairings,
     AgentApprovals agentCalls,
+    AgentRequests agentRequests,
     ApprovalTrayState tray,
     ShellStatus status,
     ISnackbar snackbar,
@@ -33,6 +34,9 @@ public sealed class DecisionActions(
             {
                 DecisionKind.Command => await runs.DecideAsync(request.Id, approve, null, null, CancellationToken.None),
                 DecisionKind.Agent => await agentCalls.DecideAsync(request.Id, approve, CancellationToken.None),
+
+                // Only the details, which show everything, approve one; a row can deny it.
+                DecisionKind.AgentRequest => !approve && await agentRequests.DenyAsync(request.Id, CancellationToken.None),
                 _ => await pairings.DecideAsync(request.Id, approve, CancellationToken.None),
             };
             if (done)
@@ -65,6 +69,7 @@ public sealed class DecisionActions(
     {
         DecisionKind.Command => $"{title} {(approved ? "approved: it runs now" : "denied: Claude was told")}.",
         DecisionKind.Agent => $"{title} {(approved ? "approved: the agent goes on" : "denied: the agent was told")}.",
+        DecisionKind.AgentRequest => $"{title} {(approved ? "approved: it is done" : "denied: Claude was told")}.",
         _ => $"App connection {(approved ? "approved" : "denied")}.",
     };
 }

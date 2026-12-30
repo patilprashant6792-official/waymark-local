@@ -12,6 +12,7 @@ This page explains what an agent is, how work reaches one, how agents call each 
 - [How work reaches an agent: one queue](#how-work-reaches-an-agent-one-queue)
 - [Claude in a chat calls your agents](#claude-in-a-chat-calls-your-agents)
 - [Conversations](#conversations)
+- [Agents that Claude creates](#agents-that-claude-creates)
 - [Agents that call agents](#agents-that-call-agents)
 - [Orchestration from prompts alone](#orchestration-from-prompts-alone)
 - [Scheduled jobs](#scheduled-jobs)
@@ -29,7 +30,7 @@ A single chat does everything itself, one step after another, and everything it 
 | | One chat doing it all | With agents |
 |---|---|---|
 | **Context** | Every file and result Claude reads fills its own context, so long sessions get slower and vaguer. | An agent reads in its own context and hands back a short answer. Claude's context stays on your task. |
-| **Parallel work** | One thing at a time. | Several agents work at once (2 by default, up to 8), each on its own task. |
+| **Parallel work** | One thing at a time. | Several agents work at once (4 by default, up to 8), each on its own task. |
 | **Cost** | Routine work runs on the model you chat with. | Routine work runs on a cheaper model you pick per agent, such as Claude Haiku. |
 | **Routine** | Someone has to remember to ask. | Jobs run on a schedule: every weekday at 09:00, every hour, every 30 minutes. |
 
@@ -41,16 +42,17 @@ You create agents on the **Agents** page (**New agent**). Each has:
 
 | Setting | What it does |
 |---|---|
-| **Name and description** | A name such as `memory-curator` (lower-case words joined by hyphens). Its tool calls show as `agent:memory-curator` on Live and in the audit trail, and it is the author of the notes it writes. The description says what it is for; other agents and Claude read it to decide whether to give it work. |
+| **Name and description** | A name such as `memory-curator` (lower-case words joined by hyphens). `wm-` is kept for Waymark's own agents and `tmp-` for temporary ones. Its tool calls show as `agent:memory-curator` on Live and in the audit trail, and it is the author of the notes it writes. The description says what it is for; other agents and Claude read it to decide whether to give it work. |
 | **Model** | The provider and model id, for example Anthropic and `claude-haiku-5-5`. The key is saved once on **Setup > Agent providers**, encrypted on this computer and sent only to the provider. Anthropic is the only provider today. |
 | **How it answers** | **Single tasks** (the default): it decides alone, finishes and forgets. **Conversations**: whoever asked can ask more, and it remembers what was said and read. See [Conversations](#conversations). |
 | **Instructions** | What the agent is for and how it should work, up to 20,000 characters. Waymark adds the rest: that it works alone and unattended, which workspace it is in, who asked, to finish with a summary, and to put what only you can decide last under **For the owner**. Those points become **Left for you** on the Agents page. |
 | **Tools** | The Waymark tools it may use. Waymark enforces this list on its side: the agent cannot see or call any other tool. Presets: **Memory** (code reading plus `memory_recall` and `memory_save`), **Reader** (every reading tool for code, memory and packages), **Editor** (Reader plus creating, editing and moving files, never deleting), **Orchestrator** (Reader plus the `agents` tool), or **Custom**. A tool switched off on the **Tools** page is off for agents too, and the command gates on **Commands** still apply. |
 | **Workspaces** | The workspaces it may name. None selected means every workspace. A task can narrow it to one. |
 | **Approvals** | **Run at once** or **Ask me first**, for tools that change files. Reading tools and memory never ask. With Ask, a call waits on your approvals bell like any other, and is refused if nobody decides within 10 minutes. |
-| **Limits** | Model turns per task (default 30), time per task (15 minutes) and a daily token budget (2 million, per UTC day; 0 means none). An agent that spent its budget waits until the next day. Answers have no length limit: Waymark tells every agent to write as much as the question needs and no more, and lets a reply be as long as its model can write. Whole answers are kept up to 50,000 characters. |
+| **Limits** | Model turns per task (default 30), time per task (15 minutes) and a daily token budget (2 million, per UTC day; 0 means none). An agent that spent its budget waits until the next day. What a run spent still counts when Waymark restarts and the run starts again. Answers have no length limit: Waymark tells every agent to write as much as the question needs and no more, and lets a reply be as long as its model can write. Whole answers are kept up to 50,000 characters. |
 | **May call** | The other agents it may give work to with the `agents` tool. Needs the `agents` tool, so the editor warns until you pick the Orchestrator preset or tick `agents` yourself. |
 | **Jobs** | Scheduled work, added on the agent's page once it is saved. See [Scheduled jobs](#scheduled-jobs). |
+| **Versions** | The settings it had before, the last 20. The one it is at says **now**; an older one with the same settings says **Same as now**. **Go back to this** brings back how it works. What you decide stays as it is now: its name, its switch, its daily budget and whether it asks before file changes. |
 
 Agents never read Waymark's overview or workspace guides, and they don't get the owner's workspace instructions. You teach each agent what it needs in its own instructions; see [Teaching an agent its tools](#teaching-an-agent-its-tools).
 
@@ -89,7 +91,7 @@ The page has two sides: **Trail**, what your agents did, and **Team**, the agent
 - **New work waits.** A run that comes in while you read does not push the page away: a button says **1 new run**.
 - **Finding something.** Press an agent's name for its runs only, or **Failed today**, or search: the search looks through everything agents were asked and answered.
 
-**The team** shows every agent as a **card**: what it is for, a switch, what it is doing now, its tokens today, and the cairns of its last day.
+**The team** shows every agent as a **card**: what it is for, a switch, what it is doing now, its tokens today, and the cairns of its last day. **What Claude may do** leads to the rules for [agents that Claude creates](#agents-that-claude-creates); temporary ones stand first, with the time they have left.
 
 Open an agent for its two halves:
 
@@ -160,6 +162,7 @@ Every piece of work, whoever asks, becomes a **task** in one queue. The queue st
 - **Watch it on Home.** Work you or Claude follow there is **one line** for each conversation or task, however often it is asked more or looked at. While it is open it is pinned under **Working now**, with the agent, what it was asked, and what it does now or waits for; once it ends it takes its place among the calls. Open the line to read the whole conversation and follow the agent call by call up to its answer. **All** shows the work a connected client gave, asked about or went on with; the **Agents** tab also shows open work that you, a job or another agent started. What an agent calls itself is not on Home's list, only under its work; the exceptions are the **Connectors** tab and what waits for your approval.
 - **An answer can be long.** Waymark hands up to 50,000 characters of an agent's answer to whoever asked.
 - **Cancel** any queued or running task with **Stop** in the agent's chat, or with the `agents` tool.
+- **A task starts by today's settings.** Take a workspace away from the agent, or switch the workspace off, while a task for it waits: the task ends with that reason and never reaches it.
 
 Agents don't run in `--stdio` mode (there's no MCP listener for them to connect to), or when `Waymark:Agents:Enabled` is `false`. The Agents page says so when either is the case.
 
@@ -174,7 +177,8 @@ Claude Code, claude.ai, or any connected MCP client gets the **`agents`** tool. 
 | `ask` | Go on in a conversation: `conversationId` (it comes with the answer), `prompt` (only what is still open), optional `priority` and `waitSeconds`. See [Conversations](#conversations). |
 | `status` | Where one task stands: queued with its place in line, running, or done with the answer. With `waitSeconds` it waits for the end. With `conversationId` instead of `taskId` it means the newest turn. With `taskIds` (up to 10, comma separated) it follows several tasks and waits for all of them. |
 | `tasks` | The tasks this client asked for, newest first, filterable by agent and state. With `conversationId`, that conversation's turns. |
-| `cancel` | Stop a task this client asked for, queued or running. Its conversation stays open. |
+| `cancel` | Stop a task this client asked for, queued or running. Its conversation stays open. With `requestId` it takes back a request that still waits for you. |
+| `create`, `update` | Make new agents, or ask to change one. See [Agents that Claude creates](#agents-that-claude-creates). |
 
 A wait ends when the task ends or the time is up, whichever comes first; the task keeps running either way, so Claude calls `status` again to keep waiting. A client may have at most 50 tasks queued or running at once.
 
@@ -214,7 +218,7 @@ wm-cartographer        "The installer copies ..., line 40. The test is ..."  con
 
 **You can join in.** Open the agent and pick the conversation: you see every question and answer, whoever asked, and can write the next one.
 
-**Who can go on with one.** Claude and other MCP clients can continue any conversation, so a new chat can pick up where another stopped. Waymark can't tell your claude.ai chats apart: they share one identity, so treat conversations as shared between them. An agent can only continue those it opened, and only inside its own workspaces.
+**Who can go on with one.** Claude and other MCP clients can continue any conversation, so a new chat can pick up where another stopped. Waymark can't tell your claude.ai chats apart: they share one identity, so treat conversations as shared between them. An agent can only continue those it opened, and only inside its own workspaces. They stay its own when you rename it, and a new agent with the name of a deleted one does not get them.
 
 **Long conversations.** The provider caches what was already sent, so quick follow-ups are cheap; the cache lasts about five minutes, and after that the next turn reads the conversation again at the full price. Past `CompactionTriggerTokens` the older part becomes a summary, written by the agent's own model. It keeps names, paths, counts and decisions, not raw output, which the agent reads again when it needs it. Older models that can't do this shorten old tool results instead.
 
@@ -227,13 +231,57 @@ wm-cartographer        "The installer copies ..., line 40. The test is ..."  con
 | `CompactionTriggerTokens`: input tokens above which the older part is summarized | 80,000 | 50,000 to 800,000 |
 
 **Which kind to choose.** Conversations suit questions, research and anything that takes a few rounds. Single tasks suit upkeep, jobs and work that is done when it is done.
+
+## Agents that Claude creates
+
+Sometimes no agent you have fits the work. Claude can then make one with the same `agents` tool, give it its first task, and read the answer:
+
+```text
+you      "Find every untested error path in the billing and the orders module."
+Claude   create  tmp-scan-billing, tmp-scan-orders   (read only, one workspace, a first task each)
+you      Approve both and start                       (one request in the bell)
+Claude   status  taskIds 81,82  →  two answers, one report
+         ... idle for an hour ...
+Waymark  deletes both, with everything they did
+```
+
+**Temporary or permanent.** A temporary agent (the default) has a name that starts with `tmp-` (up to 32 characters behind it) and is there for one piece of work. Its time runs only when it has nothing to do: it starts when its last work ended, stops when it gets more, and starts again after that. When it is over, the agent is deleted for good with its settings, tasks, answers and conversations. Only its lines in the audit trail stay, as long as all others. A permanent agent is an ordinary agent that you did not have to set up yourself.
+
+**Keep one** with **Keep** on its card or its page. You give it a name and a daily budget; its work and conversations stay with it. Only you can do that.
+
+**You decide what Claude may do**, under **Agents > Team > What Claude may do**:
+
+| Setting | At the start | Choices |
+|---|---|---|
+| Temporary agents, permanent agents | Ask me | **Off**, **Ask me**, or **Auto**: made without asking |
+| Still ask when it can change something | On | On Auto, an agent that could edit files, run commands or change something in an app waits for you all the same |
+| Changes to an agent | Ask me | **Off** or **Ask me**. There is no Auto |
+| Idle time | 60 minutes | 5 to 60 |
+| Temporary agents at once | 5 | 1 to 20 |
+| Tokens a day, all temporary agents together | 2 million | 0 for no limit. Agents deleted that day still count |
+| Models | Haiku, Sonnet | the first is used when Claude names none |
+| Agents that may create agents | none | any agent that stays and has the `agents` tool |
+
+**Approving.** One request covers up to five agents and their first tasks. Open it from the bell or the **Approvals** page: it shows each agent whole, with its instructions, tools, workspaces and task, and you can leave single ones out. Nothing exists before you approve, and then everything is made in one step. A request waits 30 minutes (`Waymark:Agents:RequestTimeoutMinutes`), also across a restart.
+
+Waymark checks a request again when you approve it: your rules, the workspaces and apps, and for an agent that asked, that it may still create agents and still has what it wants to pass on. A request that can no longer be carried out leaves the bell by itself: the agent to change was changed or deleted, or the agent that asked is gone, may no longer create agents, or had its task cancelled. When Claude sends the same call again within two minutes because the answer got lost, it gets the first answer, not a second set of agents.
+
+**Changes** show before and after, with a warning when the agent gets more access: more tools, workspaces or agents to call. If the agent was changed meanwhile, the request ends without doing anything. Of Waymark's own agents only the model can be changed this way; of an app's agents also what they are for and their instructions.
+
+**Always so:**
+
+- Claude never deletes an agent, never approves its own request, and cannot set budgets, limits or approvals.
+- A new agent asks you before it changes a file or runs a command. The tool switches and command gates apply to it like to any agent.
+- A new agent works only in the workspaces the request names, never in all of them.
+- An agent creates agents only if you allow it, by the same rules, and never gives one more tools, workspaces, apps or agents to call than it has itself. It may give work to the ones it made, and ask to change them, no others. A temporary agent never creates agents.
+- A temporary agent has no jobs and leaves nothing under **Left for you**: whoever asked has it in the answer.
 ## Agents that call agents
 
 An agent with the `agents` tool (the **Orchestrator** preset) can give work to other agents and wait for their answers, from inside its own task. That's what lets a planner break a job into parts and hand them out.
 
 **Who may call whom is yours to decide:**
 
-- An agent may call **only the agents ticked under its May call**. Claude and other MCP clients may call any agent that is on.
+- An agent may call **only the agents ticked under its May call**, and those it [made itself](#agents-that-claude-creates). Claude and other MCP clients may call any agent that is on.
 - **Never itself.** It runs one task at a time, so the new task would wait behind the one asking for it.
 - **No loops.** An agent already above it in the chain can't be called back (A → B → A is refused, and the refusal tells B to finish and let its answer go back to A).
 - **At most 3 levels deep** by default: level 1 is work an agent gave out, up to level 3. Deeper is refused with "do the work yourself". Change it with `Waymark:Agents:MaxDepth` (0 to 8); 0 stops agents from handing on work at all, so only you, Claude and jobs start them. Each level can multiply the work, so raise it with care.
@@ -354,8 +402,9 @@ You review changes for correctness. Tools: code_changes_since, code_outline, cod
 | Agents calling agents | only those under May call, never itself, no loops, 3 levels (`Waymark:Agents:MaxDepth`, 0 to 8), 10 open tasks per asking task, waits that would deadlock refused |
 | Conversations | 30 turns each (`Waymark:Agents:MaxTurnsPerThread`), one open turn at a time, kept 7 days after the last use (`Waymark:Agents:ThreadRetentionDays`) |
 | Clients calling agents | any agent that is on, 50 open tasks per client |
+| Agents Claude creates | 5 per request, 10 requests waiting at once, 5 temporary agents at once, 60 minutes idle, 2 million tokens a day together; all but the first two are yours to set |
 | Jobs | every 5 minutes at most, 20 per agent, skipped while the last run is still open |
-| Approvals | Ask me first waits for you for 10 minutes (`Waymark:Agents:ApprovalTimeoutMinutes`, 1 to 60), then refuses |
+| Approvals | Ask me first waits for you for 10 minutes (`Waymark:Agents:ApprovalTimeoutMinutes`, 1 to 60), then refuses. A request to create or change agents waits 30 (`Waymark:Agents:RequestTimeoutMinutes`, 1 to 1440) |
 | History | task records are kept 30 days (`Waymark:Agents:RetentionDays`, 1 to 365) |
 | On the trail | the newest 300 runs since your last visit, 60 more with each step back; up to 10 points for you from one run |
 
@@ -379,6 +428,9 @@ You review changes for correctness. Tools: code_changes_since, code_outline, cod
 | "may not call" or "would loop" refusals | Working as designed: tick the agent under May call, or let the called agent finish and answer. |
 | "no longer kept" or "has used its turns" when asking more | The conversation expired or is full. Start a new one, and say what the old one settled. |
 | "still works on turn" when asking more | One turn at a time: wait for the answer, then ask. |
+| An agent whose name starts with `tmp-` is gone | It was temporary and its idle time was over. Claude can make another; press **Keep** next time. |
+| "There may be 5 temporary agents at once" | Wait until one ends, keep or delete one, or raise the number under **What Claude may do**. |
+| Tasks of temporary agents wait: the shared budget is spent | Raise it under **What Claude may do**, or keep the agent, which gives it a budget of its own. |
 | A job never runs | It's switched off, its agent is off, or its workspace was switched off. The agent's **Settings** show each job's next run, or Off. |
 | The Agents page says "1 new run" | Work came in while you were reading. It waits, so the text does not move under your eyes: press the button to bring it in on top. |
 | Runs you did read show as new again | Your place moves when the sign **You were here** has been on screen for a moment. Scroll down to it, or read the rest next time. |

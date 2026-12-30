@@ -6,6 +6,13 @@
 - **What agents left for you, in one list.** Points an agent cannot settle itself no longer get lost in its reports. Answer one and the agent goes on with it, or mark it settled.
 - **Quiet checks stay quiet.** Runs that found nothing new share one line.
 - **Enter sends** in an agent's chat, and Shift+Enter starts a new line. The list of its conversations can be hidden.
+- **Claude can create agents.** For work no agent of yours fits, it asks once for up to five temporary agents with their first tasks. They are deleted with all they did when they were idle for an hour, unless you press **Keep**. It can also ask for permanent agents, for agents of your connected apps, and for a change to an agent, which you see as before and after. You set what it may do, and whether it asks, under **Agents > Team > What Claude may do**. See [docs/agents.md](docs/agents.md#agents-that-claude-creates).
+- **Versions of an agent's settings.** Go back to what an agent was before a change. Its budget and whether it asks before file changes stay as you set them.
+- **The number of a deleted agent is never used again**, so an agent that was allowed to call it cannot reach a newer one by mistake.
+- **An open chat keeps working after an update.** It still has the old description of a tool and can send a list or a number as text; Waymark now reads it.
+- **What you change holds for work that already waits.** A task for a workspace you took away from its agent, or switched off, ends with that reason instead of starting there. A task stopped in its very first moment stays stopped.
+- **Budgets count everything.** What a run spent before Waymark restarted counts for its day, and the day's total no longer shrinks when an agent is deleted.
+- **Conversations belong to the agent, not to its name.** A renamed agent goes on with its own, and a new agent with an old name does not get the earlier one's.
 
 ## 1.1
 

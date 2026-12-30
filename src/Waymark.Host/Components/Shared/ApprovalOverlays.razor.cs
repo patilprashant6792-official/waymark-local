@@ -129,6 +129,7 @@ public partial class ApprovalOverlays
         null => "Request details",
         { Ref.Kind: DecisionKind.Command } => $"Claude wants to run {current.Title}",
         { Ref.Kind: DecisionKind.Agent } => $"An agent wants to call {current.Title}",
+        { Ref.Kind: DecisionKind.AgentRequest } => $"{current.Where} asks: {current.Title}",
         _ => "An app wants to connect"
     };
 

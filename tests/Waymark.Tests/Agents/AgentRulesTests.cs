@@ -117,6 +117,20 @@ public sealed class AgentRulesTests
         Assert.False(AgentRules.AllowsWorkspace(["Shop"], "Api"));
     }
 
+    [Theory]
+    [InlineData("first\nsecond", "first second")]
+    [InlineData("first \r\n\t second", "first second")]
+    [InlineData("\u0007 bell\n", "bell")]
+    [InlineData("two  spaces stay", "two  spaces stay")]
+    [InlineData(null, "")]
+    public void ALineBreakNeverGluesTwoWordsTogether(string? text, string line)
+    {
+        Assert.Equal(line, AgentRules.OneLine(text));
+        _ = AgentRules.Normalize(AgentSamples.Settings() with { Description = text! }, out var clean);
+        Assert.Equal(line, clean.Description);
+        _ = AgentJobRules.Normalize(AgentSamples.Job(name: text!), [], DateTimeOffset.UnixEpoch, out var job);
+        Assert.Equal(line, job.Name);
+    }
     [Fact]
     public void TheClientIdNamesTheAgent() => Assert.Equal("agent:memory-curator", AgentSamples.Definition().ClientId);
 

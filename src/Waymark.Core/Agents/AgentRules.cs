@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Waymark.Core.Agents;
@@ -66,7 +67,7 @@ public static partial class AgentRules
             errors.Add($"The name must be 2 to {MaxNameLength} lower-case letters, digits or single hyphens, such as {NameExample}.");
         }
 
-        var description = Clean(input.Description);
+        var description = OneLine(input.Description);
         if (description.Length > MaxDescriptionLength)
         {
             errors.Add($"The description can be at most {MaxDescriptionLength} characters.");
@@ -180,8 +181,33 @@ public static partial class AgentRules
     }
 
 
-    private static string Clean(string? text) =>
-        new string((text ?? string.Empty).Where(c => !char.IsControl(c)).ToArray()).Trim();
+    /// <summary>The text on one line: a line break or another control character, with the spaces around it, becomes one space, so no two words run together.</summary>
+    public static string OneLine(string? text)
+    {
+        var line = new StringBuilder();
+        var source = (text ?? string.Empty).Trim();
+        for (var at = 0; at < source.Length;)
+        {
+            var end = at;
+            var broken = false;
+            while (end < source.Length && (char.IsWhiteSpace(source[end]) || char.IsControl(source[end])))
+            {
+                broken |= char.IsControl(source[end]);
+                end++;
+            }
+
+            if (end == at)
+            {
+                line.Append(source[at++]);
+                continue;
+            }
+
+            line.Append(broken ? " " : source[at..end]);
+            at = end;
+        }
+
+        return line.ToString().Trim();
+    }
 
     [GeneratedRegex("^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9]))*$", RegexOptions.CultureInvariant)]
     private static partial Regex NamePattern();

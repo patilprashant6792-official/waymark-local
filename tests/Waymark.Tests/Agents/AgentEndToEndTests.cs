@@ -64,6 +64,11 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
                 })
                 .AddCallToolFilter(next => async (context, ct) =>
                 {
+                    // As ToolPipeline does, before anything reads the arguments.
+                    if (context.MatchedPrimitive is McpServerTool matched)
+                    {
+                        Waymark.Host.Mcp.ToolArguments.Unwrap(matched.ProtocolTool.InputSchema, context.Params?.Arguments);
+                    }
                     if (AgentToolAccess.Refusal(_grants, context.User, context.Params!.Name, context.Params.Arguments) is { } refusal)
                     {
                         return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = refusal }] };
@@ -189,6 +194,37 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task DescribedAgentsArriveWholeOverTheWireAndAnUnknownFieldIsSeen()
+    {
+        var (bearer, _) = _grants.Issue(1, "planner", 7, ["spec_echo"], null, TimeSpan.FromMinutes(5));
+        await using var tools = await _factory!.ConnectAsync(bearer, "agent:planner", Ct);
+
+        var schema = Assert.Single(await tools.ListToolsAsync(Ct)).InputSchema.GetRawText();
+        var answer = await tools.CallAsync(
+            "spec_echo", AgentSamples.Json("{\"specs\":[{\"name\":\"scan\",\"workspaces\":[\"Shop\"],\"mayCall\":[\"a\",\"b\"],\"minutes\":10,\"budget\":5}],\"requestId\":3}"), Ct);
+
+        // The model sees every field with its text, and no field for what is the owner's to set.
+        Assert.Contains("mayCall", schema, StringComparison.Ordinal);
+        Assert.Contains("The workspaces it works in", schema, StringComparison.Ordinal);
+        Assert.DoesNotContain("unknown", schema, StringComparison.OrdinalIgnoreCase);
+        Assert.False(answer.IsError);
+        Assert.Equal("scan|Shop|a,b|10|budget|3", answer.Text);
+    }
+
+    [Fact]
+    public async Task AChatWithTheOldToolDescriptionCanStillCreateAgents()
+    {
+        var (bearer, _) = _grants.Issue(1, "planner", 7, ["spec_echo"], null, TimeSpan.FromMinutes(5));
+        await using var tools = await _factory!.ConnectAsync(bearer, "agent:planner", Ct);
+
+        // What it does not know it sends as text.
+        var answer = await tools.CallAsync("spec_echo", AgentSamples.Json("{\"specs\":\"[{\\\"name\\\":\\\"scan\\\",\\\"minutes\\\":5}]\",\"requestId\":\"3\"}"), Ct);
+
+        Assert.False(answer.IsError, answer.Text);
+        Assert.Equal("scan|||5||3", answer.Text);
+    }
+
+    [Fact]
     public void OnlyAnAgentsResultCarriesTheNumber()
     {
         var (_, grant) = _grants.Issue(1, "memory-curator", 7, ["echo_text"], null, TimeSpan.FromMinutes(5));
@@ -240,6 +276,12 @@ public sealed class AgentEndToEndTests : IAsyncLifetime
         [Description("Says which agent task the call runs for.")]
         public static string CallerGrant(AgentCallerContext callers) =>
             callers.Grant is { } grant ? $"{grant.AgentName}:{grant.TaskId}" : "none";
+
+        // The agents tool takes agents to create like this.
+        [McpServerTool(Name = "spec_echo")]
+        [Description("Echoes described agents.")]
+        public static string Specs([Description("Agents")] IReadOnlyList<AgentSpec>? specs = null, [Description("A request")] long? requestId = null) =>
+            string.Join(';', (specs ?? []).Select(spec => $"{spec.Name}|{string.Join(',', spec.Workspaces ?? [])}|{string.Join(',', spec.MayCall ?? [])}|{spec.Minutes}|{string.Join(',', spec.Unknown?.Keys ?? [])}|{requestId}"));
     }
 
     private sealed class NoPublicUrl : IPublicUrlProvider

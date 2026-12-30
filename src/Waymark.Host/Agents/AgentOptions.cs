@@ -25,6 +25,8 @@ public sealed record AgentOptions(
     public const int HighestMaxTurnsPerThread = 200;
     public const int DefaultThreadRetentionDays = 7;
     public const int DefaultCompactionTriggerTokens = 80_000;
+    public const int DefaultRequestTimeoutMinutes = 30;
+    public const int HighestRequestTimeoutMinutes = 1_440;
 
     /// <summary>The least the Anthropic API accepts as a compaction trigger.</summary>
     public const int LowestCompactionTriggerTokens = 50_000;
@@ -41,6 +43,9 @@ public sealed record AgentOptions(
 
     /// <summary>Input tokens above which the older part of a conversation is summarized.</summary>
     public int CompactionTriggerTokens { get; init; } = DefaultCompactionTriggerTokens;
+
+    /// <summary>How long a request to create or change agents waits for the owner.</summary>
+    public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromMinutes(DefaultRequestTimeoutMinutes);
 
     public bool CanRun => Enabled && McpAvailable;
 
@@ -70,6 +75,7 @@ public sealed record AgentOptions(
             MaxTurnsPerThread = ReadInt(section["MaxTurnsPerThread"], defaults.MaxTurnsPerThread, 1, HighestMaxTurnsPerThread, "Waymark:Agents:MaxTurnsPerThread"),
             ThreadRetentionDays = ReadInt(section["ThreadRetentionDays"], defaults.ThreadRetentionDays, 1, 365, "Waymark:Agents:ThreadRetentionDays"),
             CompactionTriggerTokens = ReadInt(section["CompactionTriggerTokens"], defaults.CompactionTriggerTokens, LowestCompactionTriggerTokens, HighestCompactionTriggerTokens, "Waymark:Agents:CompactionTriggerTokens"),
+            RequestTimeout = TimeSpan.FromMinutes(ReadInt(section["RequestTimeoutMinutes"], DefaultRequestTimeoutMinutes, 1, HighestRequestTimeoutMinutes, "Waymark:Agents:RequestTimeoutMinutes")),
         };
     }
 

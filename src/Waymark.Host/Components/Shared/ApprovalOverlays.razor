@@ -37,6 +37,10 @@
                 {
                     <PairingApprovalCard @key="open" Approval="pairing" Embedded="true" OnDecision="approved => OnDecidedAsync(pairingRequest, approved)" />
                 }
+                else if (current is { Request: { } asked } agentsRequest)
+                {
+                    <AgentRequestCard @key="open" Request="asked" Embedded="true" OnDecision="approved => OnDecidedAsync(agentsRequest, approved)" />
+                }
                 else if (current is { AgentCall: { } call } agentRequest)
                 {
                     <div class="wm-stack" @key="open">
@@ -90,6 +94,10 @@
                 else if (current?.AgentCall is { } openCall)
                 {
                     <a href="@($"agents/tasks/{openCall.Request.TaskId}")" @onclick="Tray.CloseDetails">Open the task</a>
+                }
+                else if (open.Kind == DecisionKind.AgentRequest)
+                {
+                    <a href="@AgentSections.Rules" @onclick="Tray.CloseDetails">What Claude may do</a>
                 }
                 else
                 {

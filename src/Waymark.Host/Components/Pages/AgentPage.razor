@@ -16,6 +16,10 @@
         {
             <WmTag Text="@(head.BuiltIn is { Retired: true } ? "Retired by Waymark" : head.IsBuiltIn ? "From Waymark" : head.IsConnector ? "For a connector" : "Yours")" Tone="@(head.BuiltIn is { Retired: true } ? Tone.Warn : Tone.Neutral)"
                    Title="@(head.IsBuiltIn ? "Waymark keeps its instructions, tools and limits. It can be switched off, never deleted." : head.IsConnector ? "It works in one connected app. Disconnecting the app ends its work." : null)" />
+            @if (head.MadeBy is { } maker)
+            {
+                <WmTag Text="@(head.IsTemporary ? "Temporary" : $"Made by {MakerName(maker)}")" Title="@(head.IsTemporary ? $"Made by {MakerName(maker)} for one piece of work" : "It was created through the agents tool, and it stays")" />
+            }
             @if (_row is { } row)
             {
                 var state = AgentsView.StateOf(row, CallsWaiting);
@@ -57,10 +61,18 @@
 
         @if (_notFound)
         {
-            <EmptyState Icon="@Icons.Material.Outlined.SmartToy" Title="No such agent" Text="It may have been deleted." />
+            <EmptyState Icon="@Icons.Material.Outlined.SmartToy" Title="No such agent" Text="It may have been deleted. A temporary agent goes by itself, with its work, once it was idle for its time." />
         }
         else if (_agent is { } agent && agent.Id == Id)
         {
+            @if (agent.IsTemporary && _row is { } temporary)
+            {
+                <div class="wm-agents-kept">
+                    <MudIcon Icon="@Icons.Material.Outlined.Timer" Size="Size.Small" />
+                    <span><AgentTimeLeft EndsAt="AgentCreationRules.EndsAt(agent, temporary.Summary)" />. Made by @MakerName(agent.MadeBy). It is deleted with its settings, its work and its conversations; every new task starts the time again.</span>
+                    <WmButton Small="true" Disabled="_busy" OnClick="KeepAsync">Keep it</WmButton>
+                </div>
+            }
             @* Once opened, each half stays on the page while the other is shown, so nothing typed or picked in it is lost. *@
             @if (_workOpened)
             {

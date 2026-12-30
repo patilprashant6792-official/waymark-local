@@ -146,7 +146,7 @@
         <section class="wm-panel" aria-labelledby="@AgentSections.LimitsAnchor">
             <div class="wm-panel-head"><h2 id="@AgentSections.LimitsAnchor">How far it goes</h2></div>
             <div class="wm-setting">
-                <div class="wm-setting-label"><h3>Tokens a day</h3><p>Input and output together, per UTC day; 0 for no limit. Its queue waits when they are spent.</p></div>
+                <div class="wm-setting-label"><h3>Tokens a day</h3><p>@(Agent.IsTemporary ? "It spends from the budget all temporary agents share. A number here limits it further; 0 adds no limit of its own." : "Input and output together, per UTC day; 0 for no limit. Its queue waits when they are spent.")</p></div>
                 <div class="wm-setting-body"><WmTextField Label="Daily token budget" @bind-Value="form.DailyTokenBudget" Width="FieldWidth.Full" /></div>
             </div>
             <div class="wm-setting">
@@ -204,6 +204,8 @@
             </div>
             }
         </section>
+
+        <AgentVersions Agent="Agent" All="All" />
         </div>
     </div>
 
@@ -297,7 +299,14 @@
                         {
                             <InlineAlert Severity="Severity.Error">@string.Join(" ", _jobErrors)</InlineAlert>
                         }
-                        <div class="wm-row"><WmButton Small="true" Icon="@Icons.Material.Outlined.Add" Disabled="_busy" OnClick="NewJob">Add job</WmButton></div>
+                        @if (Agent.IsTemporary)
+                        {
+                            <p class="wm-muted wm-setup-small wm-flush">A temporary agent has no jobs, as they would end with it. Keep it first.</p>
+                        }
+                        else
+                        {
+                            <div class="wm-row"><WmButton Small="true" Icon="@Icons.Material.Outlined.Add" Disabled="_busy" OnClick="NewJob">Add job</WmButton></div>
+                        }
                     }
                 </div>
             </div>

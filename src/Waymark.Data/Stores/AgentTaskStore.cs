@@ -26,9 +26,16 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         "SELECT t.id, t.agent_id, a.name AS agent_name, t.prompt, t.workspace, t.source, t.dedupe_key, t.priority, t.status, t.attempts, " +
         "t.created_utc, t.started_utc, t.finished_utc, ";
 
+    /// <summary>What a task spent, also in runs that were interrupted: the row itself counts only its current run.</summary>
+    internal const string SpentColumns =
+        "t.input_tokens + COALESCE((SELECT SUM(x.input_tokens) FROM agent_task_attempts x WHERE x.task_id = t.id), 0) AS input_tokens, " +
+        "t.output_tokens + COALESCE((SELECT SUM(x.output_tokens) FROM agent_task_attempts x WHERE x.task_id = t.id), 0) AS output_tokens, " +
+        "t.cache_read_tokens + COALESCE((SELECT SUM(x.cache_read_tokens) FROM agent_task_attempts x WHERE x.task_id = t.id), 0) AS cache_read_tokens, " +
+        "t.cache_write_tokens + COALESCE((SELECT SUM(x.cache_write_tokens) FROM agent_task_attempts x WHERE x.task_id = t.id), 0) AS cache_write_tokens";
+
     private const string SelectEnd =
-        ", t.error, t.input_tokens, t.output_tokens, t.cache_read_tokens, " +
-        "t.cache_write_tokens, t.turns, t.tool_calls, t.model, t.parent_task_id, t.requested_by, t.depth, t.job_id, t.end_reason, t.thread_id, t.thread_turn " +
+        ", t.error, " + SpentColumns + ", " +
+        "t.turns, t.tool_calls, t.model, t.parent_task_id, t.requested_by, t.requested_by_agent_id, t.depth, t.job_id, t.end_reason, t.thread_id, t.thread_turn " +
         "FROM agent_tasks t JOIN agents a ON a.id = t.agent_id";
 
     private const string Select = SelectStart + "t.summary" + SelectEnd;
@@ -39,109 +46,133 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
     /// <summary>How far the walk below a task goes: past the deepest chain agents may build, so a damaged parent link cannot loop.</summary>
     private const int MaxDescendantDepth = 16;
 
-    // What a daily budget counts: fresh input, output and cache writes. Cache reads cost about a tenth and would swamp the figure.
-    private const string BudgetTokens = "input_tokens + output_tokens + cache_write_tokens";
+    // A run that is interrupted starts from nothing: what it spent is kept with the day it started, and its counters begin again.
+    private const string KeepSpent =
+        "INSERT INTO agent_task_attempts (task_id, started_utc, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens) " +
+        "SELECT id, started_utc, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM agent_tasks " +
+        "WHERE status = 'running' AND started_utc IS NOT NULL AND input_tokens + output_tokens + cache_read_tokens + cache_write_tokens > 0 AND ";
+
+    private const string KeepSpentTwice =
+        " ON CONFLICT (task_id, started_utc) DO UPDATE SET input_tokens = input_tokens + excluded.input_tokens, output_tokens = output_tokens + excluded.output_tokens, " +
+        "cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens, cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens";
+
+    private const string BackInTheQueue =
+        "UPDATE agent_tasks SET status = 'queued', started_utc = NULL, input_tokens = 0, output_tokens = 0, cache_read_tokens = 0, cache_write_tokens = 0 WHERE status = 'running' AND ";
 
     private const string Ended = "('succeeded', 'failed', 'cancelled')";
+
+    /// <summary>The id of a new task: never one a task had before, because ids are kept in other places (a task's parent, audit rows).</summary>
+    private const string NextId =
+        "(SELECT MAX(COALESCE((SELECT MAX(id) FROM agent_tasks), 0), COALESCE((SELECT last_id FROM agent_id_floors WHERE name = 'agent_tasks'), 0)) + 1)";
 
     public Task<(AgentTask Task, bool Duplicate)> EnqueueAsync(NewAgentTask task, DateTimeOffset now, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(task);
-        return writes.ExecuteAsync<(AgentTask, bool)>(async (connection, tx, k) =>
+        return writes.ExecuteAsync<(AgentTask, bool)>((connection, tx, k) => EnqueueAsync(connection, tx, task, now, k), ct);
+    }
+
+    /// <summary>Queues the task inside a write that may do more.</summary>
+    internal static async Task<(AgentTask Task, bool Duplicate)> EnqueueAsync(SqliteConnection connection, SqliteTransaction tx, NewAgentTask task, DateTimeOffset now, CancellationToken k)
+    {
+        // Deleted since the caller looked: a temporary agent whose time was over, or the owner did it.
+        if (await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT COUNT(*) FROM agents WHERE id = @AgentId", new { task.AgentId }, tx, cancellationToken: k)) == 0)
         {
-            if (task.DedupeKey is { } key)
-            {
-                var waiting = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
-                    "SELECT id FROM agent_tasks WHERE agent_id = @agentId AND dedupe_key = @key AND status IN ('queued', 'running') ORDER BY id LIMIT 1",
-                    new { agentId = task.AgentId, key },
-                    tx,
-                    cancellationToken: k));
-                if (waiting is { } existing)
-                {
-                    return ((await ReadAsync(connection, tx, existing, k))!, true);
-                }
-            }
+            throw new KeyNotFoundException("That agent no longer exists.");
+        }
 
-            if (task.Answers is { } answered)
-            {
-                var point = await connection.QuerySingleOrDefaultAsync<AnswerRow>(new CommandDefinition(
-                    "SELECT status, answer_task_id FROM agent_points WHERE id = @id AND agent_id = @agentId",
-                    new { id = answered.PointId, agentId = task.AgentId },
-                    tx,
-                    cancellationToken: k)) ?? throw new InvalidOperationException($"Point {answered.PointId} no longer exists.");
-                if (point.Status != EnumText.ToDb(AgentPointStatus.Open))
-                {
-                    // Pressed twice, or in two tabs: the first answer is on its way, or did its work.
-                    var first = point.AnswerTaskId is { } taskId ? await ReadAsync(connection, tx, taskId, k) : null;
-                    return (first ?? throw new InvalidOperationException($"Point {answered.PointId} is no longer open."), true);
-                }
-            }
-
-            long? threadId = null;
-            long threadTurn = 0;
-            if (task.ThreadId is { } continued)
-            {
-                var open = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
-                    "SELECT id FROM agent_tasks WHERE thread_id = @continued AND status IN ('queued', 'running') LIMIT 1",
-                    new { continued },
-                    tx,
-                    cancellationToken: k));
-                if (open is { } busy)
-                {
-                    return ((await ReadAsync(connection, tx, busy, k))!, true);
-                }
-
-                threadId = continued;
-                threadTurn = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
-                    "UPDATE agent_threads SET turns = turns + 1, last_used_utc = @now WHERE id = @continued AND agent_id = @agentId RETURNING turns",
-                    new { continued, agentId = task.AgentId, now = Timestamp.Format(now) },
-                    tx,
-                    cancellationToken: k)) ?? throw new InvalidOperationException($"Conversation {continued} no longer exists.");
-            }
-            else if (task.OpensThread)
-            {
-                threadTurn = 1;
-                threadId = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-                    "INSERT INTO agent_threads (agent_id, workspace, opened_by, turns, created_utc, last_used_utc) " +
-                    "VALUES (@agentId, @workspace, @openedBy, 1, @now, @now) RETURNING id",
-                    new { agentId = task.AgentId, workspace = task.Workspace, openedBy = task.RequestedBy, now = Timestamp.Format(now) },
-                    tx,
-                    cancellationToken: k));
-            }
-
-            var id = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-                "INSERT INTO agent_tasks (agent_id, prompt, workspace, source, dedupe_key, priority, status, created_utc, parent_task_id, requested_by, depth, job_id, thread_id, thread_turn) " +
-                "VALUES (@agentId, @prompt, @workspace, @source, @dedupeKey, @priority, 'queued', @now, @parentTaskId, @requestedBy, @depth, @jobId, @threadId, @threadTurn) RETURNING id",
-                new
-                {
-                    agentId = task.AgentId,
-                    prompt = task.Prompt,
-                    workspace = task.Workspace,
-                    source = task.Source,
-                    dedupeKey = task.DedupeKey,
-                    priority = task.Priority,
-                    now = Timestamp.Format(now),
-                    parentTaskId = task.ParentTaskId,
-                    requestedBy = task.RequestedBy,
-                    depth = task.Depth,
-                    jobId = task.JobId,
-                    threadId,
-                    threadTurn,
-                },
+        if (task.DedupeKey is { } key)
+        {
+            var waiting = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
+                "SELECT id FROM agent_tasks WHERE agent_id = @agentId AND dedupe_key = @key AND status IN ('queued', 'running') ORDER BY id LIMIT 1",
+                new { agentId = task.AgentId, key },
                 tx,
                 cancellationToken: k));
-            if (task.Answers is { } answer)
+            if (waiting is { } existing)
             {
-                // In the same write as the task: a point is never answered without the work that acts on it, nor the other way round.
-                await connection.ExecuteAsync(new CommandDefinition(
-                    "UPDATE agent_points SET status = 'answered', answer = @text, answer_task_id = @id, settled_utc = NULL WHERE id = @pointId",
-                    new { id, text = answer.Text, pointId = answer.PointId },
-                    tx,
-                    cancellationToken: k));
+                return ((await ReadAsync(connection, tx, existing, k))!, true);
+            }
+        }
+
+        if (task.Answers is { } answered)
+        {
+            var point = await connection.QuerySingleOrDefaultAsync<AnswerRow>(new CommandDefinition(
+                "SELECT status, answer_task_id FROM agent_points WHERE id = @id AND agent_id = @agentId",
+                new { id = answered.PointId, agentId = task.AgentId },
+                tx,
+                cancellationToken: k)) ?? throw new InvalidOperationException($"Point {answered.PointId} no longer exists.");
+            if (point.Status != EnumText.ToDb(AgentPointStatus.Open))
+            {
+                // Pressed twice, or in two tabs: the first answer is on its way, or did its work.
+                var first = point.AnswerTaskId is { } taskId ? await ReadAsync(connection, tx, taskId, k) : null;
+                return (first ?? throw new InvalidOperationException($"Point {answered.PointId} is no longer open."), true);
+            }
+        }
+
+        long? threadId = null;
+        long threadTurn = 0;
+        if (task.ThreadId is { } continued)
+        {
+            var open = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
+                "SELECT id FROM agent_tasks WHERE thread_id = @continued AND status IN ('queued', 'running') LIMIT 1",
+                new { continued },
+                tx,
+                cancellationToken: k));
+            if (open is { } busy)
+            {
+                return ((await ReadAsync(connection, tx, busy, k))!, true);
             }
 
-            return ((await ReadAsync(connection, tx, id, k))!, false);
-        }, ct);
+            threadId = continued;
+            threadTurn = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
+                "UPDATE agent_threads SET turns = turns + 1, last_used_utc = @now WHERE id = @continued AND agent_id = @agentId RETURNING turns",
+                new { continued, agentId = task.AgentId, now = Timestamp.Format(now) },
+                tx,
+                cancellationToken: k)) ?? throw new InvalidOperationException($"Conversation {continued} no longer exists.");
+        }
+        else if (task.OpensThread)
+        {
+            threadTurn = 1;
+            threadId = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+                "INSERT INTO agent_threads (agent_id, workspace, opened_by, opened_by_agent_id, turns, created_utc, last_used_utc) " +
+                "VALUES (@agentId, @workspace, @openedBy, @openedByAgentId, 1, @now, @now) RETURNING id",
+                new { agentId = task.AgentId, workspace = task.Workspace, openedBy = task.RequestedBy, openedByAgentId = task.RequestedByAgentId, now = Timestamp.Format(now) },
+                tx,
+                cancellationToken: k));
+        }
+
+        var id = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+            "INSERT INTO agent_tasks (id, agent_id, prompt, workspace, source, dedupe_key, priority, status, created_utc, parent_task_id, requested_by, requested_by_agent_id, depth, job_id, thread_id, thread_turn) " +
+            $"VALUES ({NextId}, @agentId, @prompt, @workspace, @source, @dedupeKey, @priority, 'queued', @now, @parentTaskId, @requestedBy, @requestedByAgentId, @depth, @jobId, @threadId, @threadTurn) RETURNING id",
+            new
+            {
+                agentId = task.AgentId,
+                prompt = task.Prompt,
+                workspace = task.Workspace,
+                source = task.Source,
+                dedupeKey = task.DedupeKey,
+                priority = task.Priority,
+                now = Timestamp.Format(now),
+                parentTaskId = task.ParentTaskId,
+                requestedBy = task.RequestedBy,
+                requestedByAgentId = task.RequestedByAgentId,
+                depth = task.Depth,
+                jobId = task.JobId,
+                threadId,
+                threadTurn,
+            },
+            tx,
+            cancellationToken: k));
+        if (task.Answers is { } answer)
+        {
+            // In the same write as the task: a point is never answered without the work that acts on it, nor the other way round.
+            await connection.ExecuteAsync(new CommandDefinition(
+                "UPDATE agent_points SET status = 'answered', answer = @text, answer_task_id = @id, settled_utc = NULL WHERE id = @pointId",
+                new { id, text = answer.Text, pointId = answer.PointId },
+                tx,
+                cancellationToken: k));
+        }
+
+        return ((await ReadAsync(connection, tx, id, k))!, false);
     }
 
     public Task<AgentTask?> ClaimNextAsync(IReadOnlyCollection<long> excludedAgentIds, DateTimeOffset now, CancellationToken ct)
@@ -235,11 +266,10 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
 
     public Task<bool> RequeueAsync(long taskId, CancellationToken ct) =>
         writes.ExecuteAsync<bool>(async (connection, tx, k) =>
-            await connection.ExecuteAsync(new CommandDefinition(
-                "UPDATE agent_tasks SET status = 'queued', started_utc = NULL WHERE id = @taskId AND status = 'running'",
-                new { taskId },
-                tx,
-                cancellationToken: k)) > 0,
+        {
+            await connection.ExecuteAsync(new CommandDefinition(KeepSpent + "id = @taskId" + KeepSpentTwice, new { taskId }, tx, cancellationToken: k));
+            return await connection.ExecuteAsync(new CommandDefinition(BackInTheQueue + "id = @taskId", new { taskId }, tx, cancellationToken: k)) > 0;
+        },
             ct);
 
     public Task<bool> CancelQueuedAsync(long taskId, DateTimeOffset now, CancellationToken ct, AgentEndReason reason = AgentEndReason.CancelledByOwner) =>
@@ -262,11 +292,8 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         ArgumentOutOfRangeException.ThrowIfLessThan(maxAttempts, 1);
         return writes.ExecuteAsync<int>(async (connection, tx, k) =>
         {
-            var requeued = await connection.ExecuteAsync(new CommandDefinition(
-                "UPDATE agent_tasks SET status = 'queued', started_utc = NULL WHERE status = 'running' AND attempts < @maxAttempts",
-                new { maxAttempts },
-                tx,
-                cancellationToken: k));
+            await connection.ExecuteAsync(new CommandDefinition(KeepSpent + "attempts < @maxAttempts" + KeepSpentTwice, new { maxAttempts }, tx, cancellationToken: k));
+            var requeued = await connection.ExecuteAsync(new CommandDefinition(BackInTheQueue + "attempts < @maxAttempts", new { maxAttempts }, tx, cancellationToken: k));
             var failed = await connection.ExecuteAsync(new CommandDefinition(
                 "UPDATE agent_tasks SET status = 'failed', finished_utc = @now, error = 'Waymark stopped while this task ran, more than once; it was not started again.', " +
                 "end_reason = @reason WHERE status = 'running'",
@@ -307,7 +334,7 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
             " WHERE (@agentId IS NULL OR t.agent_id = @agentId) AND (@status IS NULL OR t.status = @status) AND (@beforeId IS NULL OR t.id < @beforeId)" +
             " AND (@requestedBy IS NULL OR t.requested_by = @requestedBy) AND (@parentTaskId IS NULL OR t.parent_task_id = @parentTaskId)" +
             " AND (@source IS NULL OR t.source = @source) AND (@openOnly = 0 OR t.status IN ('queued', 'running')) AND (@jobId IS NULL OR t.job_id = @jobId)" +
-            " AND (@threadId IS NULL OR t.thread_id = @threadId)" +
+            " AND (@threadId IS NULL OR t.thread_id = @threadId) AND (@requestedByAgentId IS NULL OR t.requested_by_agent_id = @requestedByAgentId)" +
             " AND (@askedOnly = 0 OR (t.thread_id IS NULL AND t.source IN ('manual', 'api', 'agent')))" +
             " AND (@text IS NULL OR t.prompt LIKE @text ESCAPE '\\' OR t.summary LIKE @text ESCAPE '\\' OR t.error LIKE @text ESCAPE '\\')" +
             " ORDER BY t.id DESC LIMIT @limit",
@@ -318,6 +345,7 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
                 beforeId = query.BeforeId,
                 limit,
                 requestedBy = query.RequestedBy,
+                requestedByAgentId = query.RequestedByAgentId,
                 parentTaskId = query.ParentTaskId,
                 source = query.Source,
                 openOnly = query.OpenOnly ? 1 : 0,
@@ -376,7 +404,7 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
             "(SELECT COUNT(*) FROM agent_tasks r WHERE r.agent_id = a.id AND r.status = 'running') AS running, " +
             $"(SELECT f.status FROM agent_tasks f WHERE f.agent_id = a.id AND f.status IN {Ended} ORDER BY f.finished_utc DESC, f.id DESC LIMIT 1) AS last_status, " +
             $"(SELECT MAX(e.finished_utc) FROM agent_tasks e WHERE e.agent_id = a.id AND e.status IN {Ended}) AS last_finished_utc, " +
-            $"(SELECT COALESCE(SUM({BudgetTokens}), 0) FROM agent_tasks s WHERE s.agent_id = a.id AND s.started_utc >= @since) AS tokens_today " +
+            "(SELECT COALESCE(SUM(s.tokens), 0) FROM agent_spending s WHERE s.agent_id = a.id AND s.started_utc >= @since) AS tokens_today " +
             "FROM agents a ORDER BY a.id",
             new { since = Timestamp.Format(tokensSince) },
             cancellationToken: ct));
@@ -396,7 +424,7 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
     {
         await using var connection = await connections.OpenAsync(ct);
         return await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-            $"SELECT COALESCE(SUM({BudgetTokens}), 0) FROM agent_tasks WHERE agent_id = @agentId AND started_utc >= @since",
+            "SELECT COALESCE(SUM(tokens), 0) FROM agent_spending WHERE agent_id = @agentId AND started_utc >= @since",
             new { agentId, since = Timestamp.Format(since) },
             cancellationToken: ct));
     }
@@ -592,12 +620,12 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
     {
         await using var connection = await connections.OpenAsync(ct);
         var row = await connection.QuerySingleOrDefaultAsync<ThreadRow>(new CommandDefinition(
-            "SELECT id, agent_id, workspace, opened_by, turns, saved_turn, created_utc, last_used_utc FROM agent_threads WHERE id = @threadId",
+            "SELECT id, agent_id, workspace, opened_by, opened_by_agent_id, turns, saved_turn, created_utc, last_used_utc FROM agent_threads WHERE id = @threadId",
             new { threadId },
             cancellationToken: ct));
         return row is null
             ? null
-            : new AgentThread(row.Id, row.AgentId, row.Workspace, row.OpenedBy, (int)row.Turns, (int)row.SavedTurn, Timestamp.Parse(row.CreatedUtc), Timestamp.Parse(row.LastUsedUtc));
+            : new AgentThread(row.Id, row.AgentId, row.Workspace, row.OpenedBy, (int)row.Turns, (int)row.SavedTurn, Timestamp.Parse(row.CreatedUtc), Timestamp.Parse(row.LastUsedUtc), row.OpenedByAgentId);
     }
 
     public async Task<AgentThreadHistory> ReadThreadHistoryAsync(long threadId, CancellationToken ct)
@@ -668,7 +696,8 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         row.JobId,
         ReasonOf(row.EndReason),
         row.ThreadId,
-        (int)row.ThreadTurn);
+        (int)row.ThreadTurn,
+        row.RequestedByAgentId);
 
     /// <summary>A reason this version does not know (written by a newer one) reads as none.</summary>
     private static AgentEndReason? ReasonOf(string? text) =>
@@ -732,6 +761,8 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
 
         public string? RequestedBy { get; set; }
 
+        public long? RequestedByAgentId { get; set; }
+
         public long Depth { get; set; }
 
         public long? JobId { get; set; }
@@ -752,6 +783,8 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         public string? Workspace { get; set; }
 
         public string? OpenedBy { get; set; }
+
+        public long? OpenedByAgentId { get; set; }
 
         public long Turns { get; set; }
 
