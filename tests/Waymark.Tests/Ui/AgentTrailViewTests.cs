@@ -53,15 +53,17 @@ public sealed class AgentTrailViewTests
     }
 
     [Fact]
-    public void QuietChecksThatFollowEachOtherFoldAndNothingChangesPlace()
+    public void TheNewestStandsOnTopAndQuietChecksThatFollowEachOtherFold()
     {
         AgentTrailRun[] runs = [Run(1), Run(2, quiet: true), Run(3, quiet: true), Run(4), Run(5, quiet: true)];
 
         var items = AgentTrailView.Items(runs, null, fold: true);
 
-        Assert.Equal([(1L, 1, false), (2L, 2, true), (4L, 1, false), (5L, 1, true)], items.Select(item => (item.Key, item.Runs.Count, item.Folded)));
-        Assert.Equal("Two quiet checks. Nothing new was found.", AgentTrailView.QuietText(items[1].Runs));
-        Assert.Equal("A quiet check by memory-curator. Nothing new was found.", AgentTrailView.QuietText(items[3].Runs));
+        Assert.Equal([(5L, 1, true), (4L, 1, false), (2L, 2, true), (1L, 1, false)], items.Select(item => (item.Key, item.Runs.Count, item.Folded)));
+        Assert.Equal("A quiet check by memory-curator. Nothing new was found.", AgentTrailView.QuietText(items[0].Runs));
+        Assert.Equal("Two quiet checks. Nothing new was found.", AgentTrailView.QuietText(items[2].Runs));
+        // Inside a fold time still runs forward: it reads "from 17:48 to 18:48".
+        Assert.Equal([2L, 3], items[2].Runs.Select(run => run.No));
     }
 
     [Fact]
@@ -77,10 +79,10 @@ public sealed class AgentTrailViewTests
     [Fact]
     public void WorkHandedOnIsJoinedOnlyToTheRunRightBeforeIt()
     {
-        // A helper ends before the run that asked it, so its parent usually stands after it: only what really follows is joined.
+        // A helper usually ends before the run that asked it and so stands below it: only one that ended right after is joined.
         AgentTrailRun[] runs = [Run(1), Run(2, parent: 101), Run(3, parent: 101), Run(4, quiet: true), Run(5, parent: 104)];
 
-        Assert.Equal([false, true, false, false, false], AgentTrailView.Items(runs, null, fold: true).Select(item => item.Joined));
+        Assert.Equal([false, false, false, true, false], AgentTrailView.Items(runs, null, fold: true).Select(item => item.Joined));
     }
 
     [Theory]

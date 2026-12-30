@@ -32,7 +32,7 @@ public partial class AgentTrail
                 _moreEarlier = stretch.From > 0 || stretch.Count.Runs > stretch.Runs.Count;
             }
 
-            SetPlace();
+            _arrivals.Read(stretch.Runs, _open);
             _error = null;
             await LoadPointsAsync();
             if (!first && Run is { } open_ && _turn is null && stretch.Runs.Any(run => run.Task.Id == open_))
@@ -127,8 +127,10 @@ public partial class AgentTrail
                 return;
             }
 
-            var at = (_stretch?.Runs ?? []).ToList().FindIndex(run => run.Task.Id == id);
-            _take = Math.Max(_take, at + 1);
+            _arrivals.TakeIn(id);
+            var fresh = Fresh;
+            var at = fresh.ToList().FindIndex(run => run.Task.Id == id);
+            _take = at < 0 ? _take : Math.Max(_take, fresh.Count - at);
             if (task.IsFinished && at < 0 && _earlier.All(run => run.Task.Id != id))
             {
                 _extra = (await Trail.OfTasksAsync([id], Cancel)).FirstOrDefault();
@@ -136,7 +138,7 @@ public partial class AgentTrail
                 await NameClientsAsync([task]);
             }
 
-            _reveal = stay ? null : id;
+            _reveal = stay ? null : AgentSections.RunId(id);
             if (!task.IsFinished)
             {
                 return;
@@ -146,7 +148,6 @@ public partial class AgentTrail
             if (Run == id)
             {
                 _turn = turn;
-                SetPlace();
             }
         }
         catch (OperationCanceledException)
@@ -191,7 +192,6 @@ public partial class AgentTrail
             await NameClientsAsync([.. earlier.Select(run => run.Task)]);
             _earlier = [.. earlier, .. _earlier];
             _moreEarlier = earlier.Count == AgentTrailService.StepBack;
-            SetPlace();
         }
         catch (OperationCanceledException)
         {

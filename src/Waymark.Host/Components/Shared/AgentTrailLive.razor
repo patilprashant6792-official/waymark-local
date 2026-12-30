@@ -2,13 +2,13 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-@* Work that is under way, at the end of the trail: its cairn grows with every call, and the line says what it does now. A call that waits for the
+@* Work that is under way, on top of the trail: its cairn grows with every call, and the line says what it does now. A call that waits for the
    owner is only named here: it is decided in the bell. *@
 @{
     var running = Task.Status == AgentTaskStatus.Running;
     var (why, what) = AgentTrailView.Reason(Task, Jobs, Clients);
 }
-<article class="wm-trail-run wm-trail-live" id="@AgentSections.RunId(Task.Id)" aria-label="@($"{Task.AgentName}, {(running ? "working now" : "in the queue")}")" tabindex="-1">
+<article class="wm-trail-run" id="@AgentSections.RunId(Task.Id)" aria-label="@($"{Task.AgentName}, {(running ? "working now" : "in the queue")}")" tabindex="-1">
     <div class="wm-trail-mark">
         <div class="wm-trail-up">
             @if (running)

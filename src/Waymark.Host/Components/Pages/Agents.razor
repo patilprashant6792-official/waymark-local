@@ -13,7 +13,7 @@
                 <span title="@(pulse.BudgetToday > 0 ? $"The agents that are on used {AgentsView.Tokens(pulse.BudgetUsedToday)} of the {AgentsView.Tokens(pulse.BudgetToday)} they may spend today" : null)">@AgentsView.Tokens(pulse.TokensToday) tokens today</span>
                 @if (pulse.NextJob is { } next)
                 {
-                    <span title="@AgentsView.NextRunText(next.Job, Time.GetUtcNow())">@(" · next job ")<a href="@AgentSections.JobsHref(next.Job.AgentId)">@next.Job.Settings.Name</a> @AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span>
+                    <span class="wm-agents-next" title="@AgentsView.NextRunText(next.Job, Time.GetUtcNow())">@(" · next job ")<a href="@AgentSections.JobsHref(next.Job.AgentId)">@next.Job.Settings.Name</a> @AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span>
                 }
             </p>
         }

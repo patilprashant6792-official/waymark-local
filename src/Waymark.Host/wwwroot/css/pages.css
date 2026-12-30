@@ -1014,9 +1014,10 @@
 .wm-cairn-outline { fill: none; stroke: var(--wm-hint); stroke-dasharray: 2.5 2; }
 @media (forced-colors: active) { .wm-cairn path { fill: CanvasText; } .wm-cairn path.err { fill: Canvas; stroke: CanvasText; } }
 
-/* The trail: what the agents did since the owner was here, read from the top down to now. The page is a column; cairns stand on a line at its left. */
-.wm-trail { max-width: 1160px; margin-inline: auto; }
+/* The trail: what the agents did since the owner was here, the newest on top. Cairns stand on a line at its left. */
+.wm-agents-next { display: inline-block; white-space: pre; }
 .wm-trail-head { margin-top: var(--wm-space-2); }
+.mud-alert + .wm-trail > .wm-trail-head { margin-top: var(--wm-space-5); }
 .wm-trail-head h2 { max-width: 52ch; margin: 0; font-size: 21px; font-weight: 600; line-height: 1.35; letter-spacing: -0.012em; text-wrap: pretty; }
 
 /* the map: the trail seen from the side */
@@ -1074,14 +1075,17 @@ a.wm-trail-map-run:focus-visible { outline: 2px solid var(--wm-primary); outline
 
 /* the runs themselves */
 .wm-trail-list { margin-top: 44px; }
+/* new work waits here; the button floats over the text and takes no room, so nothing moves when it comes */
+.wm-trail-new { position: sticky; top: var(--wm-space-3); z-index: 5; display: flex; align-items: center; justify-content: center; height: 0; margin: -20px 0 20px; }
+.wm-trail-new .mud-button-root { background: var(--wm-surface); box-shadow: var(--wm-elev-2); }
 .wm-trail-place { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; gap: 28px; margin-bottom: 34px; }
 .wm-trail-place-text { display: flex; flex-wrap: wrap; grid-column: 2; align-items: center; gap: var(--wm-space-2) var(--wm-space-3); font-size: var(--wm-text-sm); }
 .wm-trail-sign { display: flex; align-items: center; font-size: var(--wm-text-sm); font-weight: 600; white-space: nowrap; }
 .wm-trail-sign::before { content: ""; width: 2px; height: 34px; margin-right: 10px; background: var(--wm-text); }
 .wm-trail-run { position: relative; display: grid; grid-template-columns: 132px minmax(0, 1fr) 164px; gap: 0 28px; padding-bottom: 46px; scroll-margin-top: calc(var(--wm-header-h) + 20px); }
 .wm-trail-run:focus { outline: none; }
-/* a dashed line to the run above, which handed this work on */
-.wm-trail-run.joined::before { content: ""; position: absolute; left: 66px; top: -40px; height: 34px; border-left: 2px dashed var(--wm-g-agents, var(--wm-primary)); }
+/* a dashed line from the run that handed work on up to the one that got it, which stands on top of it */
+.wm-trail-run.joined + .wm-trail-run::before { content: ""; position: absolute; left: 66px; top: -40px; height: 34px; border-left: 2px dashed var(--wm-g-agents, var(--wm-primary)); }
 .wm-trail-mark { display: flex; align-self: start; flex-direction: column; align-items: center; min-width: 0; font-variant-numeric: tabular-nums; }
 .wm-trail-up { display: flex; align-items: flex-end; justify-content: center; width: 100%; min-height: 30px; border-bottom: 1px solid var(--wm-line-input); }
 .wm-trail-up.several { gap: 7px; }
@@ -1102,7 +1106,7 @@ a.wm-trail-map-run:focus-visible { outline: 2px solid var(--wm-primary); outline
 .wm-trail-does { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 32px; margin-top: 7px; font-size: var(--wm-text-sm); }
 .wm-trail-does .wm-link-button, .wm-trail-does a { color: var(--wm-muted); text-decoration: underline; text-decoration-color: var(--wm-line-input); text-underline-offset: 4px; }
 .wm-trail-does .wm-link-button:hover, .wm-trail-does a:hover { color: var(--wm-text); }
-.wm-trail-does .mud-button-root { text-decoration: none; }
+.wm-trail-does .mud-button-root { text-decoration: none; } .wm-trail-does .wm-status { min-width: 0; white-space: normal; }
 .wm-trail-facts { display: flex; align-self: start; flex-direction: column; padding-top: 1px; font-size: 12.5px; line-height: 1.75; text-align: right; color: var(--wm-muted); font-variant-numeric: tabular-nums; }
 .wm-trail-facts strong { font-size: 13.5px; font-weight: 600; color: var(--wm-text); }
 .wm-trail-report { margin-top: 16px; padding: 18px 20px; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-panel); }
@@ -1119,7 +1123,7 @@ a.wm-trail-map-run:focus-visible { outline: 2px solid var(--wm-primary); outline
 .wm-trail-quiet-lead, .wm-trail-quiet-figures { color: var(--wm-muted); }
 .wm-trail-quiet-figures { font-size: var(--wm-text-xs); }
 .wm-trail-more { margin: 0 0 34px 160px; }
-.wm-trail-end { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: end; gap: 28px; }
+.wm-trail-end { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: end; gap: 28px; margin-bottom: 46px; }
 .wm-trail-end-marks { display: flex; align-items: flex-end; justify-content: center; height: 44px; border-bottom: 1px dashed var(--wm-line-input); }
 .wm-trail-end strong { font-size: 17px; font-weight: 600; }
 .wm-trail-end p { margin-top: 4px; font-size: var(--wm-text-sm); }
@@ -1127,7 +1131,7 @@ a.wm-trail-map-run:focus-visible { outline: 2px solid var(--wm-primary); outline
 @media (max-width: 1100px) {
     .wm-trail-legend { width: 100%; margin-left: 0; }
     .wm-trail-run { grid-template-columns: 92px minmax(0, 1fr); gap: 0 20px; }
-    .wm-trail-run.joined::before { left: 46px; }
+    .wm-trail-run.joined + .wm-trail-run::before { left: 46px; }
     .wm-trail-facts { grid-column: 2; flex-flow: row wrap; gap: 0 14px; margin-top: 8px; text-align: left; }
     .wm-trail-place, .wm-trail-end { grid-template-columns: 92px minmax(0, 1fr); gap: 20px; }
     .wm-trail-more { margin-left: 112px; }
@@ -1136,7 +1140,7 @@ a.wm-trail-map-run:focus-visible { outline: 2px solid var(--wm-primary); outline
     .wm-agents-search { flex: 1 1 100%; order: 3; width: 100%; }
     .wm-trail-head h2 { font-size: 19px; }
     .wm-trail-run { grid-template-columns: 56px minmax(0, 1fr); gap: 0 14px; }
-    .wm-trail-run.joined::before { left: 28px; }
+    .wm-trail-run.joined + .wm-trail-run::before { left: 28px; }
     .wm-trail-up .wm-cairn { max-width: 100%; height: auto; }
     .wm-trail-up.several { flex-wrap: wrap; gap: 3px; }
     .wm-trail-mark time { white-space: normal; text-align: center; }

@@ -1,5 +1,12 @@
 # What changed
 
+## Unreleased
+
+- **The Agents page shows what your agents did.** It opens with everything since your last visit, the newest on top. Each run is a small pile of stones on a map, one stone for each call, so a long, a short or a failed run is seen at a glance. The cards are one click away under **Team**. See [docs/agents.md](docs/agents.md#the-agents-page).
+- **What agents left for you, in one list.** Points an agent cannot settle itself no longer get lost in its reports. Answer one and the agent goes on with it, or mark it settled.
+- **Quiet checks stay quiet.** Runs that found nothing new share one line.
+- **Enter sends** in an agent's chat, and Shift+Enter starts a new line. The list of its conversations can be hidden.
+
 ## 1.1
 
 - **Prompts on the Setup page.** Copy the main prompt with one button and download each skill as a ZIP that claude.ai takes as it is. They are built into Waymark, so you need no clone. When an update changes one you have, the blue icon in the header takes you to the new version.

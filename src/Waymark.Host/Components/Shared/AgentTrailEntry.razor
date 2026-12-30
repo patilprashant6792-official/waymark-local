@@ -4,7 +4,7 @@
    question and answer its chat does. *@
 @if (Item.Folded)
 {
-    <div class="wm-trail-run quiet">
+    <div class="wm-trail-run quiet" id="@AgentSections.RunId(Item.Run.Task.Id)">
         <div class="wm-trail-mark">
             <div class="wm-trail-up several">
                 @foreach (var run in Item.Runs.TakeLast(MarksShown))
@@ -19,7 +19,7 @@
             @if (_unfolded)
             {
                 <ul class="wm-trail-quiet-rows">
-                    @foreach (var run in Item.Runs)
+                    @foreach (var run in Item.Runs.Reverse())
                     {
                         <li @key="run.No">
                             <a href="@AgentSections.TrailHref(run.Task.Id)">

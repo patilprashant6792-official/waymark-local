@@ -44,7 +44,7 @@ You create agents on the **Agents** page (**New agent**). Each has:
 | **Name and description** | A name such as `memory-curator` (lower-case words joined by hyphens). Its tool calls show as `agent:memory-curator` on Live and in the audit trail, and it is the author of the notes it writes. The description says what it is for; other agents and Claude read it to decide whether to give it work. |
 | **Model** | The provider and model id, for example Anthropic and `claude-haiku-5-5`. The key is saved once on **Setup > Agent providers**, encrypted on this computer and sent only to the provider. Anthropic is the only provider today. |
 | **How it answers** | **Single tasks** (the default): it decides alone, finishes and forgets. **Conversations**: whoever asked can ask more, and it remembers what was said and read. See [Conversations](#conversations). |
-| **Instructions** | What the agent is for and how it should work, up to 20,000 characters. Waymark adds the rest: that it works alone and unattended, which workspace it is in, who asked, and to finish with a summary. |
+| **Instructions** | What the agent is for and how it should work, up to 20,000 characters. Waymark adds the rest: that it works alone and unattended, which workspace it is in, who asked, to finish with a summary, and to put what only you can decide last under **For the owner**. Those points become **Left for you** on the Agents page. |
 | **Tools** | The Waymark tools it may use. Waymark enforces this list on its side: the agent cannot see or call any other tool. Presets: **Memory** (code reading plus `memory_recall` and `memory_save`), **Reader** (every reading tool for code, memory and packages), **Editor** (Reader plus creating, editing and moving files, never deleting), **Orchestrator** (Reader plus the `agents` tool), or **Custom**. A tool switched off on the **Tools** page is off for agents too, and the command gates on **Commands** still apply. |
 | **Workspaces** | The workspaces it may name. None selected means every workspace. A task can narrow it to one. |
 | **Approvals** | **Run at once** or **Ask me first**, for tools that change files. Reading tools and memory never ask. With Ask, a call waits on your approvals bell like any other, and is refused if nobody decides within 10 minutes. |
@@ -78,20 +78,33 @@ Agents never read Waymark's overview or workspace guides, and they don't get the
 
 ## The Agents page
 
-Every agent is a **card**: what it is for, a switch, what it is doing now, and its tokens today. The search at the top looks through the agents and through everything they were asked and answered. **Failed today** appears when something did.
+The page has two sides: **Trail**, what your agents did, and **Team**, the agents themselves.
 
-Open a card for the two halves of an agent:
+**The trail** opens with everything since you were last here, the newest on top.
+
+- **A sentence and a map.** The sentence counts the runs. On the map each run is a **cairn**, a small pile of stones: one stone is one call, coloured by what it did (memory, code, files, commands) and red when it failed. Time runs from left to right, up to now and the next jobs. Click a cairn to go to its run.
+- **Left for you.** What an agent could not settle itself. **Answer** sends your words back to it as work, together with its own; **Settled** says it is done. When the work of an answer fails or is cancelled, the point comes back with what you wrote.
+- **The runs.** Work that is still going stands first, then each run with why it ran, the first thing it said, and what it changed. **Read all of it** opens the whole answer where you are. Checks that found nothing new share one line. A dotted line joins a run to the one that handed it on.
+- **You were here.** This sign stands below the last new run. Once you scrolled down to it, your next visit starts after what is above it. **Keep my place here** takes that back, and **Walk further back** shows older runs.
+- **New work waits.** A run that comes in while you read does not push the page away: a button says **1 new run**.
+- **Finding something.** Press an agent's name for its runs only, or **Failed today**, or search: the search looks through everything agents were asked and answered.
+
+**The team** shows every agent as a **card**: what it is for, a switch, what it is doing now, its tokens today, and the cairns of its last day.
+
+Open an agent for its two halves:
 
 - **Work** reads like a chat. On the left are its conversations, what it was **Asked for** once, and what it does **On its own** (one line per job). On the right is the one you picked: who asked, the answer, and its tool calls folded into one line. Those open to the same lines as on Home, each with its full input and output while Waymark keeps them (10 days); after that the transcript's shortened copy stays.
+  - **Enter** sends your message; **Shift+Enter** starts a new line.
+  - The icon beside the list hides it, so the chat gets the whole width. The icon beside the title brings it back. Waymark remembers which you chose.
 - **Settings** has four parts: who it is, what it may do, when it works, and how far it goes. A lock marks what Waymark keeps for its own agents. **Save** appears once you change something.
 
 You can go from one to the other and back: a half-written message and unsaved settings stay while the agent's page is open.
 
-A call that needs your approval waits in the bell; the agent's card and chat only say that it waits. A link to a task (from the bell, the audit trail or a note) opens it in its agent's chat.
+A call that needs your approval waits in the bell; the trail, the agent's card and its chat only say that it waits. A link to a task (from the bell, the audit trail or a note) opens it in its agent's chat.
 
 ## Built-in agents
 
-Some agents come with Waymark itself. Their names start with `wm-`, which is kept for them, and the Agents page shows them under **From Waymark**; those you make are under **Yours**.
+Some agents come with Waymark itself. Their names start with `wm-`, which is kept for them, and the Agents page shows them under **Team**, **From Waymark**; those you make are under **Yours**.
 
 | Agent | Wakes up when | What it does |
 |---|---|---|
@@ -111,7 +124,7 @@ Both run on Claude Haiku, read code and write Waymark's memory only (no file cha
 
 Work you or Claude ask for goes ahead of their schedule. In a workspace where Waymark's agents are off, Claude saves the notes itself.
 
-**Starting them.** They are created switched off, so nothing runs until you say so. Once a provider key is saved, the Agents page shows a **Start the team** card with each agent and the most they can spend in a day. **Start the team** switches them on and gives them the work already waiting: a workspace indexed with no flows is mapped, and repairs waiting are fixed. **Not now** hides the card; you can still switch any of them on from its own card.
+**Starting them.** They are created switched off, so nothing runs until you say so. Once a provider key is saved, the Agents page shows a **Start the team** card with each agent and the most they can spend in a day. **Start the team** switches them on and gives them the work already waiting: a workspace indexed with no flows is mapped, and repairs waiting are fixed. **Not now** hides the card; you can still switch any of them on from its own card under **Team**.
 
 **What is yours and what is Waymark's.** Waymark owns what each built-in agent *is*: its name, description, instructions, tools, whether it holds conversations, the agents it calls and its per-task limits. Each Waymark release can improve them, and the next start applies that, so you get better agents without doing anything. You own how it *runs*: on or off, its model, its approvals, its daily budget and its jobs' on/off switches; each workspace's own page says whether Waymark's agents may work there. Those settings survive every update. The settings show the rest with a lock but won't change it, and a built-in agent can't be deleted.
 
@@ -273,7 +286,7 @@ Tips that make prompt-driven orchestration reliable:
 An app you connect on the **Connectors** page (Context7, DeepWiki, MDN and others) gets an agent of its own, listed under **For your connectors**, and you can add more to the same app, each with its own job and permissions. They take work, hold conversations, run jobs and have a budget like any other agent, but have only that app's tools: no files, no code, no commands and no workspace. Their tools and which changes ask you first are set on the connector; model, limits and schedule in their settings. An agent you added can be renamed, rewritten and deleted; the first one goes only when you disconnect the app. What they read in the app is not kept in their transcripts. See [connectors.md](connectors.md).
 ## Scheduled jobs
 
-A job is an agent's routine work: a prompt, an optional workspace, and a schedule. Add them in the agent's **Settings**, under **When it works**, or press **Make it a job** under a finished run. Its runs show in the agent's work under **On its own**, one line per job, and the Agents page names the job that runs next.
+A job is an agent's routine work: a prompt, an optional workspace, and a schedule. Add them in the agent's **Settings**, under **When it works**, or press **Make it a job** under a finished run. Its runs show in the agent's work under **On its own**, one line per job; open it and its runs stand side by side above the report. The Agents page names the job that runs next.
 
 - **Schedule:** a cron expression in a time zone (this computer's by default), or every N minutes (5 to 10,080). One-click presets: every 15 minutes, every hour, every 4 hours, every day at 09:00, weekdays at 09:00, Mondays at 08:00.
 - **Checked before you save:** the editor shows the next three runs in your time zone, and refuses a schedule that runs more often than every 5 minutes ("Agents cost tokens on every run; choose a calmer schedule") or one that can never run.
@@ -344,6 +357,7 @@ You review changes for correctness. Tools: code_changes_since, code_outline, cod
 | Jobs | every 5 minutes at most, 20 per agent, skipped while the last run is still open |
 | Approvals | Ask me first waits for you for 10 minutes (`Waymark:Agents:ApprovalTimeoutMinutes`, 1 to 60), then refuses |
 | History | task records are kept 30 days (`Waymark:Agents:RetentionDays`, 1 to 365) |
+| On the trail | the newest 300 runs since your last visit, 60 more with each step back; up to 10 points for you from one run |
 
 **Cost.** Every run spends tokens with your provider, billed to your key. Each agent's card shows its tokens today against its budget, and each answer in its chat the tokens it took. Both count what the budget counts: input, output and what is written to the cache. Tokens only read from the cache cost far less and are named apart. Cheaper models such as Haiku suit steady background work; repeated prompts are cached, which brings the cost of a run down.
 
@@ -366,6 +380,9 @@ You review changes for correctness. Tools: code_changes_since, code_outline, cod
 | "no longer kept" or "has used its turns" when asking more | The conversation expired or is full. Start a new one, and say what the old one settled. |
 | "still works on turn" when asking more | One turn at a time: wait for the answer, then ask. |
 | A job never runs | It's switched off, its agent is off, or its workspace was switched off. The agent's **Settings** show each job's next run, or Off. |
+| The Agents page says "1 new run" | Work came in while you were reading. It waits, so the text does not move under your eyes: press the button to bring it in on top. |
+| Runs you did read show as new again | Your place moves when the sign **You were here** has been on screen for a moment. Scroll down to it, or read the rest next time. |
+| An agent leaves the same thing for you again | Say it is settled with **Settled**, or answer it. It then stays settled, also when the agent repeats those words. |
 | "The answer was cut off" | Rare: the answer was longer than the model can write in one reply. What it wrote and read is kept: ask for the rest, or for one part at a time. |
 | A task failed | Open it in the agent's chat: the reason is under the answer, with a button for what to do next. Open its calls to see their full input and output; they are also in **Audit** under `agent:<name>`. |
 | "The provider did not accept the key" | Save a working key on **Setup > Agent providers** and press **Test**. |

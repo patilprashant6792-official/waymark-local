@@ -5,9 +5,10 @@ using Waymark.Core.Agents;
 using Waymark.Host.Agents;
 using Waymark.Host.Components.Ui;
 using Waymark.Host.Ui;
+
 namespace Waymark.Host.Components.Shared;
 
-/// <summary>One task at the end of the trail that is queued or runs. It listens to its own steps and draws only itself.</summary>
+/// <summary>One task on top of the trail that is queued or runs. It listens to its own steps and draws only itself.</summary>
 public partial class AgentTrailLive : LiveComponentBase
 {
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);

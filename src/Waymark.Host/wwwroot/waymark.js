@@ -220,7 +220,7 @@ window.wmConsole = {
     }
 };
 
-// The trail of the Agents page. The owner's place moves only once the end of the trail has been on screen for a moment, in a tab they look at: a page
+// The trail of the Agents page. The owner's place moves only once the sign at its end has been on screen for a moment, in a tab they look at: a page
 // opened by mistake, or left open behind others all night, moves nothing.
 window.wmTrail = {
     seenAfter: 1200,
@@ -258,6 +258,13 @@ window.wmTrail = {
         };
         observer.observe(end);
         document.addEventListener('visibilitychange', judge);
+    },
+    // A map wider than the page opens at now, its right end; earlier runs are to the left.
+    toNow: function () {
+        const map = document.querySelector('.wm-trail-map');
+        if (map) {
+            map.scrollLeft = map.scrollWidth;
+        }
     },
     // Brings the chosen run of a strip into view, sideways only: the page itself stays where it is.
     showRun: function (id) {

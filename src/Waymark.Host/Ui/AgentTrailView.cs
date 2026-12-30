@@ -15,7 +15,8 @@ public sealed record AgentRunFacts(CairnDrawing? Cairn, int Calls, int Failed, s
 }
 
 /// <summary>An entry of the trail: one run, or quiet checks that followed each other folded into one line.</summary>
-/// <param name="Joined">The run just before it handed it this work.</param>
+/// <param name="Runs">In the order they ended, also inside a fold.</param>
+/// <param name="Joined">The run just below it on the page, which ended just before, handed it this work.</param>
 public sealed record AgentTrailItem(IReadOnlyList<AgentTrailRun> Runs, bool Folded, bool Joined)
 {
     public AgentTrailRun Run => Runs[0];
@@ -116,7 +117,8 @@ public static class AgentTrailView
         };
     }
 
-    /// <summary>The runs as entries, in the order they ended: folding never moves one past another.</summary>
+    /// <summary>The runs as entries, the newest first: folding never moves one past another.</summary>
+    /// <param name="runs">In the order they ended.</param>
     /// <param name="open">The task that is open for reading; it always stands on its own.</param>
     /// <param name="fold">False when the owner looks for something: then every run found is shown.</param>
     public static IReadOnlyList<AgentTrailItem> Items(IReadOnlyList<AgentTrailRun> runs, long? open, bool fold)
@@ -140,6 +142,7 @@ public static class AgentTrailView
         }
 
         Fold();
+        items.Reverse();
         return items;
 
         void Fold()

@@ -9,8 +9,8 @@ using Waymark.Host.Ui;
 namespace Waymark.Host.Components.Shared;
 
 /// <summary>
-/// The trail of the Agents page. Where the owner stood is read once when the page opens and does not move while it is open; what ends meanwhile is
-/// added at the end. Work that is under way draws itself (<see cref="AgentTrailLive"/>), so a step of it never draws the whole trail again.
+/// The trail of the Agents page, the newest run on top. Where the owner stood is read once when the page opens and does not move while it is open; work
+/// that comes in meanwhile waits behind a button. Work that is under way draws itself (<see cref="AgentTrailLive"/>), so a step of it never draws the whole trail again.
 /// </summary>
 public partial class AgentTrail : LiveComponentBase
 {
@@ -18,11 +18,12 @@ public partial class AgentTrail : LiveComponentBase
     private const int OpenLimit = 20;
     private const int SearchLimit = 60;
     private const string EndId = "trail-end";
-    private const string PlaceKey = "place";
+    private const string ListId = "trail-list";
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(250);
     private static readonly ToolGroup[] LegendOrder = [ToolGroup.Memory, ToolGroup.Code, ToolGroup.Files, ToolGroup.Packages, ToolGroup.Commands, ToolGroup.Agents, ToolGroup.Connectors];
 
     private readonly Dictionary<long, AgentRunFacts> _facts = [];
+    private readonly AgentTrailArrivals _arrivals = new();
     private readonly Dictionary<long, LineItem> _lines = [];
     private readonly Dictionary<string, string> _clients = new(StringComparer.Ordinal);
     private AgentTrailStretch? _stretch;
@@ -36,9 +37,10 @@ public partial class AgentTrail : LiveComponentBase
     private DotNetObjectReference<AgentTrail>? _self;
     private (long? Run, string Filter)? _at;
     private string? _error;
-    private long _placeBefore;
+    private IReadOnlyList<AgentTrailItem> _above = [];
     private long _watched;
-    private long? _reveal;
+    private long _seen;
+    private string? _reveal;
     private long? _stay;
     private int _pointCount;
     private int _take = PageSize;
@@ -46,6 +48,7 @@ public partial class AgentTrail : LiveComponentBase
     private int _search;
     private bool _moreEarlier;
     private bool _moved;
+    private bool _mapPlaced;
     private bool _putBack;
     private bool _walking;
     private bool _busy;
@@ -126,7 +129,13 @@ public partial class AgentTrail : LiveComponentBase
     /// <summary>Nothing ever ended here.</summary>
     private bool Empty => _stretch is { Runs.Count: 0 } && _lastEnd is null;
 
-    private bool AtEnd => _stretch is { } stretch && stretch.Runs.Count <= _take;
+    /// <summary>The runs since the owner's place that are on the page, in the order they ended.</summary>
+    private IReadOnlyList<AgentTrailRun> Fresh => [.. (_stretch?.Runs ?? []).Where(run => _arrivals.Shows(run.Task.Id))];
+
+    /// <summary>How much work came in while the owner reads, and waits for their click.</summary>
+    private int New => _arrivals.Waiting(_stretch?.Runs ?? [], _open);
+
+    private bool AtEnd => _stretch is not null && Fresh.Count <= _take;
 
     private bool CanPutBack => _stretch is { FromUtc: not null } stretch && (_moved || stretch.Moved);
 
@@ -143,8 +152,8 @@ public partial class AgentTrail : LiveComponentBase
                 return [.. (_found ?? All).Where(run => Who is not { } agent || run.Task.AgentId == agent)];
             }
 
-            var runs = _earlier.Concat((_stretch?.Runs ?? []).Take(_take));
-            // A link to a run from before all this: it stands in front, where it belongs.
+            var runs = _earlier.Concat(Fresh.TakeLast(_take));
+            // A link to a run from before all this: it stands below the sign, where it belongs.
             return _extra is { } extra && extra.Task.Id == Run ? [.. runs.Append(extra).DistinctBy(run => run.No).OrderBy(run => run.No)] : [.. runs];
         }
     }
@@ -169,10 +178,15 @@ public partial class AgentTrail : LiveComponentBase
         get
         {
             var skipped = _stretch is { } stretch ? stretch.Count.Runs - stretch.Runs.Count : 0;
+            if (_stretch is { FromUtc: null, Runs.Count: > 0 } && skipped == 0)
+            {
+                return "Everything above ended in it.";
+            }
+
             var where = _stretch is { FromUtc: { } at } ? $"{DisplayFormat.DayAndClock(at)}. " : string.Empty;
             return skipped > 0
-                ? $"{where}{AgentWords.Count(skipped, "run")} since then came before the newest {AgentTrailService.MaxRuns}, which start here."
-                : $"{where}Read down and you walk forward to now.";
+                ? $"{where}{AgentWords.Count(skipped, "run")} since then came before the newest {AgentTrailService.MaxRuns}, which end here."
+                : _stretch is { Runs.Count: 0 } ? $"{where}Nothing ended since." : $"{where}Everything above ended since then.";
         }
     }
 
@@ -231,19 +245,27 @@ public partial class AgentTrail : LiveComponentBase
     {
         try
         {
-            if (_reveal is { } run)
+            if (!_mapPlaced && _stretch is not null)
             {
-                _reveal = null;
-                await Js.InvokeVoidAsync("waymark.reveal", Cancel, AgentSections.RunId(run));
+                _mapPlaced = true;
+                await Js.InvokeVoidAsync("wmTrail.toNow", Cancel);
             }
 
-            // Seen to its end means every run that is on the page now; more that end are watched for anew.
-            var last = !Filtering && AtEnd && !_putBack && _stretch is { Runs: [.., var newest] } ? newest.No : 0;
+            if (_reveal is { } part)
+            {
+                _reveal = null;
+                await Js.InvokeVoidAsync("waymark.reveal", Cancel, part);
+            }
+
+            // Down to the sign means every run above it is seen. After that only what came in since is new, and the oldest of it is watched for.
+            var last = !Filtering && AtEnd && !_putBack && _stretch is { } stretch ? _arrivals.CompleteTo(stretch.Runs) : 0;
+            last = last > _seen ? last : 0;
             if (last != _watched)
             {
                 _watched = last;
                 _self ??= DotNetObjectReference.Create(this);
-                await Js.InvokeVoidAsync("wmTrail.watchEnd", Cancel, last == 0 ? null : EndId, _self, last);
+                var unseen = _seen == 0 ? null : _above.LastOrDefault(item => item.Runs.Any(run => run.No > _seen));
+                await Js.InvokeVoidAsync("wmTrail.watchEnd", Cancel, last == 0 ? null : unseen is null ? EndId : AgentSections.RunId(unseen.Run.Task.Id), _self, last);
             }
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
@@ -252,7 +274,7 @@ public partial class AgentTrail : LiveComponentBase
         }
     }
 
-    /// <summary>From the browser: the end of the trail has been on screen, with everything up to this run above it.</summary>
+    /// <summary>From the browser: the sign has been on screen, with everything up to this run above it.</summary>
     [JSInvokable]
     public async Task EndSeenAsync(long no)
     {
@@ -263,11 +285,9 @@ public partial class AgentTrail : LiveComponentBase
 
         try
         {
-            if (await Trail.MoveForwardAsync(no, Cancel))
-            {
-                _moved = true;
-                StateHasChanged();
-            }
+            _seen = Math.Max(_seen, no);
+            _moved |= await Trail.MoveForwardAsync(no, Cancel);
+            StateHasChanged();
         }
         catch (OperationCanceledException)
         {
@@ -312,26 +332,18 @@ public partial class AgentTrail : LiveComponentBase
         await LoadAsync();
     }
 
-
     private void HideEarlier()
     {
         _earlier = [];
         _moreEarlier = true;
-        SetPlace();
     }
 
-    // The sign stands before the first run the owner has not seen, once older ones are shown above it.
-    private void SetPlace() => _placeBefore = _earlier.Count > 0 && _stretch is { Runs: [var first, ..] } ? first.No : 0;
-
-    private IReadOnlyList<AgentTrailItem> Items(IReadOnlyList<AgentTrailRun> shown)
+    // The sign stands between them, so quiet checks on both sides of it fold on their own side.
+    private (IReadOnlyList<AgentTrailItem> Above, IReadOnlyList<AgentTrailItem> Below) Sort(IReadOnlyList<AgentTrailRun> shown)
     {
-        if (_placeBefore == 0 || Filtering)
-        {
-            return AgentTrailView.Items(shown, Run, !Filtering);
-        }
-
-        // Quiet checks on both sides of the sign stay on their side.
-        return [.. AgentTrailView.Items([.. shown.Where(run => run.No < _placeBefore)], Run, true), .. AgentTrailView.Items([.. shown.Where(run => run.No >= _placeBefore)], Run, true)];
+        var first = _stretch is { Runs: [var oldest, ..] } ? oldest.No : (_stretch?.From ?? 0) + 1;
+        _above = AgentTrailView.Items([.. shown.Where(run => run.No >= first)], Run, true);
+        return (_above, AgentTrailView.Items([.. shown.Where(run => run.No < first)], Run, true));
     }
 
     private IReadOnlyList<AgentTrailStop> Stops(IReadOnlyList<AgentTrailRun> shown, DateTimeOffset now)
@@ -374,12 +386,19 @@ public partial class AgentTrail : LiveComponentBase
             }
         });
 
+    // The new work comes in on top, and the page goes there.
+    private void TakeIn()
+    {
+        _arrivals.TakeIn(_stretch?.Runs ?? [], _open);
+        _reveal = ListId;
+    }
+
     private Task PutBackAsync() =>
         ActAsync(async () =>
         {
             if (await Trail.PutBackAsync(Cancel))
             {
-                // Until the page is opened again: the end is still on screen and would move it at once.
+                // Until the page is opened again: the sign is still on screen and would move it at once.
                 _putBack = true;
                 _moved = false;
             }
