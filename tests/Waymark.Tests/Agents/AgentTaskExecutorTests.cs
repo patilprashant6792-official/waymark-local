@@ -205,4 +205,47 @@ public sealed class AgentTaskExecutorTests
         Assert.StartsWith("Unexpected failure, reference", ended.Error, StringComparison.Ordinal);
         Assert.Equal(0, h.Grants.Count);
     }
+
+    [Fact]
+    public async Task WhatTheAnswerLeavesForTheOwnerIsKeptAndToldToTheNextRun()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.TextTurn("Done.\n\n## For the owner\n- Pick a name."), AgentSamples.TextTurn("Done again.")), _ct);
+        var agent = await h.AgentAsync(_ct);
+        var left = 0;
+        using var listening = h.Events.Subscribe<AgentPointsChanged>(_ => { left++; return ValueTask.CompletedTask; });
+        var first = await h.ClaimedTaskAsync(agent, _ct);
+
+        await h.Executor.RunAsync(first, _ct);
+        await h.Executor.RunAsync(await h.ClaimedTaskAsync(agent, _ct), _ct);
+
+        var point = Assert.Single(await h.Trail.OpenPointsAsync(agent.Id, null, 10, _ct));
+        Assert.Equal(("Pick a name.", first.Id, "Shop", 1), (point.Text, point.TaskId, point.Workspace, left));
+        Assert.DoesNotContain("Pick a name.", h.Provider.Requests[0].System, StringComparison.Ordinal);
+        Assert.Contains("  - Pick a name.", h.Provider.Requests[1].System, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("code_read", true)]
+    [InlineData("file_write", false)]
+    public async Task ACheckThatFoundNothingIsQuietUnlessItCouldHaveChangedFiles(string tool, bool quiet)
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.CallTurn(("c1", tool, "{}")), AgentSamples.TextTurn("Nothing new.")), _ct);
+        var agent = await h.AgentAsync(_ct, AgentSamples.Settings(tools: ["code_read", "file_write"]));
+        await h.Tasks.EnqueueAsync(new NewAgentTask(agent.Id, "Check.", "Shop", AgentTaskSources.Schedule), DateTimeOffset.UtcNow, _ct);
+
+        await h.Executor.RunAsync((await h.Tasks.ClaimNextAsync([], DateTimeOffset.UtcNow, _ct))!, _ct);
+
+        Assert.Equal(quiet, Assert.Single(await h.Trail.ListAsync(0, null, 10, _ct)).Quiet);
+    }
+
+    [Fact]
+    public async Task AFailedRunIsOnTheTrailAndLeavesNoPoints()
+    {
+        await using var h = await AgentHarness.CreateAsync(new ScriptedProvider(_ => throw new ModelProviderException(ModelFailure.Unauthorized, "401")), _ct);
+
+        await h.Executor.RunAsync(await h.ClaimedTaskAsync(await h.AgentAsync(_ct), _ct), _ct);
+
+        Assert.False(Assert.Single(await h.Trail.ListAsync(0, null, 10, _ct)).Quiet);
+        Assert.Equal(0, await h.Trail.CountOpenPointsAsync(_ct));
+    }
 }

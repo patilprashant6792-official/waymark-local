@@ -45,6 +45,7 @@ public static class AgentServiceCollectionExtensions
         services.TryAddSingleton<AgentCallerContext>();
         services.TryAddSingleton<AgentDelegationService>();
         services.TryAddSingleton<AgentAdminService>();
+        services.TryAddSingleton<AgentTrailService>();
 
         // The built-in team: read the manifests, sync them into the saved agents before the worker starts (hosted services start in the
         // order they are registered), then wake them on Waymark's events.

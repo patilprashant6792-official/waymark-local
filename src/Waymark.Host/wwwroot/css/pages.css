@@ -1002,6 +1002,174 @@
 .wm-agents-card-tokens .wm-progress { width: 100%; height: 3px; }
 .wm-agents-template { padding: 2px 10px; border-radius: var(--wm-r-ctl); border: 1px dashed var(--wm-line-input); color: var(--wm-text); text-decoration: none; }
 .wm-agents-template:hover { border-style: solid; background: var(--wm-hover); }
+/* the last day of an agent, standing on the card's lower edge */
+.wm-agents-card-runs { display: flex; align-items: flex-end; gap: 6px; height: 48px; margin: 0 calc(var(--wm-space-4) * -1) calc(var(--wm-space-3) * -1); padding: 0 var(--wm-space-4); overflow: hidden; font-size: var(--wm-text-xs); color: var(--wm-hint); }
+.wm-agents-card-runs > span { padding-bottom: 7px; }
+
+/* A cairn: one stone for each call of a run, in the colour of its tool (--wm-group from the wm-g-* classes); a failed one is red. */
+.wm-cairn, .wm-cairn-outline { display: block; flex: none; }
+.wm-cairn path { fill: var(--wm-group, var(--wm-hint)); }
+.wm-cairn path.err { fill: var(--wm-err); }
+.wm-cairn.flat path { fill: var(--wm-line-input); }
+.wm-cairn-outline { fill: none; stroke: var(--wm-hint); stroke-dasharray: 2.5 2; }
+@media (forced-colors: active) { .wm-cairn path { fill: CanvasText; } .wm-cairn path.err { fill: Canvas; stroke: CanvasText; } }
+
+/* The trail: what the agents did since the owner was here, the newest on top. Cairns stand on a line at its left. */
+.wm-agents-next { display: inline-block; white-space: pre; }
+.wm-trail-head { margin-top: var(--wm-space-2); }
+.mud-alert + .wm-trail > .wm-trail-head { margin-top: var(--wm-space-5); }
+.wm-trail-head h2 { max-width: 52ch; margin: 0; font-size: 21px; font-weight: 600; line-height: 1.35; letter-spacing: -0.012em; text-wrap: pretty; }
+
+/* the map: the trail seen from the side */
+.wm-trail-map { margin-top: 10px; overflow-x: auto; scrollbar-width: thin; }
+.wm-trail-map-row { position: relative; display: flex; align-items: flex-start; min-width: max-content; margin: 0; padding: 2px; list-style: none; }
+.wm-trail-map-row::before { content: ""; position: absolute; left: 0; right: 0; top: 106px; height: 1px; background: var(--wm-line-input); }
+.wm-trail-map-run, .wm-trail-map-next { position: relative; display: flex; flex: none; flex-direction: column; align-items: center; padding: 0 1px; color: var(--wm-hint); text-decoration: none; border-radius: var(--wm-r-sm); }
+.wm-trail-map-next { margin-left: 14px; }
+.wm-trail-map-up { display: flex; align-items: flex-end; height: 104px; }
+.wm-trail-map-label { height: 38px; max-width: 88px; padding-top: 7px; overflow: hidden; font-size: 11px; line-height: 1.3; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.wm-trail-map-label b { display: block; font-weight: 600; color: var(--wm-muted); }
+a.wm-trail-map-run:hover .wm-trail-map-up { background: linear-gradient(to top, var(--wm-selected), transparent); }
+a.wm-trail-map-run:hover .wm-trail-map-label, a.wm-trail-map-run:hover .wm-trail-map-label b { color: var(--wm-text); }
+a.wm-trail-map-run:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -1px; }
+.wm-trail-map-run.dim { opacity: 0.24; }
+.wm-trail-map-run.dim .wm-trail-map-label { visibility: hidden; }
+.wm-trail-map-run.live .wm-cairn { animation: wm-pulse 1.6s ease-in-out infinite; }
+/* the time between two runs, in five steps */
+.wm-trail-gap-0 { margin-left: 1px; }
+.wm-trail-gap-1 { margin-left: 3px; }
+.wm-trail-gap-2 { margin-left: 6px; }
+.wm-trail-gap-3 { margin-left: 10px; }
+.wm-trail-gap-4 { margin-left: 16px; }
+.wm-trail-post { position: relative; flex: none; width: 106px; height: 142px; }
+.wm-trail-post:not(:first-child) { margin-left: 12px; }
+.wm-trail-post::before { content: ""; position: absolute; left: 0; top: 24px; width: 2px; height: 80px; background: var(--wm-text); }
+.wm-trail-post.now { width: 92px; }
+.wm-trail-post.now::before { background: var(--wm-line-input); }
+.wm-trail-post span { position: absolute; left: 0; top: 0; font-size: var(--wm-text-xs); font-weight: 600; white-space: nowrap; }
+.wm-trail-post small { position: absolute; left: 10px; top: 28px; font-size: var(--wm-text-xs); line-height: 1.35; color: var(--wm-muted); }
+.wm-trail-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wm-space-2); margin-top: 2px; }
+.wm-trail-filters .wm-toggle { min-height: 28px; padding: 0 11px; font-size: var(--wm-text-xs); }
+.wm-trail-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 0 auto; font-size: var(--wm-text-xs); color: var(--wm-muted); }
+.wm-trail-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.wm-trail-legend i { width: 10px; height: 5px; background: var(--wm-group, var(--wm-hint)); border-radius: 2px; }
+.wm-trail-legend .err i { background: var(--wm-err); }
+
+/* what agents left for the owner */
+.wm-points { margin-top: 34px; overflow: hidden; border: 1px solid var(--wm-line-input); border-radius: var(--wm-r-panel); }
+.wm-points > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 16px 20px 6px; }
+.wm-points h2 { margin: 0; font-size: var(--wm-text-lg); font-weight: 600; }
+.wm-points > header p { font-size: var(--wm-text-sm); }
+.wm-points ul { margin: 0; padding: 0; list-style: none; }
+.wm-points li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 20px; padding: 13px 20px; }
+.wm-points li + li { border-top: 1px solid var(--wm-line); }
+.wm-points-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: var(--wm-text-xs); }
+.wm-points-text p { max-width: 74ch; margin: 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.wm-points-text a, .wm-trail-why a, .wm-trail-does a { color: inherit; text-decoration-color: var(--wm-line-input); text-underline-offset: 3px; }
+.wm-points-actions { display: flex; align-items: center; gap: 6px; }
+.wm-points-answer { display: flex; grid-column: 1 / -1; flex-direction: column; gap: var(--wm-space-2); margin-top: var(--wm-space-2); }
+.wm-points-hint { flex: 1 1 14rem; font-size: var(--wm-text-xs); }
+.wm-points-settled { display: flex; align-items: center; gap: var(--wm-space-3); margin: 4px 12px 8px; padding: 6px 8px; font-size: var(--wm-text-sm); background: var(--wm-hover); border-radius: var(--wm-r-sm); }
+.wm-points-settled > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-points > footer { padding: 4px 12px 10px; }
+
+/* the runs themselves */
+.wm-trail-list { margin-top: 44px; }
+/* new work waits here; the button floats over the text and takes no room, so nothing moves when it comes */
+.wm-trail-new { position: sticky; top: var(--wm-space-3); z-index: 5; display: flex; align-items: center; justify-content: center; height: 0; margin: -20px 0 20px; }
+.wm-trail-new .mud-button-root { background: var(--wm-surface); box-shadow: var(--wm-elev-2); }
+.wm-trail-place { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; gap: 28px; margin-bottom: 34px; }
+.wm-trail-place-text { display: flex; flex-wrap: wrap; grid-column: 2; align-items: center; gap: var(--wm-space-2) var(--wm-space-3); font-size: var(--wm-text-sm); }
+.wm-trail-sign { display: flex; align-items: center; font-size: var(--wm-text-sm); font-weight: 600; white-space: nowrap; }
+.wm-trail-sign::before { content: ""; width: 2px; height: 34px; margin-right: 10px; background: var(--wm-text); }
+.wm-trail-run { position: relative; display: grid; grid-template-columns: 132px minmax(0, 1fr) 164px; gap: 0 28px; padding-bottom: 46px; scroll-margin-top: calc(var(--wm-header-h) + 20px); }
+.wm-trail-run:focus { outline: none; }
+/* a dashed line from the run that handed work on up to the one that got it, which stands on top of it */
+.wm-trail-run.joined + .wm-trail-run::before { content: ""; position: absolute; left: 66px; top: -40px; height: 34px; border-left: 2px dashed var(--wm-g-agents, var(--wm-primary)); }
+.wm-trail-mark { display: flex; align-self: start; flex-direction: column; align-items: center; min-width: 0; font-variant-numeric: tabular-nums; }
+.wm-trail-up { display: flex; align-items: flex-end; justify-content: center; width: 100%; min-height: 30px; border-bottom: 1px solid var(--wm-line-input); }
+.wm-trail-up.several { gap: 7px; }
+.wm-trail-mark time { margin-top: 8px; font-size: var(--wm-text-sm); font-weight: 600; white-space: nowrap; }
+.wm-trail-mark small { font-size: var(--wm-text-xs); color: var(--wm-hint); }
+.wm-trail-body { min-width: 0; }
+.wm-trail-who { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: var(--wm-text-sm); }
+.wm-trail-who .wm-agents-mark { width: 24px; height: 24px; font-size: 10.5px; border-radius: 7px; }
+.wm-trail-who .wm-agents-mark .mud-icon-root { font-size: 15px; }
+.wm-trail-name { flex: none; font-weight: 600; color: var(--wm-text); text-decoration: none; }
+.wm-trail-name:hover { text-decoration: underline; }
+.wm-trail-why { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--wm-muted); }
+.wm-trail-why > span:first-child { flex: none; }
+.wm-trail-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-trail-lead { max-width: 66ch; margin: 9px 0 0; font-size: 17px; line-height: 1.5; letter-spacing: -0.006em; overflow-wrap: anywhere; text-wrap: pretty; }
+.wm-trail-error { max-width: 74ch; margin: 4px 0 0; font-size: var(--wm-text-sm); overflow-wrap: anywhere; }
+.wm-trail-care { display: flex; align-items: center; gap: var(--wm-space-2); margin: 9px 0 0; font-size: var(--wm-text-sm); color: var(--wm-warn); }
+.wm-trail-does { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 32px; margin-top: 7px; font-size: var(--wm-text-sm); }
+.wm-trail-does .wm-link-button, .wm-trail-does a { color: var(--wm-muted); text-decoration: underline; text-decoration-color: var(--wm-line-input); text-underline-offset: 4px; }
+.wm-trail-does .wm-link-button:hover, .wm-trail-does a:hover { color: var(--wm-text); }
+.wm-trail-does .mud-button-root { text-decoration: none; } .wm-trail-does .wm-status { min-width: 0; white-space: normal; }
+.wm-trail-facts { display: flex; align-self: start; flex-direction: column; padding-top: 1px; font-size: 12.5px; line-height: 1.75; text-align: right; color: var(--wm-muted); font-variant-numeric: tabular-nums; }
+.wm-trail-facts strong { font-size: 13.5px; font-weight: 600; color: var(--wm-text); }
+.wm-trail-report { margin-top: 16px; padding: 18px 20px; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-panel); }
+.wm-chat-turn-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: var(--wm-space-2); padding-top: 13px; font-size: var(--wm-text-sm); color: var(--wm-muted); border-top: 1px solid var(--wm-line); }
+.wm-chat-turn-foot > span { flex: 1 1 200px; }
+.wm-trail-run.quiet .wm-trail-body { padding-top: 6px; font-size: var(--wm-text-sm); }
+.wm-trail-quiet-rows { margin: 10px 0 0; padding: 0; overflow: hidden; list-style: none; border: 1px solid var(--wm-line); border-radius: var(--wm-r-card); }
+.wm-trail-quiet-rows li + li { border-top: 1px solid var(--wm-line); }
+.wm-trail-quiet-rows a { display: grid; grid-template-columns: 44px 136px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 42px; padding: 6px 16px; color: inherit; text-decoration: none; font-variant-numeric: tabular-nums; }
+.wm-trail-quiet-rows a:hover { background: var(--wm-hover); }
+.wm-trail-quiet-rows a:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -2px; }
+.wm-trail-quiet-rows strong, .wm-trail-quiet-lead { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-trail-quiet-rows strong { font-weight: 600; }
+.wm-trail-quiet-lead, .wm-trail-quiet-figures { color: var(--wm-muted); }
+.wm-trail-quiet-figures { font-size: var(--wm-text-xs); }
+.wm-trail-more { margin: 0 0 34px 160px; }
+.wm-trail-end { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: end; gap: 28px; margin-bottom: 46px; }
+.wm-trail-end-marks { display: flex; align-items: flex-end; justify-content: center; height: 44px; border-bottom: 1px dashed var(--wm-line-input); }
+.wm-trail-end strong { font-size: 17px; font-weight: 600; }
+.wm-trail-end p { margin-top: 4px; font-size: var(--wm-text-sm); }
+
+@media (max-width: 1100px) {
+    .wm-trail-legend { width: 100%; margin-left: 0; }
+    .wm-trail-run { grid-template-columns: 92px minmax(0, 1fr); gap: 0 20px; }
+    .wm-trail-run.joined + .wm-trail-run::before { left: 46px; }
+    .wm-trail-facts { grid-column: 2; flex-flow: row wrap; gap: 0 14px; margin-top: 8px; text-align: left; }
+    .wm-trail-place, .wm-trail-end { grid-template-columns: 92px minmax(0, 1fr); gap: 20px; }
+    .wm-trail-more { margin-left: 112px; }
+}
+@media (max-width: 720px) {
+    .wm-agents-search { flex: 1 1 100%; order: 3; width: 100%; }
+    .wm-trail-head h2 { font-size: 19px; }
+    .wm-trail-run { grid-template-columns: 56px minmax(0, 1fr); gap: 0 14px; }
+    .wm-trail-run.joined + .wm-trail-run::before { left: 28px; }
+    .wm-trail-up .wm-cairn { max-width: 100%; height: auto; }
+    .wm-trail-up.several { flex-wrap: wrap; gap: 3px; }
+    .wm-trail-mark time { white-space: normal; text-align: center; }
+    .wm-trail-who { flex-wrap: wrap; }
+    .wm-trail-why { flex: 1 1 100%; }
+    .wm-trail-lead { font-size: 16px; }
+    .wm-trail-place, .wm-trail-end { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .wm-trail-place-text { grid-column: 1; }
+    .wm-trail-end-marks { justify-content: flex-start; }
+    .wm-trail-more { margin-left: 0; }
+    /* a report needs the whole width of a phone: it starts below the cairn */
+    .wm-trail-report { margin-left: -70px; padding: 14px; }
+    .wm-trail-quiet-rows a { grid-template-columns: 40px minmax(0, 1fr) auto; padding: 9px 12px; }
+    .wm-trail-quiet-lead { grid-column: 1 / 4; grid-row: 2; white-space: normal; }
+    .wm-points li { grid-template-columns: minmax(0, 1fr); }
+    .wm-trail .wm-toggle, .wm-trail .wm-link-button, .wm-points .mud-button-root, .wm-trail-does .mud-button-root { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .wm-trail-map-run.live .wm-cairn { animation: none; } }
+@media (forced-colors: active) { .wm-trail-legend i { forced-color-adjust: none; } .wm-trail-post::before, .wm-trail-sign::before { background: CanvasText; } }
+
+/* the runs of a job, the newest last, above the one that is open */
+.wm-run-strip-frame { flex: none; border-bottom: 1px solid var(--wm-line); }
+.wm-run-strip { display: flex; align-items: flex-end; gap: 4px; padding: 10px var(--wm-space-4) 0; overflow-x: auto; scrollbar-width: thin; }
+.wm-run-strip > .mud-button-root { flex: none; align-self: center; }
+.wm-run-strip-run { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 58px; min-height: 74px; padding: 6px 6px 8px; font-size: var(--wm-text-xs); white-space: nowrap; color: var(--wm-muted); text-decoration: none; font-variant-numeric: tabular-nums; border-radius: var(--wm-r-sm) var(--wm-r-sm) 0 0; }
+.wm-run-strip-run:hover { background: var(--wm-hover); }
+.wm-run-strip-run.on { font-weight: 600; color: var(--wm-text); background: var(--wm-selected); }
+.wm-run-strip-run:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -2px; }
+.wm-run-strip-up { display: flex; justify-content: center; width: 100%; margin-bottom: 6px; border-bottom: 1px solid var(--wm-line-input); }
 
 /* The Connectors page: a connected app is one row, whose name makes all of it a link; an app to add is one small tile. */
 .wm-apps { margin: 0; padding: 0; overflow: hidden; list-style: none; font-size: var(--wm-text-sm); background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-card); }
@@ -1097,30 +1265,37 @@
 /* An agent's work: the list on the left, the chat on the right. The frame fills the window; each side scrolls on its own. */
 .wm-chat-frame { display: grid; grid-template-columns: 288px minmax(0, 1fr); height: max(460px, calc(100dvh - var(--wm-header-h) - 92px)); overflow: hidden; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-card); }
 .wm-chat-list { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--wm-bg); border-right: 1px solid var(--wm-line); }
+/* hidden, the list leaves nothing behind: the button that brings it back stands in the chat's own head */
+.wm-chat-frame.alone { grid-template-columns: minmax(0, 1fr); }
+.wm-chat-list[hidden] { display: none; }
+.wm-chat-list-top { display: flex; align-items: center; gap: var(--wm-space-1); }
+.wm-chat-corner { position: absolute; top: 12px; left: var(--wm-space-3); z-index: 1; }
 .wm-chat-list-head { display: flex; flex: none; flex-direction: column; gap: var(--wm-space-2); padding: var(--wm-space-3); }
 .wm-input.wm-chat-find { width: 100%; min-height: 32px; margin: 0; padding: 4px 14px; font-size: var(--wm-text-sm); }
 .wm-chat-list-body { flex: 1 1 0; min-height: 0; padding: 0 var(--wm-space-2) var(--wm-space-3); overflow-y: auto; }
 .wm-chat-group { margin: var(--wm-space-3) var(--wm-space-2) 4px; font-size: var(--wm-text-xs); font-weight: 600; color: var(--wm-muted); }
 .wm-chat-group:first-child { margin-top: 0; }
 .wm-chat-rows { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
-.wm-chat-row { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 6px var(--wm-space-2); font-size: var(--wm-text-sm); color: var(--wm-text); text-decoration: none; border-radius: var(--wm-r-sm); }
+.wm-chat-row { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: end; gap: 0 9px; min-width: 0; padding: 7px var(--wm-space-2); font-size: var(--wm-text-sm); color: var(--wm-text); text-decoration: none; border-radius: var(--wm-r-sm); }
 .wm-chat-row:hover { background: var(--wm-hover); }
 .wm-chat-row.on { background: var(--wm-selected); }
 .wm-chat-row:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -2px; }
+.wm-chat-row-cairn { display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px; }
+.wm-chat-row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .wm-chat-row-top { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.wm-chat-row-top .wm-status { flex: none; gap: 0; }
 .wm-chat-row-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wm-chat-row-at { flex: none; font-size: var(--wm-text-xs); color: var(--wm-hint); }
-.wm-chat-row-sub { padding-left: 16px; overflow: hidden; font-size: var(--wm-text-xs); text-overflow: ellipsis; white-space: nowrap; color: var(--wm-muted); }
+.wm-chat-row-sub { display: flex; align-items: center; gap: 0 10px; min-width: 0; font-size: var(--wm-text-xs); color: var(--wm-muted); }
+.wm-chat-row-sub > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-chat-row-sub .wm-status { flex: none; gap: 5px; color: inherit; }
 .wm-chat-list .wm-agents-hits { background: transparent; border: 0; border-radius: 0; }
 .wm-chat-list .wm-agents-hits li { gap: var(--wm-space-2); padding: 6px var(--wm-space-2); }
 /* the dot alone, as in the list above it; its word stays for screen readers */
 .wm-chat-list .wm-agents-hits .wm-status { flex: none; gap: 0; font-size: 0; }
 
-.wm-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-/* tall enough for the Stop button and the Run choice, so the chat below never moves when one comes or goes */
+.wm-chat { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+/* tall enough for the Stop button, so the chat below never moves when it comes or goes */
 .wm-chat-head { display: flex; flex: none; align-items: center; gap: var(--wm-space-3); min-height: 62px; padding: 4px var(--wm-space-4); border-bottom: 1px solid var(--wm-line); }
-.wm-chat-runs { flex: 0 1 16rem; min-width: 0; }
 .wm-chat-title { flex: 1 1 auto; min-width: 0; font-size: var(--wm-text-xs); }
 .wm-chat-title h2 { margin: 0; overflow: hidden; font-size: var(--wm-text-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .wm-chat-log { display: flex; flex: 1 1 0; flex-direction: column; gap: var(--wm-space-5); min-height: 0; padding: var(--wm-space-4); overflow-y: auto; scrollbar-gutter: stable; }
@@ -1218,7 +1393,6 @@
 .wm-page > .mud-alert + .wm-agents-sentence { margin-top: var(--wm-space-4); }
 .wm-agents-sentence { margin: 0 0 var(--wm-space-4); padding: var(--wm-space-3) var(--wm-space-4); border-radius: var(--wm-r-card); border: 1px solid color-mix(in srgb, var(--wm-g-agents, var(--wm-primary)) 35%, var(--wm-line)); background: color-mix(in srgb, var(--wm-g-agents, var(--wm-primary)) 6%, var(--wm-surface)); font-size: var(--wm-text-md); line-height: 1.6; }
 .wm-agents-sentence strong { color: var(--wm-g-agents, var(--wm-primary)); }
-.wm-agents-stepno { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; margin-right: var(--wm-space-2); border-radius: 50%; background: var(--wm-g-agents, var(--wm-primary)); color: var(--wm-on-primary); font-size: var(--wm-text-xs); vertical-align: middle; }
 .wm-agents-template-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--wm-space-2); }
 .wm-agents-template-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--wm-space-3); border: 1px solid var(--wm-line); border-radius: var(--wm-r-sm); background: var(--wm-surface); color: var(--wm-text); font: inherit; font-size: var(--wm-text-sm); text-align: left; cursor: pointer; }
 .wm-agents-template-card:hover { background: var(--wm-hover); }

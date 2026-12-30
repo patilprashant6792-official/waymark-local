@@ -3,6 +3,10 @@
 @using Waymark.Host.Agents
 
 <section class="wm-chat" aria-label="@($"Chat with {Agent.Name}")">
+    @if (Lead is not null && !HasHead)
+    {
+        <div class="wm-chat-corner">@Lead</div>
+    }
     @if (IsNew)
     {
         <div class="wm-chat-log">
@@ -24,22 +28,23 @@
     }
     else
     {
-        @if (_turns.Count > 0 || !_loaded)
+        @if (HasHead)
         {
             <header class="wm-chat-head">
+                @Lead
                 <div class="wm-chat-title">
                     <h2 title="@Title">@Title</h2>
                     <span class="wm-muted">@Meta</span>
                 </div>
-                @if (_runs.Count > 1 && _turns.Count == 1)
-                {
-                    <div class="wm-chat-runs"><WmSelect TValue="long" Label="Run" Options="RunOptions" Value="_turns[0].Task.Id" ValueChanged="OpenRun" Width="FieldWidth.Full" /></div>
-                }
                 @if (OpenTask is not null)
                 {
                     <WmButton Kind="ButtonKind.Danger" Small="true" Icon="@Icons.Material.Outlined.Stop" Disabled="_busy" OnClick="StopAsync">Stop</WmButton>
                 }
             </header>
+            @if (_runs.Count > 1 && _turns.Count == 1)
+            {
+                <div id="@StripId" class="wm-run-strip-frame"><AgentRunStrip Runs="_runs" Cairns="_runCairns" Open="_turns[0].Task.Id" Busy="_busy" OnOlder="@(_olderRuns ? EventCallback.Factory.Create(this, OlderRunsAsync) : default)" /></div>
+            }
         }
         <div id="@LogId" class="wm-chat-log" tabindex="0" role="log" aria-label="Questions and answers">
             @if (_error is not null)

@@ -1,0 +1,85 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+@inject AgentTrailService Trail
+@inject ILogger<AgentLiveCairn> Logger
+
+@* The cairn of a task that is under way: it gets a stone with every call. It listens to that one task, so nothing around it is drawn again. *@
+<CairnMark Cairn="_cairn" Scale="Scale" MaxWidth="MaxWidth" MaxHeight="MaxHeight" />
+
+@code {
+    private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(300);
+
+    private CairnDrawing? _cairn;
+    private long _task;
+    private bool _due;
+
+    [Parameter, EditorRequired]
+    public long TaskId { get; set; }
+
+    [Parameter]
+    public double Scale { get; set; } = 1;
+
+    [Parameter]
+    public int MaxWidth { get; set; } = 124;
+
+    [Parameter]
+    public int MaxHeight { get; set; } = 150;
+
+    protected override void OnInitialized() => RefreshOn<AgentStepAdded>(step => step.TaskId == TaskId ? SoonAsync() : Task.CompletedTask);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_task != TaskId)
+        {
+            _task = TaskId;
+            await LoadAsync();
+        }
+    }
+
+    // Several calls can come back at once: one look a moment later shows them all.
+    private async Task SoonAsync()
+    {
+        if (_due)
+        {
+            return;
+        }
+
+        _due = true;
+        try
+        {
+            await Task.Delay(Pause, Cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            _due = false;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var id = TaskId;
+            var facts = await Trail.FactsAsync([id], Cancel);
+            if (id == TaskId)
+            {
+                _cairn = facts[id].Cairn;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The calls of the running task {TaskId} could not be drawn", TaskId);
+        }
+    }
+}

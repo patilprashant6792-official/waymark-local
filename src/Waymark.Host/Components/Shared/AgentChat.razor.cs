@@ -19,13 +19,20 @@ public partial class AgentChat : LiveComponentBase
     private const int TurnsAtOnce = 10;
     private const int RunsOffered = 20;
     private const string LogId = "agent-chat-log";
+    private const string StripId = "agent-chat-runs";
     private const string AnyWorkspace = "";
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);
 
     private readonly Dictionary<long, AgentChatTurn> _ended = [];
     private readonly Dictionary<long, LineItem> _lines = [];
+    private readonly Dictionary<long, CairnDrawing?> _runCairns = [];
+    // Those of runs that ended, which do not change any more.
+    private readonly HashSet<long> _built = [];
     private IReadOnlyList<AgentChatTurn> _turns = [];
+    // The runs of the job that is open, oldest first; more of them once the owner asked for older ones.
     private IReadOnlyList<AgentTask> _runs = [];
+    private bool _olderRuns;
+    private long _stripAt;
     private IReadOnlyList<Workspace> _workspaces = [];
     private IReadOnlyList<string> _allowed = [];
     private IReadOnlyList<string> _recent = [];
@@ -71,12 +78,17 @@ public partial class AgentChat : LiveComponentBase
     [Parameter]
     public EventCallback OnDuplicate { get; set; }
 
+    /// <summary>What stands before the title, or in the corner of an empty box: the way back to the hidden list.</summary>
+    [Parameter]
+    public RenderFragment? Lead { get; set; }
     /// <summary>The id of the connector the agent works in, from its page; null for an agent of no app.</summary>
     [CascadingParameter(Name = "App")]
     public string? App { get; set; }
     [Inject]
     private AgentAdminService Admin { get; set; } = default!;
 
+    [Inject]
+    private AgentTrailService Trail { get; set; } = default!;
     [Inject]
     private LineService Line { get; set; } = default!;
 
@@ -100,6 +112,7 @@ public partial class AgentChat : LiveComponentBase
 
     private bool IsNew => ThreadId is null && TaskId is null;
 
+    private bool HasHead => !IsNew && (_turns.Count > 0 || !_loaded);
     private bool IsConversation => Agent.Settings.Kind == AgentKind.Conversation;
 
     /// <summary>The box starts over with each conversation, so half a question never ends up in another one.</summary>
@@ -138,9 +151,6 @@ public partial class AgentChat : LiveComponentBase
                 : people;
         }
     }
-
-    private IReadOnlyList<WmOption<long>> RunOptions =>
-        [.. _runs.Select(run => new WmOption<long>(run.Id, $"{DisplayFormat.DayAndClock(run.CreatedUtc)} · {AgentsView.TaskState(run).Text}"))];
 
     private IReadOnlyList<WmOption<string>> NewWorkspaces
     {
@@ -196,6 +206,7 @@ public partial class AgentChat : LiveComponentBase
             _lines.Clear();
             _turns = [];
             _runs = [];
+            _olderRuns = false;
             _talk = null;
             _loaded = false;
             _take = TurnsAtOnce;
@@ -210,6 +221,12 @@ public partial class AgentChat : LiveComponentBase
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_runs.Count > 1 && _turns is [var shown] && _stripAt != shown.Task.Id)
+        {
+            _stripAt = shown.Task.Id;
+            await StripAsync();
+        }
+
         if (!_follow || !_loaded)
         {
             return;
@@ -237,6 +254,18 @@ public partial class AgentChat : LiveComponentBase
         }
     }
 
+    // The run that is open stands in view, however many are beside it.
+    private async Task StripAsync()
+    {
+        try
+        {
+            await Js.InvokeVoidAsync("wmTrail.showRun", Cancel, StripId);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
+        {
+            Logger.LogDebug(ex, "The runs of a job could not be scrolled");
+        }
+    }
     private async Task LoadAsync()
     {
         // Events can overlap: only the newest load may draw, so an older answer never replaces a newer one.
@@ -261,9 +290,7 @@ public partial class AgentChat : LiveComponentBase
                 turns.Add(_ended.TryGetValue(task.Id, out var ended) ? ended : await AgentTurnReader.ReadAsync(Admin, Line, task, _lines, Cancel));
             }
 
-            var runs = all is [{ ThreadId: null, Source: AgentTaskSources.Schedule or AgentTaskSources.Event } own]
-                ? await Admin.ListTasksAsync(new AgentTaskQuery(AgentId: Agent.Id, Source: own.Source, JobId: own.JobId, Limit: RunsOffered), Cancel)
-                : [];
+            var (runs, olderRuns) = all is [{ ThreadId: null, Source: AgentTaskSources.Schedule or AgentTaskSources.Event } own] ? await RunsAsync(own) : ([], false);
             if (load != _load)
             {
                 return;
@@ -280,8 +307,8 @@ public partial class AgentChat : LiveComponentBase
             _talk = talk;
             _turns = turns;
             _earlier = skipped;
-            // An old run is not among the newest: it stays in the list, so the choice always shows what is open.
-            _runs = runs.Count == 0 || runs.Any(run => run.Id == all[0].Id) ? runs : [.. runs, all[0]];
+            _runs = runs;
+            _olderRuns = olderRuns;
             _approvals = Admin.PendingApprovals;
             _error = null;
             _loaded = true;
@@ -299,6 +326,43 @@ public partial class AgentChat : LiveComponentBase
         }
     }
 
+    /// <summary>The newest runs of the same job, oldest first, and whether there are older ones.</summary>
+    private async Task<(IReadOnlyList<AgentTask> Runs, bool Older)> RunsAsync(AgentTask own)
+    {
+        var newest = await Admin.ListTasksAsync(RunsOf(own), Cancel);
+        // Those the owner asked for stay, and an old run that was opened by a link stands among them, so the strip always shows what is open.
+        var kept = _runs.Where(run => run.JobId == own.JobId && run.Source == own.Source);
+        IReadOnlyList<AgentTask> runs = [.. newest.Concat(kept).Append(own).DistinctBy(run => run.Id).OrderBy(run => run.Id)];
+        await DrawRunsAsync(runs);
+        return (runs, _runs.Count > newest.Count ? _olderRuns : newest.Count == RunsOffered);
+    }
+
+    private Task OlderRunsAsync() =>
+        ActAsync(async () =>
+        {
+            if (_runs is not [var oldest, ..])
+            {
+                return;
+            }
+
+            var older = await Admin.ListTasksAsync(RunsOf(oldest) with { BeforeId = oldest.Id }, Cancel);
+            await DrawRunsAsync(older);
+            _runs = [.. older.Concat(_runs).DistinctBy(run => run.Id).OrderBy(run => run.Id)];
+            _olderRuns = older.Count == RunsOffered;
+        });
+
+    private AgentTaskQuery RunsOf(AgentTask run) => new(AgentId: Agent.Id, Source: run.Source, JobId: run.JobId, Limit: RunsOffered);
+
+    private async Task DrawRunsAsync(IReadOnlyList<AgentTask> runs)
+    {
+        var wanted = runs.Where(run => !_built.Contains(run.Id)).ToList();
+        foreach (var (id, facts) in await Trail.FactsAsync([.. wanted.Select(run => run.Id)], Cancel))
+        {
+            _runCairns[id] = facts.Cairn;
+        }
+
+        _built.UnionWith(wanted.Where(run => run.IsFinished).Select(run => run.Id));
+    }
     // While the model thinks no event arrives: the running time still moves, so the owner sees that the agent is at it.
     private async Task CountAsync()
     {
@@ -332,8 +396,6 @@ public partial class AgentChat : LiveComponentBase
         _workspaces.FirstOrDefault(workspace => string.Equals(workspace.Name, task.Workspace, StringComparison.OrdinalIgnoreCase)) is { } found
             ? $"{WorkspaceSections.Overview.Href(found.Id)}#ov-agents"
             : "workspaces";
-
-    private void OpenRun(long taskId) => Navigation.NavigateTo(AgentSections.TaskHref(Agent.Id, taskId));
 
     private Task AskAgain(AgentTask task) => FillAsync(task.Prompt);
 

@@ -161,6 +161,7 @@ Waymark runs agents of its own in the background. Each is a Claude model you cho
 - **They keep hours.** Every weekday at eight, or every thirty minutes, whether a chat is open or not.
 - **They keep your chat small.** An agent reads fifty files and hands back five sentences. Your chat pays for the five sentences.
 - **You can watch them.** Every agent's work is one live line on the Home page. Open it and follow along, call by call.
+- **You catch up in a minute.** Open the Agents page and read what they did since you were last there, the newest on top. What only you can decide waits in one list, and your answer goes straight back to the agent.
 
 <p align="center">
   <img src="docs/images/admin-agents.jpg" alt="The Agents page: Waymark's own agents, your agents and the agents of connected apps, each with what it is for, what it does now and its tokens today" width="100%">
@@ -362,7 +363,7 @@ Waymark is free under the [MIT License](LICENSE). claude.ai needs a plan that al
 Not yet. Windows and macOS.
 
 **Is it stable?**
-Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 6,244 automated tests and is tested on Windows and macOS.
+Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 6,397 automated tests and is tested on Windows and macOS.
 
 **How does it work inside?**
 [Ask DeepWiki](https://deepwiki.com/patilprashant6792-official/waymark-local) about the architecture, or read the [docs](docs/): [install and update](docs/install.md) · [connecting](docs/auth-and-setup.md) · [safety](docs/safety.md) · [commands](docs/commands-policy.md) · [agents](docs/agents.md) · [connectors](docs/connectors.md) · [languages](docs/language-support/) · [the NuGet package](docs/packaging.md) · [what changed](CHANGELOG.md)

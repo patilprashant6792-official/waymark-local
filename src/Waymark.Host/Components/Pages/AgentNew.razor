@@ -41,7 +41,7 @@
             </p>
 
             <section class="wm-panel wm-setup-section" aria-labelledby="new-start">
-                <div class="wm-panel-head"><h2 id="new-start"><span class="wm-agents-stepno">1</span> Start from</h2></div>
+                <div class="wm-panel-head"><h2 id="new-start">Start from</h2></div>
                 <div class="wm-setup-body">
                     <div class="wm-agents-template-grid" role="radiogroup" aria-label="Start from">
                         @foreach (var template in AgentTemplates.All)
@@ -57,7 +57,7 @@
             </section>
 
             <section class="wm-panel wm-setup-section" aria-labelledby="new-what">
-                <div class="wm-panel-head"><h2 id="new-what"><span class="wm-agents-stepno">2</span> Say what it is</h2></div>
+                <div class="wm-panel-head"><h2 id="new-what">What it is</h2></div>
                 <div class="wm-setting">
                     <div class="wm-setting-label"><h3>Name</h3><p>@AgentsView.NameStatusText(_nameStatus, form.Name)</p></div>
                     <div class="wm-setting-body wm-setting-fields">
@@ -89,24 +89,30 @@
                         <p class="wm-muted wm-setup-small wm-flush">@AgentsView.KindText(form.Kind)</p>
                     </div>
                 </div>
-                <div class="wm-setup-body">
-                    <WmTextField Label="Instructions" @bind-Value="form.Instructions" Lines="10" MaxLength="@AgentRules.MaxInstructionsLength" Width="FieldWidth.Full"
-                                 HelperText="@($"How it should work and use its tools; agents never read Waymark's guides, so teach it here. {form.Instructions.Length:N0} of {AgentRules.MaxInstructionsLength:N0} characters.")" />
-                    <div class="wm-row">
-                        <WmButton Small="true" Kind="ButtonKind.Ghost" Icon="@(_showTools ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" OnClick="() => _showTools = !_showTools" aria-expanded="@(_showTools ? "true" : "false")">
-                            Adjust tools (@form.Tools.Count)
-                        </WmButton>
-                        <span class="wm-muted wm-setup-small">It @AgentsView.DoesText(form.Tools).</span>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Instructions</h3><p>How it should work and use its tools. Agents never read Waymark's guides, so teach it here. @($"{form.Instructions.Length:N0} of {AgentRules.MaxInstructionsLength:N0} characters.")</p></div>
+                    <div class="wm-setting-body">
+                        <WmTextField Label="Instructions" @bind-Value="form.Instructions" Lines="10" MaxLength="@AgentRules.MaxInstructionsLength" Width="FieldWidth.Full" />
                     </div>
-                    @if (_showTools)
-                    {
-                        <AgentToolPicker Form="form" Tools="Admin.Tools" OnChanged="StateHasChanged" />
-                    }
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>Tools</h3><p>It @AgentsView.DoesText(form.Tools).</p></div>
+                    <div class="wm-setting-body">
+                        <div class="wm-row">
+                            <WmButton Small="true" Kind="ButtonKind.Ghost" Icon="@(_showTools ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" OnClick="() => _showTools = !_showTools" aria-expanded="@(_showTools ? "true" : "false")">
+                                Adjust tools (@form.Tools.Count)
+                            </WmButton>
+                        </div>
+                        @if (_showTools)
+                        {
+                            <AgentToolPicker Form="form" Tools="Admin.Tools" OnChanged="StateHasChanged" />
+                        }
+                    </div>
                 </div>
             </section>
 
             <section class="wm-panel wm-setup-section" aria-labelledby="new-where">
-                <div class="wm-panel-head"><h2 id="new-where"><span class="wm-agents-stepno">3</span> Where and how far</h2></div>
+                <div class="wm-panel-head"><h2 id="new-where">Where and how far</h2></div>
                 <div class="wm-setting">
                     <div class="wm-setting-label"><h3>Workspaces</h3><p>None picked: any workspace. Otherwise it can name only these, and a task can narrow it to one.</p></div>
                     <div class="wm-setting-body">

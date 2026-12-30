@@ -13,17 +13,15 @@
                 <span title="@(pulse.BudgetToday > 0 ? $"The agents that are on used {AgentsView.Tokens(pulse.BudgetUsedToday)} of the {AgentsView.Tokens(pulse.BudgetToday)} they may spend today" : null)">@AgentsView.Tokens(pulse.TokensToday) tokens today</span>
                 @if (pulse.NextJob is { } next)
                 {
-                    <span title="@AgentsView.NextRunText(next.Job, Time.GetUtcNow())">@(" · next job ")<a href="@AgentSections.JobsHref(next.Job.AgentId)">@next.Job.Settings.Name</a> @AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span>
+                    <span class="wm-agents-next" title="@AgentsView.NextRunText(next.Job, Time.GetUtcNow())">@(" · next job ")<a href="@AgentSections.JobsHref(next.Job.AgentId)">@next.Job.Settings.Name</a> @AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span>
                 }
             </p>
         }
     </LeadContent>
     <Actions>
-        @if (_failed.Count > 0)
-        {
-            <WmToggle Pressed="_showFailed" OnClick="() => _showFailed = !_showFailed" title="The tasks that failed today">Failed today (@_failed.Count)</WmToggle>
-        }
+        <WmSegmented TValue="bool" Label="Show" Options="ViewOptions" Value="OnTeam" ValueChanged="ShowTeam" />
         <input id="@SearchId" class="wm-input wm-agents-search" type="search" placeholder="Search agents and their work" aria-label="Search agents and their work" maxlength="@MaxQuery" value="@_query" @oninput="SearchAsync" />
+        <WmButton Kind="@(_team is { OfferStart: true } ? ButtonKind.Secondary : ButtonKind.Primary)" Disabled="@(_busy || !_loaded)" OnClick="GiveWorkAsync">Give work</WmButton>
     </Actions>
     <ChildContent>
         @if (_error is not null)
@@ -87,71 +85,15 @@
         {
             <p class="wm-lead" aria-live="polite">Loading...</p>
         }
-        else if (_showFailed && _failed.Count > 0)
+        else if (!OnTeam)
         {
-            <section class="wm-agents-group" aria-labelledby="agents-failed">
-                <div class="wm-agents-group-head"><h2 id="agents-failed">Failed today</h2></div>
-                <AgentHits Hits="AgentChatView.Hits(_failed, null, everyTurn: true)" Label="Tasks that failed today" Now="Time.GetUtcNow()" />
-            </section>
+            <AgentTrail Rows="_rows" Jobs="_jobs" Approvals="_approvals" Apps="_slugs" FailedToday="_failed" Run="Run" Who="Who" Failed="@(Failed == true)" Query="@_searched" OnClear="ClearSearchAsync" />
         }
         else
         {
             var shown = Shown;
-            var builtInRows = shown.Where(row => row.Agent.IsBuiltIn).ToList();
-            var ownRows = shown.Where(row => !row.Agent.IsBuiltIn && !row.Agent.IsConnector).ToList();
-            var connectorRows = ConnectorsView.ByApp(shown.Where(row => row.Agent.IsConnector), _apps);
-
-            @if (builtInRows.Count > 0)
-            {
-                <section class="wm-agents-group" aria-labelledby="agents-team">
-                    <div class="wm-agents-group-head"><h2 id="agents-team">From Waymark</h2><span class="wm-muted">Kept up to date for you</span></div>
-                    <div class="wm-agents-cards">
-                        @foreach (var row in builtInRows)
-                        {
-                            @CardOf(row)
-                        }
-                    </div>
-                </section>
-            }
-
-            @if (ownRows.Count > 0 || !Searching)
-            {
-                <section class="wm-agents-group" aria-labelledby="agents-own">
-                    <div class="wm-agents-group-head"><h2 id="agents-own">Yours</h2><span class="wm-muted">You decide what they do</span></div>
-                    <div class="wm-agents-cards">
-                        @foreach (var row in ownRows)
-                        {
-                            @CardOf(row)
-                        }
-                        @if (!Searching)
-                        {
-                            <div class="wm-agents-card new">
-                                <WmButton Kind="ButtonKind.Primary" Small="true" Icon="@Icons.Material.Outlined.Add" Href="agents/new">New agent</WmButton>
-                                <span class="wm-muted wm-setup-small">or start from</span>
-                                <div class="wm-chips">
-                                    @foreach (var template in AgentTemplates.All)
-                                    {
-                                        <a class="wm-agents-template" href="@($"agents/new?from={template.Id}")" title="@template.Line">@template.Title</a>
-                                    }
-                                </div>
-                            </div>
-                        }
-                    </div>
-                </section>
-            }
-
-            @if (connectorRows.Count > 0)
-            {
-                <section class="wm-agents-group" aria-labelledby="agents-connectors">
-                    <div class="wm-agents-group-head"><h2 id="agents-connectors">For your connectors</h2><span class="wm-muted">Each works in one app you connected on the <a href="@ConnectorLinks.All">Connectors page</a></span></div>
-                    <div class="wm-agents-cards">
-                        @foreach (var row in connectorRows)
-                        {
-                            @CardOf(row)
-                        }
-                    </div>
-                </section>
-            }
+            <AgentCards Rows="shown" Apps="_apps" Slugs="_slugs" Searching="Searching" Busy="_busy" LineOf="LineOf" Cairns="_cairns"
+                        OnEnabled="change => SetEnabledAsync(change.Agent, change.On)" OnDuplicate="DuplicateAsync" OnDelete="DeleteAsync" />
 
             @if (Searching && _hits is { Count: > 0 } hits)
             {
@@ -171,9 +113,3 @@
         }
     </ChildContent>
 </PageFrame>
-
-@code {
-    private RenderFragment CardOf(AgentOverviewRow row) =>
-        @<AgentCard @key="row.Agent.Id" Row="row" Line="LineOf(row)" App="@(row.Agent.ConnectorId is { } app ? _slugs.GetValueOrDefault(app) : null)" Text="@ConnectorsView.CardLine(row.Agent, _apps)" Busy="_busy" OnEnabled="on => SetEnabledAsync(row.Agent, on)"
-                    OnDuplicate="() => DuplicateAsync(row.Agent)" OnDelete="() => DeleteAsync(row.Agent)" />;
-}

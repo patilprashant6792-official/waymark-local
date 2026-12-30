@@ -27,6 +27,7 @@ public sealed class AgentWorker(
     TimeProvider time,
     AgentOptions options,
     Waymark.Core.Workspaces.IWorkspaceStore workspaces,
+    IAgentTrailStore trail,
     ILogger<AgentWorker> logger,
     AgentReadiness? readiness = null) : BackgroundService
 {
@@ -251,6 +252,12 @@ public sealed class AgentWorker(
         if (removed > 0)
         {
             logger.LogInformation("Removed {Count} agent task(s) older than {Days} days", removed, options.RetentionDays);
+        }
+
+        var points = await trail.PrunePointsAsync(time.GetUtcNow() - TimeSpan.FromDays(options.RetentionDays), ct).ConfigureAwait(false);
+        if (points > 0)
+        {
+            logger.LogInformation("Removed {Count} settled point(s) older than {Days} days", points, options.RetentionDays);
         }
     }
 

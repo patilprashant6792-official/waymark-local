@@ -79,4 +79,43 @@ public sealed class AgentPromptTests
         Assert.DoesNotContain("Asked by", without, StringComparison.Ordinal);
         Assert.Contains("give work to other agents with the agents tool", with, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void EveryAgentIsToldHowToLeaveSomethingForTheOwner()
+    {
+        foreach (var prompt in new[] { AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now), AgentPrompt.ComposeConversation(AgentSamples.Definition(), "Shop") })
+        {
+            Assert.Contains($"under the heading '{AgentReportRules.OwnerHeading}'", prompt, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(AgentTaskSources.Schedule, true)]
+    [InlineData(AgentTaskSources.Event, true)]
+    [InlineData(AgentTaskSources.Manual, false)]
+    [InlineData(AgentTaskSources.Agent, false)]
+    [InlineData(AgentTaskSources.Api, false)]
+    public void OnlyWorkThatStartedByItselfMaySayNothingNew(string source, bool told) =>
+        Assert.Equal(told, AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(source: source), Now).Contains(AgentReportRules.QuietLine, StringComparison.Ordinal));
+
+    [Fact]
+    public void WhatWaitsForTheOwnerIsNotSaidAgain()
+    {
+        string[] points = ["Pick a name.", new string('x', 500), .. Enumerable.Range(1, 20).Select(i => $"Point {i}.")];
+
+        var prompt = AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now, points);
+        var turn = AgentPrompt.ComposeTurn(AgentSamples.Task(prompt: "And tests?") with { ThreadId = 1, ThreadTurn = 2 }, [], 1, Now, points);
+
+        foreach (var text in new[] { prompt, turn })
+        {
+            Assert.Contains("Already waiting for the owner, do not repeat", text, StringComparison.Ordinal);
+            Assert.Contains("  - Pick a name.", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(new string('x', AgentReportRules.MaxRemindedChars + 1), text, StringComparison.Ordinal);
+            Assert.Contains("  - Point 8.", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Point 9.", text, StringComparison.Ordinal);
+        }
+
+        Assert.EndsWith("And tests?", turn, StringComparison.Ordinal);
+        Assert.DoesNotContain("Already waiting", AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now, []), StringComparison.Ordinal);
+    }
 }

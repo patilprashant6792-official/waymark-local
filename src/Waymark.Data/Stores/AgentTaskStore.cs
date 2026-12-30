@@ -62,6 +62,21 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
                 }
             }
 
+            if (task.Answers is { } answered)
+            {
+                var point = await connection.QuerySingleOrDefaultAsync<AnswerRow>(new CommandDefinition(
+                    "SELECT status, answer_task_id FROM agent_points WHERE id = @id AND agent_id = @agentId",
+                    new { id = answered.PointId, agentId = task.AgentId },
+                    tx,
+                    cancellationToken: k)) ?? throw new InvalidOperationException($"Point {answered.PointId} no longer exists.");
+                if (point.Status != EnumText.ToDb(AgentPointStatus.Open))
+                {
+                    // Pressed twice, or in two tabs: the first answer is on its way, or did its work.
+                    var first = point.AnswerTaskId is { } taskId ? await ReadAsync(connection, tx, taskId, k) : null;
+                    return (first ?? throw new InvalidOperationException($"Point {answered.PointId} is no longer open."), true);
+                }
+            }
+
             long? threadId = null;
             long threadTurn = 0;
             if (task.ThreadId is { } continued)
@@ -115,6 +130,16 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
                 },
                 tx,
                 cancellationToken: k));
+            if (task.Answers is { } answer)
+            {
+                // In the same write as the task: a point is never answered without the work that acts on it, nor the other way round.
+                await connection.ExecuteAsync(new CommandDefinition(
+                    "UPDATE agent_points SET status = 'answered', answer = @text, answer_task_id = @id, settled_utc = NULL WHERE id = @pointId",
+                    new { id, text = answer.Text, pointId = answer.PointId },
+                    tx,
+                    cancellationToken: k));
+            }
+
             return ((await ReadAsync(connection, tx, id, k))!, false);
         }, ct);
     }
@@ -182,6 +207,11 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
             if (!ended)
             {
                 return false;
+            }
+
+            if (outcome.Report is { } report)
+            {
+                await AgentTrailStore.SaveReportAsync(connection, tx, taskId, report, now, k);
             }
 
             // The conversation moves on in the same write as its turn, so the two can never disagree.
@@ -612,7 +642,7 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
     /// <summary>An answer goes back to whoever asked: one that is cut says so, or they would take a part for the whole.</summary>
     private static string? CutAnswer(string? text) => text is null ? null : AgentConversation.Cut(text, MaxSummaryChars);
 
-    private static AgentTask ToTask(TaskRow row) => new(
+    internal static AgentTask ToTask(TaskRow row) => new(
         row.Id,
         row.AgentId,
         row.AgentName,
@@ -644,7 +674,15 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
     private static AgentEndReason? ReasonOf(string? text) =>
         text is not null && Enum.TryParse<AgentEndReason>(text, ignoreCase: true, out var reason) && Enum.IsDefined(reason) ? reason : null;
 
-    private sealed class TaskRow
+    private sealed class AnswerRow
+    {
+        public string Status { get; set; } = string.Empty;
+
+        public long? AnswerTaskId { get; set; }
+    }
+
+    /// <summary>A task as the queries read it; the trail reads the same columns with its number beside them.</summary>
+    internal class TaskRow
     {
         public long Id { get; set; }
 

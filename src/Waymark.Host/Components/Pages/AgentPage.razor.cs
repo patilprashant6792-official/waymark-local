@@ -190,7 +190,7 @@ public partial class AgentPage : LiveComponentBase
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
             $"Delete the agent {agent.Name}?",
-            "Its running task is stopped, and the agent is deleted with its jobs, its queued tasks and their transcripts. Notes and flows it wrote stay, and its tool calls stay in the audit trail.",
+            "Its running task is stopped, and the agent is deleted with its jobs, its queued tasks, their transcripts and the points it left for you. Notes and flows it wrote stay, and its tool calls stay in the audit trail.",
             "Delete",
             destructive: true);
         if (!confirmed)

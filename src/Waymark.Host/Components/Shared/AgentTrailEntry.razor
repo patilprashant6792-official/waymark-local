@@ -1,0 +1,178 @@
+@using Waymark.Core.Agents
+
+@* One stop on the trail: a run with its cairn, what it said first and its figures, or quiet checks folded into a line. Opened, a run shows the same
+   question and answer its chat does. *@
+@if (Item.Folded)
+{
+    <div class="wm-trail-run quiet" id="@AgentSections.RunId(Item.Run.Task.Id)">
+        <div class="wm-trail-mark">
+            <div class="wm-trail-up several">
+                @foreach (var run in Item.Runs.TakeLast(MarksShown))
+                {
+                    <CairnMark @key="run.No" Cairn="FactsOf(run).Cairn" Scale="0.85" MaxWidth="30" />
+                }
+            </div>
+            <time title="@AgentTrailView.WhenTitle(Item.Runs[^1].Task)">@AgentTrailView.Span(Item.Runs)</time>
+        </div>
+        <div class="wm-trail-body">
+            <p class="wm-muted wm-flush">@AgentTrailView.QuietText(Item.Runs) <WmLinkButton OnClick="() => _unfolded = !_unfolded" aria-expanded="@(_unfolded ? "true" : "false")">@(_unfolded ? "Hide" : Item.Runs.Count == 1 ? "Show it" : "Show them")</WmLinkButton></p>
+            @if (_unfolded)
+            {
+                <ul class="wm-trail-quiet-rows">
+                    @foreach (var run in Item.Runs.Reverse())
+                    {
+                        <li @key="run.No">
+                            <a href="@AgentSections.TrailHref(run.Task.Id)">
+                                <span>@AgentTrailView.When(run.Task).Time</span>
+                                <strong>@run.Task.AgentName</strong>
+                                <span class="wm-trail-quiet-lead">@(AgentTrailView.Lead(run.Task.Summary) ?? AgentReportRules.QuietLine)</span>
+                                <span class="wm-trail-quiet-figures">@AgentTrailView.CallsText(run.Task), @AgentsView.Duration(run.Task, Now)</span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            }
+        </div>
+    </div>
+}
+else
+{
+    var task = Item.Run.Task;
+    var facts = FactsOf(Item.Run);
+    var (time, day) = AgentTrailView.When(task);
+    var (why, what) = AgentTrailView.Reason(task, Jobs, Clients);
+    var ended = task.Status == AgentTaskStatus.Succeeded;
+    <article class="wm-trail-run @(Item.Joined ? "joined" : null)" id="@AgentSections.RunId(task.Id)" aria-label="@($"{task.AgentName}, {day} {time}")" tabindex="-1">
+        <div class="wm-trail-mark">
+            <div class="wm-trail-up"><CairnMark Cairn="facts.Cairn" /></div>
+            <time title="@AgentTrailView.WhenTitle(task)">@time</time>
+            <small>@day</small>
+        </div>
+        <div class="wm-trail-body">
+            <div class="wm-trail-who">
+                <ConnectorMark Slug="@App" Letters="@AgentChatView.Initials(task.AgentName)" />
+                <a class="wm-trail-name" href="@AgentSections.Work.Href(task.AgentId)">@task.AgentName</a>
+                <span class="wm-trail-why"><span>@why</span><span class="wm-trail-what" title="@what">@what</span></span>
+            </div>
+            @if (!ended)
+            {
+                <p class="wm-trail-lead @(task.Status == AgentTaskStatus.Failed ? "wm-err-text" : null)">@AgentEndReasons.Headline(task.Status, task.EndReason)</p>
+                @if (AgentChatView.FailureText(task) is { } error)
+                {
+                    <p class="wm-muted wm-trail-error">@error</p>
+                }
+            }
+            else
+            {
+                <p class="wm-trail-lead">@(AgentTrailView.Lead(task.Summary) ?? "It ended without words.")</p>
+            }
+            @if (AgentTrailView.Care(task, facts.Failed, facts.Calls) is { } care)
+            {
+                <p class="wm-trail-care"><MudIcon Icon="@Icons.Material.Outlined.WarningAmber" Size="Size.Small" /> @care</p>
+            }
+            <div class="wm-trail-does">
+                <WmLinkButton OnClick="() => OnToggle.InvokeAsync(task.Id)" aria-expanded="@(Open ? "true" : "false")">@(Open ? "Close it" : ended ? "Read all of it" : "Read what it did")</WmLinkButton>
+                @if (task.Status == AgentTaskStatus.Failed && !Open)
+                {
+                    <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="Busy" OnClick="() => OnAgain.InvokeAsync(task.Id)">Run again</WmButton>
+                }
+                @if (Left > 0)
+                {
+                    <span class="wm-muted">@AgentTrailView.LeftText(Left)</span>
+                }
+            </div>
+            @if (Open)
+            {
+                <div class="wm-trail-report">
+                    @if (Turn is null || Agent is null)
+                    {
+                        <p class="wm-muted wm-flush" role="status">Loading what it did...</p>
+                    }
+                    else
+                    {
+                        <AgentTurn Turn="Turn" Agent="Agent" Lines="Lines" Clients="Clients" Now="Now" Busy="Busy">
+                            <Foot>
+                                <span>@AgentTrailView.FootText(task)</span>
+                                <WmButton Small="true" Disabled="@(Busy || !Agent.Settings.Enabled)" OnClick="() => OnAgain.InvokeAsync(task.Id)">Run again</WmButton>
+                                @if (task.Source != AgentTaskSources.Schedule && !Agent.IsConnector)
+                                {
+                                    <WmButton Small="true" Kind="ButtonKind.Ghost" Href="@AgentSections.JobFromTaskHref(task.AgentId, task.Id)">Make it a job</WmButton>
+                                }
+                                <WmButton Small="true" Kind="ButtonKind.Ghost" Href="@AgentSections.TaskHref(task.AgentId, task.Id)">Open in its work</WmButton>
+                            </Foot>
+                        </AgentTurn>
+                    }
+                </div>
+            }
+        </div>
+        <div class="wm-trail-facts">
+            @if (facts.Changes is { } changes)
+            {
+                <strong>@changes</strong>
+            }
+            <span>@AgentTrailView.CallsText(task)@if (facts.Failed > 0) { <span class="wm-err-text">, @facts.Failed failed</span> }</span>
+            @if (task.StartedUtc is not null)
+            {
+                <span>@AgentsView.Duration(task, Now)</span>
+            }
+            @if (task.Usage.Counted > 0)
+            {
+                <span title="@AgentChatView.TurnTitle(task)">@AgentsView.Tokens(task.Usage.Counted) tokens</span>
+            }
+        </div>
+    </article>
+}
+
+@code {
+    private const int MarksShown = 4;
+
+    private bool _unfolded;
+
+    [Parameter, EditorRequired]
+    public AgentTrailItem Item { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<long, AgentRunFacts> Facts { get; set; } = new Dictionary<long, AgentRunFacts>();
+
+    [Parameter]
+    public AgentDefinition? Agent { get; set; }
+
+    /// <summary>The id of the connector it works in; null for an agent of no app.</summary>
+    [Parameter]
+    public string? App { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<AgentJob> Jobs { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyDictionary<string, string> Clients { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>How many open points this run left.</summary>
+    [Parameter]
+    public int Left { get; set; }
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    /// <summary>The whole run, once it is open and read.</summary>
+    [Parameter]
+    public AgentChatTurn? Turn { get; set; }
+
+    [Parameter]
+    public IReadOnlyDictionary<long, LineItem> Lines { get; set; } = new Dictionary<long, LineItem>();
+
+    [Parameter, EditorRequired]
+    public DateTimeOffset Now { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    /// <summary>Opens the task for reading, or closes it.</summary>
+    [Parameter]
+    public EventCallback<long> OnToggle { get; set; }
+
+    [Parameter]
+    public EventCallback<long> OnAgain { get; set; }
+
+    private AgentRunFacts FactsOf(AgentTrailRun run) => Facts.GetValueOrDefault(run.Task.Id) ?? AgentRunFacts.None;
+}

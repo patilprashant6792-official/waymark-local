@@ -86,7 +86,7 @@ public sealed class ConnectorAgentTests
         var (connector, agent) = await h.ConnectedAsync(_ct);
         var worker = new AgentWorker(
             h.Agents.Agents, h.Agents.Tasks, h.Agents.Jobs, h.Agents.Queue, h.Agents.Providers, h.Agents.Keys, h.Agents.Health, h.Executor(), h.Agents.Runs, h.Agents.Signal,
-            h.Agents.Config, h.Agents.Events, TimeProvider.System, h.Agents.Options, h.Agents.Workspaces, Microsoft.Extensions.Logging.Abstractions.NullLogger<AgentWorker>.Instance, h.Readiness);
+            h.Agents.Config, h.Agents.Events, TimeProvider.System, h.Agents.Options, h.Agents.Workspaces, h.Agents.Trail, Microsoft.Extensions.Logging.Abstractions.NullLogger<AgentWorker>.Instance, h.Readiness);
         Assert.Empty(await worker.ExcludedAgentsAsync(_ct));
         Assert.Null(await h.Readiness.HoldAsync(agent, 0, _ct));
 

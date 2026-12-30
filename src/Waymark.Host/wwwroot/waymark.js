@@ -79,11 +79,37 @@ window.waymark = {
 };
 
 // Apply the saved theme at once, before Blazor starts, so scrollbars do not flash light. Dark is the default, as in MainLayout.
-try {
-    window.waymark.setTheme(localStorage.getItem('wm-theme'));
-} catch {
-    window.waymark.setTheme('dark');
-}
+window.waymark.applySavedTheme = function () {
+    try {
+        window.waymark.setTheme(localStorage.getItem('wm-theme'));
+    } catch {
+        window.waymark.setTheme('dark');
+    }
+};
+window.waymark.applySavedTheme();
+// A redirect makes Blazor fetch the page again and merge it into this one, which takes away what is not in the page's own markup: the theme mark too.
+document.addEventListener('DOMContentLoaded', function () {
+    if (window.Blazor && window.Blazor.addEventListener) {
+        window.Blazor.addEventListener('enhancedload', window.waymark.applySavedTheme);
+    }
+});
+
+// A message box where Enter sends (data-wm-enter="send"): the page hears only the Enter that means it, and that one adds no new line. Shift and Enter
+// starts a new line, and an Enter that picks a word in an input method (Japanese, Chinese) belongs to that window. On the window and before
+// anything else hears it, because the page itself cannot tell these apart in time.
+window.addEventListener('keydown', function (event) {
+    if (event.key !== 'Enter' || !event.target.matches || !event.target.matches('textarea[data-wm-enter="send"]')) {
+        return;
+    }
+    if (event.isComposing || event.keyCode === 229 || event.shiftKey || event.altKey) {
+        event.stopPropagation();
+        return;
+    }
+    event.preventDefault();
+    if (event.repeat) {
+        event.stopPropagation();
+    }
+}, true);
 
 // The live console follows new output while the reader is at the bottom and stays put once they scroll up to read.
 window.wmConsole = {
@@ -190,6 +216,68 @@ window.wmConsole = {
             return window.localStorage.getItem('wm-pref-' + key);
         } catch (error) {
             return null;
+        }
+    }
+};
+
+// The trail of the Agents page. The owner's place moves only once the sign at its end has been on screen for a moment, in a tab they look at: a page
+// opened by mistake, or left open behind others all night, moves nothing.
+window.wmTrail = {
+    seenAfter: 1200,
+    stop: null,
+    watchEnd: function (id, page, number) {
+        if (this.stop) {
+            this.stop();
+            this.stop = null;
+        }
+        const end = id && document.getElementById(id);
+        if (!end) {
+            return;
+        }
+        let inView = false;
+        let timer = 0;
+        const judge = () => {
+            clearTimeout(timer);
+            if (inView && document.visibilityState === 'visible') {
+                timer = setTimeout(() => {
+                    this.stop();
+                    this.stop = null;
+                    // The page can be gone by now; then there is no place to move.
+                    page.invokeMethodAsync('EndSeenAsync', number).catch(() => { });
+                }, this.seenAfter);
+            }
+        };
+        const observer = new IntersectionObserver(entries => {
+            inView = entries[entries.length - 1].isIntersecting;
+            judge();
+        });
+        this.stop = () => {
+            clearTimeout(timer);
+            observer.disconnect();
+            document.removeEventListener('visibilitychange', judge);
+        };
+        observer.observe(end);
+        document.addEventListener('visibilitychange', judge);
+    },
+    // A map wider than the page opens at now, its right end; earlier runs are to the left.
+    toNow: function () {
+        const map = document.querySelector('.wm-trail-map');
+        if (map) {
+            map.scrollLeft = map.scrollWidth;
+        }
+    },
+    // Brings the chosen run of a strip into view, sideways only: the page itself stays where it is.
+    showRun: function (id) {
+        const strip = document.querySelector('#' + id + ' .wm-run-strip');
+        const run = strip && strip.querySelector('[aria-current="page"]');
+        if (run) {
+            strip.scrollLeft = run.offsetLeft - strip.offsetLeft - (strip.clientWidth - run.offsetWidth) / 2;
+        }
+    },
+    openBell: function () {
+        const bell = document.getElementById('wm-approvals-bell');
+        if (bell && !document.getElementById('wm-appr-tray')) {
+            bell.click();
         }
     }
 };

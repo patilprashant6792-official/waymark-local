@@ -293,6 +293,7 @@ public sealed class AgentsViewLinesTests
         Assert.Contains(entries, entry => entry.Title == "Open job nightly" && entry.Href == "agents/1/settings#agent-jobs");
         Assert.DoesNotContain(entries, entry => entry.Title == "Open job orphan");
         Assert.Equal(AgentTemplates.All.Count, entries.Count(entry => entry.Href.StartsWith("agents/new?from=", StringComparison.Ordinal)));
+        Assert.Equal(AgentSections.Trail, Assert.Single(entries, entry => entry.Title == "Open the trail").Href);
     }
 
     [Theory]

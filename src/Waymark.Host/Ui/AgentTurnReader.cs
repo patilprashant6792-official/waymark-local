@@ -22,6 +22,6 @@ public static class AgentTurnReader
             calls[id] = line;
         }
 
-        return new AgentChatTurn(task, AgentChatView.Parts(task, rows), chain, task.IsFinished ? AgentsView.TaskChanges(rows) : null);
+        return new AgentChatTurn(task, AgentChatView.Parts(task, rows), chain, task.IsFinished ? AgentsView.TaskChanges(rows) : null, AgentTrailView.Care(task, rows));
     }
 }

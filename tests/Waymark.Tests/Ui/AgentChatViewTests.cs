@@ -219,12 +219,15 @@ public sealed class AgentChatViewTests
 
         Assert.Equal("You · Shop", AgentChatView.Row(AgentSamples.Task(), Clients).Sub);
         Assert.Equal("You", AgentChatView.Row(AgentSamples.Task(workspace: null), Clients).Sub);
+
+        // The run whose stones stand beside the line: the newest one.
+        Assert.Equal((9L, 22L, 7L), (row.LastTaskId, own.LastTaskId, AgentChatView.Row(AgentSamples.Task(), Clients).LastTaskId));
     }
 
     [Fact]
     public void TheNewestThingOfTheAgentsKindOpensFirst()
     {
-        AgentWorkRow Of(string key) => new(key, key, key, key, StatusState.Healthy, "Done", false, Now, null, null);
+        AgentWorkRow Of(string key) => new(key, key, key, key, StatusState.Healthy, "Done", false, Now, null, null, 1);
         var (talk, asked, own) = (Of("talk"), Of("asked"), Of("own"));
 
         Assert.Equal("talk", AgentChatView.First(AgentKind.Conversation, [talk], [asked], [own])!.Key);

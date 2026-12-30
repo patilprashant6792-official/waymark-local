@@ -1,0 +1,35 @@
+@using System.Globalization
+
+@* A run's calls as a small pile of stones, one for each call, in the colours of their tools. It only shows what the words beside it say, so a screen
+   reader passes over it. Without calls, or before they are read, it is one flat stone. *@
+@if (Cairn is { } cairn)
+{
+    var scale = Math.Min(Scale, Math.Min(MaxWidth / (double)cairn.Width, MaxHeight / (double)cairn.Height));
+    <svg class="wm-cairn" width="@N(cairn.Width * scale)" height="@N(cairn.Height * scale)" viewBox="0 0 @cairn.Width @cairn.Height" aria-hidden="true" focusable="false">
+        @foreach (var layer in cairn.Layers)
+        {
+            <path class="@layer.Css" d="@layer.Path" />
+        }
+    </svg>
+}
+else
+{
+    <svg class="wm-cairn flat" width="14" height="4" viewBox="0 0 14 4" aria-hidden="true" focusable="false"><path d="M2 0h10q2 0 2 2v2h-14v-2q0 -2 2 -2z" /></svg>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public CairnDrawing? Cairn { get; set; }
+
+    [Parameter]
+    public double Scale { get; set; } = 1;
+
+    /// <summary>The room it has: a very long run is drawn smaller rather than out of it.</summary>
+    [Parameter]
+    public int MaxWidth { get; set; } = 124;
+
+    [Parameter]
+    public int MaxHeight { get; set; } = 150;
+
+    private static string N(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

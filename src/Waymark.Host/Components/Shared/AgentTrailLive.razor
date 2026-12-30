@@ -1,0 +1,60 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* Work that is under way, on top of the trail: its cairn grows with every call, and the line says what it does now. A call that waits for the
+   owner is only named here: it is decided in the bell. *@
+@{
+    var running = Task.Status == AgentTaskStatus.Running;
+    var (why, what) = AgentTrailView.Reason(Task, Jobs, Clients);
+}
+<article class="wm-trail-run" id="@AgentSections.RunId(Task.Id)" aria-label="@($"{Task.AgentName}, {(running ? "working now" : "in the queue")}")" tabindex="-1">
+    <div class="wm-trail-mark">
+        <div class="wm-trail-up">
+            @if (running)
+            {
+                <AgentLiveCairn TaskId="Task.Id" />
+            }
+            else
+            {
+                <CairnOutline />
+            }
+        </div>
+        <time>@(running ? "now" : "waits")</time>
+    </div>
+    <div class="wm-trail-body">
+        <div class="wm-trail-who">
+            <ConnectorMark Slug="@App" Letters="@AgentChatView.Initials(Task.AgentName)" />
+            <a class="wm-trail-name" href="@AgentSections.Work.Href(Task.AgentId)">@Task.AgentName</a>
+            <span class="wm-trail-why"><span>@why</span><span class="wm-trail-what" title="@what">@what</span></span>
+        </div>
+        @if (running)
+        {
+            <p class="wm-trail-lead">@(_doing ?? "Reading its task")</p>
+        }
+        <div class="wm-trail-does">
+            @if (Waits)
+            {
+                <WmStatus State="StatusState.Attention" Text="Needs you: answer it in the bell" />
+                <WmButton Small="true" Icon="@Icons.Material.Outlined.Notifications" OnClick="OpenBellAsync">Open the bell</WmButton>
+            }
+            else if (running)
+            {
+                <WmStatus State="StatusState.Working" Text="Working" Live="true" />
+            }
+            else
+            {
+                <WmStatus State="@(Held is null ? StatusState.Off : StatusState.Attention)" Text="@(Held ?? "In the queue")" />
+            }
+            <WmButton Small="true" Kind="ButtonKind.Danger" Icon="@Icons.Material.Outlined.Stop" Disabled="_busy" OnClick="StopAsync">@(running ? "Stop" : "Cancel")</WmButton>
+            <a href="@AgentSections.TaskHref(Task.AgentId, Task.Id)">Follow it in its work</a>
+        </div>
+    </div>
+    <div class="wm-trail-facts">
+        @if (running)
+        {
+            <span>@AgentTrailView.CallsText(_now ?? Task)</span>
+            <span>@AgentsView.Duration(Task, Time.GetUtcNow())</span>
+        }
+    </div>
+</article>

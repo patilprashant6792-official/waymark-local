@@ -14,7 +14,8 @@ namespace Waymark.Host.Agents;
 /// Waymark's MCP endpoint with it, runs the tool loop and writes how it ended. Every way it can end is recorded: done, failed with a reason,
 /// cancelled by the owner, out of time, or put back in the queue because Waymark is stopping. The grant is always revoked at the end.
 /// A turn of a conversation starts from the saved messages, with the agent's settings as they are now, and saves the messages when it ends, also
-/// when its answer was cut off, its time ran out or the provider failed: what it read is not read and paid for twice.
+/// when its answer was cut off, its time ran out or the provider failed: what it read is not read and paid for twice. What a finished answer leaves
+/// for the owner is read out of it (<see cref="AgentReportReader"/>) and kept with the ending.
 /// </summary>
 public sealed class AgentTaskExecutor(
     IAgentStore agents,
@@ -32,6 +33,7 @@ public sealed class AgentTaskExecutor(
     TimeProvider time,
     AgentOptions options,
     IWorkspaceStore workspaces,
+    IAgentTrailStore trail,
     ILogger<AgentTaskExecutor> logger,
     ConnectorHub? connectors = null)
 {
@@ -196,9 +198,10 @@ public sealed class AgentTaskExecutor(
     private async Task<(string System, string Prompt, AgentConversationPlan? Conversation, string? Lost)> PrepareAsync(AgentDefinition agent, AgentTask task, CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        var open = await OpenPointsAsync(agent, task, ct).ConfigureAwait(false);
         if (task.ThreadId is not { } threadId)
         {
-            return (AgentPrompt.Compose(agent, task, now), task.Prompt, null, null);
+            return (AgentPrompt.Compose(agent, task, now, open), task.Prompt, null, null);
         }
 
         if (await tasks.GetThreadAsync(threadId, ct).ConfigureAwait(false) is not { } thread)
@@ -217,11 +220,47 @@ public sealed class AgentTaskExecutor(
         var earlier = await tasks.ListAsync(new AgentTaskQuery(ThreadId: threadId, BeforeId: task.Id, Limit: AgentOptions.HighestMaxTurnsPerThread), ct).ConfigureAwait(false);
         return (
             AgentPrompt.ComposeConversation(agent, task.Workspace),
-            AgentPrompt.ComposeTurn(task, earlier, thread.SavedTurn, now),
+            AgentPrompt.ComposeTurn(task, earlier, thread.SavedTurn, now, open),
             new AgentConversationPlan(history, options.CompactionTriggerTokens),
             null);
 
         static (string, string, AgentConversationPlan?, string?) Gone(string why) => (string.Empty, string.Empty, null, why);
+    }
+
+    // What it left for the owner here before. Without them it may say one again, which does no harm: the same words are one point.
+    private async Task<IReadOnlyList<string>> OpenPointsAsync(AgentDefinition agent, AgentTask task, CancellationToken ct)
+    {
+        try
+        {
+            var points = await trail.OpenPointsAsync(agent.Id, task.Workspace ?? string.Empty, AgentReportRules.MaxRemindedPoints, ct).ConfigureAwait(false);
+            return [.. points.Select(point => point.Text)];
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "The points agent {Agent} left for the owner could not be read; task {TaskId} starts without them", agent.Name, task.Id);
+            return [];
+        }
+    }
+
+    /// <summary>What a finished answer holds for the trail; null when the run did not succeed or its answer could not be read.</summary>
+    private AgentReport? ReportOf(AgentTask task, StoreObserver observer, AgentTaskStatus status, string? summary)
+    {
+        if (status != AgentTaskStatus.Succeeded || summary is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var points = AgentReportReader.Points(summary);
+            return new AgentReport(AgentReportRules.IsQuiet(task, AgentReportReader.SaysNothingNew(summary), points.Count, observer.FailedCalls, observer.Tools), points);
+        }
+        catch (Exception ex)
+        {
+            // The answer itself is kept whole; only the trail knows less about it.
+            logger.LogWarning(ex, "What the answer of agent task {TaskId} leaves for the owner could not be read", task.Id);
+            return null;
+        }
     }
 
     private async Task StoppedAsync(AgentTask task, StoreObserver observer, AgentStopReason reason, TimeSpan timeLimit, string? model)
@@ -268,6 +307,7 @@ public sealed class AgentTaskExecutor(
     private async Task EndAsync(AgentTask task, StoreObserver observer, AgentTaskStatus status, string? summary, string? error, string? model, AgentEndReason reason, AgentRunResult? result = null)
     {
         var kept = result?.History ?? (AgentEndReasons.KeepsFinishedSteps(reason) ? observer.FinishedSteps : null);
+        var report = ReportOf(task, observer, status, summary);
         var outcome = new AgentTaskOutcome(
             status,
             summary,
@@ -277,7 +317,8 @@ public sealed class AgentTaskExecutor(
             result?.ToolCalls ?? observer.ToolCalls,
             model,
             reason,
-            task.ThreadId is { } threadId && kept is not null ? new AgentThreadSave(threadId, task.ThreadTurn, AgentHistoryJson.Write(kept)) : null);
+            task.ThreadId is { } threadId && kept is not null ? new AgentThreadSave(threadId, task.ThreadTurn, AgentHistoryJson.Write(kept)) : null,
+            report);
         try
         {
             // The runner writes the error line itself only when the provider failed; every other failure gets it here.
@@ -288,6 +329,11 @@ public sealed class AgentTaskExecutor(
 
             await tasks.CompleteAsync(task.Id, outcome, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
             await events.PublishAsync(new AgentTaskChanged(task.Id, task.AgentId, status)).ConfigureAwait(false);
+            if (report is { Points.Count: > 0 })
+            {
+                await events.PublishAsync(new AgentPointsChanged()).ConfigureAwait(false);
+            }
+
             var level = status == AgentTaskStatus.Succeeded ? LogLevel.Information : LogLevel.Warning;
             logger.Log(level, "Agent task {TaskId} of {Agent} ended {Status} after {Turns} turns and {ToolCalls} tool calls ({Tokens} tokens){Error}",
                 task.Id, task.AgentName, status, outcome.Turns, outcome.ToolCalls, outcome.Usage.Total, error is null ? string.Empty : ": " + error);
@@ -307,12 +353,26 @@ public sealed class AgentTaskExecutor(
 
         public int ToolCalls { get; private set; }
 
+        /// <summary>Every tool it called.</summary>
+        public HashSet<string> Tools { get; } = new(StringComparer.Ordinal);
+
+        public int FailedCalls { get; private set; }
+
         /// <summary>The conversation up to the last finished step of this turn; null before the first.</summary>
         public AgentHistory? FinishedSteps { get; private set; }
 
         // Steps are written even while the run is being cancelled: the transcript should say how far it got.
         public async Task StepAsync(AgentStep step, CancellationToken ct)
         {
+            if (step.Kind == AgentStepKind.ToolCall && step.Tool is { } tool)
+            {
+                Tools.Add(tool);
+            }
+            else if (step is { Kind: AgentStepKind.ToolResult, IsError: true })
+            {
+                FailedCalls++;
+            }
+
             await tasks.AppendStepAsync(task.Id, step, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
             await events.PublishAsync(new AgentStepAdded(task.Id, task.AgentId)).ConfigureAwait(false);
         }

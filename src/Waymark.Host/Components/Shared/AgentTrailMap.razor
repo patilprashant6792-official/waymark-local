@@ -1,0 +1,47 @@
+@* The trail seen from the side: where the owner stood, a cairn for every run since, now, and what comes next. Each cairn is a link to its entry
+   below, with all it shows in its name. *@
+<div class="wm-trail-map">
+    <ol class="wm-trail-map-row">
+        @foreach (var stop in Stops)
+        {
+            @switch (stop.Kind)
+            {
+                case AgentTrailStopKind.Run:
+                    <li @key="stop.TaskId" class="wm-trail-gap-@stop.Gap">
+                        <a class="wm-trail-map-run @(stop.Dim ? "dim" : null)" href="@stop.Href" title="@stop.Label" aria-label="@stop.Label">
+                            <span class="wm-trail-map-up"><CairnMark Cairn="stop.Cairn" Scale="@Scale" MaxHeight="98" /></span>
+                            <span class="wm-trail-map-label"><b>@stop.Title</b>@stop.Sub</span>
+                        </a>
+                    </li>
+                    break;
+                case AgentTrailStopKind.Live:
+                    <li @key="@($"live-{stop.TaskId}")" class="wm-trail-gap-@stop.Gap">
+                        <span class="wm-trail-map-run live" role="img" title="@stop.Label" aria-label="@stop.Label">
+                            <span class="wm-trail-map-up"><AgentLiveCairn TaskId="stop.TaskId!.Value" Scale="@Scale" MaxHeight="98" /></span>
+                            <span class="wm-trail-map-label"><b>@stop.Title</b>@stop.Sub</span>
+                        </span>
+                    </li>
+                    break;
+                case AgentTrailStopKind.Next:
+                    <li class="wm-trail-map-next" title="@stop.Label">
+                        <span class="wm-trail-map-up"><CairnOutline /></span>
+                        <span class="wm-trail-map-label"><b>@stop.Title</b>@stop.Sub</span>
+                    </li>
+                    break;
+                default:
+                    <li class="wm-trail-post @(stop.Kind == AgentTrailStopKind.Now ? "now" : null)"><span>@stop.Title</span><small>@stop.Sub</small></li>
+                    break;
+            }
+        }
+    </ol>
+</div>
+
+@code {
+    // Few cairns are drawn larger: the map is as wide as the page either way.
+    private const int Few = 14;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentTrailStop> Stops { get; set; } = [];
+
+    private double Scale => Stops.Count > Few ? 0.84 : 1.15;
+}

@@ -85,7 +85,7 @@ public partial class GiveWorkDialog
 
     /// <summary>
     /// Opens the dialog with every agent that is on, then says what happened: "Task #24 queued for release-scribe" in a snackbar, or opens the
-    /// task's page when the owner chose to watch it. The task shows in the activity list at once, with Cancel, for a change of mind.
+    /// task on the trail when the owner chose to watch it. It stands at the end of the trail at once, with Cancel, for a change of mind.
     /// </summary>
     public static async Task<GiveWorkResult?> OpenAsync(
         IDialogService dialogs,
@@ -110,7 +110,7 @@ public partial class GiveWorkDialog
 
         if (queued.Watch)
         {
-            navigation.NavigateTo($"agents/tasks/{queued.Task.Id}");
+            navigation.NavigateTo(AgentSections.TrailHref(queued.Task.Id));
         }
         else
         {

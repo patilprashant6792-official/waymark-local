@@ -1,0 +1,140 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* What the agents did since the owner was here: a headline, the map of it, what was left for them, and every run, the newest on top. Below the last of
+   them stands the sign where the owner was; once it was on screen, the next visit starts after what is above it. *@
+<div class="wm-trail">
+    @if (_error is not null)
+    {
+        <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+    }
+    @if (_stretch is not { } stretch)
+    {
+        <p class="wm-lead" role="status">@(_error is null ? "Loading..." : null)</p>
+    }
+    else
+    {
+        var now = Time.GetUtcNow();
+        var shown = Shown;
+        <section class="wm-trail-head" aria-label="The trail since your last visit">
+            <h2 aria-live="polite">@Headline(shown.Count)</h2>
+            <AgentTrailMap Stops="Stops(shown, now)" />
+            <div class="wm-trail-filters">
+                @if (!Empty)
+                {
+                    @foreach (var (agent, name, runs) in Walkers)
+                    {
+                        <WmToggle Pressed="@(Who == agent)" OnClick="() => Navigation.NavigateTo(AgentSections.TrailHref(who: Who == agent ? null : agent))">@name @runs</WmToggle>
+                    }
+                    @if (FailedToday.Count > 0 || Failed)
+                    {
+                        <WmToggle Pressed="Failed" OnClick="() => Navigation.NavigateTo(AgentSections.TrailHref(failed: !Failed))" title="The runs that failed since midnight, wherever you are on the trail">Failed today (@FailedToday.Count)</WmToggle>
+                    }
+                    @if (Families.ToList() is { Count: > 0 } families)
+                    {
+                        <p class="wm-trail-legend"><span>One stone is one call:</span>
+                            @foreach (var group in families)
+                            {
+                                <span class="@Waymark.Core.Tools.ToolGroups.Css(group)"><i></i>@FamilyWord(group)</span>
+                            }
+                            <span class="err"><i></i>failed</span></p>
+                    }
+                }
+            </div>
+        </section>
+
+        @if (!Filtering)
+        {
+            <AgentPoints Points="_points" Count="_pointCount" />
+        }
+
+        <section class="wm-trail-list" id="@ListId" aria-label="What happened, newest first">
+            @if (Filtering)
+            {
+                @if (shown.Count == 0)
+                {
+                    <div class="wm-calm slim"><div>Nothing matches here. <WmLinkButton OnClick="ClearAsync">Show the whole trail</WmLinkButton></div></div>
+                }
+                @foreach (var item in AgentTrailView.Items(shown, Run, false))
+                {
+                    @Entry(item)
+                }
+            }
+            else
+            {
+                var (above, below) = Sort(shown);
+                <div class="wm-trail-new" role="status">
+                    @if (New > 0)
+                    {
+                        <WmButton Small="true" Icon="@Icons.Material.Outlined.ArrowUpward" OnClick="TakeIn">@AgentWords.Count(New, "new run")</WmButton>
+                    }
+                </div>
+                @foreach (var task in _open.Where(task => _arrivals.Shows(task.Id)))
+                {
+                    <AgentTrailLive @key="@($"live-{task.Id}")" Task="task" App="@AppOf(task.AgentId)" Jobs="Jobs" Clients="_clients" Waits="@Approvals.Any(pending => pending.Request.TaskId == task.Id)"
+                                    Held="@HeldOf(task)" OnStopped="LoadAsync" />
+                }
+                @if (Fresh.Count == 0)
+                {
+                    <div class="wm-trail-end">
+                        <div class="wm-trail-end-marks"><CairnOutline /></div>
+                        <div>
+                            <strong>@(Empty ? "This is where the trail starts" : "You are up to date")</strong>
+                            <p class="wm-muted wm-flush">@(Empty ? "What you, Claude or a job asks of an agent shows here. " : null)@AgentTrailView.NextText(Next, now)</p>
+                        </div>
+                    </div>
+                }
+                @foreach (var item in above)
+                {
+                    @Entry(item)
+                }
+                @if (!AtEnd)
+                {
+                    <div class="wm-trail-more"><WmButton OnClick="() => _take += PageSize">Show the next @Math.Min(PageSize, Fresh.Count - _take)</WmButton></div>
+                }
+                @if (!Empty && (AtEnd || below.Count > 0))
+                {
+                    <div class="wm-trail-place" id="@EndId">
+                        <strong class="wm-trail-sign">@PlaceTitle</strong>
+                        <div class="wm-trail-place-text">
+                            <span class="wm-muted">@PlaceText
+                                @if (_putBack)
+                                {
+                                    <span> Your place stays here: the next visit shows the runs above again.</span>
+                                }
+                                else if (CanPutBack)
+                                {
+                                    <span> You have seen them, so the next visit starts after them. </span><WmLinkButton Disabled="_busy" OnClick="PutBackAsync">Keep my place here</WmLinkButton>
+                                }
+                            </span>
+                            @if (_earlier.Count > 0)
+                            {
+                                <WmButton Small="true" Kind="ButtonKind.Ghost" OnClick="HideEarlier">Hide the earlier runs</WmButton>
+                            }
+                            else if (_moreEarlier && below.Count == 0)
+                            {
+                                <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="_walking" OnClick="WalkBackAsync">Walk further back</WmButton>
+                            }
+                        </div>
+                    </div>
+                }
+                @foreach (var item in below)
+                {
+                    @Entry(item)
+                }
+                @if (_moreEarlier && below.Count > 0)
+                {
+                    <div class="wm-trail-more"><WmButton Disabled="_walking" OnClick="WalkBackAsync">Walk further back</WmButton></div>
+                }
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private RenderFragment Entry(AgentTrailItem item) =>
+        @<AgentTrailEntry @key="item.Key" Item="item" Facts="_facts" Agent="@AgentOf(item.Run.Task.AgentId)" App="@AppOf(item.Run.Task.AgentId)" Jobs="Jobs" Clients="_clients"
+                          Left="@LeftBy(item.Run.Task.Id)" Open="@(Run == item.Run.Task.Id)" Turn="@(Run == item.Run.Task.Id ? _turn : null)" Lines="_lines" Now="Time.GetUtcNow()"
+                          Busy="_busy" OnToggle="Toggle" OnAgain="AgainAsync" />;
+}
