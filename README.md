@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/status-v1.1-brightgreen" alt="Status: v1.1">
   <a href="https://mcpservers.org/servers/patilprashant6792-official/waymark-local"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
   <a href="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local"><img src="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local/badges/score.svg" alt="patilprashant6792-official/waymark-local MCP server"></a>
-  <a href="https://mcptoplist.com/server/glama%2Fpatilprashant6792-official%2Fwaymark-local"><img src="https://mcptoplist.com/badge/glama%2Fpatilprashant6792-official%2Fwaymark-local.svg" alt="MCP Toplist"></a>
+  <a href="https://mcptoplist.com/server/io.github.patilprashant6792-official%2Fwaymark-local"><img src="https://mcptoplist.com/badge/io.github.patilprashant6792-official%2Fwaymark-local.svg" alt="MCP Toplist: Top 5% of 244,355"></a>
   <a href="https://deepwiki.com/patilprashant6792-official/waymark-local"><img src="https://img.shields.io/badge/Ask-DeepWiki-0B66C3" alt="Ask DeepWiki"></a>
 </p>
 
