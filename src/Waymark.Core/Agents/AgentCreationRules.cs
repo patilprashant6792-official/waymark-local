@@ -218,6 +218,16 @@ public static class AgentCreationRules
         static string Text(AgentSettings settings) => JsonSerializer.Serialize(settings with { Enabled = true, Limits = AgentRules.DefaultLimits }, Compared);
     }
 
+    /// <summary>Whether two versions hold the same settings, limits included. Only being switched on or off does not count.</summary>
+    public static bool SameVersion(AgentSettings one, AgentSettings other) => SameWork(one, other) && one.Limits == other.Limits;
+
+    /// <summary>The version an agent is at now: the newest that holds its settings. After going back an older one holds the same, and only one can be now.</summary>
+    public static long? VersionNow(IReadOnlyList<AgentVersion> newestFirst, AgentSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(newestFirst);
+        return newestFirst.FirstOrDefault(version => SameVersion(version.Settings, settings))?.Id;
+    }
+
     /// <summary>
     /// An agent's settings after going back to earlier ones. What the owner decided since stays: the name, whether it is on, whether it asks before file
     /// changes, and its daily budget. A temporary agent had no budget of its own, so an old version would otherwise leave a kept one without any limit.

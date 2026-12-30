@@ -17,20 +17,26 @@
         {
             <p class="wm-muted wm-setup-small wm-flush">Its settings have not been changed yet. From the first change on you can go back here.</p>
         }
+        @{
+            var now = AgentCreationRules.VersionNow(_versions, Agent.Settings);
+        }
         @for (var index = 0; index < _versions.Count; index++)
         {
             var version = _versions[index];
             var older = index + 1 < _versions.Count ? _versions[index + 1] : null;
-            var now = AgentCreationRules.SameWork(version.Settings, Agent.Settings) && version.Settings.Limits == Agent.Settings.Limits;
             <div class="wm-agent-job" @key="version.Id">
                 <div class="wm-agent-job-main">
                     <strong>@DisplayFormat.DateAndClock(version.CreatedUtc)</strong>
                     <span class="wm-muted">@By(version) · @WhatChanged(older, version)</span>
                 </div>
                 <div class="wm-agent-job-actions">
-                    @if (now)
+                    @if (version.Id == now)
                     {
                         <WmTag Text="now" Tone="Tone.Ok" />
+                    }
+                    else if (AgentCreationRules.SameVersion(version.Settings, Agent.Settings))
+                    {
+                        <span class="wm-muted wm-setup-small">Same as now</span>
                     }
                     else if (!AgentCreationRules.WouldRestore(Agent, version.Settings))
                     {

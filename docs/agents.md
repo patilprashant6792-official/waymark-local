@@ -52,7 +52,7 @@ You create agents on the **Agents** page (**New agent**). Each has:
 | **Limits** | Model turns per task (default 30), time per task (15 minutes) and a daily token budget (2 million, per UTC day; 0 means none). An agent that spent its budget waits until the next day. What a run spent still counts when Waymark restarts and the run starts again. Answers have no length limit: Waymark tells every agent to write as much as the question needs and no more, and lets a reply be as long as its model can write. Whole answers are kept up to 50,000 characters. |
 | **May call** | The other agents it may give work to with the `agents` tool. Needs the `agents` tool, so the editor warns until you pick the Orchestrator preset or tick `agents` yourself. |
 | **Jobs** | Scheduled work, added on the agent's page once it is saved. See [Scheduled jobs](#scheduled-jobs). |
-| **Versions** | The settings it had before, the last 20. **Go back to this** brings back how it works. What you decide stays as it is now: its name, its switch, its daily budget and whether it asks before file changes. |
+| **Versions** | The settings it had before, the last 20. The one it is at says **now**; an older one with the same settings says **Same as now**. **Go back to this** brings back how it works. What you decide stays as it is now: its name, its switch, its daily budget and whether it asks before file changes. |
 
 Agents never read Waymark's overview or workspace guides, and they don't get the owner's workspace instructions. You teach each agent what it needs in its own instructions; see [Teaching an agent its tools](#teaching-an-agent-its-tools).
 

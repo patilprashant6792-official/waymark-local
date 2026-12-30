@@ -153,6 +153,29 @@ public sealed class AgentCreationRulesTests
     }
 
     [Fact]
+    public void AfterGoingBackOnlyTheNewestVersionIsNow()
+    {
+        var first = AgentSamples.Settings();
+        var changed = first with { Instructions = "New." };
+        AgentVersion[] versions = [Version(3, first), Version(2, changed), Version(1, first)];
+
+        Assert.Equal(3, AgentCreationRules.VersionNow(versions, first with { Enabled = false }));
+        Assert.True(AgentCreationRules.SameVersion(versions[2].Settings, first));
+        Assert.False(AgentCreationRules.SameVersion(versions[1].Settings, first));
+    }
+
+    [Fact]
+    public void NoVersionIsNowWhenNoneHoldsTheSettings()
+    {
+        var settings = AgentSamples.Settings();
+
+        Assert.Null(AgentCreationRules.VersionNow([], settings));
+        Assert.Null(AgentCreationRules.VersionNow([Version(1, settings)], settings with { Limits = new AgentLimits(1, 60, 5) }));
+    }
+
+    private static AgentVersion Version(long id, AgentSettings settings) => new(id, 1, settings, "admin", Start.AddMinutes(id));
+
+    [Fact]
     public void TheSameCallHasTheSameKey()
     {
         Assert.Equal(AgentCreationRules.KeyOf("create", [CreationHarness.Spec()]), AgentCreationRules.KeyOf("create", [CreationHarness.Spec()]));
