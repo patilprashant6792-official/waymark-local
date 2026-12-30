@@ -81,12 +81,23 @@ public sealed class AgentPromptTests
     }
 
     [Fact]
-    public void EveryAgentIsToldHowToLeaveSomethingForTheOwner()
+    public void EveryAgentIsToldHowToReachTheOwner()
     {
-        foreach (var prompt in new[] { AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now), AgentPrompt.ComposeConversation(AgentSamples.Definition(), "Shop") })
+        foreach (var prompt in new[]
         {
-            Assert.Contains($"under the heading '{AgentReportRules.OwnerHeading}'", prompt, StringComparison.Ordinal);
+            AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now),
+            AgentPrompt.Compose(AgentSamples.Definition() with { IdleMinutes = 60 }, AgentSamples.Task(), Now),
+            AgentPrompt.ComposeConversation(AgentSamples.Definition(), "Shop"),
+        })
+        {
+            Assert.Contains($"You reach the owner with the tool {WallRules.ToolName}", prompt, StringComparison.Ordinal);
+            Assert.Contains(WallRules.HeraldName, prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain(AgentReportRules.OwnerHeading + "'", prompt, StringComparison.Ordinal);
         }
+
+        // The one that keeps the wall has nobody to hand its news to.
+        var herald = AgentPrompt.Compose(AgentSamples.Definition() with { Settings = AgentSamples.Settings(WallRules.HeraldName) }, AgentSamples.Task(), Now);
+        Assert.Contains($"under the heading '{AgentReportRules.OwnerHeading}'", herald, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -99,23 +110,25 @@ public sealed class AgentPromptTests
         Assert.Equal(told, AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(source: source), Now).Contains(AgentReportRules.QuietLine, StringComparison.Ordinal));
 
     [Fact]
-    public void WhatWaitsForTheOwnerIsNotSaidAgain()
+    public void WhatWaitsForTheOwnerAndWhatTheySaidIsTold()
     {
-        string[] points = ["Pick a name.", new string('x', 500), .. Enumerable.Range(1, 20).Select(i => $"Point {i}.")];
+        var wall = new WallBrief([Question(12, "Pick a name.", null), Question(13, new string('x', 500), null)], [Question(9, "May I delete it?", "Yes, always.")], 0);
 
-        var prompt = AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now, points);
-        var turn = AgentPrompt.ComposeTurn(AgentSamples.Task(prompt: "And tests?") with { ThreadId = 1, ThreadTurn = 2 }, [], 1, Now, points);
+        var prompt = AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now, wall);
+        var turn = AgentPrompt.ComposeTurn(AgentSamples.Task(prompt: "And tests?") with { ThreadId = 1, ThreadTurn = 2 }, [], 1, Now, wall);
 
         foreach (var text in new[] { prompt, turn })
         {
-            Assert.Contains("Already waiting for the owner, do not repeat", text, StringComparison.Ordinal);
-            Assert.Contains("  - Pick a name.", text, StringComparison.Ordinal);
-            Assert.DoesNotContain(new string('x', AgentReportRules.MaxRemindedChars + 1), text, StringComparison.Ordinal);
-            Assert.Contains("  - Point 8.", text, StringComparison.Ordinal);
-            Assert.DoesNotContain("Point 9.", text, StringComparison.Ordinal);
+            Assert.Contains("Waiting for the owner already", text, StringComparison.Ordinal);
+            Assert.Contains("  - 12: Pick a name.", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(new string('x', WallRules.BriefChars + 1), text, StringComparison.Ordinal);
+            Assert.Contains("  - May I delete it? → Yes, always.", text, StringComparison.Ordinal);
         }
 
         Assert.EndsWith("And tests?", turn, StringComparison.Ordinal);
-        Assert.DoesNotContain("Already waiting", AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now, []), StringComparison.Ordinal);
+        Assert.DoesNotContain("Waiting for the owner already", AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now, WallBrief.Empty), StringComparison.Ordinal);
     }
+
+    private static WallQuestion Question(long id, string text, string? answer) =>
+        new(id, "Shop", text, answer is null ? WallQuestionStatus.Open : WallQuestionStatus.Resolved, false, [], 1, 0, answer, null, null, null, null, null, Now, Now, null);
 }

@@ -4,7 +4,7 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-<PageFrame Title="@(_agent?.Name ?? "Agent")" Slim="true" Back="@(new PageFrame.PageBack("agents", "Agents"))">
+<PageFrame Title="@(_agent?.Name ?? "Agent")" Slim="true" Back="@(new PageFrame.PageBack(AgentSections.Team, AgentSections.Title))">
     <Mark>
         @if (_app is not null && _agent is { } marked)
         {
@@ -24,6 +24,14 @@
             {
                 var state = AgentsView.StateOf(row, CallsWaiting);
                 <WmStatus State="state.State" Text="@state.Text" Live="@(row.Summary.Running > 0 && CallsWaiting == 0)" Title="@(CallsWaiting > 0 ? "Answer it in the bell" : row.Waiting)" />
+            }
+            @if (_waiting > 0)
+            {
+                <a class="wm-tag warn" href="@AgentSections.WallHref(head.Id)">@AgentWords.Count(_waiting, "question") for you</a>
+            }
+            @if (_lastPost is { } last)
+            {
+                <a class="wm-agents-said" href="@AgentSections.PostHref(last.Id)" title="@last.Title">Last report @DisplayFormat.DayAndClock(last.PublishedUtc ?? last.SubmittedUtc)</a>
             }
         }
     </LeadContent>

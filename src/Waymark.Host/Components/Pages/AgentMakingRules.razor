@@ -3,7 +3,7 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-<PageFrame Title="What Claude may do with agents" Back="@(new PageFrame.PageBack(AgentSections.Team, "Agents"))" Lead="@(_saved is null ? null : AgentRequestView.PolicySentence(_saved))">
+<PageFrame Title="What Claude may do with agents" Back="@(new PageFrame.PageBack(AgentSections.Team, AgentSections.Title))" Lead="@(_saved is null ? null : AgentRequestView.PolicySentence(_saved))">
     <ChildContent>
         @if (_error is not null)
         {

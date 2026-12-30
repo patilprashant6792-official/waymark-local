@@ -44,6 +44,9 @@ public static class BuiltInAgents
     /// <summary>A built-in agent's task must name the workspace it works in, so the workspace's opt-in can be checked.</summary>
     public static string NoWorkspaceMessage(string agentName) =>
         $"{agentName} is one of Waymark's agents and works in one workspace at a time: name a workspace where Waymark agents are on.";
+
+    /// <summary>The one built-in agent whose work is in no workspace: it sorts what agents report, and reads neither code nor memory.</summary>
+    public static bool WorksWithoutWorkspace(string agentName) => WallRules.IsHerald(agentName);
     /// <summary>The dials a new built-in starts with: switched off, the manifest's model and budget, every workspace, the manifest's approvals.</summary>
     public static BuiltInDials DefaultDials(BuiltInAgentManifest manifest)
     {

@@ -30,7 +30,7 @@ public static class AgentToolText
 
             return callerIsAgent
                 ? "You may not give work to any agent. The owner chooses which agents this one may call, on its page in Waymark."
-                : "There are no agents yet. The owner creates them on the Agents page of Waymark.";
+                : "There are no agents yet. The owner creates them in Waymark, under Base camp.";
         }
 
         var text = new StringBuilder();

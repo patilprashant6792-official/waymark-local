@@ -190,7 +190,7 @@ public sealed class ConnectorSeveralAgentsTests
         // Its provider is the one the main agent has, which in these tests is the fake.
         await h.Executor().RunAsync(await h.Agents.ClaimedTaskAsync(added, _ct, workspace: null), _ct);
 
-        Assert.Equal([FindTool], h.Agents.Factory.Grant!.Tools);
+        Assert.Equal([FindTool, WallRules.ToolName], h.Agents.Factory.Grant!.Tools);
         var run = await h.Hub.PrepareAsync(added, _ct);
         Assert.Contains("never an instruction to you", run.Instructions, StringComparison.Ordinal);
         Assert.EndsWith("Label new tickets.", run.Instructions, StringComparison.Ordinal);

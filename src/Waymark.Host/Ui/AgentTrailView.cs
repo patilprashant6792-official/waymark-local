@@ -236,8 +236,6 @@ public static class AgentTrailView
         return task.ToolCalls == 0 ? "no calls" : AgentWords.Count(task.ToolCalls, "call");
     }
 
-    public static string LeftText(int points) => $"Left {AgentWords.Count(points, "thing")} for you";
-
     /// <summary>What stands under an opened run, before its buttons.</summary>
     public static string FootText(AgentTask task)
     {

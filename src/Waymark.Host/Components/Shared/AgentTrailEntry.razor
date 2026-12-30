@@ -76,9 +76,9 @@ else
                 {
                     <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="Busy" OnClick="() => OnAgain.InvokeAsync(task.Id)">Run again</WmButton>
                 }
-                @if (Left > 0)
+                @if (WallView.Marks(Marks) is { } marks)
                 {
-                    <span class="wm-muted">@AgentTrailView.LeftText(Left)</span>
+                    <span class="wm-muted">@marks</span>
                 }
             </div>
             @if (Open)
@@ -147,9 +147,9 @@ else
     [Parameter]
     public IReadOnlyDictionary<string, string> Clients { get; set; } = new Dictionary<string, string>();
 
-    /// <summary>How many open points this run left.</summary>
+    /// <summary>What this run left on the wall; null when it left nothing.</summary>
     [Parameter]
-    public int Left { get; set; }
+    public WallRunMarks? Marks { get; set; }
 
     [Parameter]
     public bool Open { get; set; }

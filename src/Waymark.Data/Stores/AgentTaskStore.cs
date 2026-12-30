@@ -95,16 +95,14 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
 
         if (task.Answers is { } answered)
         {
-            var point = await connection.QuerySingleOrDefaultAsync<AnswerRow>(new CommandDefinition(
-                "SELECT status, answer_task_id FROM agent_points WHERE id = @id AND agent_id = @agentId",
-                new { id = answered.PointId, agentId = task.AgentId },
-                tx,
-                cancellationToken: k)) ?? throw new InvalidOperationException($"Point {answered.PointId} no longer exists.");
-            if (point.Status != EnumText.ToDb(AgentPointStatus.Open))
+            var question = await connection.QuerySingleOrDefaultAsync<AnswerRow>(new CommandDefinition(
+                "SELECT status, answer_task_id FROM wall_questions WHERE id = @QuestionId", new { answered.QuestionId }, tx, cancellationToken: k))
+                ?? throw new InvalidOperationException("That question is no longer kept.");
+            if (question.Status != EnumText.ToDb(WallQuestionStatus.Open))
             {
                 // Pressed twice, or in two tabs: the first answer is on its way, or did its work.
-                var first = point.AnswerTaskId is { } taskId ? await ReadAsync(connection, tx, taskId, k) : null;
-                return (first ?? throw new InvalidOperationException($"Point {answered.PointId} is no longer open."), true);
+                var first = question.AnswerTaskId is { } taskId ? await ReadAsync(connection, tx, taskId, k) : null;
+                return (first ?? throw new InvalidOperationException("That question is no longer open."), true);
             }
         }
 
@@ -162,14 +160,29 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
             },
             tx,
             cancellationToken: k));
+        // In the same write as the task: an answer or a comment never stands without the work that acts on it, nor the other way round.
         if (task.Answers is { } answer)
         {
-            // In the same write as the task: a point is never answered without the work that acts on it, nor the other way round.
             await connection.ExecuteAsync(new CommandDefinition(
-                "UPDATE agent_points SET status = 'answered', answer = @text, answer_task_id = @id, settled_utc = NULL WHERE id = @pointId",
-                new { id, text = answer.Text, pointId = answer.PointId },
+                "UPDATE wall_questions SET status = 'answered', answer = @Text, answered_utc = @now, answer_task_id = @id, answer_failed = NULL, reasked = 0, snooze_until_utc = NULL WHERE id = @QuestionId",
+                new { id, now = Timestamp.Format(now), answer.Text, answer.QuestionId },
                 tx,
                 cancellationToken: k));
+        }
+        else if (task.Comments is { } comment)
+        {
+            var written = await connection.ExecuteAsync(new CommandDefinition(
+                comment.Retry is null
+                    ? "INSERT INTO wall_comments (post_id, author, text, task_id, created_utc) SELECT id, 'owner', @Text, @id, @now FROM wall_posts WHERE id = @PostId"
+                    : "UPDATE wall_comments SET task_id = @id, status = 'sent', error = NULL WHERE id = @Retry AND post_id = @PostId AND author = 'owner' AND status = 'failed'",
+                new { id, now = Timestamp.Format(now), comment.Text, comment.PostId, comment.Retry },
+                tx,
+                cancellationToken: k));
+            if (written == 0)
+            {
+                // Thrown inside the write, so the task goes with it.
+                throw new InvalidOperationException(comment.Retry is null ? "That post is no longer kept." : "That comment is on its way already.");
+            }
         }
 
         return ((await ReadAsync(connection, tx, id, k))!, false);

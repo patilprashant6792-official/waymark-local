@@ -50,7 +50,7 @@ public sealed class KeyboardAndPaletteTests
         var at = menu.FindIndex(entry => entry.Title == "Connectors");
 
         Assert.True(menu[at].Child);
-        Assert.Equal(("Agents", false, menu[at].Group), (menu[at - 1].Title, menu[at - 1].Child, menu[at - 1].Group));
+        Assert.Equal((AgentSections.Title, false, menu[at].Group), (menu[at - 1].Title, menu[at - 1].Child, menu[at - 1].Group));
     }
 
     [Fact]

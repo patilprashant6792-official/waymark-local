@@ -13,10 +13,10 @@ using Waymark.Host.Ui;
 namespace Waymark.Host.Components.Pages;
 
 /// <summary>
-/// The Agents page, with two sides. The trail: what every agent did since the owner was here, and what they left for them (<see cref="AgentTrail"/>).
-/// The team: every agent as a card. The address says which side, which run is open and what is filtered, so links and the back button work. Work is
-/// given here, on an agent's own page, or by a link with ?give=&lt;agent id&gt;. Calls that wait for the owner are decided in the bell; this page only
-/// says that one waits.
+/// Base camp, the page of the agents, with three sides. The wall: what they ask the owner and report (<see cref="AgentWall"/>). The trail: what every
+/// agent did since the owner was here (<see cref="AgentTrail"/>). The team: every agent as a card. The address says which side, which run is open and what
+/// is filtered, so links and the back button work. Work is given here, on an agent's own page, or by a link with ?give=&lt;agent id&gt;. Calls that wait
+/// for the owner are decided in the bell; this page only says that one waits.
 /// </summary>
 public partial class Agents : LiveComponentBase
 {
@@ -24,7 +24,15 @@ public partial class Agents : LiveComponentBase
     private const string SearchId = "agents-search";
     private const int HitLimit = 20;
     private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(250);
-    private static readonly IReadOnlyList<WmOption<bool>> ViewOptions = [new(false, "Trail"), new(true, "Team")];
+
+    private IReadOnlyList<WmOption<AgentsSide>> ViewOptions =>
+    [
+        Side != AgentsSide.Wall && _newOnWall > 0
+            ? new(AgentsSide.Wall, "Wall", CssClass: "has-news", Title: $"What your agents ask and report: {_newOnWall} new")
+            : new(AgentsSide.Wall, "Wall", Title: "What your agents ask and report"),
+        new(AgentsSide.Trail, "Trail", Title: "Everything they did, run by run"),
+        new(AgentsSide.Team, "Team", Title: "Who they are"),
+    ];
 
     private readonly Dictionary<long, CairnDrawing?> _drawn = [];
     private IReadOnlyList<AgentOverviewRow> _rows = [];
@@ -52,8 +60,11 @@ public partial class Agents : LiveComponentBase
     private string? _error;
     private BuiltInTeamView? _team;
     private (long Agent, string? Workspace)? _give;
+    private IReadOnlyDictionary<long, int> _waiting = new Dictionary<long, int>();
+    private IReadOnlyDictionary<long, WallPost> _lastPosts = new Dictionary<long, WallPost>();
+    private int _newOnWall;
 
-    /// <summary>"team" for the cards; the trail for anything else.</summary>
+    /// <summary>"trail" or "team"; the wall for anything else (<see cref="AgentSections.SideOf"/>).</summary>
     [SupplyParameterFromQuery(Name = "view")]
     public string? View { get; set; }
 
@@ -61,7 +72,7 @@ public partial class Agents : LiveComponentBase
     [SupplyParameterFromQuery(Name = "run")]
     public long? Run { get; set; }
 
-    /// <summary>The agent whose runs the trail shows.</summary>
+    /// <summary>The agent whose reports or runs are shown.</summary>
     [SupplyParameterFromQuery(Name = "who")]
     public long? Who { get; set; }
 
@@ -101,6 +112,9 @@ public partial class Agents : LiveComponentBase
     private AgentTrailService TrailWork { get; set; } = default!;
 
     [Inject]
+    private IWallStore Wall { get; set; } = default!;
+
+    [Inject]
     private NavigationManager Nav { get; set; } = default!;
 
     [Inject]
@@ -108,7 +122,16 @@ public partial class Agents : LiveComponentBase
 
     private AgentsPulse Pulse => AgentsView.Pulse(_rows, _jobs, _approvals.Count, _spentByDeleted);
 
-    private bool OnTeam => string.Equals(View, AgentSections.TeamView, StringComparison.OrdinalIgnoreCase);
+    private AgentsSide Side => AgentSections.SideOf(View, Run is not null || Failed is not null || Who is not null);
+
+    private bool OnTeam => Side == AgentsSide.Team;
+
+    private string SearchText => Side switch
+    {
+        AgentsSide.Wall => "Search the wall",
+        AgentsSide.Trail => "Search their work",
+        _ => "Search agents and their work",
+    };
     private bool Searching => _query.Trim().Length > 0;
 
     private IReadOnlyList<AgentOverviewRow> Shown => AgentChatView.Matching(_rows, _query);
@@ -119,11 +142,13 @@ public partial class Agents : LiveComponentBase
     protected override async Task OnInitializedAsync()
     {
         await LoadAsync();
+        await LoadWallAsync();
+        RefreshOn<WallChanged>(LoadWallAsync);
         RefreshOn<AgentsChanged>(LoadAsync);
         RefreshOn<ConnectorsChanged>(LoadAsync);
         RefreshOn<AgentTaskChanged>(change =>
         {
-            // Every step of a running task says so. Only the cards show what it does now; the trail draws running work by itself.
+            // Every step of a running task says so. Only the cards show what it does now; the trail draws running work by itself, the wall none.
             if (change.Status == AgentTaskStatus.Running && !OnTeam && _rows.Any(row => row.Agent.Id == change.AgentId && row.Summary.Running > 0))
             {
                 _unchanged = true;
@@ -148,6 +173,7 @@ public partial class Agents : LiveComponentBase
         {
             // The cards show more than the trail needs, so it is read when they come into view.
             await LoadAsync();
+            await LoadWallAsync();
         }
 
         _shownTeam = OnTeam;
@@ -174,7 +200,7 @@ public partial class Agents : LiveComponentBase
             if (_give is null)
             {
                 _give = (wanted, GiveWorkspace);
-                Nav.NavigateTo(OnTeam ? AgentSections.Team : AgentSections.Trail, replace: true);
+                Nav.NavigateTo(AgentSections.SideHref(Side), replace: true);
             }
         }
         else if (_give is var (agentId, workspace))
@@ -251,6 +277,28 @@ public partial class Agents : LiveComponentBase
         }
     }
 
+    // What the other sides show of the wall: a dot on its tab, and on each card what the agent said last and still asks.
+    private async Task LoadWallAsync()
+    {
+        try
+        {
+            var now = Time.GetUtcNow();
+            _newOnWall = (await Wall.CountsAsync(now, Cancel)).NewEvents;
+            if (OnTeam)
+            {
+                (_waiting, _lastPosts) = (await Wall.WaitingByAgentAsync(now, Cancel), await Wall.LastPostsAsync(Cancel));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "What is on the wall could not be read for the team");
+        }
+    }
+
     // The last day of every agent. A run that ended is drawn once.
     private async Task<IReadOnlyDictionary<long, IReadOnlyList<CairnDrawing?>>> CairnsAsync()
     {
@@ -263,8 +311,6 @@ public partial class Agents : LiveComponentBase
 
         return day.ToDictionary(group => group.Key, group => (IReadOnlyList<CairnDrawing?>)[.. group.Select(run => _drawn.GetValueOrDefault(run.Task.Id))]);
     }
-
-    private void ShowTeam(bool team) => Nav.NavigateTo(team ? AgentSections.Team : AgentSections.Trail);
 
     private Task GiveWorkAsync() => RunAsync(async () => await GiveWorkDialog.OpenAsync(Dialogs, Admin, Snackbar, Nav, Cancel));
     private async Task SearchAsync(ChangeEventArgs change)
@@ -290,7 +336,7 @@ public partial class Agents : LiveComponentBase
             _searched = _query;
             if (!OnTeam)
             {
-                // The trail looks for it itself.
+                // The wall and the trail look for it themselves.
                 _hits = null;
                 return;
             }
@@ -343,7 +389,7 @@ public partial class Agents : LiveComponentBase
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
             $"Delete the agent {agent.Name}?",
-            "Its running task is stopped, and the agent is deleted with its jobs, its queued tasks, their transcripts and the points it left for you. Notes and flows it wrote stay, and its tool calls stay in the audit trail.",
+            "Its running task is stopped, and the agent is deleted with its jobs, its queued tasks and their transcripts. What it reported and asked stays on the wall, under its name; nobody can answer for it. Notes and flows it wrote stay, and its tool calls stay in the audit trail.",
             "Delete",
             destructive: true);
         if (!confirmed)

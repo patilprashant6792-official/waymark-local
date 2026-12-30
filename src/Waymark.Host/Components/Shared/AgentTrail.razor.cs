@@ -20,7 +20,7 @@ public partial class AgentTrail : LiveComponentBase
     private const string EndId = "trail-end";
     private const string ListId = "trail-list";
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(250);
-    private static readonly ToolGroup[] LegendOrder = [ToolGroup.Memory, ToolGroup.Code, ToolGroup.Files, ToolGroup.Packages, ToolGroup.Commands, ToolGroup.Agents, ToolGroup.Connectors];
+    private static readonly ToolGroup[] LegendOrder = [ToolGroup.Memory, ToolGroup.Code, ToolGroup.Files, ToolGroup.Packages, ToolGroup.Commands, ToolGroup.Agents, ToolGroup.Connectors, ToolGroup.Other];
 
     private readonly Dictionary<long, AgentRunFacts> _facts = [];
     private readonly AgentTrailArrivals _arrivals = new();
@@ -30,7 +30,7 @@ public partial class AgentTrail : LiveComponentBase
     private IReadOnlyList<AgentTrailRun> _earlier = [];
     private IReadOnlyList<AgentTrailRun>? _found;
     private IReadOnlyList<AgentTask> _open = [];
-    private IReadOnlyList<AgentPoint> _points = [];
+    private IReadOnlyDictionary<long, WallRunMarks> _marks = new Dictionary<long, WallRunMarks>();
     private AgentTrailRun? _extra;
     private AgentChatTurn? _turn;
     private DateTimeOffset? _lastEnd;
@@ -42,7 +42,6 @@ public partial class AgentTrail : LiveComponentBase
     private long _seen;
     private string? _reveal;
     private long? _stay;
-    private int _pointCount;
     private int _take = PageSize;
     private int _load;
     private int _search;
@@ -95,6 +94,8 @@ public partial class AgentTrail : LiveComponentBase
     [Inject]
     private AgentTrailService Trail { get; set; } = default!;
 
+    [Inject]
+    private IWallStore Wall { get; set; } = default!;
     [Inject]
     private AgentAdminService Admin { get; set; } = default!;
 
@@ -161,16 +162,6 @@ public partial class AgentTrail : LiveComponentBase
     private IEnumerable<(long Agent, string Name, int Runs)> Walkers =>
         All.GroupBy(run => run.Task.AgentId).OrderByDescending(group => group.Count()).ThenBy(group => group.Key).Select(group => (group.Key, group.First().Task.AgentName, group.Count()));
 
-    // Only the colours that are there to see: an agent of a connected app shows none of Waymark's own.
-    private IEnumerable<ToolGroup> Families
-    {
-        get
-        {
-            var css = All.Select(run => _facts.GetValueOrDefault(run.Task.Id)?.Cairn).OfType<CairnDrawing>().SelectMany(cairn => cairn.Layers).Select(layer => layer.Css).ToHashSet(StringComparer.Ordinal);
-            return LegendOrder.Where(group => css.Contains(ToolGroups.Css(group)));
-        }
-    }
-
     private string PlaceTitle => _stretch is { FromUtc: null } ? "The last day" : "You were here";
 
     private string PlaceText
@@ -203,7 +194,7 @@ public partial class AgentTrail : LiveComponentBase
 
             return SoonAsync();
         });
-        RefreshOn<AgentPointsChanged>(LoadPointsAsync);
+        RefreshOn<WallChanged>(change => change.Kind == WallChangeKind.Decided ? MarkAsync() : Task.CompletedTask);
         RefreshOn<AgentsChanged>(SoonAsync);
     }
 
@@ -362,8 +353,6 @@ public partial class AgentTrail : LiveComponentBase
 
     private string? HeldOf(AgentTask task) => Rows.FirstOrDefault(row => row.Agent.Id == task.AgentId) is { } row ? row.Waiting ?? (row.Agent.Settings.Enabled ? null : "The agent is switched off.") : null;
 
-    private int LeftBy(long taskId) => _points.Count(point => point.TaskId == taskId);
-
     private void Toggle(long taskId)
     {
         var close = Run == taskId;
@@ -428,7 +417,7 @@ public partial class AgentTrail : LiveComponentBase
 
     private static string FamilyWord(ToolGroup group) => group switch
     {
-        ToolGroup.Agents => "handed on",
+        ToolGroup.Agents => "agents and wall",
         ToolGroup.Connectors => "its app",
         _ => ToolGroups.Title(group).ToLowerInvariant(),
     };

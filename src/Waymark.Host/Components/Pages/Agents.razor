@@ -3,7 +3,7 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-<PageFrame Title="Agents" Wide="true">
+<PageFrame Title="@AgentSections.Title" Wide="true">
     <LeadContent>
         @if (_loaded && _rows.Count > 0)
         {
@@ -19,8 +19,8 @@
         }
     </LeadContent>
     <Actions>
-        <WmSegmented TValue="bool" Label="Show" Options="ViewOptions" Value="OnTeam" ValueChanged="ShowTeam" />
-        <input id="@SearchId" class="wm-input wm-agents-search" type="search" placeholder="Search agents and their work" aria-label="Search agents and their work" maxlength="@MaxQuery" value="@_query" @oninput="SearchAsync" />
+        <WmSegmented TValue="AgentsSide" Label="Show" Options="ViewOptions" Value="Side" ValueChanged="side => Nav.NavigateTo(AgentSections.SideHref(side))" />
+        <input id="@SearchId" class="wm-input wm-agents-search" type="search" placeholder="@SearchText" aria-label="@SearchText" maxlength="@MaxQuery" value="@_query" @oninput="SearchAsync" />
         @if (OnTeam)
         {
             <WmButton Href="@AgentSections.Rules" title="Whether Claude may create and change agents, and the limits">What Claude may do</WmButton>
@@ -89,14 +89,18 @@
         {
             <p class="wm-lead" aria-live="polite">Loading...</p>
         }
-        else if (!OnTeam)
+        else if (Side == AgentsSide.Wall)
+        {
+            <AgentWall Rows="_rows" Jobs="_jobs" Apps="_slugs" Who="Who" Query="@_searched" OnClear="ClearSearchAsync" />
+        }
+        else if (Side == AgentsSide.Trail)
         {
             <AgentTrail Rows="_rows" Jobs="_jobs" Approvals="_approvals" Apps="_slugs" FailedToday="_failed" Run="Run" Who="Who" Failed="@(Failed == true)" Query="@_searched" OnClear="ClearSearchAsync" />
         }
         else
         {
             var shown = Shown;
-            <AgentCards Rows="shown" Apps="_apps" Slugs="_slugs" Searching="Searching" Busy="_busy" LineOf="LineOf" Cairns="_cairns"
+            <AgentCards Rows="shown" Apps="_apps" Slugs="_slugs" Searching="Searching" Busy="_busy" LineOf="LineOf" Cairns="_cairns" Waiting="_waiting" LastPosts="_lastPosts"
                         OnEnabled="change => SetEnabledAsync(change.Agent, change.On)" OnDuplicate="DuplicateAsync" OnDelete="DeleteAsync" OnKeep="KeepAsync" />
 
             @if (Searching && _hits is { Count: > 0 } hits)

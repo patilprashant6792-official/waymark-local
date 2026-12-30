@@ -72,6 +72,9 @@ internal static class AgentSamples
         Tool("cmd_shell", ToolGate.Confirm),
         Tool("cmd_stop"),
         Tool("agents"),
+        Tool(WallRules.ToolName, isInternal: true),
+        Tool(WallRules.ReviewTool, isInternal: true),
+        Tool(WallRules.DecideTool, isInternal: true),
     ];
 
     public static AgentJobSettings Job(

@@ -1,7 +1,4 @@
 using Waymark.Core.Agents;
-using Waymark.Core.Audit;
-using Waymark.Core.Auth;
-using Waymark.Core.Events;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Agents;
@@ -14,25 +11,11 @@ namespace Waymark.Host.Agents;
 /// <param name="Moved">The owner has been to the end on this visit already, so their place is further on than From.</param>
 public sealed record AgentTrailStretch(long From, DateTimeOffset? FromUtc, AgentTrailCount Count, IReadOnlyList<AgentTrailRun> Runs, bool Moved = false);
 
-/// <summary>What the owner's answer to a point became.</summary>
-/// <param name="Task">The task that acts on it; null when it was refused.</param>
-public sealed record AgentAnswerOutcome(AgentTask? Task, string Message)
-{
-    public bool Taken => Task is not null;
-}
-
 /// <summary>
-/// What the trail of the Agents page asks for: the runs since the owner was here, what each did, their place, and the points left for them. Moving the
-/// place is no change worth an audit row; an answer to a point, and settling one, are.
+/// What the trail of the Agents page asks for: the runs since the owner was here, what each did, and their place. Moving the place is no change worth an
+/// audit row. What agents ask and report is on the wall (<see cref="Wall.WallService"/>).
 /// </summary>
-public sealed class AgentTrailService(
-    IAgentTrailStore trail,
-    IAgentTaskStore tasks,
-    IAgentQueue queue,
-    IAuditStore audit,
-    IEventBus events,
-    TimeProvider time,
-    ILogger<AgentTrailService> logger)
+public sealed class AgentTrailService(IAgentTrailStore trail, TimeProvider time)
 {
     /// <summary>After weeks away the newest runs are enough to read; a line says how many came before them.</summary>
     public const int MaxRuns = 300;
@@ -40,7 +23,6 @@ public sealed class AgentTrailService(
     /// <summary>How many earlier runs one step back shows.</summary>
     public const int StepBack = 60;
 
-    public const int MaxPoints = 100;
     public const int RunsPerCard = 9;
 
     /// <summary>Opening a run and coming back is one visit: until then the page still starts where it did.</summary>
@@ -50,14 +32,15 @@ public sealed class AgentTrailService(
 
     public async Task<AgentTrailStretch> SinceLastVisitAsync(CancellationToken ct)
     {
-        var now = time.GetUtcNow();
-        var (from, fromUtc, moved) = await trail.PlaceAsync(ct) switch
-        {
-            { } place when now - place.AtUtc >= Visit => (place.No, place.AtUtc, false),
-            { PreviousNo: { } before } place => (before, place.PreviousUtc, true),
-            _ => (await trail.BeforeAsync(now - FirstVisit, ct), (DateTimeOffset?)null, false),
-        };
+        var (from, fromUtc, moved) = await StartAsync(ct);
         return new AgentTrailStretch(from, fromUtc, await trail.CountAsync(from, ct), await trail.ListAsync(from, null, MaxRuns, ct), moved);
+    }
+
+    /// <summary>The same stretch in numbers only: since when, null on a first visit, and what ended on it.</summary>
+    public async Task<(DateTimeOffset? FromUtc, AgentTrailCount Count)> CountSinceAsync(CancellationToken ct)
+    {
+        var (from, fromUtc, _) = await StartAsync(ct);
+        return (fromUtc, await trail.CountAsync(from, ct));
     }
 
     /// <summary>The same stretch again, with what ended since; the place it starts from does not move while the page is open.</summary>
@@ -102,103 +85,14 @@ public sealed class AgentTrailService(
 
     public Task<bool> PutBackAsync(CancellationToken ct) => trail.PutBackAsync(ct);
 
-    public Task<IReadOnlyList<AgentPoint>> OpenPointsAsync(CancellationToken ct) => trail.OpenPointsAsync(null, null, MaxPoints, ct);
-
-    public Task<int> CountOpenPointsAsync(CancellationToken ct) => trail.CountOpenPointsAsync(ct);
-
-    /// <summary>
-    /// Gives the agent the owner's answer as work: the next turn of the conversation the point came from when that can go on, otherwise a task of its
-    /// own, with the point's words in it. The queue checks everything it always checks; its refusal is the message.
-    /// </summary>
-    public async Task<AgentAnswerOutcome> AnswerAsync(long pointId, string answer, CancellationToken ct)
+    private async Task<(long From, DateTimeOffset? FromUtc, bool Moved)> StartAsync(CancellationToken ct)
     {
-        var text = (answer ?? string.Empty).Trim();
-        if (text.Length == 0)
+        var now = time.GetUtcNow();
+        return await trail.PlaceAsync(ct) switch
         {
-            return new AgentAnswerOutcome(null, "Write what you decided first.");
-        }
-
-        if (await trail.GetPointAsync(pointId, ct) is not { } point)
-        {
-            return new AgentAnswerOutcome(null, "This point is no longer kept: its agent was deleted.");
-        }
-
-        if (point.Status == AgentPointStatus.Answered && point.AnswerTaskId is { } busy && await tasks.GetAsync(busy, ct) is { } underWay)
-        {
-            return new AgentAnswerOutcome(underWay, $"You answered this already: task #{busy} acts on it.");
-        }
-
-        if (point.Status != AgentPointStatus.Open)
-        {
-            return new AgentAnswerOutcome(null, "This point is settled already.");
-        }
-
-        // The whole message counts, not only what the owner typed.
-        var prompt = PromptOf(point, text);
-        if (AgentRules.PromptError(prompt) is not null)
-        {
-            return new AgentAnswerOutcome(null, $"That is {prompt.Length - AgentRules.MaxPromptLength:N0} characters too long, with the agent's own words around it. Shorten it.");
-        }
-
-        var task = new NewAgentTask(point.AgentId, prompt, point.Workspace, AgentTaskSources.Manual, Priority: AgentPriorities.Owner, Answers: new AgentPointAnswer(point.Id, text));
-        var thread = point.TaskId is { } left ? (await tasks.GetAsync(left, ct))?.ThreadId : null;
-        var outcome = await queue.EnqueueAsync(task with { ThreadId = thread }, ct);
-        if (thread is not null && outcome.Result == EnqueueResult.ConversationClosed)
-        {
-            outcome = await queue.EnqueueAsync(task, ct);
-        }
-
-        if (outcome.Accepted && outcome.Task is { } queued)
-        {
-            await AuditAsync("agent.point.answered", point, $"#{queued.Id}", ct);
-            await events.PublishAsync(new AgentPointsChanged());
-            return new AgentAnswerOutcome(queued, outcome.Message);
-        }
-
-        // Answered in another tab between the look and the write: the queue gave back the task that answers it.
-        if (outcome.Task is { } other && (await trail.GetPointAsync(pointId, ct))?.AnswerTaskId == other.Id)
-        {
-            return new AgentAnswerOutcome(other, $"You answered this already: task #{other.Id} acts on it.");
-        }
-
-        return new AgentAnswerOutcome(null, outcome.Message);
-    }
-
-    /// <summary>The owner says it is done, without giving anyone work; false when it was not open any more.</summary>
-    public async Task<bool> SettleAsync(long pointId, CancellationToken ct) =>
-        await trail.SettlePointAsync(pointId, time.GetUtcNow(), ct) && await ChangedAsync("agent.point.settled", pointId, ct);
-
-    public async Task<bool> ReopenAsync(long pointId, CancellationToken ct) =>
-        await trail.ReopenPointAsync(pointId, ct) && await ChangedAsync("agent.point.reopened", pointId, ct);
-
-    /// <summary>What the agent is told: its own words first, because a single run remembers nothing of what it left.</summary>
-    internal static string PromptOf(AgentPoint point, string answer)
-    {
-        var where = point.TaskId is { } task ? $" in task #{task}" : string.Empty;
-        return $"You left this for the owner{where}:\n{point.Text}\n\nThe owner answers:\n{answer}\n\nDo what follows from this answer and say what you did. What the owner settled here is settled: do not ask it again.";
-    }
-
-    private async Task<bool> ChangedAsync(string action, long pointId, CancellationToken ct)
-    {
-        if (await trail.GetPointAsync(pointId, ct) is { } point)
-        {
-            await AuditAsync(action, point, null, ct);
-        }
-
-        await events.PublishAsync(new AgentPointsChanged());
-        return true;
-    }
-
-    private async Task AuditAsync(string action, AgentPoint point, string? args, CancellationToken ct)
-    {
-        try
-        {
-            var what = $"point {point.Id}" + (args is null ? string.Empty : $", {args}");
-            await audit.AppendAsync(AuditEntries.Create(time, AuditCategory.Config, action, AuthDefaults.AdminActor, AgentRules.ClientIdOf(point.AgentName), AuditOutcome.Ok, what), ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogError(ex, "Could not write the audit row for {Action}", action);
-        }
+            { } place when now - place.AtUtc >= Visit => (place.No, place.AtUtc, false),
+            { PreviousNo: { } before } place => (before, place.PreviousUtc, true),
+            _ => (await trail.BeforeAsync(now - FirstVisit, ct), null, false),
+        };
     }
 }

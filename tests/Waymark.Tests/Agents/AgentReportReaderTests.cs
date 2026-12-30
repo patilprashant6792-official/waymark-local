@@ -96,6 +96,22 @@ public sealed class AgentReportReaderTests
     [InlineData(null, false)]
     public void AQuietRunSaysSoFirst(string? answer, bool quiet) => Assert.Equal(quiet, AgentReportReader.SaysNothingNew(answer));
 
+    [Theory]
+    [InlineData("Refreshed 3 flows. All links hold.", "Refreshed 3 flows")]
+    [InlineData("## Result\n\nFixed the **login** flow.", "Fixed the login flow")]
+    [InlineData("Nothing new. I read six files.", null)]
+    [InlineData(" \n ", null)]
+    [InlineData(null, null)]
+    public void AnAnswerMakesAnUpdateOfItsFirstSentence(string? answer, string? title) => Assert.Equal(title, AgentReportReader.Update(answer)?.Title);
+
+    [Fact]
+    public void AnUpdateIsCutToWhatTheWallKeeps()
+    {
+        var update = AgentReportReader.Update(new string('x', 20_000))!;
+
+        Assert.True(update.Title.Length <= WallRules.MaxTitleChars);
+        Assert.True(update.Body.Length <= WallRules.MaxBodyChars);
+    }
     [Fact]
     public void TheSameWordsHaveTheSameKey()
     {

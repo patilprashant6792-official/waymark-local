@@ -5,6 +5,7 @@ using Waymark.Core.Events;
 using Waymark.Core.Workspaces;
 using Waymark.Data.Stores;
 using Waymark.Host.Agents;
+using Waymark.Host.Agents.Wall;
 using Waymark.Tests.Support;
 
 namespace Waymark.Tests.Agents;
@@ -20,6 +21,7 @@ internal sealed class AgentHarness : IAsyncDisposable
         Agents = new AgentStore(db.Connections, db.Writes);
         Tasks = new AgentTaskStore(db.Connections, db.Writes);
         Trail = new AgentTrailStore(db.Connections, db.Writes);
+        Wall = new WallStore(db.Connections, db.Writes);
         Jobs = new AgentJobStore(db.Connections, db.Writes);
         Config = new ConfigStore(db.Connections, db.Writes, TimeProvider.System);
         Keys = new AgentKeyStore(Config, new EphemeralDataProtectionProvider(), NullLogger<AgentKeyStore>.Instance);
@@ -32,7 +34,7 @@ internal sealed class AgentHarness : IAsyncDisposable
         Queue = new AgentQueueService(Agents, Tasks, Workspaces, Runs, Signal, Events, TimeProvider.System, options);
         Executor = new AgentTaskExecutor(
             Agents, Tasks, Providers, Keys, Health, Grants, Factory, Approvals, new FakeToolRegistry(AgentSamples.Registry), Runs, Signal, Events, TimeProvider.System, options,
-            Workspaces, Trail, NullLogger<AgentTaskExecutor>.Instance);
+            Workspaces, Wall, NullLogger<AgentTaskExecutor>.Instance);
     }
 
     public TestDatabase Db { get; }
@@ -46,6 +48,8 @@ internal sealed class AgentHarness : IAsyncDisposable
     public AgentTaskStore Tasks { get; }
 
     public AgentTrailStore Trail { get; }
+
+    public WallStore Wall { get; }
     public AgentJobStore Jobs { get; }
 
     public ConfigStore Config { get; }
@@ -87,9 +91,17 @@ internal sealed class AgentHarness : IAsyncDisposable
     }
 
     public AgentWorker Worker() => new(
-        Agents, Tasks, Jobs, Queue, Providers, Keys, Health, Executor, Runs, Signal, Config, Events, TimeProvider.System, Options, Workspaces, Trail, NullLogger<AgentWorker>.Instance);
+        Agents, Tasks, Jobs, Queue, Providers, Keys, Health, Executor, Runs, Signal, Config, Events, TimeProvider.System, Options, Workspaces, Wall, NullLogger<AgentWorker>.Instance);
 
-    public AgentTrailService TrailService(TimeProvider? time = null) => new(Trail, Tasks, Queue, Audit, Events, time ?? TimeProvider.System, NullLogger<AgentTrailService>.Instance);
+    public AgentTrailService TrailService(TimeProvider? time = null) => new(Trail, time ?? TimeProvider.System);
+
+    public WallService WallService(TimeProvider? time = null) => new(Wall, Agents, Tasks, Queue, Config, Audit, Events, time ?? TimeProvider.System, NullLogger<WallService>.Instance);
+
+    public WallIntake WallIntake(TimeProvider? time = null) => new(Wall, Workspaces, Events, time ?? TimeProvider.System);
+
+    public WallReviewDesk WallDesk(TimeProvider? time = null) => new(Wall, Trail, Config, Events, time ?? TimeProvider.System, NullLogger<WallReviewDesk>.Instance);
+
+    public WallKeeper WallKeeper(TimeProvider? time = null, AgentOptions? options = null) => new(Wall, Agents, Tasks, Queue, Events, options ?? Options, time ?? TimeProvider.System, NullLogger<WallKeeper>.Instance);
 
     public AgentDelegationService Delegation(AgentOptions? options = null) =>
         new(Agents, Tasks, Jobs, Queue, Runs, Readiness, Signal, Events, TimeProvider.System, options ?? Options);

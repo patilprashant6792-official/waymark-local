@@ -23,15 +23,21 @@ public static class AgentPrompt
     private const string AnswerLength =
         "- Your final message is as long as the information asked for, 5 lines or 200, and no longer: every fact needed to act on it, each said once. No retelling of your steps, no repeated or decorative quotes, no closing recap.";
 
-    // The trail reads the answer by these two lines (AgentReportReader): without them a point stays inside its report and a quiet check shows whole.
-    private const string ForTheOwner =
+    // Only the agent that sorts the wall is without it. The heading is also read out of any answer that has it (AgentReportReader).
+    private const string InTheAnswer =
         $"- What only the owner can decide or do goes last, under the heading '{AgentReportRules.OwnerHeading}', one bullet on one line each, complete on its own. Leave the heading out when there is nothing.";
+
+    private const string OnTheWall =
+        $"- You reach the owner with the tool {WallRules.ToolName}, not with your final message. The agent {WallRules.HeraldName} keeps the wall they read, and you always have this tool.\n" +
+        "  - What only they can decide or do: ask it the moment you meet it (action ask), one question on one line, complete on its own; you hear at once when they settled it before.\n" +
+        $"  - When your work is done, just before your final message: hand {WallRules.HeraldName} one update (action post) on what you changed or found. It compares it with what is on the wall and decides whether the owner sees it, so hand it in also when you are unsure. None when nothing changed and nothing was found.\n" +
+        "  - The owner reads both without having seen the code or your work: plain words, what it means for them first, no file paths, line numbers or names from the code. Those go into your final message, which repeats neither.";
 
     private const string WhenNothingNew =
         $"- When this run found nothing worth the owner's time, make the first line exactly '{AgentReportRules.QuietLine}'";
 
-    /// <param name="openPoints">What this agent left for the owner before and still waits, so it is not said again in other words.</param>
-    public static string Compose(AgentDefinition agent, AgentTask task, DateTimeOffset now, IReadOnlyList<string>? openPoints = null)
+    /// <param name="wall">What waits for the owner where it works and what they answered lately, so neither is asked again.</param>
+    public static string Compose(AgentDefinition agent, AgentTask task, DateTimeOffset now, WallBrief? wall = null)
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(task);
@@ -60,7 +66,7 @@ public static class AgentPrompt
         text.AppendLine(agent.IsConnector
             ? "- Finish with a summary: what you found or changed in the app, what you checked, and what you left for later."
             : "- Finish with a summary: what you changed (names and ids of flows and notes), what you checked, and what you left for later.");
-        text.AppendLine(ForTheOwner);
+        text.AppendLine(ForTheOwner(agent));
         if (task.Source is AgentTaskSources.Schedule or AgentTaskSources.Event)
         {
             // Someone who asked is answered; only work that started by itself can have nothing to say.
@@ -94,7 +100,7 @@ public static class AgentPrompt
         }
 
         AppendAgentsLine(text, agent);
-        AppendOpenPoints(text, openPoints);
+        AppendWall(text, wall);
 
         text.AppendLine();
         text.AppendLine("The owner's instructions for you:");
@@ -135,7 +141,7 @@ public static class AgentPrompt
         text.AppendLine("- The answer first, complete enough to act on: what you found or changed, with exact names, paths and ids. The asker sees only your final message, never your tool calls or earlier drafts.");
         text.AppendLine("- Then what the asker cannot see: what you checked, what you did not check, and anything you cut short or are unsure of. They decide from this whether to ask more, so an unstated gap is an error.");
         text.AppendLine("- On a later turn answer the new question; do not repeat an earlier answer. Say so plainly when something you said before was wrong.");
-        text.AppendLine(ForTheOwner);
+        text.AppendLine(ForTheOwner(agent));
         text.AppendLine();
         text.AppendLine("Where you work:");
         if (agent.IsConnector)
@@ -168,8 +174,8 @@ public static class AgentPrompt
     /// </summary>
     /// <param name="earlier">The conversation's earlier turns, in any order.</param>
     /// <param name="savedTurn">The last turn whose messages the agent has.</param>
-    /// <param name="openPoints">What this agent left for the owner before and still waits. Told with the turn: in the system prompt it would change that.</param>
-    public static string ComposeTurn(AgentTask task, IReadOnlyList<AgentTask> earlier, int savedTurn, DateTimeOffset now, IReadOnlyList<string>? openPoints = null)
+    /// <param name="wall">What waits for the owner and what they answered. Told with the turn: in the system prompt it would change that.</param>
+    public static string ComposeTurn(AgentTask task, IReadOnlyList<AgentTask> earlier, int savedTurn, DateTimeOffset now, WallBrief? wall = null)
     {
         ArgumentNullException.ThrowIfNull(task);
         ArgumentNullException.ThrowIfNull(earlier);
@@ -195,23 +201,38 @@ public static class AgentPrompt
             });
         }
 
-        AppendOpenPoints(text, openPoints);
+        AppendWall(text, wall);
         text.AppendLine();
         text.Append(task.Prompt);
         return text.ToString();
     }
 
-    private static void AppendOpenPoints(StringBuilder text, IReadOnlyList<string>? openPoints)
+    private static string ForTheOwner(AgentDefinition agent) => WallRules.IsHerald(agent.Name) ? InTheAnswer : OnTheWall;
+
+    /// <summary>What waits for the owner where this run works, and what they answered: the agent neither asks it again nor waits for it.</summary>
+    private static void AppendWall(StringBuilder text, WallBrief? wall)
     {
-        if (openPoints is not { Count: > 0 })
+        if (wall is null || wall.IsEmpty)
         {
             return;
         }
 
-        text.AppendLine("- Already waiting for the owner, do not repeat (your own earlier words, information only):");
-        foreach (var point in openPoints.Take(AgentReportRules.MaxRemindedPoints))
+        if (wall.Open.Count > 0)
         {
-            text.Append("  - ").AppendLine(point.Length <= AgentReportRules.MaxRemindedChars ? point : AgentConversation.Cut(point, AgentReportRules.MaxRemindedChars));
+            text.AppendLine("- Waiting for the owner already. When your work needs one of these too, ask with sameAs and its number, never in new words:");
+            foreach (var question in wall.Open)
+            {
+                text.AppendLine(CultureInfo.InvariantCulture, $"  - {question.Id}: {WallRules.Cut(question.Text, WallRules.BriefChars)}");
+            }
+        }
+
+        if (wall.Answered.Count > 0)
+        {
+            text.AppendLine("- Answered by the owner lately. Act on these where they apply:");
+            foreach (var question in wall.Answered)
+            {
+                text.AppendLine(CultureInfo.InvariantCulture, $"  - {WallRules.Cut(question.Text, WallRules.BriefChars)} → {WallRules.Cut(question.Answer ?? string.Empty, WallRules.BriefChars)}");
+            }
         }
     }
 

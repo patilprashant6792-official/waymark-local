@@ -2,8 +2,8 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-@* What the agents did since the owner was here: a headline, the map of it, what was left for them, and every run, the newest on top. Below the last of
-   them stands the sign where the owner was; once it was on screen, the next visit starts after what is above it. *@
+@* What the agents did since the owner was here: a headline, the map of it, and every run, the newest on top. Below the last of them stands the sign where
+   the owner was; once it was on screen, the next visit starts after what is above it. What they ask and report is on the wall (AgentWall). *@
 <div class="wm-trail">
     @if (_error is not null)
     {
@@ -31,23 +31,16 @@
                     {
                         <WmToggle Pressed="Failed" OnClick="() => Navigation.NavigateTo(AgentSections.TrailHref(failed: !Failed))" title="The runs that failed since midnight, wherever you are on the trail">Failed today (@FailedToday.Count)</WmToggle>
                     }
-                    @if (Families.ToList() is { Count: > 0 } families)
-                    {
-                        <p class="wm-trail-legend"><span>One stone is one call:</span>
-                            @foreach (var group in families)
-                            {
-                                <span class="@Waymark.Core.Tools.ToolGroups.Css(group)"><i></i>@FamilyWord(group)</span>
-                            }
-                            <span class="err"><i></i>failed</span></p>
-                    }
+                    @* Every colour, also those no run here has: it is the key to the map, and a key does not change with what is on it. *@
+                    <p class="wm-trail-legend"><span>One stone is one call:</span>
+                        @foreach (var group in LegendOrder)
+                        {
+                            <span class="@Waymark.Core.Tools.ToolGroups.Css(group)"><i></i>@FamilyWord(group)</span>
+                        }
+                        <span class="err"><i></i>failed</span></p>
                 }
             </div>
         </section>
-
-        @if (!Filtering)
-        {
-            <AgentPoints Points="_points" Count="_pointCount" />
-        }
 
         <section class="wm-trail-list" id="@ListId" aria-label="What happened, newest first">
             @if (Filtering)
@@ -135,6 +128,6 @@
 @code {
     private RenderFragment Entry(AgentTrailItem item) =>
         @<AgentTrailEntry @key="item.Key" Item="item" Facts="_facts" Agent="@AgentOf(item.Run.Task.AgentId)" App="@AppOf(item.Run.Task.AgentId)" Jobs="Jobs" Clients="_clients"
-                          Left="@LeftBy(item.Run.Task.Id)" Open="@(Run == item.Run.Task.Id)" Turn="@(Run == item.Run.Task.Id ? _turn : null)" Lines="_lines" Now="Time.GetUtcNow()"
+                          Marks="@_marks.GetValueOrDefault(item.Run.Task.Id)" Open="@(Run == item.Run.Task.Id)" Turn="@(Run == item.Run.Task.Id ? _turn : null)" Lines="_lines" Now="Time.GetUtcNow()"
                           Busy="_busy" OnToggle="Toggle" OnAgain="AgainAsync" />;
 }

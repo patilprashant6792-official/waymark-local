@@ -117,7 +117,7 @@ What that means for you:
 - **Branches are safe.** A step that is missing on this branch is kept for the branch that has it.
 - **It stays with you.** The memory is on your computer, stores names and never code, and needs no commit.
 
-Claude keeps all of this by itself as it works. Switch on the two built-in agents and it goes on without you: `wm-cartographer` maps a new project and works out everything a change must reach; `wm-memory-steward` writes down your decisions and keeps the notes true.
+Claude keeps all of this by itself as it works. Switch on the built-in agents and it goes on without you: `wm-cartographer` maps a new project and works out everything a change must reach; `wm-memory-steward` writes down your decisions and keeps the notes true; `wm-herald` sorts what all agents ask you, so you see each question once.
 
 <p align="center">
   <img src="docs/images/admin-flows.jpg" alt="The Flows page of Waymark's own workspace: 176 flows, checked against the code, with one opened to its steps" width="100%">
@@ -162,10 +162,10 @@ Waymark runs agents of its own in the background. Each is a Claude model you cho
 - **They keep hours.** Every weekday at eight, or every thirty minutes, whether a chat is open or not.
 - **They keep your chat small.** An agent reads fifty files and hands back five sentences. Your chat pays for the five sentences.
 - **You can watch them.** Every agent's work is one live line on the Home page. Open it and follow along, call by call.
-- **You catch up in a minute.** Open the Agents page and read what they did since you were last there, the newest on top. What only you can decide waits in one list, and your answer goes straight back to the agent.
+- **They report to you.** Open Base camp: each question only you can decide stands on the wall once, however many agents asked it, and your answer goes straight back to work. Runs that made a difference are there too, and you can comment on them. The trail beside it shows everything they did since you were last there.
 
 <p align="center">
-  <img src="docs/images/admin-agents.jpg" alt="The Agents page: Waymark's own agents, your agents and the agents of connected apps, each with what it is for, what it does now and its tokens today" width="100%">
+  <img src="docs/images/admin-agents.jpg" alt="Your team in Base camp: Waymark's own agents, your agents and the agents of connected apps, each with what it is for, what it does now and its tokens today" width="100%">
 </p>
 
 ### 5. It gets a browser, live docs and web search, with nothing to sign up for
@@ -324,7 +324,7 @@ An update can change them. A blue icon in Waymark's header then tells you to cop
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/admin-approvals.jpg" alt="The bell open on the Agents page: one request waiting, with its reason, its script, and Details, Deny and Approve"></td>
+    <td width="50%"><img src="docs/images/admin-approvals.jpg" alt="The bell open on Base camp: one request waiting, with its reason, its script, and Details, Deny and Approve"></td>
     <td width="50%"><img src="docs/images/admin-secrets-hidden.jpg" alt="Stats: how many secrets were hidden before reaching the AI, by kind and by source"></td>
   </tr>
   <tr>
@@ -364,7 +364,7 @@ Waymark is free under the [MIT License](LICENSE). claude.ai needs a plan that al
 Not yet. Windows and macOS.
 
 **Is it stable?**
-Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 6,655 automated tests and is tested on Windows and macOS.
+Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 6,720 automated tests and is tested on Windows and macOS.
 
 **How does it work inside?**
 [Ask DeepWiki](https://deepwiki.com/patilprashant6792-official/waymark-local) about the architecture, or read the [docs](docs/): [install and update](docs/install.md) · [connecting](docs/auth-and-setup.md) · [safety](docs/safety.md) · [commands](docs/commands-policy.md) · [agents](docs/agents.md) · [connectors](docs/connectors.md) · [languages](docs/language-support/) · [the NuGet package](docs/packaging.md) · [what changed](CHANGELOG.md)

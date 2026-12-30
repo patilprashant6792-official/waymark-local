@@ -27,7 +27,7 @@ public enum ToolGroup
     /// <summary>Builds, tests, git, scripts and terminals: anything that runs a program.</summary>
     Commands,
 
-    /// <summary>Giving work to Waymark's own background agents and following it.</summary>
+    /// <summary>Giving work to Waymark's own background agents and following it, and what those agents report on the wall.</summary>
     Agents,
 
     /// <summary>What the agents of connected apps do in those apps. No other caller has these tools.</summary>
@@ -52,6 +52,7 @@ public static class ToolGroups
         ("pkg_", ToolGroup.Packages),
         ("cmd_", ToolGroup.Commands),
         ("agents", ToolGroup.Agents),
+        (Waymark.Core.Agents.WallRules.ToolName, ToolGroup.Agents),
         (Waymark.Core.Connectors.ConnectorRules.ToolPrefix, ToolGroup.Connectors),
     ];
 

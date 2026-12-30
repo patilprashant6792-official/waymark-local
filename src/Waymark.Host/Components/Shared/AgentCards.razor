@@ -98,6 +98,13 @@
     [Parameter]
     public IReadOnlyDictionary<long, IReadOnlyList<CairnDrawing?>> Cairns { get; set; } = new Dictionary<long, IReadOnlyList<CairnDrawing?>>();
 
+    /// <summary>How many open questions each agent asked.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<long, int> Waiting { get; set; } = new Dictionary<long, int>();
+
+    /// <summary>The newest report of each agent on the wall.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<long, WallPost> LastPosts { get; set; } = new Dictionary<long, WallPost>();
     [Parameter]
     public EventCallback<(AgentDefinition Agent, bool On)> OnEnabled { get; set; }
 
@@ -112,6 +119,7 @@
 
     private RenderFragment CardOf(AgentOverviewRow row) =>
         @<AgentCard @key="row.Agent.Id" Row="row" Line="LineOf(row)" App="@(row.Agent.ConnectorId is { } app ? Slugs.GetValueOrDefault(app) : null)" Text="@ConnectorsView.CardLine(row.Agent, Apps)"
+                    Waiting="@Waiting.GetValueOrDefault(row.Agent.Id)" LastPost="@LastPosts.GetValueOrDefault(row.Agent.Id)"
                     Runs="@(Cairns.GetValueOrDefault(row.Agent.Id) ?? [])" Busy="Busy" OnEnabled="on => OnEnabled.InvokeAsync((row.Agent, on))"
                     OnDuplicate="() => OnDuplicate.InvokeAsync(row.Agent)" OnDelete="() => OnDelete.InvokeAsync(row.Agent)" OnKeep="() => OnKeep.InvokeAsync(row.Agent)" />;
 }

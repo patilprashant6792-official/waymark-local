@@ -39,12 +39,13 @@ public static class UiServiceCollectionExtensions
         services.AddSingleton(_ => Waymark.Host.Prompts.PromptCatalog.Load());
         services.AddSingleton<Waymark.Host.Prompts.PromptCopies>();
 
-        // Desktop notifications about waiting approvals: they only point to the admin UI, where deciding stays.
+        // Desktop notifications about waiting approvals and about the wall: they only point to the admin UI, where deciding and answering stay.
         services.AddSingleton<IDesktopNotifier>(_ => DesktopNotifiers.ForThisComputer());
         services.AddSingleton<DesktopNotificationSettings>();
         services.AddSingleton<IDesktopNotificationSettings>(provider => provider.GetRequiredService<DesktopNotificationSettings>());
         services.AddSingleton<IPendingDecisionSource, PendingDecisionSource>();
         services.AddHostedService<ApprovalNudgeService>();
+        services.AddHostedService<WallNudgeService>();
         return services;
     }
 }

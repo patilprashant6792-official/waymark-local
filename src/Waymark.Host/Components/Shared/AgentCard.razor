@@ -40,6 +40,27 @@
             <WmButton Small="true" Disabled="Busy" OnClick="() => OnKeep.InvokeAsync()" title="It stays, with its work">Keep</WmButton>
         </div>
     }
+    <div class="wm-agents-card-wall">
+        @if (WallRules.IsHerald(agent.Name))
+        {
+            <span>Decides what is worth your time.</span> <a href="@AgentSections.Held">What it kept off the wall</a>
+        }
+        else
+        {
+            @if (LastPost is { } last)
+            {
+                <a class="wm-agents-card-said" href="@AgentSections.PostHref(last.Id)" title="@last.Title">@DisplayFormat.DayAndClock(last.PublishedUtc ?? last.SubmittedUtc): @last.Title</a>
+            }
+            else
+            {
+                <span>Has not reported yet</span>
+            }
+            @if (Waiting > 0)
+            {
+                <a class="wm-tag warn" href="@AgentSections.WallHref(agent.Id)">@AgentWords.Count(Waiting, "question")</a>
+            }
+        }
+    </div>
     <div class="wm-agents-card-foot">
         <div class="wm-agents-card-tokens" title="Tokens today against its daily budget">
             <span>@(budget > 0 ? $"{AgentsView.Tokens(Row.Summary.TokensToday)} of {AgentsView.Tokens(budget)} tokens" : $"{AgentsView.Tokens(Row.Summary.TokensToday)} tokens today")</span>
@@ -82,6 +103,13 @@
     [Parameter]
     public IReadOnlyList<CairnDrawing?> Runs { get; set; } = [];
 
+    /// <summary>Its questions that wait for the owner.</summary>
+    [Parameter]
+    public int Waiting { get; set; }
+
+    /// <summary>Its newest report on the wall; null before the first.</summary>
+    [Parameter]
+    public WallPost? LastPost { get; set; }
     [Parameter]
     public bool Busy { get; set; }
 

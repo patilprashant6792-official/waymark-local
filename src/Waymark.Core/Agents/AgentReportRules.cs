@@ -21,11 +21,6 @@ public static class AgentReportRules
 
     public const int MaxPointChars = 1_000;
 
-    /// <summary>How many of its open points an agent is reminded of, and how much of each.</summary>
-    public const int MaxRemindedPoints = 10;
-
-    public const int MaxRemindedChars = 160;
-
     private const int CareFrom = 2;
 
     /// <summary>
@@ -41,7 +36,8 @@ public static class AgentReportRules
 
     /// <summary>
     /// Whether a run may fold away as a quiet check. What the agent says is not enough: it must have started by itself, with every call answered,
-    /// nothing left for the owner, and nothing touched but memory. A run that was started again is shown, as nobody watched its first try.
+    /// nothing left for the owner, and nothing touched but memory. A run that was started again is shown, as nobody watched its first try. Looking at the
+    /// wall touches nothing; what was put on it is checked where the ending is written.
     /// </summary>
     /// <param name="saysSo">Its answer begins with <see cref="QuietLine"/>.</param>
     /// <param name="tools">Every tool it called.</param>
@@ -54,7 +50,7 @@ public static class AgentReportRules
             && task.Attempts <= 1
             && points == 0
             && failedCalls == 0
-            && tools.All(tool => ToolGroups.Of(tool) is ToolGroup.Guide or ToolGroup.Code or ToolGroup.Memory or ToolGroup.Packages);
+            && tools.All(tool => tool == WallRules.ToolName || ToolGroups.Of(tool) is ToolGroup.Guide or ToolGroup.Code or ToolGroup.Memory or ToolGroup.Packages);
     }
 
     /// <summary>Whether so many of a run's calls failed that its answer may rest on very little.</summary>

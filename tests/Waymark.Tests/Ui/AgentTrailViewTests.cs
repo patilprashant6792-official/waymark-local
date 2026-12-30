@@ -173,7 +173,7 @@ public sealed class AgentTrailViewTests
         Assert.Equal("You were here", map[1].Title);
         Assert.Equal([0, 1, 4, 2], map.Skip(2).Take(4).Select(stop => stop.Gap));
         Assert.Equal([true, false, true, true], map.Where(stop => stop.Kind == AgentTrailStopKind.Run).Select(stop => stop.Dim));
-        Assert.Equal(("agents?run=102", "MC"), (map[2].Href, map[2].Sub));
+        Assert.Equal(("agents?view=trail&run=102", "MC"), (map[2].Href, map[2].Sub));
         Assert.Equal((string.Empty, (string?)null), (map[3].Title, map[3].Sub));
         Assert.EndsWith(", nothing new", map[3].Label, StringComparison.Ordinal);
         Assert.EndsWith(", failed", map[4].Label, StringComparison.Ordinal);
@@ -208,18 +208,16 @@ public sealed class AgentTrailViewTests
     [Fact]
     public void TheAddressesOfTheTrailKeepItsFilter()
     {
-        Assert.Equal("agents", AgentSections.TrailHref());
-        Assert.Equal("agents?run=612", AgentSections.TrailHref(612));
-        Assert.Equal("agents?run=612&who=3&failed=true", AgentSections.TrailHref(612, 3, true));
+        Assert.Equal("agents?view=trail", AgentSections.TrailHref());
+        Assert.Equal("agents?view=trail&run=612", AgentSections.TrailHref(612));
+        Assert.Equal("agents?view=trail&run=612&who=3&failed=true", AgentSections.TrailHref(612, 3, true));
         Assert.Equal("agents?view=team", AgentSections.Team);
         Assert.Equal("run-612", AgentSections.RunId(612));
     }
 
     [Fact]
-    public void ThereAreWordsForWhatWasLeft()
+    public void ThereAreWordsForItsCallsAndItsFoot()
     {
-        Assert.Equal("Left 1 thing for you", AgentTrailView.LeftText(1));
-        Assert.Equal("Left 3 things for you", AgentTrailView.LeftText(3));
         Assert.Equal("no calls", AgentTrailView.CallsText(AgentSamples.Task()));
         Assert.Equal("24 calls", AgentTrailView.CallsText(AgentSamples.Task() with { ToolCalls = 24 }));
         Assert.StartsWith("One turn of a conversation", AgentTrailView.FootText(AgentSamples.Task() with { ThreadId = 3 }), StringComparison.Ordinal);

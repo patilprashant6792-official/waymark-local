@@ -43,8 +43,8 @@ public static class NavCatalog
         new("Console", "console", Icons.Material.Outlined.Computer, NavGroup.Activity, "Commands Claude runs, live", "terminal output shell run", NavBadge.Commands),
         new("Audit", "audit", Icons.Material.Outlined.History, NavGroup.Activity, "Every call, stored, plus the live log", "history log trail live activity watcher auth errors"),
         new("Stats", "stats", Icons.Material.Outlined.Insights, NavGroup.Activity, "Tokens, secrets hidden, workspaces and packages", "stats tokens usage secrets hidden exposure ledger workspaces packages kpi"),
-        new("Agents", "agents", Icons.Material.Outlined.SmartToy, NavGroup.Team, "Background agents: what they do, when they wake, what they did", "agents ai claude anthropic background queue tasks workers schedule memory curator haiku trigger chain job cron give work run", NavBadge.Agents),
-        // Under Agents: an app is used only through agents of its own.
+        new(Waymark.Host.Ui.AgentSections.Title, "agents", Icons.Material.Outlined.Cabin, NavGroup.Team, "Your agents: what they ask and report, what they did, and who they are", "agents ai claude anthropic background queue tasks workers schedule memory curator haiku trigger chain job cron give work run wall posts questions reports trail team basecamp", NavBadge.Agents),
+        // Under Base camp: an app is used only through agents of its own.
         new("Connectors", "connectors", Icons.Material.Outlined.Cable, NavGroup.Team, "Connected apps, each with its own agents", "apps data docs documentation search context7 deepwiki mdn grep exa install playwright browser chrome devtools mobile simulator angular primer", Child: true),
         new("Host prompt", "guides", Icons.Material.Outlined.MenuBook, NavGroup.Team, "Your instructions for every connected agent", "guides instructions skills teach prompts"),
         new("Workspaces", "workspaces", Icons.Material.Outlined.Folder, NavGroup.Access, "Folders Claude may read", "folders index access rules flows"),

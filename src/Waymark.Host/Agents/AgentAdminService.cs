@@ -345,7 +345,7 @@ public sealed class AgentAdminService(
 
         await AuditAsync("agent.deleted", agent.ClientId, null, ct);
         await events.PublishAsync(new AgentsChanged(id));
-        await events.PublishAsync(new AgentPointsChanged());
+        await events.PublishAsync(new WallChanged(WallChangeKind.Decided));
         return true;
     }
 

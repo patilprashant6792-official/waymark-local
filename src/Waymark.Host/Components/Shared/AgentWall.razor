@@ -1,0 +1,144 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* Where the team reports to the owner: the questions only they can settle, each once, and the reports worth their time, the newest activity first. *@
+<div class="wm-wall">
+    @if (_error is not null)
+    {
+        <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+    }
+    @if (!_loaded)
+    {
+        <p class="wm-lead" role="status">@(_error is null ? "Loading..." : null)</p>
+    }
+    else
+    {
+        <div class="wm-wall-top" id="@TopId">
+            <h2 aria-live="polite">@Sentence</h2>
+            @if (_trail is { } trail)
+            {
+                <a href="@AgentSections.Trail" title="Everything they did, run by run">@trail</a>
+            }
+        </div>
+
+        @if (_counts.Waiting > 0 && Herald is not { Settings.Enabled: true })
+        {
+            <InlineAlert Severity="Severity.Info" Title="@($"{AgentWords.Count(_counts.Waiting, "thing waits", "things wait")} to be sorted")">
+                @WallRules.HeraldName merges what your agents ask into one question each and keeps routine reports off the wall. It is off, so new questions show as they were asked after two minutes@(_counts.Imported > 0 ? $", and {AgentWords.Count(_counts.Imported, "older point")} from before the wall {(_counts.Imported == 1 ? "waits" : "wait")}" : null).
+                <div class="wm-row">
+                    @if (Herald is { BuiltIn.Retired: false } herald)
+                    {
+                        <WmButton Small="true" Disabled="_busy" OnClick="() => ActAsync(() => Admin.SetEnabledAsync(herald.Id, true, CancellationToken.None))">Switch it on</WmButton>
+                    }
+                    <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="() => ActAsync(() => Work.ShowAsTheyAreAsync(CancellationToken.None))">Show them as they are</WmButton>
+                </div>
+            </InlineAlert>
+        }
+        else if (_counts.Waiting > 0)
+        {
+            <p class="wm-wall-sorting"><WmStatus State="StatusState.Working" Live="true" Text="@($"{WallRules.HeraldName} is sorting {AgentWords.Count(_counts.Waiting, "thing")}")" /> <WmLinkButton Disabled="_busy" OnClick="() => ActAsync(() => Work.ShowAsTheyAreAsync(CancellationToken.None))">Show them as they are</WmLinkButton></p>
+        }
+        else if (_unsorted > 1 && Herald is { BuiltIn.Retired: false } keeper)
+        {
+            <p class="wm-wall-sorting">
+                @if (keeper.Settings.Enabled)
+                {
+                    <span>@_unsorted questions were shown before @WallRules.HeraldName could sort them, so some may be the same.</span>
+                    <WmLinkButton Disabled="_busy" OnClick="() => ActAsync(() => Work.SortAgainAsync(CancellationToken.None))">Merge them now</WmLinkButton>
+                }
+                else
+                {
+                    <span>@WallRules.HeraldName is off, so the same question in other words stands here again.</span>
+                    <WmLinkButton Disabled="_busy" OnClick="() => ActAsync(() => Admin.SetEnabledAsync(keeper.Id, true, CancellationToken.None))">Switch it on</WmLinkButton>
+                }
+            </p>
+        }
+
+        @if (Members is { Count: > 0 } members)
+        {
+            <WallTeam Members="members" Who="Who" Idle="@Rows.Count(row => row.Agent.Settings.Enabled && members.All(member => member.Id != row.Agent.Id))"
+                      Off="@Rows.Count(row => !row.Agent.Settings.Enabled && members.All(member => member.Id != row.Agent.Id))" />
+        }
+
+        <div class="wm-wall-grid @Layout">
+            @if (_questions.Count > 0 || _closed is not null)
+            {
+                <section class="wm-wall-asks" aria-labelledby="wall-asks">
+                    <div class="wm-wall-asks-head">
+                        <h2 id="wall-asks">Needs you</h2>
+                        @if (OpenOnes is { Count: > 0 } open)
+                        {
+                            <span class="wm-muted">@WallView.InAll(open)</span>
+                        }
+                        @if (_settling is null && OpenIds.Count > 1)
+                        {
+                            <WmLinkButton Disabled="_busy" OnClick="() => _settling = OpenIds">Settle all</WmLinkButton>
+                        }
+                    </div>
+                    @if (_settling is { } settling)
+                    {
+                        <div class="wm-wall-settle" role="group" aria-label="Settle all">
+                            <span>Settle @(settling.Count == 1 ? "this question" : $"these {settling.Count} questions")@(Narrowed ? ", the ones shown here," : null) without an answer? No agent gets work. They stay under Kept off the wall, where you can open them again.</span>
+                            <WmButton Small="true" Kind="ButtonKind.Primary" Disabled="_busy" OnClick="() => SettleAsync(settling)">Settle @settling.Count</WmButton>
+                            <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="() => _settling = null">Cancel</WmButton>
+                        </div>
+                    }
+                    @if (_closed is { } closed)
+                    {
+                        <p class="wm-wall-closed" role="status"><span>@(closed.Muted ? "Not asked again: " : "Settled: ")@closed.Question.Text</span><WmLinkButton Disabled="_busy" OnClick="UndoAsync">Undo</WmLinkButton></p>
+                    }
+                    <ul>
+                        @foreach (var question in _all ? _questions : _questions.Take(AtFirst))
+                        {
+                            <WallQuestionCard @key="question.Id" Question="question" New="@_newQuestions.Contains(question.Id)" CanRemember="_canRemember" HasPost="@_posts.Any(post => post.Id == question.PostId)" OnClosed="one => _closed = one" />
+                        }
+                    </ul>
+                    @if (_questions.Count > AtFirst)
+                    {
+                        <WmButton Small="true" Kind="ButtonKind.Ghost" OnClick="() => _all = !_all" aria-expanded="@(_all ? "true" : "false")">@(_all ? "Show fewer" : $"Show {_questions.Count - AtFirst} more")</WmButton>
+                    }
+                </section>
+            }
+            <section class="wm-wall-posts" aria-labelledby="wall-reports">
+                <div class="wm-wall-posts-head">
+                    <h2 id="wall-reports">Reports</h2>
+                    @if (Workspaces.Count > 1)
+                    {
+                        <div class="wm-trail-filters" role="group" aria-label="Workspace">
+                            @foreach (var name in Workspaces)
+                            {
+                                <WmToggle Pressed="@(_workspace == name)" OnClick="() => PickAsync(name)">@name</WmToggle>
+                            }
+                        </div>
+                    }
+                    <a href="@AgentSections.Held">Kept off the wall@(_held > 0 ? $" ({_held})" : null)</a>
+                </div>
+                @foreach (var post in _posts)
+                {
+                    var run = post.TaskId is { } task ? _runs.GetValueOrDefault(task) : null;
+                    <WallPostView @key="post.Id" Post="post" Comments="@([.. _comments[post.Id]])" Run="run" Facts="@(run is null ? null : _facts.GetValueOrDefault(run.Id))" App="@AppOf(post.AgentId)"
+                                  Agent="@AgentOf(post.AgentId)" Jobs="Jobs" Clients="_clients" New="@_newPosts.Contains(post.Id)" />
+                }
+                @if (_posts.Count == 0)
+                {
+                    var narrowed = Narrowed || _workspace is not null;
+                    <div class="wm-calm slim"><div>@(narrowed ? "No report matches here. " : "No report yet. Every agent hands in what it did, and what is worth your time stands here; everything they do is on the trail. ")
+                        @if (narrowed)
+                        {
+                            <WmLinkButton OnClick="ClearAsync">Show the whole wall</WmLinkButton>
+                        }
+                        else
+                        {
+                            <a href="@AgentSections.Trail">Open the trail</a>
+                        }
+                    </div></div>
+                }
+                @if (_more)
+                {
+                    <div class="wm-row"><WmButton Small="true" Disabled="_busy" OnClick="OlderAsync">Show older reports</WmButton></div>
+                }
+            </section>
+        </div>
+    }
+</div>

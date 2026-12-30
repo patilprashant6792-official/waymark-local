@@ -15,8 +15,8 @@ public sealed class AgentsMigrationTests
 
         foreach (var table in new[]
         {
-            "agents", "agent_tasks", "agent_task_steps", "agent_jobs", "agent_trail", "agent_points", "agent_trail_place", "agent_requests", "agent_request_items", "agent_versions", "agent_temporary_usage",
-            "agent_task_attempts",
+            "agents", "agent_tasks", "agent_task_steps", "agent_jobs", "agent_trail", "agent_trail_place", "agent_requests", "agent_request_items", "agent_versions", "agent_temporary_usage",
+            "agent_task_attempts", "wall_posts", "wall_questions", "wall_asks", "wall_comments", "wall_events", "wall_place",
         })
         {
             Assert.Equal(1, await db.ScalarLongAsync($"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '{table}'", _ct));
@@ -137,5 +137,35 @@ public sealed class AgentsMigrationTests
         // What was running then gets its number when it ends.
         await db.ExecuteAsync("UPDATE agent_tasks SET status = 'succeeded', finished_utc = '2026-12-01T02:00:00.000Z' WHERE id = 3", _ct);
         Assert.Equal([2L, 1, 3], (await trail.ListAsync(0, null, 10, _ct)).Select(run => run.Task.Id));
+    }
+
+    [Fact]
+    public async Task PointsFromBeforeTheWallWaitToBeMergedAndAnAnswerUnderWayGoesOn()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var agent = (await new AgentStore(db.Connections, db.Writes).CreateAsync(AgentSamples.Settings(), "test", DateTimeOffset.UnixEpoch, _ct))!;
+        await db.UndoWallMigrationAsync(_ct);
+        const string Tasks = "INSERT INTO agent_tasks (id, agent_id, prompt, source, status, created_utc) VALUES ";
+        const string Points = "INSERT INTO agent_points (agent_id, workspace, task_id, text, text_key, status, answer, answer_task_id, created_utc, seen_utc) VALUES ";
+        await db.ExecuteAsync(
+            Tasks + $"(1, {agent.Id}, 'a', 'manual', 'succeeded', '2026-12-01T00:00:00.000Z'), (2, {agent.Id}, 'b', 'manual', 'running', '2026-12-01T00:00:00.000Z'); " +
+            Points + $"({agent.Id}, 'Shop', 1, 'Pick a name.', 'k1', 'open', NULL, NULL, '2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'), " +
+            $"({agent.Id}, 'Shop', 1, 'Say when.', 'k2', 'answered', 'Now.', 2, '2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'), " +
+            $"({agent.Id}, 'Shop', 1, 'Lost its run.', 'k3', 'answered', 'Yes.', 99, '2026-12-01T00:00:00.000Z', '2026-12-03T00:00:00.000Z'), " +
+            $"({agent.Id}, 'Shop', 1, 'Done with.', 'k4', 'settled', NULL, NULL, '2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z')",
+            _ct);
+
+        await db.CreateMigrator().MigrateAsync(_ct);
+
+        var wall = new WallStore(db.Connections, db.Writes);
+        var waiting = (await wall.WaitingAsync(10, _ct)).Asks;
+        Assert.Equal(["Pick a name.", "Lost its run."], waiting.Select(ask => ask.Text));
+        Assert.All(waiting, ask => Assert.Equal(WallAskSource.Import, ask.Source));
+        var answered = Assert.Single(await wall.QuestionsAsync(new WallQuestionQuery([WallQuestionStatus.Answered]), DateTimeOffset.UtcNow, _ct));
+        Assert.Equal(("Say when.", "Now.", 2L, 1), (answered.Text, answered.Answer, answered.AnswerTaskId, answered.TimesAsked));
+        Assert.Equal(0, await db.ScalarLongAsync("SELECT COUNT(*) FROM sqlite_master WHERE name = 'agent_points'", _ct));
+
+        await db.ExecuteAsync("UPDATE agent_tasks SET status = 'succeeded', finished_utc = '2026-12-04T00:00:00.000Z' WHERE id = 2", _ct);
+        Assert.Equal(WallQuestionStatus.Resolved, (await wall.GetQuestionAsync(answered.Id, _ct))!.Status);
     }
 }

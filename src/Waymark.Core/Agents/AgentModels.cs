@@ -136,7 +136,8 @@ public static class AgentPriorities
 /// A request for work. DedupeKey: while a task of the same agent with the same key is queued or running, a new one is skipped (a job that
 /// fires while its last run still works). Higher Priority runs first. ParentTaskId, RequestedBy, Depth and JobId record who asked (see <see cref="AgentTask"/>).
 /// ThreadId continues that conversation; OpensThread starts one with this task (the queue sets it for a conversation agent). Answers: the task carries
-/// the owner's answer to a point; when that point is no longer open, the task that already answers it is returned as a duplicate.
+/// the owner's answer to a question of the wall; when that question is no longer open, the task that already acts on it is returned as a duplicate.
+/// Comments: the task answers what the owner wrote under a post, and its answer becomes the reply there.
 /// RequestedByAgentId is the agent behind RequestedBy, when an agent asked: names can change and be used again, its number never is.
 /// </summary>
 public sealed record NewAgentTask(
@@ -152,8 +153,9 @@ public sealed record NewAgentTask(
     long? JobId = null,
     long? ThreadId = null,
     bool OpensThread = false,
-    AgentPointAnswer? Answers = null,
-    long? RequestedByAgentId = null);
+    AgentWallAnswer? Answers = null,
+    long? RequestedByAgentId = null,
+    AgentWallComment? Comments = null);
 
 public sealed record AgentUsage(long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens)
 {

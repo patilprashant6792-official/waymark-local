@@ -3,10 +3,10 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-<PageFrame Title="New agent" Back="@(new PageFrame.PageBack("agents", "Agents"))"
+<PageFrame Title="New agent" Back="@(new PageFrame.PageBack(AgentSections.Team, AgentSections.Title))"
            Lead="Three choices make an agent: what it starts from, what it is, and where and how far it may go. The sentence below says what you are about to create.">
     <Actions>
-        <WmButton Kind="ButtonKind.Ghost" Href="agents">Cancel</WmButton>
+        <WmButton Kind="ButtonKind.Ghost" Href="@AgentSections.Team">Cancel</WmButton>
         <WmButton Disabled="@(_busy || _form is null)" OnClick="() => CreateAsync(false)">Create</WmButton>
         <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Send" Disabled="@(_busy || _form is null || _form?.Enabled != true)" OnClick="() => CreateAsync(true)"
                   title="Creates it, then opens Give work for it">Create and give it work</WmButton>

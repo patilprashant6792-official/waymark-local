@@ -31,6 +31,8 @@ public partial class AgentPage : LiveComponentBase
     private bool _workOpened;
     private bool _notFound;
     private bool _busy;
+    private int _waiting;
+    private WallPost? _lastPost;
 
     [Parameter]
     public long Id { get; set; }
@@ -74,6 +76,12 @@ public partial class AgentPage : LiveComponentBase
 
     [Inject]
     private HomeFactsService Facts { get; set; } = default!;
+
+    [Inject]
+    private IWallStore Wall { get; set; } = default!;
+
+    [Inject]
+    private TimeProvider Time { get; set; } = default!;
     private static IReadOnlyList<WmOption<string>> SectionOptions { get; } = [.. AgentSections.All.Select(section => new WmOption<string>(section.Slug, section.Title))];
 
     private AgentSection Current => AgentSections.Find(Section);
@@ -98,6 +106,7 @@ public partial class AgentPage : LiveComponentBase
             _approvals = Admin.PendingApprovals;
             return Task.CompletedTask;
         });
+        RefreshOn<WallChanged>(LoadWallAsync);
     }
 
     protected override async Task OnParametersSetAsync()
@@ -124,6 +133,7 @@ public partial class AgentPage : LiveComponentBase
         if (other)
         {
             await LoadAsync();
+            await LoadWallAsync();
         }
     }
 
@@ -149,6 +159,23 @@ public partial class AgentPage : LiveComponentBase
         {
             Logger.LogError(ex, "Agent {AgentId} could not be loaded", Id);
             _error = "The agent could not be loaded.";
+        }
+    }
+
+    private async Task LoadWallAsync()
+    {
+        try
+        {
+            _waiting = (await Wall.WaitingByAgentAsync(Time.GetUtcNow(), Cancel)).GetValueOrDefault(Id);
+            _lastPost = (await Wall.LastPostsAsync(Cancel)).GetValueOrDefault(Id);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "What agent {AgentId} has on the wall could not be read", Id);
         }
     }
 
@@ -214,7 +241,7 @@ public partial class AgentPage : LiveComponentBase
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
             $"Delete the agent {agent.Name}?",
-            "Its running task is stopped, and the agent is deleted with its jobs, its queued tasks, their transcripts and the points it left for you. Notes and flows it wrote stay, and its tool calls stay in the audit trail.",
+            "Its running task is stopped, and the agent is deleted with its jobs, its queued tasks and their transcripts. What it reported and asked stays on the wall, under its name; nobody can answer for it. Notes and flows it wrote stay, and its tool calls stay in the audit trail.",
             "Delete",
             destructive: true);
         if (!confirmed)
@@ -227,7 +254,7 @@ public partial class AgentPage : LiveComponentBase
         if (deleted)
         {
             Snackbar.Add($"Deleted {agent.Name}.", Severity.Success);
-            Navigation.NavigateTo("agents");
+            Navigation.NavigateTo(AgentSections.Team);
         }
     }
 

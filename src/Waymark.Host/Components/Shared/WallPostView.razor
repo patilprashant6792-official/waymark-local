@@ -1,0 +1,244 @@
+@inherits WallActor
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+@using Waymark.Host.Agents.Wall
+
+@* One report on the wall: who, where and why it ran, what it says in its own words, what Waymark measured, and the talk the owner has with it. *@
+@{
+    var post = Post;
+    var system = post.Kind == WallPostKind.System;
+    var longer = WallView.IsLong(post.Body);
+}
+<article class="wm-wall-post" id="@AgentSections.PostId(post.Id)" aria-label="@($"{post.AgentName}: {post.Title}")">
+    <div class="wm-wall-post-head">
+        @if (system)
+        {
+            <span class="wm-agents-mark fails" aria-hidden="true"><MudIcon Icon="@Icons.Material.Outlined.WarningAmber" /></span>
+        }
+        else
+        {
+            <ConnectorMark Slug="@App" Letters="@AgentChatView.Initials(post.AgentName)" />
+        }
+        <div class="wm-wall-post-who">
+            <div>
+                @if (post.AgentId is { } agent)
+                {
+                    <a class="wm-trail-name" href="@AgentSections.Work.Href(agent)">@post.AgentName</a>
+                }
+                else
+                {
+                    <strong title="@(system ? null : "This agent was deleted")">@post.AgentName</strong>
+                }
+                @if (Agent is { } known)
+                {
+                    <WmTag Text="@(known.IsBuiltIn ? "From Waymark" : known.IsTemporary ? "Temporary" : known.IsConnector ? "For a connector" : "Yours")" />
+                }
+            </div>
+            <div class="wm-wall-meta">
+                @if (post.Workspace is { } where)
+                {
+                    <span>in <strong>@where</strong></span>
+                }
+                <time title="@($"Reported {DisplayFormat.DayAndClock(post.SubmittedUtc)}")">@DisplayFormat.DayAndClock(post.PublishedUtc ?? post.SubmittedUtc)</time>
+                @if (Run is { } made && !system)
+                {
+                    <span>@WallView.Why(made, Jobs, Clients)</span>
+                }
+            </div>
+        </div>
+        @if (New)
+        {
+            <span class="wm-dot-new" role="img" aria-label="New" title="New since you looked last"></span>
+        }
+    </div>
+    <h3>@post.Title</h3>
+    @if (post.Body.Length > 0)
+    {
+        <div class="wm-wall-body @(longer && !_whole ? "cut" : null)"><AgentProseView Text="@post.Body" /></div>
+        @if (longer)
+        {
+            <WmLinkButton OnClick="() => _whole = !_whole" aria-expanded="@(_whole ? "true" : "false")">@(_whole ? "Show less" : "Show all of it")</WmLinkButton>
+        }
+    }
+    <div class="wm-wall-chips">
+        @if (WallView.Kind(post.Kind) is { } kind)
+        {
+            <WmTag Tone="kind.Tone" Text="@kind.Text" />
+        }
+        @if (post.Repeats > 1)
+        {
+            <WmTag Tone="Tone.Error" Text="@($"{post.Repeats} times")" />
+        }
+        @if (Facts is { Changes: { } changes })
+        {
+            <WmTag Tone="Tone.Ok" Text="@changes" />
+        }
+        @if (Run is { } ran && !system)
+        {
+            <WmTag Text="@WallView.Took(ran)" />
+        }
+    </div>
+    @if (Comments.Count > 0)
+    {
+        <div class="wm-wall-talk">
+            @foreach (var comment in Comments)
+            {
+                var one = comment;
+                <div class="wm-wall-word" @key="one.Id">
+                    @if (one.ByOwner)
+                    {
+                        <span class="wm-agents-mark mine" aria-hidden="true">You</span>
+                    }
+                    else
+                    {
+                        <ConnectorMark Slug="@App" Letters="@AgentChatView.Initials(post.AgentName)" />
+                    }
+                    <div>
+                        @if (one.ByOwner)
+                        {
+                            <p class="wm-prewrap">@one.Text</p>
+                        }
+                        else
+                        {
+                            <AgentProseView Text="@one.Text" />
+                        }
+                        <span class="wm-wall-meta">
+                            <span>@(one.ByOwner ? "You" : post.AgentName)</span>
+                            <time>@DisplayFormat.DayAndClock(one.CreatedUtc)</time>
+                            @if (!one.ByOwner && Comments.FirstOrDefault(asked => asked.Id == one.ReplyTo) is { } question)
+                            {
+                                <span>replied in @AgentToolText.Duration(one.CreatedUtc - question.CreatedUtc)</span>
+                            }
+                            @if (!one.ByOwner && one.TaskId is { } answered)
+                            {
+                                <a href="@AgentSections.TrailHref(answered)">Read the run</a>
+                            }
+                        </span>
+                        @if (one is { ByOwner: true, Status: WallCommentStatus.Sent })
+                        {
+                            <span class="wm-wall-meta"><WmStatus State="StatusState.Working" Live="true" Text="@($"{post.AgentName} is on it")" />@if (one.TaskId is { } at) { <a href="@AgentSections.TrailHref(at)">Watch it</a> }</span>
+                        }
+                        else if (one is { ByOwner: true, Status: WallCommentStatus.Failed })
+                        {
+                            <span class="wm-wall-meta wm-err-text"><span>No answer: @(one.Error ?? "its run did not finish.")</span> <WmLinkButton Disabled="Busy" OnClick="() => SendAsync(one.Id)">Try again</WmLinkButton></span>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    @if (_writing)
+    {
+        <div class="wm-wall-write">
+            <WmTextField Placeholder="@($"Ask {post.AgentName} about this, or tell it what to do next")" aria-label="@($"Your comment to {post.AgentName}")" @bind-Value="_draft" Immediate="true" Lines="2"
+                         MaxLength="@AgentRules.MaxPromptLength" Width="FieldWidth.Full" Disabled="Busy" OnKeyDown="KeyAsync" data-wm-field="@Field" data-wm-enter="send" />
+            <div class="wm-row">
+                <span class="wm-wall-hint">It gets one short run, with its report attached. Enter sends, Shift and Enter starts a new line.</span>
+                <WmButton Small="true" Kind="ButtonKind.Ghost" OnClick="Close">Cancel</WmButton>
+                <WmButton Small="true" Kind="ButtonKind.Primary" Disabled="@(Busy || string.IsNullOrWhiteSpace(_draft))" OnClick="() => SendAsync(null)">Comment</WmButton>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="wm-wall-acts">
+            @if (!system && post.AgentId is not null)
+            {
+                <WmButton Small="true" OnClick="OpenAsync">Comment</WmButton>
+            }
+            @if (post.TaskId is { } run)
+            {
+                <WmButton Small="true" Kind="ButtonKind.Ghost" Href="@AgentSections.TrailHref(run)">Read the run</WmButton>
+            }
+        </div>
+    }
+    @if (_refused is not null)
+    {
+        <p class="wm-chat-refused" role="alert">@_refused</p>
+    }
+</article>
+
+@code {
+    private string _draft = string.Empty;
+    private string? _refused;
+    private bool _writing;
+    private bool _whole;
+
+    [Parameter, EditorRequired]
+    public WallPost Post { get; set; } = default!;
+
+    /// <summary>In the order they were written, each reply under what it answers.</summary>
+    [Parameter]
+    public IReadOnlyList<WallComment> Comments { get; set; } = [];
+
+    /// <summary>What its run did; null once the run is no longer kept.</summary>
+    [Parameter]
+    public AgentRunFacts? Facts { get; set; }
+
+    /// <summary>The id of the connector it works in; null for an agent of no app.</summary>
+    [Parameter]
+    public string? App { get; set; }
+
+    /// <summary>The run it comes from: why it was made and what it took. Null once it is no longer kept.</summary>
+    [Parameter]
+    public AgentTask? Run { get; set; }
+
+    /// <summary>The agent, while it exists.</summary>
+    [Parameter]
+    public AgentDefinition? Agent { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<AgentJob> Jobs { get; set; } = [];
+
+    /// <summary>The names of the apps that ask for work, by their id.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<string, string> Clients { get; set; } = new Dictionary<string, string>();
+
+    /// <summary>Something happened to it since the owner looked last.</summary>
+    [Parameter]
+    public bool New { get; set; }
+
+    [Inject]
+    private WallService Wall { get; set; } = default!;
+
+    [Inject]
+    private IJSRuntime Js { get; set; } = default!;
+
+    private string Field => $"wall-comment-{Post.Id}";
+
+    private async Task OpenAsync()
+    {
+        _writing = true;
+        _refused = null;
+        await InvokeAsync(StateHasChanged);
+        await TypedText.FocusAsync(Js, Field, Logger);
+    }
+
+    private void Close()
+    {
+        _writing = false;
+        _refused = null;
+    }
+
+    private Task KeyAsync(KeyboardEventArgs key) => key is { Key: "Enter", ShiftKey: false } ? SendAsync(null) : Task.CompletedTask;
+
+    /// <param name="retry">A comment that got no answer, sent once more.</param>
+    private Task SendAsync(long? retry) =>
+        ActAsync(async () =>
+        {
+            var text = retry is null ? await TypedText.ReadAsync(Js, Field, _draft, Logger) : string.Empty;
+            if (text is null)
+            {
+                _refused = TypedText.Unreadable;
+                return;
+            }
+
+            var outcome = await Wall.CommentAsync(Post.Id, text, retry, CancellationToken.None);
+            _refused = outcome.Taken ? null : outcome.Message;
+            if (outcome.Taken && retry is null)
+            {
+                _draft = string.Empty;
+                _writing = false;
+            }
+        });
+}

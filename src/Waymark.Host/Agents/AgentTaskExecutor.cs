@@ -14,8 +14,8 @@ namespace Waymark.Host.Agents;
 /// Waymark's MCP endpoint with it, runs the tool loop and writes how it ended. Every way it can end is recorded: done, failed with a reason,
 /// cancelled by the owner, out of time, or put back in the queue because Waymark is stopping. The grant is always revoked at the end.
 /// A turn of a conversation starts from the saved messages, with the agent's settings as they are now, and saves the messages when it ends, also
-/// when its answer was cut off, its time ran out or the provider failed: what it read is not read and paid for twice. What a finished answer leaves
-/// for the owner is read out of it (<see cref="AgentReportReader"/>) and kept with the ending.
+/// when its answer was cut off, its time ran out or the provider failed: what it read is not read and paid for twice. What a finished answer still asks
+/// the owner is read out of it (<see cref="AgentReportReader"/>) and put to them on the wall with the ending.
 /// </summary>
 public sealed class AgentTaskExecutor(
     IAgentStore agents,
@@ -33,7 +33,7 @@ public sealed class AgentTaskExecutor(
     TimeProvider time,
     AgentOptions options,
     IWorkspaceStore workspaces,
-    IAgentTrailStore trail,
+    IWallStore wall,
     ILogger<AgentTaskExecutor> logger,
     ConnectorHub? connectors = null)
 {
@@ -85,7 +85,6 @@ public sealed class AgentTaskExecutor(
         }
 
         var model = agent.Settings.Model;
-        observer.Temporary = agent.IsTemporary;
         observer.Model = model;
         if (await PlaceProblemAsync(agent, task, run.Token).ConfigureAwait(false) is { } place)
         {
@@ -117,10 +116,14 @@ public sealed class AgentTaskExecutor(
         }
 
         var known = registry.Tools.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
-        // A withheld tool never reaches the grant, even when settings saved before it was withheld still name it.
-        var allowed = app is not null
+        // A withheld tool never reaches the grant, even when settings saved before it was withheld still name it. The wall's tools go by who the agent is.
+        List<string> allowed = app is not null
             ? [.. app.Tools.Select(tool => tool.Name)]
-            : agent.Settings.Tools.Where(tool => known.Contains(tool) && !AgentToolProfiles.IsWithheld(tool)).ToList();
+            : [.. agent.Settings.Tools.Where(tool => known.Contains(tool) && !AgentToolProfiles.IsWithheld(tool) && (!WallRules.IsWallTool(tool) || WallRules.IsHerald(agent.Name)))];
+        if (Reports(agent) && known.Contains(WallRules.ToolName))
+        {
+            allowed.Add(WallRules.ToolName);
+        }
         IReadOnlyList<string>? scope = app is not null ? null : task.Workspace is { } only ? [only] : agent.Settings.Workspaces.Count == 0 ? null : agent.Settings.Workspaces;
         var asking = app is not null
             ? app.Tools.Where(tool => tool.WaitsForOwner).Select(tool => tool.Name)
@@ -210,7 +213,7 @@ public sealed class AgentTaskExecutor(
 
         if (task.Workspace is not { } name)
         {
-            return agent.IsBuiltIn ? (BuiltInAgents.NoWorkspaceMessage(agent.Name), AgentEndReason.WorkspaceOff) : null;
+            return agent.IsBuiltIn && !BuiltInAgents.WorksWithoutWorkspace(agent.Name) ? (BuiltInAgents.NoWorkspaceMessage(agent.Name), AgentEndReason.WorkspaceOff) : null;
         }
 
         if (!AgentRules.AllowsWorkspace(agent.Settings.Workspaces, name))
@@ -237,10 +240,10 @@ public sealed class AgentTaskExecutor(
     private async Task<(string System, string Prompt, AgentConversationPlan? Conversation, string? Lost)> PrepareAsync(AgentDefinition agent, AgentTask task, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var open = await OpenPointsAsync(agent, task, ct).ConfigureAwait(false);
+        var brief = await BriefAsync(agent, task, ct).ConfigureAwait(false);
         if (task.ThreadId is not { } threadId)
         {
-            return (AgentPrompt.Compose(agent, task, now, open), task.Prompt, null, null);
+            return (AgentPrompt.Compose(agent, task, now, brief), task.Prompt, null, null);
         }
 
         if (await tasks.GetThreadAsync(threadId, ct).ConfigureAwait(false) is not { } thread)
@@ -259,27 +262,35 @@ public sealed class AgentTaskExecutor(
         var earlier = await tasks.ListAsync(new AgentTaskQuery(ThreadId: threadId, BeforeId: task.Id, Limit: AgentOptions.HighestMaxTurnsPerThread), ct).ConfigureAwait(false);
         return (
             AgentPrompt.ComposeConversation(agent, task.Workspace),
-            AgentPrompt.ComposeTurn(task, earlier, thread.SavedTurn, now, open),
+            AgentPrompt.ComposeTurn(task, earlier, thread.SavedTurn, now, brief),
             new AgentConversationPlan(history, options.CompactionTriggerTokens),
             null);
 
         static (string, string, AgentConversationPlan?, string?) Gone(string why) => (string.Empty, string.Empty, null, why);
     }
 
-    // What it left for the owner here before. Without them it may say one again, which does no harm: the same words are one point.
-    private async Task<IReadOnlyList<string>> OpenPointsAsync(AgentDefinition agent, AgentTask task, CancellationToken ct)
+    // What waits for the owner here and what they answered lately. Without it the agent may ask again, which does no harm: the same question is counted.
+    private async Task<WallBrief> BriefAsync(AgentDefinition agent, AgentTask task, CancellationToken ct)
     {
+        if (!Reports(agent))
+        {
+            return WallBrief.Empty;
+        }
+
         try
         {
-            var points = await trail.OpenPointsAsync(agent.Id, task.Workspace ?? string.Empty, AgentReportRules.MaxRemindedPoints, ct).ConfigureAwait(false);
-            return [.. points.Select(point => point.Text)];
+            var now = time.GetUtcNow();
+            return await wall.BriefAsync(task.Workspace, WallRules.BriefOpen, WallRules.BriefAnswered, now - WallRules.AnswerHolds, now, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "The points agent {Agent} left for the owner could not be read; task {TaskId} starts without them", agent.Name, task.Id);
-            return [];
+            logger.LogWarning(ex, "What waits for the owner could not be read; task {TaskId} of {Agent} starts without it", task.Id, agent.Name);
+            return WallBrief.Empty;
         }
     }
+
+    /// <summary>Whether an agent reports to the owner itself: every one does, but the one that sorts the wall only sorts.</summary>
+    private static bool Reports(AgentDefinition agent) => !WallRules.IsHerald(agent.Name);
 
     /// <summary>What a finished answer holds for the trail; null when the run did not succeed or its answer could not be read.</summary>
     private AgentReport? ReportOf(AgentTask task, StoreObserver observer, AgentTaskStatus status, string? summary)
@@ -292,10 +303,13 @@ public sealed class AgentTaskExecutor(
         try
         {
             var points = AgentReportReader.Points(summary);
-            var quiet = AgentReportRules.IsQuiet(task, AgentReportReader.SaysNothingNew(summary), points.Count, observer.FailedCalls, observer.Tools);
+            // Sorting the wall is what the owner sees on the wall; the run itself is worth showing only when something went wrong.
+            var quiet = AgentReportRules.IsQuiet(task, AgentReportReader.SaysNothingNew(summary), points.Count, observer.FailedCalls, observer.Tools)
+                || (WallRules.IsHerald(task.AgentName) && observer.FailedCalls == 0);
 
-            // A temporary agent leaves the owner no points: they would vanish with it. Whoever asked has them in the answer.
-            return new AgentReport(quiet, observer.Temporary ? [] : points);
+            // The agent that sorts the wall only sorts. For every other run that found or did something Waymark hands in its first words when the agent
+            // handed in no update of its own, so the one that sorts hears of it either way.
+            return WallRules.IsHerald(task.AgentName) ? new AgentReport(quiet, []) : new AgentReport(quiet, points, quiet ? null : AgentReportReader.Update(summary));
         }
         catch (Exception ex)
         {
@@ -371,9 +385,9 @@ public sealed class AgentTaskExecutor(
 
             await tasks.CompleteAsync(task.Id, outcome, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
             await events.PublishAsync(new AgentTaskChanged(task.Id, task.AgentId, status)).ConfigureAwait(false);
-            if (report is { Points.Count: > 0 })
+            if (report is { Points.Count: > 0 } or { Update: not null })
             {
-                await events.PublishAsync(new AgentPointsChanged()).ConfigureAwait(false);
+                await events.PublishAsync(new WallChanged(WallChangeKind.Submitted)).ConfigureAwait(false);
             }
 
             var level = status == AgentTaskStatus.Succeeded ? LogLevel.Information : LogLevel.Warning;
@@ -399,9 +413,6 @@ public sealed class AgentTaskExecutor(
         public HashSet<string> Tools { get; } = new(StringComparer.Ordinal);
 
         public int FailedCalls { get; private set; }
-
-        /// <summary>Whether the agent is a temporary one; set once it is read.</summary>
-        public bool Temporary { get; set; }
 
         /// <summary>The model the agent works with; null until the agent is read.</summary>
         public string? Model { get; set; }

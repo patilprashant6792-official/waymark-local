@@ -482,10 +482,11 @@ public static partial class AgentsView
                 "job schedule cron " + names[job.AgentId]));
         }
 
-        entries.Add(new AgentPaletteEntry("Open the trail", AgentSections.Trail, "Agents · from where you were", "trail activity history what happened runs cairn left for you"));
+        entries.Add(new AgentPaletteEntry("Open the trail", AgentSections.Trail, $"{AgentSections.Title} · from where you were", "trail activity history what happened runs cairn"));
+        entries.Add(new AgentPaletteEntry("Kept off the wall", AgentSections.Held, $"{AgentSections.Title} · held reports, closed questions and your rules", "wall held muted rules herald reports questions"));
         foreach (var template in AgentTemplates.All)
         {
-            entries.Add(new AgentPaletteEntry($"New agent: {template.Title}", $"agents/new?from={template.Id}", "Agents · " + template.Line, "new create agent template"));
+            entries.Add(new AgentPaletteEntry($"New agent: {template.Title}", $"agents/new?from={template.Id}", $"{AgentSections.Title} · {template.Line}", "new create agent template"));
         }
 
         return entries;
