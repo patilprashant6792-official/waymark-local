@@ -88,6 +88,7 @@ A dev server, `dotnet watch`, `npm run dev` or `python -m app` does not end, so 
 - **Waymark restarts.** On shutdown every terminal is stopped gracefully. On start, programs left from a crash are found by process id and start time and ended; their terminals show "Ended: Waymark restarted". Switching a workspace off or removing it stops its terminals.
 - **Limits.** At most `MaxLiveTerminals` programs at once. The log streams to `run-{id}.log` and rotates at `TerminalLogMaxMegabytes`, keeping `TerminalLogFiles` files. Terminals unused for 30 days are removed by maintenance.
 - **The owner only watches and stops.** The Console shows a terminal as a read-only view; only Claude starts programs and types into them.
+- **Keep awake.** Before long work the owner will not watch, Claude asks whether to keep the computer awake until it is done. On yes it starts a System terminal named `keep-awake` (`caffeinate` on macOS, a small PowerShell loop on Windows). It is a shell script, so it waits on an approval card like any other, and it changes no power setting. It ends when Claude closes it after the work, when the owner stops it, or when Waymark stops. A closed laptop lid still puts the computer to sleep, and steps set to Ask still wait for the owner.
 ## Output
 
 - `/console` shows ANSI output through Waymark's own renderer (`AnsiBuffer`, no xterm). The terminal is dark in both themes so the 16 colours keep their contrast; colours beyond the first 16 become inline styles.

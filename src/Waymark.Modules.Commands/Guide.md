@@ -159,6 +159,19 @@ Every script waits for the owner, who may edit it before approving; the edited t
 
 A big test run or an installer can take minutes. Start it with a short `waitSeconds`, give the user the run id and say they can watch it live on the Console page; check back with `cmd_wait` now and then rather than in a tight loop. When it is done, read `cmd_output` and check the result before you report success.
 
+### Keeping the computer awake
+
+A computer that sleeps stops every run and this connection. Before long work the user will not watch (a full implementation, a long build or test run), ask once, in one line, whether to keep it awake until the work is done. On yes, start a system terminal: `cmd_shell` with no `workspace`, `terminal: "keep-awake"`, `readyPattern: "keep-awake started"` and this script:
+
+| System | Script |
+|---|---|
+| macOS | `echo "keep-awake started"; exec caffeinate -ims` |
+| Windows | `Add-Type -Namespace W -Name P -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'; 'keep-awake started'; while ($true) { [void][W.P]::SetThreadExecutionState(1); Start-Sleep 30 }` |
+
+- It changes no setting and needs no admin rights. The screen may still turn off; only when it must stay on, add `-d` on macOS or pass `3` on Windows.
+- Its approval card is the last thing the user must do before leaving. Tell them first what still stops the work: a closed laptop lid, an empty battery, and every later step whose gate is Ask (an undecided request is denied after about 10 minutes).
+- When the work ends, stop it (`cmd_terminal` `close`) and say so, unless they asked to keep it; the user can stop it earlier in the Console.
+
 ## Terminals: programs that keep running
 
 A terminal is a named slot of a workspace (or of the computer) that runs one program at a time and keeps it running until it is stopped, like a terminal tab in an IDE. The owner watches it live in the Console and can only stop it; starting, answering and restarting are yours, so do it instead of giving the user the command. When the request did not include running it, offer in one line.
