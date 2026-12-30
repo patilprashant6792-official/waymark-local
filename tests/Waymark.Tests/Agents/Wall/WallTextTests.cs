@@ -97,12 +97,12 @@ public sealed class WallTextTests
     }
 
     [Theory]
-    [InlineData(0, 0, null)]
-    [InlineData(1, 0, "1 run in the last day")]
-    [InlineData(1, 1, "1 run in the last day, a quiet one")]
-    [InlineData(3, 3, "3 runs in the last day, all quiet")]
-    [InlineData(31, 27, "31 runs in the last day, 27 of them quiet")]
-    public void TheWallSaysHowMuchWentOnBesideIt(int runs, int quiet, string? text) => Assert.Equal(text, WallView.Runs(null, new AgentTrailCount(runs, quiet, 1)));
+    [InlineData(0, 0, "No run ended today")]
+    [InlineData(1, 0, "1 run today")]
+    [InlineData(1, 1, "1 run today, a quiet one")]
+    [InlineData(3, 3, "3 runs today, all quiet")]
+    [InlineData(31, 27, "31 runs today, 27 of them quiet")]
+    public void TheTimelineSumsUpTheDay(int runs, int quiet, string text) => Assert.Equal(text, WallView.Today(new AgentTrailCount(runs, quiet, 1)));
 
     [Fact]
     public void TheRowAboveTheWallHasEveryoneWithSomethingToShowAndTheOneChosen()
@@ -114,8 +114,9 @@ public sealed class WallTextTests
 
         var members = WallView.Members(rows, new Dictionary<long, int> { [3] = 2 }, [2], new Dictionary<long, string>(), 6);
 
-        Assert.Equal(["asker", "worker", "broken", "chosen", "reporter"], members.Select(member => member.Name));
-        Assert.Equal((2, true, true), (members[0].Waiting, members[1].Working, members[2].Failed));
+        // Who works stands on the timeline; the row is who has something on the wall.
+        Assert.Equal(["asker", "broken", "chosen", "reporter"], members.Select(member => member.Name));
+        Assert.Equal((2, true), (members[0].Waiting, members[1].Failed));
     }
 
     [Fact]

@@ -80,11 +80,15 @@ Agents never read Waymark's overview or workspace guides, and they don't get the
 
 ## Base camp
 
-The page of your agents, where the team comes back to. It has three sides: **Wall**, what they ask you and report; **Trail**, everything they did; and **Team**, the agents themselves. It opens on the wall. The megaphone in the header, on every page, turns yellow with a count when something there is new; press it, or **W**, for a short list of what that is. The number beside **Base camp** in the menu is how many questions wait for you.
+The page of your agents, where the team comes back to. It has three sides: **Wall**, the dashboard of the team: who works, what comes next, what they ask you and report; **Trail**, everything they did; and **Team**, the agents themselves. It opens on the wall. The megaphone in the header, on every page, turns yellow with a count when something there is new; press it, or **W**, for a short list of what that is. The number beside **Base camp** in the menu is how many questions wait for you.
 
 **The wall** is where agents reach you. Every agent writes to it: a question the moment it needs you, and an update when its work is done. When an agent hands in no update, Waymark takes one from its answer; only a check that found nothing new hands in none. `wm-herald` sorts all of it before you see it. It weighs each update against the last reports on the wall and shows you the ones that are news.
 
-- **The team in a row** under the first line: who asks, works, failed or reported. Press one to see only what it asks and reports.
+- **The timeline** on top shows the team live, from left to right as time goes.
+  - **Done:** the last runs, each a **cairn**, a small pile of stones: one stone is one call, coloured by what it did. A run whose time is red failed. Swipe to the left for earlier ones. A run with a white line under it (black in the light theme) has a report below: click it to go there. Every other cairn opens its run on the trail.
+  - **Now:** who works, for how long and what it does at this moment. When it waits for your approval it says so, and a click opens the bell.
+  - **Next:** work that waits in the queue, with the reason when something holds it back, then the jobs that run next and in how long.
+- **The team in a row** under the timeline: who asks, failed or reported. Press one to see only what it asks and reports.
 - **Needs you.** Each question stands once, however many agents and runs asked it; it says how often and who. A yellow edge means a piece of work waits for your answer.
   - **Answer** it, or press one of the answers the agent offers. The agent that asked last gets your words as work, together with its own, and goes on. With **Remember it as my decision** the answer also goes to `wm-memory-steward`, which files it in the workspace's memory.
   - Any agent that asks the same later is told your answer at once instead of asking you.
@@ -101,7 +105,7 @@ While `wm-herald` is off, questions show as they were asked after two minutes, a
 
 **The trail** opens with everything since you were last here, the newest on top.
 
-- **A sentence and a map.** The sentence counts the runs. On the map each run is a **cairn**, a small pile of stones: one stone is one call, coloured by what it did and red when it failed. The line under the map names every colour. Time runs from left to right, up to now and the next jobs. Click a cairn to go to its run.
+- **A sentence** counts the runs. Beside each run stands its **cairn**, a small pile of stones: one stone is one call, coloured by what it did and red when it failed. The line under the sentence names every colour.
 - **The runs.** Work that is still going stands first, then each run with why it ran, the first thing it said, what it changed, and what it left on the wall. **Read all of it** opens the whole answer where you are. Checks that found nothing new share one line. A dotted line joins a run to the one that handed it on.
 - **You were here.** This sign stands below the last new run. Once you scrolled down to it, your next visit starts after what is above it. **Keep my place here** takes that back, and **Walk further back** shows older runs.
 - **New work waits.** A run that comes in while you read does not push the page away: a button says **1 new run**.

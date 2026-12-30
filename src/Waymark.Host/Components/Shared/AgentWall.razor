@@ -2,7 +2,8 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-@* Where the team reports to the owner: the questions only they can settle, each once, and the reports worth their time, the newest activity first. *@
+@* The dashboard of the team: what waits for the owner in one line, the timeline of what is done, under way and next, then the questions only the owner can
+   settle, each once, and the reports worth their time, the newest activity first. *@
 <div class="wm-wall">
     @if (_error is not null)
     {
@@ -16,10 +17,6 @@
     {
         <div class="wm-wall-top" id="@TopId">
             <h2 aria-live="polite">@Sentence</h2>
-            @if (_trail is { } trail)
-            {
-                <a href="@AgentSections.Trail" title="Everything they did, run by run">@trail</a>
-            }
         </div>
 
         @if (_counts.Waiting > 0 && Herald is not { Settings.Enabled: true })
@@ -55,6 +52,7 @@
             </p>
         }
 
+        <WallTimeline Rows="Rows" Jobs="Jobs" Approvals="Approvals" Apps="Apps" Posts="_postOf" />
         @if (Members is { Count: > 0 } members)
         {
             <WallTeam Members="members" Who="Who" Idle="@Rows.Count(row => row.Agent.Settings.Enabled && members.All(member => member.Id != row.Agent.Id))"

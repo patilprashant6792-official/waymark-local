@@ -70,6 +70,22 @@ public sealed class AgentTrailServiceTests
     }
 
     [Fact]
+    public async Task TodayBeginsAtMidnightByThisComputersClock()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);
+        var agent = await h.AgentAsync(_ct);
+        var noon = new DateTimeOffset(new DateTime(2026, 12, 29, 12, 0, 0, DateTimeKind.Local));
+        var service = h.TrailService(new StepClock(noon.ToUniversalTime()));
+        await EndAsync(h, agent, noon.AddHours(-13).ToUniversalTime());
+        Assert.Equal(0, (await service.CountTodayAsync(_ct)).Runs);
+
+        await EndAsync(h, agent, noon.AddHours(-11).ToUniversalTime());
+        await EndAsync(h, agent, noon.AddHours(-1).ToUniversalTime());
+
+        Assert.Equal(2, (await service.CountTodayAsync(_ct)).Runs);
+    }
+
+    [Fact]
     public async Task TheFactsOfARunComeFromItsTranscript()
     {
         await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "code_read", "{}"), ("c2", "memory_save", "{\"action\":\"add_note\"}")), AgentSamples.TextTurn("done")), _ct);

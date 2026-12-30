@@ -1,0 +1,29 @@
+@using Waymark.Core.Tools
+
+@* What a cairn says. Every colour, also those no run on the page has: a key does not change with what is on it. *@
+<p class="wm-trail-legend"><span>One stone is one call:</span>
+    @foreach (var group in Order)
+    {
+        <span class="@ToolGroups.Css(group)"><i></i>@Word(group)</span>
+    }
+    <span class="err"><i></i>failed</span>
+    @if (Told)
+    {
+        <span class="told"><i></i>reported below</span>
+    }
+</p>
+
+@code {
+    private static readonly ToolGroup[] Order = [ToolGroup.Memory, ToolGroup.Code, ToolGroup.Files, ToolGroup.Packages, ToolGroup.Commands, ToolGroup.Agents, ToolGroup.Connectors, ToolGroup.Other];
+
+    /// <summary>Also names the mark of a run whose report stands on the page.</summary>
+    [Parameter]
+    public bool Told { get; set; }
+
+    private static string Word(ToolGroup group) => group switch
+    {
+        ToolGroup.Agents => "agents and wall",
+        ToolGroup.Connectors => "its app",
+        _ => ToolGroups.Title(group).ToLowerInvariant(),
+    };
+}

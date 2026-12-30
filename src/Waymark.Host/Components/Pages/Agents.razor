@@ -9,9 +9,10 @@
         {
             var pulse = Pulse;
             <p class="wm-lead">
-                @($"{pulse.On} of {pulse.Total} on · {pulse.Running} working{(pulse.Queued > 0 ? $" · {pulse.Queued} queued" : string.Empty)} · ")
+                @* Who works and what runs next stand on the wall's timeline, live. *@
+                @(Side == AgentsSide.Wall ? $"{pulse.On} of {pulse.Total} on · " : $"{pulse.On} of {pulse.Total} on · {pulse.Running} working{(pulse.Queued > 0 ? $" · {pulse.Queued} queued" : string.Empty)} · ")
                 <span title="@(pulse.BudgetToday > 0 ? $"The agents that are on used {AgentsView.Tokens(pulse.BudgetUsedToday)} of the {AgentsView.Tokens(pulse.BudgetToday)} they may spend today" : null)">@AgentsView.Tokens(pulse.TokensToday) tokens today</span>
-                @if (pulse.NextJob is { } next)
+                @if (Side != AgentsSide.Wall && pulse.NextJob is { } next)
                 {
                     <span class="wm-agents-next" title="@AgentsView.NextRunText(next.Job, Time.GetUtcNow())">@(" · next job ")<a href="@AgentSections.JobsHref(next.Job.AgentId)">@next.Job.Settings.Name</a> @AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span>
                 }
@@ -91,7 +92,7 @@
         }
         else if (Side == AgentsSide.Wall)
         {
-            <AgentWall Rows="_rows" Jobs="_jobs" Apps="_slugs" Who="Who" Query="@_searched" OnClear="ClearSearchAsync" />
+            <AgentWall Rows="_rows" Jobs="_jobs" Approvals="_approvals" Apps="_slugs" Who="Who" Query="@_searched" OnClear="ClearSearchAsync" />
         }
         else if (Side == AgentsSide.Trail)
         {

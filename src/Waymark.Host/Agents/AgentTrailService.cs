@@ -36,11 +36,11 @@ public sealed class AgentTrailService(IAgentTrailStore trail, TimeProvider time)
         return new AgentTrailStretch(from, fromUtc, await trail.CountAsync(from, ct), await trail.ListAsync(from, null, MaxRuns, ct), moved);
     }
 
-    /// <summary>The same stretch in numbers only: since when, null on a first visit, and what ended on it.</summary>
-    public async Task<(DateTimeOffset? FromUtc, AgentTrailCount Count)> CountSinceAsync(CancellationToken ct)
+    /// <summary>What ended since midnight, by this computer's clock.</summary>
+    public async Task<AgentTrailCount> CountTodayAsync(CancellationToken ct)
     {
-        var (from, fromUtc, _) = await StartAsync(ct);
-        return (fromUtc, await trail.CountAsync(from, ct));
+        var local = time.GetUtcNow().ToLocalTime();
+        return await trail.CountAsync(await trail.BeforeAsync(new DateTimeOffset(local.Date, local.Offset).ToUniversalTime(), ct), ct);
     }
 
     /// <summary>The same stretch again, with what ended since; the place it starts from does not move while the page is open.</summary>

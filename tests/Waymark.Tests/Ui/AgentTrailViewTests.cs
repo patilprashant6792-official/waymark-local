@@ -158,40 +158,70 @@ public sealed class AgentTrailViewTests
         Assert.Equal(AgentRunFacts.None, AgentTrailView.Facts(7, []));
     }
 
+    // Noon by the clock of the computer that runs the test, so its hours before are the same day.
+    private static readonly DateTimeOffset Noon = new(new DateTime(2026, 12, 29, 12, 0, 0, DateTimeKind.Local));
+
     [Fact]
-    public void TheMapGoesFromWhereTheOwnerStoodToWhatComesNext()
+    public void TheLineLeadsToTheReportOfARunOrToTheRunItself()
     {
-        AgentTrailRun[] runs = [Run(1, at: Now.AddHours(-9)), Run(2, at: Now.AddHours(-5)), Run(3, quiet: true, at: Now.AddHours(-5).AddMinutes(5)), Run(4, at: Now.AddMinutes(-30), status: AgentTaskStatus.Failed)];
-        var live = AgentSamples.Task(id: 200);
-        var next = AgentTrailView.NextJobs([Job(1, 1, "late", Now.AddHours(3)), Job(2, 1, "soon", Now.AddMinutes(20)), Job(3, 1, "third", Now.AddHours(9))], [Row(1, "curator")]);
+        AgentTrailRun[] runs = [Run(1, at: Noon.AddHours(-9)), Run(2, at: Noon.AddHours(-5)), Run(3, quiet: true, at: Noon.AddHours(-5).AddMinutes(5)), Run(4, at: Noon.AddMinutes(-30), status: AgentTaskStatus.Failed)];
 
-        var map = AgentTrailView.Map(runs, new Dictionary<long, AgentRunFacts>(), (1, Now.AddHours(-8)), [live], next, new HashSet<long> { 102 }, Now);
+        var line = AgentTrailView.Line(runs, new Dictionary<long, AgentRunFacts>(), new Dictionary<long, long> { [102] = 7 }, Noon);
 
-        Assert.Equal(
-            [AgentTrailStopKind.Run, AgentTrailStopKind.Place, AgentTrailStopKind.Run, AgentTrailStopKind.Run, AgentTrailStopKind.Run, AgentTrailStopKind.Live, AgentTrailStopKind.Now, AgentTrailStopKind.Next, AgentTrailStopKind.Next],
-            map.Select(stop => stop.Kind));
-        Assert.Equal("You were here", map[1].Title);
-        Assert.Equal([0, 1, 4, 2], map.Skip(2).Take(4).Select(stop => stop.Gap));
-        Assert.Equal([true, false, true, true], map.Where(stop => stop.Kind == AgentTrailStopKind.Run).Select(stop => stop.Dim));
-        Assert.Equal(("agents?view=trail&run=102", "MC"), (map[2].Href, map[2].Sub));
-        Assert.Equal((string.Empty, (string?)null), (map[3].Title, map[3].Sub));
-        Assert.EndsWith(", nothing new", map[3].Label, StringComparison.Ordinal);
-        Assert.EndsWith(", failed", map[4].Label, StringComparison.Ordinal);
-        Assert.StartsWith("Now, ", map[6].Title, StringComparison.Ordinal);
-        Assert.Equal(["soon", "late"], map.Skip(7).Select(stop => stop.Sub));
+        // All of it is today, so no day is named.
+        Assert.All(line, stop => Assert.Equal(AgentTrailStopKind.Run, stop.Kind));
+        Assert.Equal([0, 4, 1, 4], line.Select(stop => stop.Gap));
+        Assert.Equal(("agents?view=trail&run=101", false, "MC"), (line[0].Href, line[0].Told, line[0].Sub));
+        Assert.Equal(("agents#post-7", true), (line[1].Href, line[1].Told));
+        Assert.EndsWith("Its report is below", line[1].Label, StringComparison.Ordinal);
+        Assert.Equal((string.Empty, (string?)null), (line[2].Title, line[2].Sub));
+        Assert.EndsWith(", nothing new", line[2].Label, StringComparison.Ordinal);
+        Assert.True(line[3].Failed);
+        Assert.EndsWith(", failed", line[3].Label, StringComparison.Ordinal);
+        Assert.Empty(AgentTrailView.Line([], new Dictionary<long, AgentRunFacts>(), new Dictionary<long, long>(), Noon));
     }
 
     [Fact]
-    public void WithNothingNewTheOwnerStandsWhereItEnds()
+    public void TheLineNamesTheDayWhereAnotherBegins()
     {
-        var map = AgentTrailView.Map([Run(1)], new Dictionary<long, AgentRunFacts>(), (1, Now), [], [], null, Now);
+        // The clock can go back between two runs: a day may be named twice, each time as a sign of its own.
+        AgentTrailRun[] runs = [Run(1, at: Noon.AddDays(-1)), Run(2, at: Noon.AddHours(-1)), Run(3, at: Noon.AddDays(-1)), Run(4, at: Noon)];
 
-        Assert.Equal([AgentTrailStopKind.Run, AgentTrailStopKind.Now], map.Select(stop => stop.Kind));
-        Assert.Equal("You are here", map[1].Title);
-        Assert.StartsWith("Now, ", map[1].Sub!, StringComparison.Ordinal);
-        // A first visit has no place to show.
-        Assert.DoesNotContain(AgentTrailView.Map([Run(1)], new Dictionary<long, AgentRunFacts>(), null, [], [], null, Now), stop => stop.Kind == AgentTrailStopKind.Place);
+        var days = AgentTrailView.Line(runs, new Dictionary<long, AgentRunFacts>(), new Dictionary<long, long>(), Noon).Where(stop => stop.Kind == AgentTrailStopKind.Day).ToList();
+
+        Assert.Equal(["28 Dec", "Today", "28 Dec", "Today"], days.Select(stop => stop.Title));
+        Assert.Equal(4, days.Select(stop => stop.TaskId).Distinct().Count());
     }
+
+    [Fact]
+    public void WhatWaitsInTheQueueComesBeforeTheJobs()
+    {
+        AgentTask[] queued = [AgentSamples.Task(id: 7, prompt: "Look."), AgentSamples.Task(id: 8, prompt: "Review.") with { Priority = 99 }];
+        AgentJob[] jobs = [Job(1, 1, "late", Noon.AddHours(3)), Job(2, 1, "soon", Noon.AddMinutes(20)), Job(3, 1, "tomorrow", Noon.AddDays(1))];
+
+        var ahead = AgentTrailView.Ahead(queued, jobs, [Row(1, "curator")], task => task.Id == 7 ? "No provider key" : null, Noon);
+
+        Assert.Equal(["task-8", "task-7", "job-2", "job-1", "job-3"], ahead.Select(turn => turn.Key));
+        Assert.Equal(("Review.", "in the queue", false), (ahead[0].What, ahead[0].When, ahead[0].Held));
+        Assert.Equal(("No provider key", "waits", true), (ahead[1].What, ahead[1].When, ahead[1].Held));
+        Assert.Equal(("curator", "soon, 12:20", "in 20 min", "agents/1/settings#agent-jobs"), (ahead[2].Agent, ahead[2].What, ahead[2].When, ahead[2].Href));
+        Assert.StartsWith("tomorrow, 30 Dec", ahead[4].What, StringComparison.Ordinal);
+        Assert.Empty(AgentTrailView.Ahead([], [], [], _ => null, Noon));
+        // Alone in the queue, work that cannot start does not stand before what will.
+        Assert.Equal(["job-2", "task-7", "job-1", "job-3"], AgentTrailView.Ahead([queued[0]], jobs, [Row(1, "curator")], _ => "No provider key", Noon).Select(turn => turn.Key));
+    }
+
+    [Theory]
+    [InlineData(-5, "due now")]
+    [InlineData(0, "due now")]
+    [InlineData(20, "in a minute")]
+    [InlineData(61, "in 2 min")]
+    [InlineData(27 * 60, "in 27 min")]
+    [InlineData(60 * 60, "in 1 h")]
+    [InlineData((3 * 60 * 60) + (10 * 60), "in 3 h 10 min")]
+    [InlineData(25 * 60 * 60, "in 1 day")]
+    [InlineData(50 * 60 * 60, "in 2 days")]
+    public void HowFarOffSomethingIsHasNoSeconds(int seconds, string text) => Assert.Equal(text, AgentTrailView.In(TimeSpan.FromSeconds(seconds)));
 
     [Fact]
     public void OnlyJobsThatWillRunComeNext()

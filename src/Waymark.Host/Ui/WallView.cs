@@ -9,9 +9,9 @@ namespace Waymark.Host.Ui;
 /// <param name="App">The id of the connector it works in; null for an agent of no app.</param>
 /// <param name="Waiting">Its questions that wait for the owner.</param>
 /// <param name="Failed">Its last run failed.</param>
-public sealed record WallMember(long Id, string Name, string? App, int Waiting, bool Working, bool Failed)
+public sealed record WallMember(long Id, string Name, string? App, int Waiting, bool Failed)
 {
-    public string Title => Waiting > 0 ? $"{AgentWords.Count(Waiting, "question")} from {Name} for you" : Working ? $"{Name} is working" : Failed ? $"The last run of {Name} failed" : $"Only what {Name} reports";
+    public string Title => Waiting > 0 ? $"{AgentWords.Count(Waiting, "question")} from {Name} for you" : Failed ? $"The last run of {Name} failed" : $"Only what {Name} reports";
 }
 
 /// <summary>How the wall reads: its first sentence, who asked how often, and what a post is. Pure, so it is tested on its own.</summary>
@@ -37,17 +37,11 @@ public static class WallView
         _ => $"{Questions(open)} for you, and {AgentWords.Count(fresh, "report is", "reports are")} new.",
     };
 
-    /// <summary>What went on beside the wall: "31 runs since 30 Dec 20:28, 27 of them quiet"; null when nothing did.</summary>
-    /// <param name="since">When the owner was on the trail last; null on a first visit, which counts the last day.</param>
-    public static string? Runs(DateTimeOffset? since, AgentTrailCount count)
+    /// <summary>The day in one line, as the way to the trail: "31 runs today, 27 of them quiet".</summary>
+    public static string Today(AgentTrailCount count)
     {
         ArgumentNullException.ThrowIfNull(count);
-        if (count.Runs == 0)
-        {
-            return null;
-        }
-
-        var runs = $"{AgentWords.Count(count.Runs, "run")} {(since is { } at ? $"since {DisplayFormat.DayAndClock(at)}" : "in the last day")}";
+        var runs = count.Runs == 0 ? "No run ended today" : $"{AgentWords.Count(count.Runs, "run")} today";
         return count.Quiet switch
         {
             0 => runs,
@@ -139,7 +133,7 @@ public static class WallView
         return one.PostId is { } post ? AgentSections.PostHref(post) : one.QuestionId is { } question ? AgentSections.QuestionHref(question) : AgentSections.Wall;
     }
 
-    /// <summary>The agents that ask, work, failed last or reported, those that wait for the owner first.</summary>
+    /// <summary>The agents that ask, failed last or reported, those that wait for the owner first. Who works stands on the timeline.</summary>
     /// <param name="waiting">Open questions by agent.</param>
     /// <param name="reported">The agents with a report on the wall.</param>
     /// <param name="apps">The ids of the connectors by their number.</param>
@@ -152,11 +146,10 @@ public static class WallView
         ArgumentNullException.ThrowIfNull(apps);
         return
         [
-            .. rows.Select(row => (row.Agent, Member: new WallMember(row.Agent.Id, row.Agent.Name, row.Agent.ConnectorId is { } app ? apps.GetValueOrDefault(app) : null,
-                    waiting.GetValueOrDefault(row.Agent.Id), row.Summary.Running > 0, row.Agent.Settings.Enabled && row.Summary.LastStatus == AgentTaskStatus.Failed)))
-                .Where(one => one.Member.Waiting > 0 || one.Member.Working || one.Member.Failed || one.Member.Id == who || reported.Contains(one.Member.Id))
-                .Select(one => one.Member)
-                .OrderByDescending(member => member.Waiting).ThenByDescending(member => member.Working).ThenBy(member => member.Name, StringComparer.OrdinalIgnoreCase),
+            .. rows.Select(row => new WallMember(row.Agent.Id, row.Agent.Name, row.Agent.ConnectorId is { } app ? apps.GetValueOrDefault(app) : null,
+                    waiting.GetValueOrDefault(row.Agent.Id), row.Agent.Settings.Enabled && row.Summary.LastStatus == AgentTaskStatus.Failed))
+                .Where(member => member.Waiting > 0 || member.Failed || member.Id == who || reported.Contains(member.Id))
+                .OrderByDescending(member => member.Waiting).ThenBy(member => member.Name, StringComparer.OrdinalIgnoreCase),
         ];
     }
 

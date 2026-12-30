@@ -259,13 +259,6 @@ window.wmTrail = {
         observer.observe(end);
         document.addEventListener('visibilitychange', judge);
     },
-    // A map wider than the page opens at now, its right end; earlier runs are to the left.
-    toNow: function () {
-        const map = document.querySelector('.wm-trail-map');
-        if (map) {
-            map.scrollLeft = map.scrollWidth;
-        }
-    },
     // Brings the chosen run of a strip into view, sideways only: the page itself stays where it is.
     showRun: function (id) {
         const strip = document.querySelector('#' + id + ' .wm-run-strip');

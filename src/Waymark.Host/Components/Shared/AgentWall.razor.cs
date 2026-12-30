@@ -30,6 +30,7 @@ public partial class AgentWall : LiveComponentBase
     private ILookup<long, WallComment> _comments = NoComments;
     private IReadOnlyDictionary<long, int> _waiting = new Dictionary<long, int>();
     private IReadOnlyDictionary<long, WallPost> _lastPosts = new Dictionary<long, WallPost>();
+    private IReadOnlyDictionary<long, long> _postOf = new Dictionary<long, long>();
     private HashSet<long> _newPosts = [];
     private HashSet<long> _newQuestions = [];
     private WallCounts _counts = WallCounts.None;
@@ -39,9 +40,7 @@ public partial class AgentWall : LiveComponentBase
     private string? _error;
     private string? _filter;
     private string? _revealed;
-    private string? _trail;
     private string? _workspace;
-    private IReadOnlyList<AgentOverviewRow>? _counted;
     private long? _from;
     private long _watched;
     private int _take = PageSize;
@@ -67,6 +66,9 @@ public partial class AgentWall : LiveComponentBase
     [Parameter]
     public IReadOnlyList<AgentJob> Jobs { get; set; } = [];
 
+    /// <summary>The calls that wait for the owner.</summary>
+    [Parameter]
+    public IReadOnlyList<PendingAgentApproval> Approvals { get; set; } = [];
     /// <summary>Only what this agent asks and reports.</summary>
     [Parameter]
     public long? Who { get; set; }
@@ -134,12 +136,6 @@ public partial class AgentWall : LiveComponentBase
 
     protected override async Task OnParametersSetAsync()
     {
-        if (!ReferenceEquals(_counted, Rows))
-        {
-            _counted = Rows;
-            await CountRunsAsync();
-        }
-
         var filter = $"{Who}|{Words}";
         if (filter == _filter)
         {
@@ -249,6 +245,7 @@ public partial class AgentWall : LiveComponentBase
             }
 
             (_from, _counts, _posts, _questions, _waiting, _lastPosts, _held, _canRemember, _unsorted) = (from, counts, shown, questions, waiting, lastPosts, held, canRemember, unsorted);
+            _postOf = shown.Where(post => post.TaskId is not null).DistinctBy(post => post.TaskId).ToDictionary(post => post.TaskId!.Value, post => post.Id);
             _comments = comments.ToLookup(comment => comment.PostId);
             _more = posts.Count > _take;
             _newPosts = [.. fresh.Select(one => one.PostId).OfType<long>()];
@@ -339,24 +336,6 @@ public partial class AgentWall : LiveComponentBase
         foreach (var (id, facts) in await Trail.FactsAsync(missing, Cancel))
         {
             _facts[id] = facts;
-        }
-    }
-
-    // Quiet runs change nothing on the wall, so their number is read again whenever the page has new states.
-    private async Task CountRunsAsync()
-    {
-        try
-        {
-            var (since, count) = await Trail.CountSinceAsync(Cancel);
-            _trail = WallView.Runs(since, count);
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "The runs since the last visit could not be counted");
         }
     }
 
