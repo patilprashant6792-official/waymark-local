@@ -46,7 +46,8 @@ public sealed class AgentRequestViewTests
     {
         var app = Plan() with { ConnectorName = "Tickets", Access = ConnectorAccess.Change };
 
-        Assert.Equal(("Shop", "Tickets only: look and change"), (AgentRequestView.Where(Plan()), AgentRequestView.Where(app)));
+        Assert.Equal(("Shop", "Tickets and nothing else: it may look and change"), (AgentRequestView.Where(Plan()), AgentRequestView.Where(app)));
+        Assert.Equal("Tickets and nothing else: it may only look", AgentRequestView.Where(app with { Access = ConnectorAccess.Look }));
         Assert.Contains("60 min after its last work ended", AgentRequestView.Life(Plan()), StringComparison.Ordinal);
         Assert.StartsWith("Permanent", AgentRequestView.Life(Plan(minutes: null)), StringComparison.Ordinal);
         Assert.StartsWith("Yes", AgentRequestView.Changes(Plan(canChange: true)), StringComparison.Ordinal);
@@ -72,7 +73,8 @@ public sealed class AgentRequestViewTests
     {
         var policy = AgentCreationRules.DefaultPolicy;
 
-        Assert.Equal("Claude may create temporary agents after you said yes and permanent agents after you said yes. It may ask to change an agent; you decide each time.", AgentRequestView.PolicySentence(policy));
+        Assert.Equal("Claude may create temporary and permanent agents after you said yes. It may ask to change an agent; you decide each time.", AgentRequestView.PolicySentence(policy));
+        Assert.StartsWith("Claude may create permanent agents after you said yes.", AgentRequestView.PolicySentence(policy with { Temporary = AgentCreationMode.Off }), StringComparison.Ordinal);
         Assert.Contains("temporary agents without asking and", AgentRequestView.PolicySentence(policy with { Temporary = AgentCreationMode.Auto }), StringComparison.Ordinal);
         Assert.Contains("still asks when", AgentRequestView.PolicySentence(policy with { Temporary = AgentCreationMode.Auto }), StringComparison.Ordinal);
         Assert.Equal("Claude cannot create agents. It cannot change agents.", AgentRequestView.PolicySentence(AgentCreationRules.ClosedPolicy));
@@ -88,11 +90,56 @@ public sealed class AgentRequestViewTests
         Assert.Equal(AgentCreationRules.DefaultPolicy with { Models = policy!.Models }, policy);
         Assert.Equal(AgentCreationRules.DefaultPolicy.Models, policy.Models);
         Assert.Equal(1_500_000, (form with { DailyTokens = "1,500 000" }).ToPolicy().Policy!.DailyTokens);
+        Assert.Contains("How many at once must be a whole number", Assert.Single((form with { MaxAlive = "1.5" }).ToPolicy().Errors), StringComparison.Ordinal);
+        Assert.Contains("must be a whole number", Assert.Single((form with { DailyTokens = "1,5" }).ToPolicy().Errors), StringComparison.Ordinal);
         Assert.Contains("idle time must be a whole number", Assert.Single((form with { IdleMinutes = "soon" }).ToPolicy().Errors), StringComparison.Ordinal);
         Assert.NotEmpty((form with { MaxAlive = "99999999999" }).ToPolicy().Errors);
         Assert.NotEmpty((form with { Models = " , " }).ToPolicy().Errors);
     }
 
+    [Theory]
+    [InlineData("2000000", 2_000_000L)]
+    [InlineData(" 2,000,000 ", 2_000_000L)]
+    [InlineData("2.000.000", 2_000_000L)]
+    [InlineData("2_000", 2_000L)]
+    [InlineData("0", 0L)]
+    [InlineData("-1", -1L)]
+    [InlineData("030", 30L)]
+    [InlineData("1.5", null)]
+    [InlineData("1,5", null)]
+    [InlineData("1,50,000", null)]
+    [InlineData("1500,000", null)]
+    [InlineData("1.500,00", null)]
+    [InlineData(",500", null)]
+    [InlineData("2e6", null)]
+    [InlineData("99999999999999999999", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void ASeparatorIsReadOnlyWhereThousandsHaveOne(string? typed, long? number) => Assert.Equal(number, NumberText.Whole(typed));
+
+    [Fact]
+    public void TheQuestionBeforeGoingBackNamesWhatComesBackAndWhatStays()
+    {
+        var own = AgentSamples.Definition();
+        var builtIn = own with { BuiltIn = new BuiltInAgentInfo("wm-x", 1, false) };
+        var app = own with { ConnectorId = 3 };
+
+        Assert.StartsWith("What it is for, its instructions, tools, workspaces, model, kind", AgentRequestView.GoingBack(own), StringComparison.Ordinal);
+        Assert.StartsWith("Its model and workspaces become", AgentRequestView.GoingBack(builtIn), StringComparison.Ordinal);
+        Assert.StartsWith("Its model, turns and time limit become", AgentRequestView.GoingBack(app with { IsConnectorMain = true }), StringComparison.Ordinal);
+        Assert.DoesNotContain("tools", AgentRequestView.GoingBack(app), StringComparison.Ordinal);
+        Assert.All([own, builtIn, app], agent => Assert.Contains("its daily budget, ", AgentRequestView.GoingBack(agent), StringComparison.Ordinal));
+        Assert.Contains("whether it asks before file changes and whether it is on stay", AgentRequestView.GoingBack(own), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheBellNamesTheClientLikeTheCard()
+    {
+        var request = Request(AgentRequestKind.Create, Plan()) with { RequestedBy = Waymark.Host.Auth.RegistrationEndpoint.ClientIdPrefix + "abc" };
+
+        Assert.Equal("Claude", PendingDecisionList.FromAgentRequest(request, Now, new Dictionary<string, string> { [request.RequestedBy] = "Claude" }).Where);
+        Assert.Equal("An AI app", PendingDecisionList.FromAgentRequest(request, Now).Where);
+    }
     [Fact]
     public void TheBellListsItAndNeverApprovesItFromTheRow()
     {

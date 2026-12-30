@@ -16,6 +16,7 @@ public sealed class AgentsMigrationTests
         foreach (var table in new[]
         {
             "agents", "agent_tasks", "agent_task_steps", "agent_jobs", "agent_trail", "agent_points", "agent_trail_place", "agent_requests", "agent_request_items", "agent_versions", "agent_temporary_usage",
+            "agent_task_attempts",
         })
         {
             Assert.Equal(1, await db.ScalarLongAsync($"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '{table}'", _ct));

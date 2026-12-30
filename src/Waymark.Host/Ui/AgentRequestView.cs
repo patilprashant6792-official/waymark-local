@@ -58,7 +58,7 @@ public static class AgentRequestView
     {
         ArgumentNullException.ThrowIfNull(plan);
         return plan.ConnectorName is { } app
-            ? $"{app} only: {AgentCreationRules.AccessText(plan.Access)}"
+            ? $"{app} and nothing else: it may {(plan.Access == Waymark.Core.Connectors.ConnectorAccess.Change ? "look and change" : "only look")}"
             : plan.Settings.Workspaces.Count == 0 ? "Every workspace" : string.Join(", ", plan.Settings.Workspaces);
     }
 
@@ -68,6 +68,17 @@ public static class AgentRequestView
         return plan.IdleMinutes is { } minutes
             ? string.Create(CultureInfo.InvariantCulture, $"Temporary: deleted with everything it did {minutes} min after its last work ended")
             : $"Permanent: stays until you delete it, with {AgentsView.Tokens(plan.Settings.Limits.DailyTokenBudget)} tokens a day";
+    }
+
+    /// <summary>What going back to an earlier version brings back and what stays, for the question before it: that differs by whose agent it is.</summary>
+    public static string GoingBack(AgentDefinition agent)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        var back = agent.IsBuiltIn ? "Its model and workspaces"
+            : agent.IsConnectorMain ? "Its model, turns and time limit"
+            : agent.IsConnector ? "What it is for, its instructions, model, turns and time limit"
+            : "What it is for, its instructions, tools, workspaces, model, kind, whom it may hand work to, turns and time limit";
+        return $"{back} become what they were then. Its name, its work, its daily budget, {(agent.IsConnector ? string.Empty : "whether it asks before file changes ")}and whether it is on stay as you set them.";
     }
 
     /// <summary>Whether it could change anything, and what happens then.</summary>
@@ -99,8 +110,16 @@ public static class AgentRequestView
     {
         ArgumentNullException.ThrowIfNull(policy);
         var parts = new List<string>();
-        Add("temporary agents", policy.Temporary);
-        Add("permanent agents", policy.Permanent);
+        if (policy.Temporary == policy.Permanent)
+        {
+            Add("temporary and permanent agents", policy.Temporary);
+        }
+        else
+        {
+            Add("temporary agents", policy.Temporary);
+            Add("permanent agents", policy.Permanent);
+        }
+
         var makes = parts.Count == 0 ? "Claude cannot create agents" : "Claude may create " + string.Join(" and ", parts);
         var still = policy.AskWhenItCanChange && (policy.Temporary == AgentCreationMode.Auto || policy.Permanent == AgentCreationMode.Auto)
             ? ", and still asks when a new agent could change something"
@@ -171,8 +190,7 @@ public sealed record AgentCreationForm
 
         long Whole(string? text, string what)
         {
-            var digits = new string((text ?? string.Empty).Where(c => !char.IsWhiteSpace(c) && c is not (',' or '.' or '_')).ToArray());
-            if (long.TryParse(digits, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
+            if (NumberText.Whole(text) is { } value)
             {
                 return value;
             }

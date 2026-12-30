@@ -50,7 +50,7 @@
 
             <div class="wm-filter-bar" role="search" aria-label="Filters">
                 <label class="wm-filter-field">Search
-                    <input id="audit-search" class="wm-input" type="search" placeholder="Press / to search" @bind="_text" @bind:event="onchange" @bind:after="ApplyFiltersAsync" @onkeydown="OnSearchKeyAsync" />
+                    <input id="audit-search" class="wm-input" type="search" placeholder="Text, then Enter" @bind="_text" @bind:event="onchange" @bind:after="ApplyFiltersAsync" @onkeydown="OnSearchKeyAsync" />
                 </label>
                 <label class="wm-filter-field">Kind
                     <select class="wm-select" @bind="_kind" @bind:after="ApplyFiltersAsync">

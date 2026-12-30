@@ -54,6 +54,7 @@
                     <div class="wm-row">
                         <WmButton Kind="ButtonKind.Primary" Busy="_busy" Disabled="@(!Changed)" OnClick="SaveAsync">Save</WmButton>
                         <WmButton Kind="ButtonKind.Ghost" Disabled="@(_busy || !Changed)" OnClick="Undo">Undo</WmButton>
+                        <span class="wm-muted wm-setup-small">Saves both panels: what Claude may create and these limits.</span>
                     </div>
                 </div>
             </section>

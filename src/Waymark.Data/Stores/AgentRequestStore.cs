@@ -13,6 +13,9 @@ public sealed class AgentRequestStore(ISqliteConnectionFactory connections, IWri
 
     private static readonly string Waiting = EnumText.ToDb(AgentRequestStatus.Waiting);
 
+    /// <summary>What a request says that ended because nobody could read it.</summary>
+    public const string Unreadable = "unreadable";
+
     public Task<AgentRequest> AddAsync(NewAgentRequest request, DateTimeOffset now, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -32,17 +35,31 @@ public sealed class AgentRequestStore(ISqliteConnectionFactory connections, IWri
     public async Task<IReadOnlyList<AgentRequest>> ListWaitingAsync(CancellationToken ct)
     {
         await using var connection = await connections.OpenAsync(ct);
-        var rows = (await connection.QueryAsync<RequestRow>(new CommandDefinition(
-            $"SELECT {Columns} FROM agent_requests WHERE status = 'waiting' ORDER BY id", cancellationToken: ct))).ToList();
-        if (rows.Count == 0)
-        {
-            return [];
-        }
+        return [.. (await ReadWaitingAsync(connection, null, ct)).Select(entry => entry.Request).OfType<AgentRequest>()];
+    }
 
-        var items = (await connection.QueryAsync<ItemRow>(new CommandDefinition(
-            "SELECT request_id, position, plan_json, picked, agent_id, task_id FROM agent_request_items WHERE request_id IN @ids ORDER BY request_id, position",
-            new { ids = rows.Select(row => row.Id).ToArray() }, cancellationToken: ct))).ToLookup(item => item.RequestId);
-        return [.. rows.Select(row => ToRequest(row, items[row.Id]))];
+    public Task<IReadOnlyList<long>> EndUnreadableAsync(DateTimeOffset now, CancellationToken ct) =>
+        writes.ExecuteAsync<IReadOnlyList<long>>(async (connection, tx, k) =>
+        {
+            var broken = (await ReadWaitingAsync(connection, tx, k)).Where(entry => entry.Request is null).Select(entry => entry.Id).ToList();
+            foreach (var id in broken)
+            {
+                await EndAsync(connection, tx, id, AgentRequestStatus.Outdated, Unreadable, now, k);
+            }
+
+            return broken;
+        }, ct);
+
+    public async Task<AgentRequest?> FindMadeAsync(string requestedBy, long? makerAgentId, string key, DateTimeOffset since, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(requestedBy);
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        await using var connection = await connections.OpenAsync(ct);
+        var id = await connection.ExecuteScalarAsync<long?>(new CommandDefinition(
+            "SELECT id FROM agent_requests WHERE status = 'approved' AND requested_by = @requestedBy AND maker_agent_id IS @makerAgentId AND request_key = @key AND decided_utc >= @since " +
+            "ORDER BY id DESC LIMIT 1",
+            new { requestedBy, makerAgentId, key, since = Timestamp.Format(since) }, cancellationToken: ct));
+        return id is { } found ? await ReadAsync(connection, null, found, ct) : null;
     }
 
     public Task<bool> EndAsync(long id, AgentRequestStatus status, string? outcome, DateTimeOffset now, CancellationToken ct)
@@ -135,6 +152,7 @@ public sealed class AgentRequestStore(ISqliteConnectionFactory connections, IWri
                 Priority: AgentPriorities.Normal,
                 ParentTaskId: request.MakerTaskId,
                 RequestedBy: request.RequestedBy,
+                RequestedByAgentId: request.MakerAgentId,
                 Depth: byAgent ? request.MakerDepth + 1 : 0,
                 OpensThread: settings.Kind == AgentKind.Conversation);
             taskId = (await AgentTaskStore.EnqueueAsync(connection, tx, task, now, ct)).Task.Id;
@@ -146,18 +164,14 @@ public sealed class AgentRequestStore(ISqliteConnectionFactory connections, IWri
             tx, cancellationToken: ct));
     }
 
-    // Also free of every trace: work an earlier agent of that name handed on would otherwise count as this one's.
+    // The name the owner saw, unless an agent took it since.
     private static async Task<string> FreeTemporaryNameAsync(SqliteConnection connection, SqliteTransaction tx, string name, CancellationToken ct)
     {
         var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (true)
         {
             var free = AgentCreationRules.TemporaryName(name, tried.Contains);
-            var taken = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
-                "SELECT EXISTS (SELECT 1 FROM agents WHERE name = @free) OR EXISTS (SELECT 1 FROM agent_tasks WHERE requested_by = @client) " +
-                "OR EXISTS (SELECT 1 FROM agent_threads WHERE opened_by = @client)",
-                new { free, client = AgentRules.ClientIdOf(free) }, tx, cancellationToken: ct)) != 0;
-            if (!taken)
+            if (!await AgentStore.NameTakenAsync(connection, tx, free, null, ct))
             {
                 return free;
             }
@@ -202,6 +216,21 @@ public sealed class AgentRequestStore(ISqliteConnectionFactory connections, IWri
             "UPDATE agent_requests SET status = @status, outcome = @outcome, decided_utc = @now WHERE id = @id AND status = @waiting",
             new { id, status = EnumText.ToDb(status), outcome, now = Timestamp.Format(now), waiting = Waiting }, tx, cancellationToken: ct)) > 0;
 
+    private static async Task<IReadOnlyList<(long Id, AgentRequest? Request)>> ReadWaitingAsync(SqliteConnection connection, SqliteTransaction? tx, CancellationToken ct)
+    {
+        var rows = (await connection.QueryAsync<RequestRow>(new CommandDefinition(
+            $"SELECT {Columns} FROM agent_requests WHERE status = 'waiting' ORDER BY id", transaction: tx, cancellationToken: ct))).ToList();
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var items = (await connection.QueryAsync<ItemRow>(new CommandDefinition(
+            "SELECT request_id, position, plan_json, picked, agent_id, task_id FROM agent_request_items WHERE request_id IN @ids ORDER BY request_id, position",
+            new { ids = rows.Select(row => row.Id).ToArray() }, tx, cancellationToken: ct))).ToLookup(item => item.RequestId);
+        return [.. rows.Select(row => (row.Id, ToRequest(row, items[row.Id])))];
+    }
+
     private static async Task<AgentRequest?> ReadAsync(SqliteConnection connection, SqliteTransaction? tx, long id, CancellationToken ct)
     {
         var row = await connection.QuerySingleOrDefaultAsync<RequestRow>(new CommandDefinition(
@@ -212,22 +241,47 @@ public sealed class AgentRequestStore(ISqliteConnectionFactory connections, IWri
                 "SELECT request_id, position, plan_json, picked, agent_id, task_id FROM agent_request_items WHERE request_id = @id ORDER BY position", new { id }, tx, cancellationToken: ct)));
     }
 
-    private static AgentRequest ToRequest(RequestRow row, IEnumerable<ItemRow> items) => new(
-        row.Id,
-        EnumText.FromDb<AgentRequestKind>(row.Kind),
-        EnumText.FromDb<AgentRequestStatus>(row.Status),
-        row.RequestedBy,
-        row.MakerAgentId,
-        row.MakerTaskId,
-        (int)row.MakerDepth,
-        row.RequestKey,
-        row.Outcome,
-        Timestamp.Parse(row.CreatedUtc),
-        Timestamp.ParseNullable(row.DecidedUtc),
-        [
-            .. items.Select(item => new AgentRequestItem(
-                (int)item.Position, JsonSerializer.Deserialize<AgentPlan>(item.PlanJson, AgentStore.SettingsJson)!, item.Picked != 0, item.AgentId, item.TaskId)),
-        ]);
+    // Null when one of its plans cannot be read: the owner must never decide about a part of a request.
+    private static AgentRequest? ToRequest(RequestRow row, IEnumerable<ItemRow> rows)
+    {
+        var items = new List<AgentRequestItem>();
+        foreach (var item in rows)
+        {
+            if (ReadPlan(item.PlanJson) is not { } plan)
+            {
+                return null;
+            }
+
+            items.Add(new AgentRequestItem((int)item.Position, plan, item.Picked != 0, item.AgentId, item.TaskId));
+        }
+
+        return new AgentRequest(
+            row.Id,
+            EnumText.FromDb<AgentRequestKind>(row.Kind),
+            EnumText.FromDb<AgentRequestStatus>(row.Status),
+            row.RequestedBy,
+            row.MakerAgentId,
+            row.MakerTaskId,
+            (int)row.MakerDepth,
+            row.RequestKey,
+            row.Outcome,
+            Timestamp.Parse(row.CreatedUtc),
+            Timestamp.ParseNullable(row.DecidedUtc),
+            items);
+    }
+
+    private static AgentPlan? ReadPlan(string json)
+    {
+        try
+        {
+            var plan = JsonSerializer.Deserialize<AgentPlan>(json, AgentStore.SettingsJson);
+            return plan?.Settings is { Name: not null, Description: not null, Model: not null, Instructions: not null, Tools: not null, Workspaces: not null, Delegates: not null, Limits: not null } ? plan : null;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            return null;
+        }
+    }
 
     private sealed class RequestRow
     {

@@ -20,7 +20,8 @@ public sealed class AgentRefusedException(string message) : InvalidOperationExce
 /// <para>
 /// The rules (<see cref="AgentDelegation"/>): an MCP client may use any agent that is on; an agent only the agents the owner listed for it, never
 /// itself or one above it in the chain, at most as many levels deep as the owner allows. An agent sees and cancels only the tasks it asked for, and
-/// continues only the conversations it opened, inside its own workspaces. A wait is bounded per call
+/// continues only the conversations it opened, inside its own workspaces; whose they are goes by the agent's number, so they stay its own under
+/// another name and never pass to a later agent of the same name. A wait is bounded per call
 /// and refused when it could never end; while an agent waits, its place in the worker is free for the task it waits for.
 /// </para>
 /// </summary>
@@ -116,7 +117,8 @@ public sealed class AgentDelegationService(
                 Priority: AgentDelegation.PriorityOf(priority),
                 ParentTaskId: chain?.TaskId,
                 RequestedBy: caller.ClientId,
-                Depth: chain is null ? 0 : chain.Depth + 1),
+                Depth: chain is null ? 0 : chain.Depth + 1,
+                RequestedByAgentId: callerAgent?.Id),
             ct).ConfigureAwait(false);
         if (!outcome.Accepted || outcome.Task is null)
         {
@@ -169,7 +171,8 @@ public sealed class AgentDelegationService(
                 ParentTaskId: chain?.TaskId,
                 RequestedBy: caller.ClientId,
                 Depth: chain is null ? 0 : chain.Depth + 1,
-                ThreadId: thread.Id),
+                ThreadId: thread.Id,
+                RequestedByAgentId: callerAgent?.Id),
             ct).ConfigureAwait(false);
         if (outcome is { Result: EnqueueResult.ConversationBusy, Task: { } busy })
         {
@@ -286,10 +289,11 @@ public sealed class AgentDelegationService(
         }
 
         // An agent sees only what it asked for; an MCP client sees what it asked for, or one agent's whole queue when it names the agent.
-        var requestedBy = caller.IsAgent || agentId is null ? caller.ClientId : null;
-        var found = await tasks.ListAsync(new AgentTaskQuery(agentId, wantedStatus, null, number * size + 1, requestedBy), ct).ConfigureAwait(false);
+        var ownOnly = caller.IsAgent || agentId is null;
+        var found = await tasks.ListAsync(
+            new AgentTaskQuery(agentId, wantedStatus, null, number * size + 1, RequestedBy: ownOnly && !caller.IsAgent ? caller.ClientId : null, RequestedByAgentId: caller.Grant?.AgentId), ct).ConfigureAwait(false);
         var shown = found.Skip((number - 1) * size).Take(size).ToList();
-        var scope = requestedBy is null ? $"every task of {agentName!.Trim()}" : "the ones you asked for" + (agentName is null ? string.Empty : $" from {agentName.Trim()}");
+        var scope = !ownOnly ? $"every task of {agentName!.Trim()}" : "the ones you asked for" + (agentName is null ? string.Empty : $" from {agentName.Trim()}");
         return AgentToolText.Tasks(shown, number, found.Count > number * size, scope + (wantedStatus is { } s ? ", " + s.ToString().ToLowerInvariant() : string.Empty));
     }
 
@@ -401,7 +405,7 @@ public sealed class AgentDelegationService(
         }
 
         var thread = await tasks.GetThreadAsync(wanted, ct).ConfigureAwait(false);
-        return thread is null || (caller.IsAgent && !string.Equals(thread.OpenedBy, caller.ClientId, StringComparison.Ordinal))
+        return thread is null || (caller.Grant is { } grant && thread.OpenedByAgentId != grant.AgentId)
             ? throw new KeyNotFoundException($"There is no conversation {wanted} you can continue. One is kept {AgentWords.Count(options.ThreadRetentionDays, "day")} after it was last used, and one with a temporary agent ends with it; after that, start a new one with action run and say what the agent needs to know.")
             : thread;
     }
@@ -414,7 +418,7 @@ public sealed class AgentDelegationService(
         }
 
         var task = await tasks.GetAsync(id, ct).ConfigureAwait(false);
-        if (task is null || (caller.IsAgent && !string.Equals(task.RequestedBy, caller.ClientId, StringComparison.Ordinal)))
+        if (task is null || (caller.Grant is { } grant && task.RequestedByAgentId != grant.AgentId))
         {
             // An agent is not told whether a task it did not ask for exists.
             throw new KeyNotFoundException($"There is no task #{id} that you asked for. A temporary agent's tasks are deleted with it. agents(action='tasks') lists yours.");

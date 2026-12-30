@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using Waymark.Core.Agents;
 using Waymark.Host.Agents;
+using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Shared;
 
@@ -47,7 +48,7 @@ public partial class KeepAgentDialog
             return;
         }
 
-        if (!long.TryParse(_tokens.Trim(), NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var tokens))
+        if (NumberText.Whole(_tokens) is not { } tokens)
         {
             _errors = ["The daily token budget must be a whole number."];
             return;

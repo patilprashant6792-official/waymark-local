@@ -307,6 +307,8 @@ public sealed class AgentChatViewTests
     [InlineData("wm-memory-steward", "MS")]
     [InlineData("planner", "PL")]
     [InlineData("wm", "WM")]
+    [InlineData("tmp-qa-read", "QR")]
+    [InlineData("tmp-scan", "SC")]
     [InlineData("x", "X")]
     [InlineData("", "?")]
     public void TwoLettersStandForAnAgent(string name, string expected) => Assert.Equal(expected, AgentChatView.Initials(name));

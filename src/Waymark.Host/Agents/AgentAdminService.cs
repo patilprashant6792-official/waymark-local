@@ -37,6 +37,9 @@ public enum AgentNameStatus
     Empty,
     Invalid,
     Reserved,
+
+    /// <summary>The agent is temporary, and this name lacks the mark of one.</summary>
+    NeedsMark,
     Taken,
     Free
 }
@@ -147,6 +150,9 @@ public sealed class AgentAdminService(
 
         return rows;
     }
+
+    /// <summary>What agents that are deleted by now spent today, for the day's total.</summary>
+    public Task<long> SpentByDeletedAsync(CancellationToken ct) => agents.DeletedTokensAsync(AgentWorker.StartOfDay(time.GetUtcNow()), ct);
 
     /// <summary>One agent with why its queued work waits, as <see cref="OverviewAsync"/> gives it; null when there is no such agent.</summary>
     public async Task<AgentOverviewRow?> OverviewOfAsync(long agentId, CancellationToken ct) =>
@@ -268,9 +274,9 @@ public sealed class AgentAdminService(
             errors.Add($"There is no provider '{clean.Provider}'.");
         }
 
-        if (!agent.IsConnectorMain && BuiltInAgents.IsReservedName(clean.Name))
+        if (!agent.IsConnectorMain && NameError(agent, clean.Name) is { } nameError)
         {
-            errors.Add($"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark. Pick another name.");
+            errors.Add(nameError);
         }
 
         if (!agent.IsConnectorMain && clean.Description.Length == 0)
@@ -333,6 +339,9 @@ public sealed class AgentAdminService(
         {
             return false;
         }
+
+        // Again, now that it is gone: a task claimed meanwhile had read the agent before its run could be stopped above.
+        runs.CancelAgent(id);
 
         await AuditAsync("agent.deleted", agent.ClientId, null, ct);
         await events.PublishAsync(new AgentsChanged(id));
@@ -469,7 +478,12 @@ public sealed class AgentAdminService(
             return AgentNameStatus.Taken;
         }
 
-        return BuiltInAgents.IsReservedName(clean) && taken is null ? AgentNameStatus.Reserved : AgentNameStatus.Free;
+        if (exceptId is { } kept && await agents.GetAsync(kept, ct) is { IsTemporary: true })
+        {
+            return AgentCreationRules.IsTemporaryName(clean) ? AgentNameStatus.Free : AgentNameStatus.NeedsMark;
+        }
+
+        return taken is null && (BuiltInAgents.IsReservedName(clean) || AgentCreationRules.IsTemporaryName(clean)) ? AgentNameStatus.Reserved : AgentNameStatus.Free;
     }
 
     /// <summary>The last few tasks the owner gave this agent, newest first, to give again with one click.</summary>
@@ -795,11 +809,31 @@ public sealed class AgentAdminService(
             yield break;
         }
 
-        var renamed = existing is null || !string.Equals(existing.Name, requested.Name, StringComparison.OrdinalIgnoreCase);
-        if (renamed && BuiltInAgents.IsReservedName(requested.Name))
+        if (NameError(existing, requested.Name) is { } nameError)
         {
-            yield return $"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark's built-in agents. Pick another name.";
+            yield return nameError;
         }
+    }
+
+    /// <summary>
+    /// Why an agent of the owner's cannot be given this name, or null: wm- is Waymark's, and tmp- marks the agents that are deleted by themselves, so
+    /// one that stays never has it and a temporary one always does. An agent that has its name already keeps it.
+    /// </summary>
+    internal static string? NameError(AgentDefinition? existing, string name)
+    {
+        if (existing is not null && string.Equals(existing.Name, name, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (BuiltInAgents.IsReservedName(name))
+        {
+            return $"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark's built-in agents. Pick another name.";
+        }
+
+        return existing is { IsTemporary: true }
+            ? AgentCreationRules.IsTemporaryName(name) ? null : $"A temporary agent's name starts with '{AgentCreationRules.TemporaryPrefix}'. Keep the agent to give it another name."
+            : AgentCreationRules.IsTemporaryName(name) ? $"Names starting with '{AgentCreationRules.TemporaryPrefix}' are kept for temporary agents. Pick another name." : null;
     }
 
     private async Task AuditAsync(string action, string? target, string? args, CancellationToken ct, AuditOutcome outcome = AuditOutcome.Ok, string? actor = null)

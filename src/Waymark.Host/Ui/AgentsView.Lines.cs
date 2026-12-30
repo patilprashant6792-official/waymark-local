@@ -136,7 +136,8 @@ public static partial class AgentsView
     }
 
     /// <summary>The figures at the top of the Agents page.</summary>
-    public static AgentsPulse Pulse(IReadOnlyList<AgentOverviewRow> rows, IReadOnlyList<AgentJob> jobs, int waitingForYou)
+    /// <param name="spentByDeleted">What agents that are gone by now spent today: the day's total does not shrink when one is deleted.</param>
+    public static AgentsPulse Pulse(IReadOnlyList<AgentOverviewRow> rows, IReadOnlyList<AgentJob> jobs, int waitingForYou, long spentByDeleted = 0)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(jobs);
@@ -154,7 +155,7 @@ public static partial class AgentsView
             rows.Count(row => row.Agent.IsBuiltIn),
             rows.Sum(row => row.Summary.Running),
             rows.Sum(row => row.Summary.Queued),
-            rows.Sum(row => row.Summary.TokensToday),
+            rows.Sum(row => row.Summary.TokensToday) + spentByDeleted,
             budgeted.Sum(row => row.Agent.Settings.Limits.DailyTokenBudget),
             waitingForYou,
             next is null ? null : (next, names[next.AgentId].Name),
@@ -302,6 +303,7 @@ public static partial class AgentsView
         AgentEndFix.ChangeModel => "Check the model",
         AgentEndFix.Resume => "Run again after resuming",
         AgentEndFix.AllowWorkspace => "Allow Waymark agents there",
+        AgentEndFix.ChangeWorkspaces => "Check its workspaces",
         _ => "Run again",
     };
 
@@ -494,7 +496,9 @@ public static partial class AgentsView
     {
         AgentNameStatus.Free => $"Free. Its calls show as {AgentRules.ClientIdOf(name.Trim().ToLowerInvariant())} in the audit trail.",
         AgentNameStatus.Taken => "Another agent has this name.",
+        AgentNameStatus.Reserved when AgentCreationRules.IsTemporaryName(name.Trim()) => $"Names starting with '{AgentCreationRules.TemporaryPrefix}' are kept for temporary agents.",
         AgentNameStatus.Reserved => $"Names starting with '{BuiltInAgents.NamePrefix}' are kept for Waymark's built-in agents.",
+        AgentNameStatus.NeedsMark => $"A temporary agent's name starts with '{AgentCreationRules.TemporaryPrefix}'. Keep the agent to give it another name.",
         AgentNameStatus.Invalid => $"2 to {AgentRules.MaxNameLength} lower-case letters, digits or single hyphens, such as {AgentRules.NameExample}.",
         _ => $"Lower-case words joined by hyphens, such as {AgentRules.NameExample}.",
     };

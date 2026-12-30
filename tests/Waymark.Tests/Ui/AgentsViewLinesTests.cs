@@ -227,6 +227,7 @@ public sealed class AgentsViewLinesTests
     [InlineData(AgentEndFix.ChangeTools, "Give it tools")]
     [InlineData(AgentEndFix.Resume, "Run again after resuming")]
     [InlineData(AgentEndFix.ChangeModel, "Check the model")]
+    [InlineData(AgentEndFix.ChangeWorkspaces, "Check its workspaces")]
     [InlineData(AgentEndFix.RunAgain, "Run again")]
     public void EachFixHasItsButton(AgentEndFix fix, string label) =>
         Assert.Equal(label, AgentsView.FixLabel(fix));
@@ -303,6 +304,12 @@ public sealed class AgentsViewLinesTests
     public void TheNameLineSaysWhatTheCheckFound(AgentNameStatus status, string expected) =>
         Assert.Equal(expected, AgentsView.NameStatusText(status, " Release-Scribe "));
 
+    [Fact]
+    public void TheNameLineSaysWhoseMarkItIs()
+    {
+        Assert.Equal("Names starting with 'tmp-' are kept for temporary agents.", AgentsView.NameStatusText(AgentNameStatus.Reserved, " tmp-scan"));
+        Assert.Contains("starts with 'tmp-'", AgentsView.NameStatusText(AgentNameStatus.NeedsMark, "scan"), StringComparison.Ordinal);
+    }
     [Fact]
     public void EveryMessageGivesTheSameExampleOfAName()
     {

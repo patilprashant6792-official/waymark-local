@@ -125,13 +125,14 @@ public static class PendingDecisionList
     }
 
     /// <summary>A request to create or change agents. Never approved from a row: the owner first sees the whole instructions, tools and tasks.</summary>
-    public static PendingDecision FromAgentRequest(AgentRequest request, DateTimeOffset expires)
+    /// <param name="clients">The names of clients that registered with an opaque id, as the card shows them.</param>
+    public static PendingDecision FromAgentRequest(AgentRequest request, DateTimeOffset expires, IReadOnlyDictionary<string, string>? clients = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         return new PendingDecision(
             new DecisionRef(DecisionKind.AgentRequest, request.Id),
             AgentRequestView.Title(request),
-            AgentRequestView.Who(request.RequestedBy),
+            AgentRequestView.Who(request.RequestedBy, clients),
             AgentRequestView.Purpose(request),
             null,
             null,

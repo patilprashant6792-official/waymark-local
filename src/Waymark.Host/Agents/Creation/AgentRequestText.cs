@@ -27,6 +27,7 @@ public static class AgentRequestText
             AgentRequestStatus.Approved => $"Request {request.Id}: the owner approved it and {Name(request)} was changed. A task it was running then still ends with the old settings.",
             AgentRequestStatus.Denied => $"Request {request.Id}: the owner said no. {nothing} Do not send it again unless the owner asks for it.",
             AgentRequestStatus.Expired => $"Request {request.Id}: nobody decided in time. {nothing} Tell the owner, and ask again when they are there.",
+            AgentRequestStatus.Withdrawn when request.Outcome is { Length: > 0 } reason => $"Request {request.Id} ended before the owner decided: {reason}. {nothing}",
             AgentRequestStatus.Withdrawn => $"Request {request.Id} was taken back. {nothing}",
             AgentRequestStatus.Outdated => $"Request {request.Id}: {Name(request)} was changed or deleted since you asked. {nothing} Look at it again (action list) before you ask anew.",
             _ => $"Request {request.Id}: {request.Status}.",

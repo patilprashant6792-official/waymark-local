@@ -96,7 +96,7 @@ public partial class AgentVersions : LiveComponentBase
         var confirmed = await ConfirmDialogs.AskAsync(
             Dialogs,
             $"Go back to the settings of {DisplayFormat.DateAndClock(version.CreatedUtc)}?",
-            "Its instructions, tools, workspaces, model and limits become what they were then. Its name, its work and whether it is on stay as they are.",
+            AgentRequestView.GoingBack(Agent),
             "Go back",
             "The settings it has now are kept as a version, so you can return to them.");
         if (!confirmed)

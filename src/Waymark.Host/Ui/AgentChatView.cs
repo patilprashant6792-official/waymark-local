@@ -423,7 +423,7 @@ public static class AgentChatView
     {
         ArgumentNullException.ThrowIfNull(name);
         var words = name.Split('-', StringSplitOptions.RemoveEmptyEntries).ToList();
-        if (words.Count > 1 && words[0] == "wm")
+        if (words.Count > 1 && (words[0] == "wm" || AgentCreationRules.IsTemporaryName(name)))
         {
             words.RemoveAt(0);
         }

@@ -146,9 +146,9 @@ public partial class AgentChat : LiveComponentBase
             }
 
             var people = AgentChatView.People([.. talk.Turns.Select(turn => new AgentAsker(turn.Source, turn.RequestedBy))], Clients);
-            return talk.Thread is { } thread
-                ? $"{people} · kept until {thread.LastUsedUtc.AddDays(Admin.Options.ThreadRetentionDays).ToLocalTime().ToString("d MMMM", CultureInfo.InvariantCulture)}"
-                : people;
+            return talk.Thread is not { } thread ? people
+                : Agent.IsTemporary ? $"{people} · deleted with the agent"
+                : $"{people} · kept until {thread.LastUsedUtc.AddDays(Admin.Options.ThreadRetentionDays).ToLocalTime().ToString("d MMMM", CultureInfo.InvariantCulture)}";
         }
     }
 

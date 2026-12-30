@@ -203,13 +203,27 @@ internal sealed class TestDatabase : IAsyncDisposable
         await ExecuteAsync("DROP TRIGGER IF EXISTS trg_agent_tasks_ended; DROP TABLE IF EXISTS agent_trail; DROP TABLE IF EXISTS agent_points; DROP TABLE IF EXISTS agent_trail_place; PRAGMA user_version = 44;", ct);
     }
 
-    /// <summary>Takes the schema back to before migration 046 (agents that are created through the agents tool), so a test can run it as an existing database would. The triggers go first: they name the columns.</summary>
-    public Task UndoCreatedAgentsMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync(
+    /// <summary>
+    /// Takes the schema back to before migration 046 (agents that are created through the agents tool), so a test can run it as an existing database
+    /// would. The triggers go first: they name the columns. Migration 047 is undone before it.
+    /// </summary>
+    public async Task UndoCreatedAgentsMigrationAsync(CancellationToken ct)
+    {
+        await UndoAgentIdentityMigrationAsync(ct);
+        await ExecuteAsync(
             "DROP TRIGGER IF EXISTS trg_agents_floor; DROP TRIGGER IF EXISTS trg_agent_tasks_floor; DROP TRIGGER IF EXISTS trg_agents_temporary_usage; DROP TRIGGER IF EXISTS trg_agents_deleted; " +
             "DROP TABLE IF EXISTS agent_id_floors; DROP TABLE IF EXISTS agent_temporary_usage; DROP TABLE IF EXISTS agent_request_items; DROP TABLE IF EXISTS agent_requests; DROP TABLE IF EXISTS agent_versions; " +
             "DROP INDEX IF EXISTS ix_agents_temporary; ALTER TABLE agents DROP COLUMN made_by; ALTER TABLE agents DROP COLUMN made_by_agent_id; " +
             "ALTER TABLE agents DROP COLUMN idle_minutes; ALTER TABLE agents DROP COLUMN may_create; PRAGMA user_version = 45;",
+            ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 047 (whose work it is by the agent's number, spending of interrupted runs), so a test can run it as an existing database would.</summary>
+    public Task UndoAgentIdentityMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync(
+            "DROP TRIGGER IF EXISTS trg_agents_temporary_usage; DROP VIEW IF EXISTS agent_spending; DROP TABLE IF EXISTS agent_task_attempts; " +
+            "ALTER TABLE agent_temporary_usage DROP COLUMN other_tokens; ALTER TABLE agent_tasks DROP COLUMN requested_by_agent_id; " +
+            "ALTER TABLE agent_threads DROP COLUMN opened_by_agent_id; PRAGMA user_version = 46;",
             ct);
 
     public async ValueTask DisposeAsync()

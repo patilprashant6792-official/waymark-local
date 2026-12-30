@@ -30,10 +30,17 @@ public sealed partial class AgentStore
                 return null;
             }
 
+            var before = await ReadAsync(connection, tx, id, k);
             var kept = await connection.ExecuteAsync(new CommandDefinition(
                 "UPDATE agents SET idle_minutes = NULL, name = @name, daily_token_budget = @dailyTokenBudget, updated_utc = @now, changed_by = @changedBy WHERE id = @id AND idle_minutes IS NOT NULL",
                 new { id, name, dailyTokenBudget, now = Timestamp.Format(now), changedBy }, tx, cancellationToken: k));
-            return kept == 0 ? null : await ReadAsync(connection, tx, id, k);
+            if (kept == 0 || before is null || await ReadAsync(connection, tx, id, k) is not { } after)
+            {
+                return null;
+            }
+
+            await RecordVersionsAsync(connection, tx, before, after, k);
+            return after;
         }, ct);
     }
 
@@ -62,9 +69,17 @@ public sealed partial class AgentStore
         await using var connection = await connections.OpenAsync(ct);
         return await connection.ExecuteScalarAsync<long>(new CommandDefinition(
             "SELECT COALESCE((SELECT SUM(u.tokens) FROM agent_temporary_usage u WHERE u.day >= @day), 0) + " +
-            "COALESCE((SELECT SUM(t.input_tokens + t.output_tokens + t.cache_write_tokens) FROM agent_tasks t JOIN agents a ON a.id = t.agent_id " +
-            "WHERE a.idle_minutes IS NOT NULL AND t.started_utc >= @since), 0)",
+            "COALESCE((SELECT SUM(s.tokens) FROM agent_spending s JOIN agents a ON a.id = s.agent_id WHERE a.idle_minutes IS NOT NULL AND s.started_utc >= @since), 0)",
             new { day = Timestamp.Format(startOfDay)[..10], since = Timestamp.Format(startOfDay) },
+            cancellationToken: ct));
+    }
+
+    public async Task<long> DeletedTokensAsync(DateTimeOffset startOfDay, CancellationToken ct)
+    {
+        await using var connection = await connections.OpenAsync(ct);
+        return await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+            "SELECT COALESCE(SUM(tokens + other_tokens), 0) FROM agent_temporary_usage WHERE day >= @day",
+            new { day = Timestamp.Format(startOfDay)[..10] },
             cancellationToken: ct));
     }
 

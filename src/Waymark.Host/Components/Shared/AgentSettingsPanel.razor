@@ -146,7 +146,7 @@
         <section class="wm-panel" aria-labelledby="@AgentSections.LimitsAnchor">
             <div class="wm-panel-head"><h2 id="@AgentSections.LimitsAnchor">How far it goes</h2></div>
             <div class="wm-setting">
-                <div class="wm-setting-label"><h3>Tokens a day</h3><p>Input and output together, per UTC day; 0 for no limit. Its queue waits when they are spent.</p></div>
+                <div class="wm-setting-label"><h3>Tokens a day</h3><p>@(Agent.IsTemporary ? "It spends from the budget all temporary agents share. A number here limits it further; 0 adds no limit of its own." : "Input and output together, per UTC day; 0 for no limit. Its queue waits when they are spent.")</p></div>
                 <div class="wm-setting-body"><WmTextField Label="Daily token budget" @bind-Value="form.DailyTokenBudget" Width="FieldWidth.Full" /></div>
             </div>
             <div class="wm-setting">

@@ -20,7 +20,7 @@ public sealed record AgentDecisionResult(bool Done, string? Problem = null, bool
 /// pages that draw it; the database is what counts.
 /// </para>
 /// </summary>
-public sealed class AgentRequests(
+public sealed partial class AgentRequests(
     IAgentStore agents,
     IAgentTaskStore tasks,
     IAgentRequestStore store,
@@ -62,21 +62,29 @@ public sealed class AgentRequests(
 
         var (maker, chain) = await MakerAsync(caller, ct).ConfigureAwait(false);
         var policy = await settings.GetAsync(ct).ConfigureAwait(false);
+        var key = AgentCreationRules.KeyOf("create", specs);
+        if (await SentAgainAsync(caller, maker, key, ct).ConfigureAwait(false) is { } before)
+        {
+            return Report(before, policy);
+        }
+
+        // Also the names the owner sees on requests that still wait: two cards of one name could not both be true.
+        var promised = (await store.ListWaitingAsync(ct).ConfigureAwait(false))
+            .Where(request => request.Kind == AgentRequestKind.Create)
+            .SelectMany(request => request.Items.Select(item => item.Plan.Settings.Name))
+            .ToList();
         var plans = new List<AgentPlan>();
         var errors = new List<string>();
         for (var index = 0; index < specs.Count; index++)
         {
             var spec = specs[index];
-            var result = await planner.PlanCreateAsync(spec, policy, maker, caller.Grant, ct).ConfigureAwait(false);
+            var result = await planner.PlanCreateAsync(spec, policy, maker, caller.Grant, ct, promised).ConfigureAwait(false);
             var title = string.IsNullOrWhiteSpace(spec.Name) ? $"agent {index + 1}" : spec.Name.Trim();
             errors.AddRange(result.Errors.Select(error => specs.Count == 1 ? error : $"{title}: {error}"));
             if (result.Plan is { } plan)
             {
-                // Two of one name in a call: the owner should be able to tell them apart too.
-                var name = plan.IsTemporary && plans.Any(other => other.Settings.Name == plan.Settings.Name)
-                    ? AgentCreationRules.TemporaryName(plan.Settings.Name, taken => plans.Any(other => other.Settings.Name == taken))
-                    : plan.Settings.Name;
-                plans.Add(plan with { Settings = plan.Settings with { Name = name } });
+                plans.Add(plan);
+                promised.Add(plan.Settings.Name);
             }
         }
 
@@ -97,7 +105,7 @@ public sealed class AgentRequests(
 
         await CheckLimitsAsync(caller, chain, plans, policy, ct).ConfigureAwait(false);
         var request = new NewAgentRequest(
-            AgentRequestKind.Create, caller.ClientId, maker?.Id, chain?.TaskId, chain?.Depth ?? 0, AgentCreationRules.KeyOf("create", specs), plans);
+            AgentRequestKind.Create, caller.ClientId, maker?.Id, chain?.TaskId, chain?.Depth ?? 0, key, plans);
         if (AgentCreationRules.MustAsk(policy, plans))
         {
             return await AskAsync(caller, request, waitSeconds, ct).ConfigureAwait(false);
@@ -106,7 +114,9 @@ public sealed class AgentRequests(
         await _deciding.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var made = await MakeAsync(null, request, plans.Select((plan, index) => (index, plan)).ToList(), policy, caller.ClientId, ct).ConfigureAwait(false);
+            // The same call twice at once: the first one made them while this one waited its turn.
+            var made = await SentAgainAsync(caller, maker, key, ct).ConfigureAwait(false)
+                ?? await MakeAsync(null, request, plans.Select((plan, index) => (index, plan)).ToList(), policy, caller.ClientId, ct).ConfigureAwait(false);
             return Report(made!, policy);
         }
         catch (AgentCreationException ex)
@@ -193,21 +203,29 @@ public sealed class AgentRequests(
                 return new AgentDecisionResult(false, "This request ran out of time. Claude can ask again.");
             }
 
-            if (request.MakerAgentId is { } makerId && await agents.GetAsync(makerId, ct).ConfigureAwait(false) is null)
+            if (await DeadAsync(request, ct).ConfigureAwait(false) is { } dead)
             {
-                await EndLockedAsync(request.Id, AgentRequestStatus.Withdrawn, null, "system", ct).ConfigureAwait(false);
-                return new AgentDecisionResult(false, "The agent that asked for this no longer exists, so nothing was done.");
+                await EndLockedAsync(request.Id, dead.Status, dead.Reason, "system", ct).ConfigureAwait(false);
+                return new AgentDecisionResult(false, dead.Owner);
             }
+
             var chosen = request.Items.Where(item => picked is null || picked.Contains(item.Position)).ToList();
             if (chosen.Count == 0)
             {
                 return new AgentDecisionResult(false, "Pick at least one agent, or deny the request.", StillWaits: true);
             }
 
+            var policy = await settings.GetAsync(ct).ConfigureAwait(false);
+            if (SwitchedOff(request.Kind, chosen, policy) is { } off)
+            {
+                return new AgentDecisionResult(false, $"{off} switched off under What Claude may do. Switch that on first, or deny this request.", StillWaits: true);
+            }
+
+            var maker = request.MakerAgentId is { } makerId ? await agents.GetAsync(makerId, ct).ConfigureAwait(false) : null;
             var problems = new List<string>();
             foreach (var item in chosen)
             {
-                problems.AddRange(await planner.RecheckAsync(item.Plan, ct).ConfigureAwait(false));
+                problems.AddRange(await planner.RecheckAsync(item.Plan, maker, ct).ConfigureAwait(false));
             }
 
             if (problems.Count > 0)
@@ -222,7 +240,6 @@ public sealed class AgentRequests(
 
             try
             {
-                var policy = await settings.GetAsync(ct).ConfigureAwait(false);
                 return await MakeAsync(request.Id, null, [.. chosen.Select(item => (item.Position, item.Plan))], policy, AuthDefaults.AdminActor, ct).ConfigureAwait(false) is not null
                     ? new AgentDecisionResult(true)
                     : new AgentDecisionResult(false, "This request no longer waits.");
@@ -241,15 +258,29 @@ public sealed class AgentRequests(
     public async Task<bool> DenyAsync(long requestId, CancellationToken ct) =>
         await EndAsync(requestId, AgentRequestStatus.Denied, null, AuthDefaults.AdminActor, ct).ConfigureAwait(false);
 
-    /// <summary>Ends the requests whose time is over, forgets old ones and brings the list the pages show up to date.</summary>
+    /// <summary>
+    /// Ends the requests whose time is over and those that could no longer be carried out, forgets old ones and brings the list the pages show up to
+    /// date.
+    /// </summary>
     public async Task SweepAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        foreach (var id in await store.EndUnreadableAsync(now, ct).ConfigureAwait(false))
+        {
+            logger.LogWarning("Agent request {RequestId} cannot be read, so nobody could decide it; it is ended", id);
+            await AuditAsync(AuditCategory.Approval, "agent.request.outdated", "system", $"request {id}: it cannot be read", AuditOutcome.Denied, "system").ConfigureAwait(false);
+            await events.PublishAsync(new AgentRequestChanged(id, AgentRequestStatus.Outdated)).ConfigureAwait(false);
+        }
+
         foreach (var request in await store.ListWaitingAsync(ct).ConfigureAwait(false))
         {
             if (ExpiresAt(request) <= now)
             {
                 await EndAsync(request.Id, AgentRequestStatus.Expired, null, "system", ct).ConfigureAwait(false);
+            }
+            else if (await DeadAsync(request, ct).ConfigureAwait(false) is { } dead)
+            {
+                await EndAsync(request.Id, dead.Status, dead.Reason, "system", ct).ConfigureAwait(false);
             }
         }
 
@@ -268,7 +299,8 @@ public sealed class AgentRequests(
             var open = await store.ListWaitingAsync(ct).ConfigureAwait(false);
 
             // A client that lost the answer sends the same call again: that is the same request, not a second one.
-            var same = open.FirstOrDefault(other => string.Equals(other.Key, request.Key, StringComparison.Ordinal) && string.Equals(other.RequestedBy, request.RequestedBy, StringComparison.Ordinal));
+            var same = open.FirstOrDefault(other =>
+                string.Equals(other.Key, request.Key, StringComparison.Ordinal) && string.Equals(other.RequestedBy, request.RequestedBy, StringComparison.Ordinal) && other.MakerAgentId == request.MakerAgentId);
             if (same is null && open.Count >= AgentCreationRules.MaxWaiting)
             {
                 throw new AgentRefusedException($"{open.Count} requests already wait for the owner, the most there may be. Wait until some are decided.");
@@ -323,15 +355,12 @@ public sealed class AgentRequests(
         return made;
     }
 
-    // The owner approves what they were shown: when the agent works differently by now, the change is not laid over it.
+    // The change was checked against the agent as it is now (DeadAsync): it is never laid over something the owner did not see.
     private async Task<AgentDecisionResult> ChangeAsync(AgentRequest request, AgentPlan plan, CancellationToken ct)
     {
-        const string Outdated = "The agent was changed since this was asked for, so nothing was done. Claude can look at it again and ask anew.";
-        var target = plan.TargetId is { } id ? await agents.GetAsync(id, ct).ConfigureAwait(false) : null;
-        if (target is null || plan.Before is not { } before || !AgentCreationRules.SameWork(target.Settings, before))
+        if (plan.TargetId is not { } id || await agents.GetAsync(id, ct).ConfigureAwait(false) is not { } target)
         {
-            await EndLockedAsync(request.Id, AgentRequestStatus.Outdated, null, "system", ct).ConfigureAwait(false);
-            return new AgentDecisionResult(false, target is null ? "That agent no longer exists." : Outdated);
+            return new AgentDecisionResult(false, "That agent no longer exists.");
         }
 
         var after = plan.Settings with { Name = target.Name, Enabled = target.Settings.Enabled, Limits = target.Settings.Limits, ApprovalMode = target.Settings.ApprovalMode };
@@ -342,8 +371,19 @@ public sealed class AgentRequests(
         }
 
         await EndLockedAsync(request.Id, AgentRequestStatus.Approved, null, AuthDefaults.AdminActor, ct).ConfigureAwait(false);
+
+        // Others asked for a change to the agent as it was: they go at once, not when the owner opens them.
+        foreach (var other in await store.ListWaitingAsync(ct).ConfigureAwait(false))
+        {
+            if (await DeadAsync(other, ct).ConfigureAwait(false) is { } dead)
+            {
+                await EndLockedAsync(other.Id, dead.Status, dead.Reason, "system", ct).ConfigureAwait(false);
+            }
+        }
+
         return new AgentDecisionResult(true);
     }
+
 
     private async Task<bool> EndAsync(long id, AgentRequestStatus status, string? outcome, string actor, CancellationToken ct)
     {
@@ -448,7 +488,7 @@ public sealed class AgentRequests(
         var request = requestId < 1 ? null : await store.GetAsync(requestId, ct).ConfigureAwait(false);
 
         // As with tasks: a client sees every client's request, an agent only its own, and it is not told whether another exists.
-        return request is null || (caller.IsAgent && !string.Equals(request.RequestedBy, caller.ClientId, StringComparison.Ordinal))
+        return request is null || (caller.Grant is { } grant && request.MakerAgentId != grant.AgentId)
             ? throw new KeyNotFoundException($"There is no request {requestId} that you made. A decided one is kept for an hour, and one that made temporary agents goes with them. agents(action='list') shows the agents there are.")
             : request;
     }

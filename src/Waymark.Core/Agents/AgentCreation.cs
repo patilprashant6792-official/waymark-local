@@ -36,7 +36,7 @@ public sealed record AgentOrigin(string MadeBy, long? MadeByAgentId, int? IdleMi
 /// <summary>One agent as the caller of the agents tool describes it: to create it, or with only the fields to change. Everything is optional here; the planner says what is missing.</summary>
 public sealed record AgentSpec
 {
-    [Description("create: its name, 2 to 36 lower-case letters, digits or hyphens. A temporary agent's name gets 'tmp-' in front")]
+    [Description("create: its name, 2 to 32 lower-case letters, digits or hyphens. A temporary agent's name gets 'tmp-' in front")]
     public string? Name { get; init; }
 
     [Description("What it is for, in one line; the owner reads it, and you pick the agent by it later")]
@@ -48,7 +48,7 @@ public sealed record AgentSpec
     [Description("A starting set of tools: reader (default), memory, editor or orchestrator")]
     public string? Preset { get; init; }
 
-    [Description("Waymark tool names, added to the preset, or alone when no preset is named")]
+    [Description("Waymark tool names, added to the preset, or alone when no preset is named. update: the whole new list, never empty")]
     public IReadOnlyList<string>? Tools { get; init; }
 
     [Description("The workspaces it works in, by name; required unless it works in a connected app")]
@@ -60,7 +60,7 @@ public sealed record AgentSpec
     [Description("create, with connector: 'look' (default) or 'change'")]
     public string? Access { get; init; }
 
-    [Description("One of the models the owner allows; leave out for the default, the cheapest")]
+    [Description("One of the models the owner allows; leave out for the default, the first of them")]
     public string? Model { get; init; }
 
     [Description("'conversation' (default: it can be asked more) or 'task'")]
@@ -175,8 +175,14 @@ public interface IAgentRequestStore
 
     Task<AgentRequest?> GetAsync(long id, CancellationToken ct);
 
-    /// <summary>Oldest first.</summary>
+    /// <summary>Oldest first. A request whose plan cannot be read is left out, so it never holds up the others.</summary>
     Task<IReadOnlyList<AgentRequest>> ListWaitingAsync(CancellationToken ct);
+
+    /// <summary>Ends the waiting requests that cannot be read (written by another Waymark, or damaged): nobody could decide them. Returns their numbers.</summary>
+    Task<IReadOnlyList<long>> EndUnreadableAsync(DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>The newest request with this key that this caller made and that was carried out since the moment; null when there is none.</summary>
+    Task<AgentRequest?> FindMadeAsync(string requestedBy, long? makerAgentId, string key, DateTimeOffset since, CancellationToken ct);
 
     /// <summary>Ends a waiting request. False when it no longer waited.</summary>
     Task<bool> EndAsync(long id, AgentRequestStatus status, string? outcome, DateTimeOffset now, CancellationToken ct);

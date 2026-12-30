@@ -42,6 +42,7 @@ public partial class Agents : LiveComponentBase
     private string _searched = string.Empty;
     private int _search;
     private int _load;
+    private long _spentByDeleted;
     private bool _hasKey = true;
     private bool _busy;
     private bool _loaded;
@@ -105,7 +106,7 @@ public partial class Agents : LiveComponentBase
     [Inject]
     private IJSRuntime Js { get; set; } = default!;
 
-    private AgentsPulse Pulse => AgentsView.Pulse(_rows, _jobs, _approvals.Count);
+    private AgentsPulse Pulse => AgentsView.Pulse(_rows, _jobs, _approvals.Count, _spentByDeleted);
 
     private bool OnTeam => string.Equals(View, AgentSections.TeamView, StringComparison.OrdinalIgnoreCase);
     private bool Searching => _query.Trim().Length > 0;
@@ -220,6 +221,7 @@ public partial class Agents : LiveComponentBase
             var apps = await Connect.NamesAsync(Cancel);
             var slugs = await Connect.SlugsAsync(Cancel);
             var rows = await Admin.OverviewAsync(Cancel);
+            var spentByDeleted = await Admin.SpentByDeletedAsync(Cancel);
             var jobs = await Admin.ListJobsAsync(null, Cancel);
             var now = OnTeam ? (await Admin.ListNowAsync(Cancel)).GroupBy(now => now.AgentId).ToDictionary(group => group.Key, group => group.Last()) : [];
             var cairns = OnTeam ? await CairnsAsync() : _cairns;
@@ -233,6 +235,7 @@ public partial class Agents : LiveComponentBase
             }
 
             (_apps, _slugs, _rows, _jobs, _now, _cairns, _failed, _team, _hasKey, _waymarkWorkspaces) = (apps, slugs, rows, jobs, now, cairns, failed, team, hasKey, waymarkWorkspaces);
+            _spentByDeleted = spentByDeleted;
             _approvals = Admin.PendingApprovals;
             _loaded = true;
         }

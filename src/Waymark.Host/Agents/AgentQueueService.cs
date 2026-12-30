@@ -179,6 +179,18 @@ public sealed class AgentQueueService(
         }
 
         // A running task records its own ending (with the reason) when its run stops; the executor announces it.
-        return runs.Cancel(taskId, stop);
+        if (runs.Cancel(taskId, stop))
+        {
+            return true;
+        }
+
+        // Claimed a moment ago: it counts as running, but its run has not begun. The stop waits for it, unless the task has ended meanwhile.
+        if (await tasks.GetAsync(taskId, ct).ConfigureAwait(false) is not { Status: AgentTaskStatus.Running })
+        {
+            return false;
+        }
+
+        runs.StopWhenItBegins(taskId, stop);
+        return await tasks.GetAsync(taskId, ct).ConfigureAwait(false) is { Status: AgentTaskStatus.Running } || !runs.ForgetStop(taskId);
     }
 }

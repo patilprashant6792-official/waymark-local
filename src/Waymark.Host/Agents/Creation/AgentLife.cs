@@ -84,8 +84,8 @@ public sealed class AgentLife(IAgentStore agents, AgentAdminService admin, IAudi
     public Task<IReadOnlyList<AgentVersion>> VersionsAsync(long agentId, CancellationToken ct) => agents.ListVersionsAsync(agentId, ct);
 
     /// <summary>
-    /// Goes back to earlier settings. The name and whether it is on stay as they are; tools and agents that no longer exist are left out. Of Waymark's own
-    /// agents and an app's agents only what the owner may set comes back. The settings it has now become a version too, so this can be taken back.
+    /// Goes back to earlier settings (<see cref="AgentCreationRules.Restored"/>). Tools and agents that no longer exist are left out. The settings it has
+    /// now become a version too, so this can be taken back.
     /// </summary>
     public async Task<AgentSaveResult> RestoreAsync(long agentId, long versionId, CancellationToken ct)
     {
@@ -96,27 +96,20 @@ public sealed class AgentLife(IAgentStore agents, AgentAdminService admin, IAudi
             return new AgentSaveResult(null, [agent is null ? "That agent no longer exists." : "That version is no longer kept."]);
         }
 
-        var was = version.Settings;
-        AgentSettings next;
-        if (agent.IsBuiltIn)
+        if (!AgentCreationRules.WouldRestore(agent, version.Settings))
         {
-            next = agent.Settings with { Model = was.Model, Workspaces = was.Workspaces, ApprovalMode = was.ApprovalMode, Limits = agent.Settings.Limits with { DailyTokenBudget = was.Limits.DailyTokenBudget } };
+            return new AgentSaveResult(null, ["Nothing would come back: it already works like that. Its name, its daily budget and whether it asks before file changes stay as you set them."]);
         }
-        else if (agent.IsConnector)
-        {
-            next = agent.Settings with { Model = was.Model, Limits = was.Limits };
-            next = agent.IsConnectorMain ? next : next with { Description = was.Description, Instructions = was.Instructions };
-        }
-        else
+
+        var next = AgentCreationRules.Restored(agent, version.Settings);
+        if (!agent.IsBuiltIn && !agent.IsConnector)
         {
             var tools = admin.Tools.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
             var existing = (await agents.ListAsync(ct)).Select(other => other.Id).ToHashSet();
-            next = was with
+            next = next with
             {
-                Name = agent.Name,
-                Enabled = agent.Settings.Enabled,
-                Tools = [.. was.Tools.Where(tools.Contains)],
-                Delegates = [.. was.Delegates.Where(delegateId => existing.Contains(delegateId) && delegateId != agent.Id)],
+                Tools = [.. next.Tools.Where(tools.Contains)],
+                Delegates = [.. next.Delegates.Where(delegateId => existing.Contains(delegateId) && delegateId != agent.Id)],
             };
         }
 

@@ -32,6 +32,10 @@
                     {
                         <WmTag Text="now" Tone="Tone.Ok" />
                     }
+                    else if (!AgentCreationRules.WouldRestore(Agent, version.Settings))
+                    {
+                        <span class="wm-muted wm-setup-small">Differs only in what stays yours</span>
+                    }
                     else
                     {
                         <WmButton Small="true" Disabled="_busy" OnClick="() => RestoreAsync(version)">Go back to this</WmButton>

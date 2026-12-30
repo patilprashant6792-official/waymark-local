@@ -13,13 +13,15 @@ public sealed record AgentPlanResult(AgentPlan? Plan, IReadOnlyList<string> Erro
 /// Turns what a caller of the agents tool describes into a complete plan, and checks a stored plan again before it is carried out. An agent that makes
 /// another can never give it more than it has itself: tools, workspaces, agents to call and access to an app.
 /// </summary>
-public sealed class AgentPlanner(IAgentStore agents, IConnectorStore connectors, IWorkspaceStore workspaces, IToolRegistry registry, IAgentProviders providers)
+public sealed partial class AgentPlanner(IAgentStore agents, IConnectorStore connectors, IWorkspaceStore workspaces, IToolRegistry registry, IAgentProviders providers)
 {
     private const string DefaultProvider = "anthropic";
 
     /// <param name="maker">The agent that asks; null when an MCP client does.</param>
     /// <param name="grant">What that agent may use in the task it works on.</param>
-    public async Task<AgentPlanResult> PlanCreateAsync(AgentSpec spec, AgentCreationPolicy policy, AgentDefinition? maker, AgentGrant? grant, CancellationToken ct)
+    /// <param name="promised">Names of temporary agents that are asked for but not made yet: each gets a name of its own, so the owner sees the one it will have.</param>
+    public async Task<AgentPlanResult> PlanCreateAsync(
+        AgentSpec spec, AgentCreationPolicy policy, AgentDefinition? maker, AgentGrant? grant, CancellationToken ct, IReadOnlyCollection<string>? promised = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(policy);
@@ -27,7 +29,7 @@ public sealed class AgentPlanner(IAgentStore agents, IConnectorStore connectors,
         var all = await agents.ListAsync(ct).ConfigureAwait(false);
         var temporary = LifetimeOf(spec, errors);
         var minutes = MinutesOf(spec, policy, temporary, errors);
-        var name = NameOf(spec, temporary, all, errors);
+        var name = NameOf(spec, temporary, all, promised ?? [], errors);
         var description = (spec.Description ?? string.Empty).Trim();
         if (description.Length == 0)
         {
@@ -90,6 +92,13 @@ public sealed class AgentPlanner(IAgentStore agents, IConnectorStore connectors,
             errors.Add($"{target.Name} {(target.IsBuiltIn ? "comes with Waymark" : "works in a connected app")}, so its {string.Join(", ", refused)} cannot be changed. {(modelOnly ? "Only its model can." : "Its description, instructions and model can.")}");
         }
 
+
+        if (spec.Tools is { } none && none.All(string.IsNullOrWhiteSpace) && string.IsNullOrWhiteSpace(spec.Preset) && !modelOnly && !target.IsConnector)
+        {
+            // Read as "no tools named", it would give the agent a whole starting set.
+            errors.Add("tools: an agent needs at least one. Name every tool it should have from now on, or leave tools out to keep the ones it has.");
+            spec = spec with { Tools = null };
+        }
         var all = await agents.ListAsync(ct).ConfigureAwait(false);
         var after = target.Settings;
         if (spec.Description is { } description)
@@ -140,6 +149,10 @@ public sealed class AgentPlanner(IAgentStore agents, IConnectorStore connectors,
         }
 
         errors.AddRange(CleanOf(target, after, out var clean));
+        if (errors.Count == 0)
+        {
+            errors.AddRange(await NoLongerThereAsync(target, clean, ct).ConfigureAwait(false));
+        }
 
         // Settings saved before a rule changed can differ from their clean form without anybody asking for that.
         _ = CleanOf(target, target.Settings, out var now);
@@ -153,39 +166,6 @@ public sealed class AgentPlanner(IAgentStore agents, IConnectorStore connectors,
             : new AgentPlanResult(new AgentPlan(clean, ConnectorId: target.ConnectorId, Access: target.Access, CanChange: AgentCreationRules.CanChange(clean.Tools, registry.Tools), TargetId: target.Id, Before: target.Settings), []);
     }
 
-    /// <summary>What no longer holds of a plan the owner approves now, some time after it was made: a workspace switched off, an app disconnected, an agent deleted.</summary>
-    public async Task<IReadOnlyList<string>> RecheckAsync(AgentPlan plan, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(plan);
-        var errors = new List<string>();
-        var settings = plan.Settings;
-        var known = registry.Tools.Select(tool => tool.Name).ToHashSet(StringComparer.Ordinal);
-        if (settings.Tools.Where(tool => !known.Contains(tool)).ToList() is { Count: > 0 } gone)
-        {
-            errors.Add($"{settings.Name}: these tools no longer exist: {string.Join(", ", gone)}.");
-        }
-
-        foreach (var name in settings.Workspaces)
-        {
-            if (await workspaces.GetByNameAsync(name, ct).ConfigureAwait(false) is not { Enabled: true })
-            {
-                errors.Add($"{settings.Name}: the workspace '{name}' is no longer there or is switched off.");
-            }
-        }
-
-        var all = (await agents.ListAsync(ct).ConfigureAwait(false)).Select(agent => agent.Id).ToHashSet();
-        if (settings.Delegates.Any(id => !all.Contains(id)))
-        {
-            errors.Add($"{settings.Name}: an agent it should hand work to no longer exists.");
-        }
-
-        if (plan is { TargetId: null, ConnectorId: { } connectorId } && await connectors.GetAsync(connectorId, ct).ConfigureAwait(false) is not { State: not ConnectorState.Disconnected })
-        {
-            errors.Add($"{settings.Name}: {plan.ConnectorName} is no longer connected.");
-        }
-
-        return errors;
-    }
 
     /// <summary>The tools of its app a new agent starts with; null for an agent of no app.</summary>
     public async Task<IReadOnlyList<ConnectorTool>?> ConnectorToolsAsync(AgentPlan plan, CancellationToken ct)
@@ -258,7 +238,7 @@ public sealed class AgentPlanner(IAgentStore agents, IConnectorStore connectors,
             errors.Add($"{found.Name} already has {ConnectorAdminService.MaxAgents} agents, the most an app can have.");
         }
 
-        if (maker is not null && !all.Any(agent => agent.ConnectorId == found.Id && AgentDelegation.MayCall(maker, agent) && agent.Access >= (access ?? ConnectorAccess.Look)))
+        if (maker is not null && !MayUseApp(maker, found.Id, access ?? ConnectorAccess.Look, all))
         {
             errors.Add($"You may make an agent for {found.Name} only when you may already call one there that may do as much.");
         }
@@ -330,7 +310,7 @@ public sealed class AgentPlanner(IAgentStore agents, IConnectorStore connectors,
         return minutes;
     }
 
-    private static string NameOf(AgentSpec spec, bool temporary, IReadOnlyList<AgentDefinition> all, List<string> errors)
+    private static string NameOf(AgentSpec spec, bool temporary, IReadOnlyList<AgentDefinition> all, IReadOnlyCollection<string> promised, List<string> errors)
     {
         var asked = (spec.Name ?? string.Empty).Trim().ToLowerInvariant();
         if (!AgentRules.IsValidName(asked))
@@ -348,7 +328,13 @@ public sealed class AgentPlanner(IAgentStore agents, IConnectorStore connectors,
         bool Taken(string name) => all.Any(agent => string.Equals(agent.Name, name, StringComparison.OrdinalIgnoreCase));
         if (temporary)
         {
-            return AgentCreationRules.TemporaryName(asked, Taken);
+            if (AgentCreationRules.WithoutPrefix(asked).Length > AgentCreationRules.MaxTemporaryName)
+            {
+                errors.Add($"name can have at most {AgentCreationRules.MaxTemporaryName} characters for a temporary agent: '{AgentCreationRules.TemporaryPrefix}' goes in front, and a number behind when it is taken.");
+                return asked;
+            }
+
+            return AgentCreationRules.TemporaryName(asked, name => Taken(name) || promised.Contains(name, StringComparer.OrdinalIgnoreCase));
         }
 
         if (AgentCreationRules.IsTemporaryName(asked))

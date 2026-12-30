@@ -14,6 +14,9 @@ namespace Waymark.Host.Components.Shared;
 public abstract class ApprovalViewBase : ComponentBase, IDisposable
 {
     private readonly CancellationTokenSource _cancel = new();
+    // The names of the clients that asked for agents, each looked up once: a client's name does not change while it is connected.
+    private readonly Dictionary<string, string> _clients = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _lookedUp = new(StringComparer.Ordinal);
     private IDisposable? _agentCallsSubscription;
 
     [Inject]
@@ -38,6 +41,12 @@ public abstract class ApprovalViewBase : ComponentBase, IDisposable
 
     [Inject]
     protected IEventBus Events { get; set; } = default!;
+
+    [Inject]
+    protected HomeFactsService Facts { get; set; } = default!;
+
+    [Inject]
+    protected ILogger<ApprovalViewBase> ViewLogger { get; set; } = default!;
 
     /// <summary>Cancelled when the component goes away.</summary>
     protected CancellationToken Cancel => _cancel.Token;
@@ -75,8 +84,42 @@ public abstract class ApprovalViewBase : ComponentBase, IDisposable
         Now = Time.GetUtcNow();
         Items = PendingDecisionList.Build(
             Status.WaitingCommands, Status.WaitingPairings, CommandOptions.ApprovalTimeout, Now, AgentCalls.List(),
-            [.. AgentRequests.Waiting.Select(request => PendingDecisionList.FromAgentRequest(request, AgentRequests.ExpiresAt(request)))]);
+            [.. AgentRequests.Waiting.Select(request => PendingDecisionList.FromAgentRequest(request, AgentRequests.ExpiresAt(request), _clients))]);
         OnSnapshot();
+        var unnamed = AgentRequests.Waiting.Where(request => request.MakerAgentId is null && _lookedUp.Add(request.RequestedBy)).Select(request => request.RequestedBy).ToList();
+        if (unnamed.Count > 0)
+        {
+            _ = NameAsync(unnamed);
+        }
+    }
+
+    private async Task NameAsync(IReadOnlyList<string> clients)
+    {
+        try
+        {
+            foreach (var client in clients)
+            {
+                if (await Facts.ClientNameAsync(client, _cancel.Token) is var name && name != HomeFactsService.UnknownClient)
+                {
+                    await InvokeAsync(() => _clients[client] = name);
+                }
+            }
+
+            OnChanged();
+        }
+        catch (OperationCanceledException)
+        {
+            // The component went away.
+        }
+        catch (ObjectDisposedException)
+        {
+            // The circuit ended.
+        }
+        catch (Exception ex)
+        {
+            // Without its name the client shows as an AI app, which is true too.
+            ViewLogger.LogWarning(ex, "The names of clients that asked for agents could not be read");
+        }
     }
 
     private void OnChanged()

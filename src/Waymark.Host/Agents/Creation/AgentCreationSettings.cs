@@ -54,7 +54,7 @@ public sealed class AgentCreationSettings(IConfigStore config, IAuditStore audit
             await audit.AppendAsync(
                 AuditEntries.Create(
                     time, AuditCategory.Config, "agent.creation.saved", AuthDefaults.AdminActor, null, AuditOutcome.Ok,
-                    $"temporary {clean.Temporary}, permanent {clean.Permanent}, changes {(clean.Edits ? "ask" : "off")}, {clean.IdleMinutes} min idle, {clean.MaxAlive} at once, {clean.DailyTokens} tokens a day"),
+                    $"temporary {clean.Temporary}, permanent {clean.Permanent}, still ask when it can change something {(clean.AskWhenItCanChange ? "on" : "off")}, changes {(clean.Edits ? "ask" : "off")}, {clean.IdleMinutes} min idle, {clean.MaxAlive} at once, {clean.DailyTokens} tokens a day, models {string.Join(", ", clean.Models)}"),
                 ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

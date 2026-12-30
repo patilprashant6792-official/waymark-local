@@ -41,6 +41,9 @@ public interface IAgentStore
     /// <summary>What all temporary agents spent since the start of a UTC day, those already deleted included.</summary>
     Task<long> TemporaryTokensAsync(DateTimeOffset startOfDay, CancellationToken ct);
 
+    /// <summary>What agents that are deleted by now, temporary or not, spent since the start of a UTC day: a day's total does not shrink with them.</summary>
+    Task<long> DeletedTokensAsync(DateTimeOffset startOfDay, CancellationToken ct);
+
     /// <summary>An agent's settings over time, the newest first; empty until it is changed for the first time.</summary>
     Task<IReadOnlyList<AgentVersion>> ListVersionsAsync(long agentId, CancellationToken ct);
 }
@@ -70,7 +73,7 @@ public interface IAgentTaskStore
     /// </summary>
     Task<bool> CompleteAsync(long taskId, AgentTaskOutcome outcome, DateTimeOffset now, CancellationToken ct);
 
-    /// <summary>Puts a running task back in the queue (Waymark stops while it runs). False when it was not running.</summary>
+    /// <summary>Puts a running task back in the queue (Waymark stops while it runs). What it spent stays on record for its day. False when it was not running.</summary>
     Task<bool> RequeueAsync(long taskId, CancellationToken ct);
 
     /// <summary>Cancels a task that is still queued, recording why. False when it already started or ended.</summary>
@@ -96,7 +99,7 @@ public interface IAgentTaskStore
     /// <summary>One row per agent with tasks: waiting and running counts, the last end, and the tokens of the tasks started since the given moment.</summary>
     Task<IReadOnlyList<AgentTaskSummary>> SummarizeAsync(DateTimeOffset tokensSince, CancellationToken ct);
 
-    /// <summary>Tokens of the agent's tasks started at or after the moment.</summary>
+    /// <summary>Tokens of the agent's runs started at or after the moment, those of a task that was put back in the queue included.</summary>
     Task<long> TokensSinceAsync(long agentId, DateTimeOffset since, CancellationToken ct);
 
     Task AppendStepAsync(long taskId, AgentStep step, DateTimeOffset now, CancellationToken ct);

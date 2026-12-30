@@ -192,6 +192,46 @@ public sealed class AgentPlannerTests
         Assert.True(AgentCreationRules.SameWork(agent.Settings, result.Plan.Before!));
     }
 
+    [Fact]
+    public async Task AnEmptyToolListNextToAPresetIsThePreset()
+    {
+        await using var h = await CreationHarness.CreateAsync(_ct);
+        var agent = await h.Agents.AgentAsync(_ct, AgentSamples.Settings(name: "reviewer", tools: ["file_write"], workspaces: ["Shop"]));
+
+        var result = await h.Planner.PlanUpdateAsync(agent, new AgentSpec { Tools = [], Preset = "reader" }, CreationHarness.Policy, null, null, _ct);
+
+        Assert.Empty(result.Errors);
+        Assert.DoesNotContain("file_write", result.Plan!.Settings.Tools);
+        // For a new agent an empty list still means the starting set, as leaving it out does.
+        Assert.Contains("code_read", (await PlanAsync(h, CreationHarness.Spec() with { Tools = [] })).Settings.Tools);
+    }
+
+    [Fact]
+    public async Task WhatSavingWouldRefuseIsSaidBeforeTheOwnerIsAsked()
+    {
+        await using var h = await CreationHarness.CreateAsync(_ct);
+        var agent = await h.Agents.AgentAsync(_ct, AgentSamples.Settings(name: "reviewer", tools: ["code_read", "old_tool"], workspaces: ["Shop", "Gone"]));
+
+        var result = await h.Planner.PlanUpdateAsync(agent, new AgentSpec { Model = "large" }, CreationHarness.Policy, null, null, _ct);
+        var repaired = await h.Planner.PlanUpdateAsync(agent, new AgentSpec { Tools = ["code_read"], Workspaces = ["Shop"] }, CreationHarness.Policy, null, null, _ct);
+
+        Assert.Contains("no longer exist: old_tool", string.Join(" ", result.Errors), StringComparison.Ordinal);
+        Assert.Contains("no longer exist: Gone", string.Join(" ", result.Errors), StringComparison.Ordinal);
+        Assert.Empty(repaired.Errors);
+    }
+
+    [Fact]
+    public async Task ANameTooLongForTheMarkIsRefusedAndNeverCut()
+    {
+        await using var h = await CreationHarness.CreateAsync(_ct);
+        var longest = new string('a', AgentCreationRules.MaxTemporaryName);
+
+        Assert.Equal("tmp-" + longest, (await PlanAsync(h, CreationHarness.Spec(longest))).Settings.Name);
+        Assert.Equal("tmp-" + longest, (await PlanAsync(h, CreationHarness.Spec("tmp-" + longest))).Settings.Name);
+        Assert.Contains("at most 32 characters for a temporary agent", await RefusedAsync(h, CreationHarness.Spec(longest + "b")), StringComparison.Ordinal);
+        Assert.Equal(longest + "b", (await PlanAsync(h, CreationHarness.Spec(longest + "b") with { Lifetime = "permanent" })).Settings.Name);
+    }
+
     public static TheoryData<AgentSpec, string> WrongChanges => new()
     {
         { new AgentSpec(), "changes nothing" },
@@ -200,6 +240,8 @@ public sealed class AgentPlannerTests
         { new AgentSpec { Workspaces = [] }, "never gets every workspace" },
         { new AgentSpec { Description = "" }, "description:" },
         { new AgentSpec { Model = "opus" }, "the owner allows" },
+        { new AgentSpec { Tools = [] }, "tools: an agent needs at least one" },
+        { new AgentSpec { Tools = [" ", null!], Instructions = "New." }, "tools: an agent needs at least one" },
     };
 
     [Theory]

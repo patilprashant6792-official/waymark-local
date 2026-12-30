@@ -35,8 +35,11 @@ public static class AgentCreationRules
     /// <summary>A decided request can still be looked up this long.</summary>
     public static readonly TimeSpan KeepDecided = TimeSpan.FromHours(1);
 
-    // Room for a number behind the name.
-    private const int MaxTemporaryStem = AgentRules.MaxNameLength - 4 - 4;
+    /// <summary>The same call of the same caller within this time is one sent again because its answer was lost, not a wish for more agents.</summary>
+    public static readonly TimeSpan SentAgainWithin = TimeSpan.FromMinutes(2);
+
+    /// <summary>The longest name a temporary agent can be given: the mark goes in front, and there must be room for a number behind it.</summary>
+    public const int MaxTemporaryName = AgentRules.MaxNameLength - 4 - 4;
 
     private static readonly JsonSerializerOptions Compared = new() { WriteIndented = false };
 
@@ -123,9 +126,9 @@ public static class AgentCreationRules
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(taken);
         var stem = WithoutPrefix(name);
-        if (stem.Length > MaxTemporaryStem)
+        if (stem.Length > MaxTemporaryName)
         {
-            stem = stem[..MaxTemporaryStem].TrimEnd('-');
+            stem = stem[..MaxTemporaryName].TrimEnd('-');
         }
 
         var root = TemporaryPrefix + stem;
@@ -213,6 +216,30 @@ public static class AgentCreationRules
         return string.Equals(Text(one), Text(other), StringComparison.Ordinal);
 
         static string Text(AgentSettings settings) => JsonSerializer.Serialize(settings with { Enabled = true, Limits = AgentRules.DefaultLimits }, Compared);
+    }
+
+    /// <summary>
+    /// An agent's settings after going back to earlier ones. What the owner decided since stays: the name, whether it is on, whether it asks before file
+    /// changes, and its daily budget. A temporary agent had no budget of its own, so an old version would otherwise leave a kept one without any limit.
+    /// Of Waymark's own agents and an app's agents only what the owner may set comes back.
+    /// </summary>
+    public static AgentSettings Restored(AgentDefinition agent, AgentSettings was)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        ArgumentNullException.ThrowIfNull(was);
+        var now = agent.Settings;
+        var limits = was.Limits with { DailyTokenBudget = now.Limits.DailyTokenBudget };
+        return agent.IsBuiltIn ? now with { Model = was.Model, Workspaces = was.Workspaces }
+            : agent.IsConnectorMain ? now with { Model = was.Model, Limits = limits }
+            : agent.IsConnector ? now with { Model = was.Model, Limits = limits, Description = was.Description, Instructions = was.Instructions }
+            : was with { Name = now.Name, Enabled = now.Enabled, ApprovalMode = now.ApprovalMode, Limits = limits };
+    }
+
+    /// <summary>Whether going back to these settings would bring anything back.</summary>
+    public static bool WouldRestore(AgentDefinition agent, AgentSettings was)
+    {
+        var next = Restored(agent, was);
+        return !SameWork(next, agent.Settings) || next.Limits != agent.Settings.Limits;
     }
 
     /// <summary>What a change does, field by field, in the order the owner should read it.</summary>

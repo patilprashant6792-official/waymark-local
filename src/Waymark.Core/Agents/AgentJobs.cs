@@ -80,7 +80,7 @@ public static partial class AgentJobRules
         ArgumentNullException.ThrowIfNull(agentWorkspaces);
         var errors = new List<string>();
 
-        var name = new string((input.Name ?? string.Empty).Where(c => !char.IsControl(c)).ToArray()).Trim();
+        var name = AgentRules.OneLine(input.Name);
         if (name.Length == 0)
         {
             errors.Add("Give the job a name, such as nightly-memory-pass.");
