@@ -93,7 +93,7 @@ public sealed class AgentKindTests
         Assert.Contains("In the workspace 'Shop' only.", prompt, StringComparison.Ordinal);
         Assert.Contains("what you did not check", prompt, StringComparison.Ordinal);
         Assert.Contains("end the turn with that one question", prompt, StringComparison.Ordinal);
-        Assert.EndsWith("Keep flows accurate.", prompt, StringComparison.Ordinal);
+        Assert.Contains("The owner's instructions for you:" + Environment.NewLine + "Keep flows accurate.", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("Task #", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("UTC", prompt, StringComparison.Ordinal);
         // A single task is still told to decide alone.

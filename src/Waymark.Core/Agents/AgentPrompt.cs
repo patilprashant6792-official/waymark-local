@@ -31,7 +31,7 @@ public static class AgentPrompt
     private const string OnTheWall =
         $"- You reach the owner with the tool {WallRules.ToolName}, not with your final message. The agent {WallRules.HeraldName} keeps the wall they read, and you always have this tool.\n" +
         "  - What only they can decide or do: ask it the moment you meet it (action ask), one question on one line, complete on its own; you hear at once when they settled it before.\n" +
-        $"  - When your work is done, just before your final message: hand {WallRules.HeraldName} one update (action post). None only when nothing changed and nothing was found.\n" +
+        $"  - When your work is done, just before your final message: hand {WallRules.HeraldName} one update (action post), after an answer to a question too. Only a check that started by itself, changed nothing and found nothing hands in none.\n" +
         "  - Write it as a colleague tells someone who was away for a day: about their project, not about your run. The title is the news itself. The text says what it means for them, then what happens next or that nothing is needed from them, and what you have not confirmed.\n" +
         "    Not: 'Hourly pass done: 3 notes repaired, export flow updated'. But: 'The CSV export cannot be started yet: its button is not connected to anything'.\n" +
         "  - News (kind done, found or warning) changes what the owner does, decides or relies on: a fault or a risk, two things that contradict each other, something left half finished, something they can use now, work that stopped and why.\n" +
@@ -40,6 +40,12 @@ public static class AgentPrompt
 
     private const string WhenNothingNew =
         $"- Only when this run changed nothing and found nothing, make the first line exactly '{AgentReportRules.QuietLine}'";
+
+    // Said again as the last thing: a small model ends its run the way its own instructions end, and those say nothing of the wall.
+    private const string HandIn =
+        $"Whatever is said above about how to end: just before your final message, hand in your update with the tool {WallRules.ToolName} (action post), kind routine in one line when it is no news. Not when the task tells you not to post.";
+
+    private const string HandInOrQuiet = HandIn + " And not when this run changed nothing and found nothing.";
 
     /// <param name="wall">What waits for the owner where it works and what they answered lately, so neither is asked again.</param>
     public static string Compose(AgentDefinition agent, AgentTask task, DateTimeOffset now, WallBrief? wall = null)
@@ -110,6 +116,7 @@ public static class AgentPrompt
         text.AppendLine();
         text.AppendLine("The owner's instructions for you:");
         text.Append(settings.Instructions);
+        AppendLast(text, agent, mayBeQuiet: task.Source is AgentTaskSources.Schedule or AgentTaskSources.Event);
         return text.ToString();
     }
 
@@ -170,6 +177,7 @@ public static class AgentPrompt
         text.AppendLine();
         text.AppendLine("The owner's instructions for you:");
         text.Append(settings.Instructions);
+        AppendLast(text, agent, mayBeQuiet: false);
         return text.ToString();
     }
 
@@ -222,6 +230,14 @@ public static class AgentPrompt
         return agent.Settings.News is { Length: > 0 } news
             ? $"{OnTheWall}\n  - What counts as news from you. This goes before the general rule:\n    {news.ReplaceLineEndings("\n    ")}"
             : OnTheWall;
+    }
+
+    private static void AppendLast(StringBuilder text, AgentDefinition agent, bool mayBeQuiet)
+    {
+        if (!WallRules.IsHerald(agent.Name))
+        {
+            text.AppendLine().AppendLine().Append(mayBeQuiet ? HandInOrQuiet : HandIn);
+        }
     }
 
     /// <summary>What waits for the owner where this run works, and what they answered: the agent neither asks it again nor waits for it.</summary>
