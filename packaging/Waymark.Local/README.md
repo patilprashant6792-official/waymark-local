@@ -6,6 +6,8 @@
 
 Waymark is a free, open-source MCP server that runs on your own Windows PC or Mac. It gives Claude a memory of how your code flows, the real API of every package at the version you use, and commands that wait for your approval. It works with claude.ai, Claude Desktop, Claude Code and other MCP clients.
 
+It can also run a team of background agents on your Anthropic API key. They keep that memory true, report to you on one wall, and can read a shell script for you before you approve it.
+
 > **Warning:** Waymark gives an AI real access to your computer. There is no sandbox: what you approve runs as you. Read [how you stay in charge](https://github.com/patilprashant6792-official/waymark-local/blob/main/docs/safety.md) before you install.
 
 ## Install

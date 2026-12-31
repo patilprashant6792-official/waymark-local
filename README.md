@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-0078D4" alt="Platform: Windows | macOS">
   <img src="https://img.shields.io/badge/.NET-10-512BD4" alt=".NET 10">
   <img src="https://img.shields.io/badge/MCP-server-black" alt="MCP server">
-  <img src="https://img.shields.io/badge/status-v1.1-brightgreen" alt="Status: v1.1">
+  <img src="https://img.shields.io/badge/status-v1.2-brightgreen" alt="Status: v1.2">
   <a href="https://mcpservers.org/servers/patilprashant6792-official/waymark-local"><img src="https://mcpservers.org/badge.svg" alt="Listed on mcpservers.org"></a>
   <a href="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local"><img src="https://glama.ai/mcp/servers/patilprashant6792-official/waymark-local/badges/score.svg" alt="patilprashant6792-official/waymark-local MCP server"></a>
   <a href="https://mcptoplist.com/server/io.github.patilprashant6792-official%2Fwaymark-local"><img src="https://mcptoplist.com/badge/io.github.patilprashant6792-official%2Fwaymark-local.svg" alt="MCP Toplist: Top 5% of 244,355"></a>
@@ -40,7 +40,7 @@ It has never seen your project. It half remembers your libraries. And it cannot 
 
 It is a free, open-source program that runs on your own computer and gives Claude three things it never had: a **memory** of your code that keeps itself true, the **real packages** your project uses, and **hands on your machine**, with your finger on the Approve button.
 
-Then it goes further. Claude gets a **team of agents**, a **browser**, live documentation, and every **tool you ever wrote for yourself**, all behind one chat.
+Then it goes further. Claude gets a **team of agents** that reports back to you, a **browser**, live documentation, and every **tool you ever wrote for yourself**, all behind one chat.
 
 **And you stay in claude.ai.** In the browser, in the desktop app or on your phone: a free ngrok tunnel, which Waymark sets up and runs, connects the Claude you already use to your own computer. Claude Code works too.
 <p align="center">
@@ -71,10 +71,11 @@ One bug, start to finish. An example, using only what ships today.
 | **09:10** | **A new chat, and no introduction.** You ask why an order is sometimes charged twice. Claude does not search the repository. It recalls the checkout path it saved three weeks ago, sees that one step changed since, and reads that one method. |
 | **09:14** | **No invented API.** The fix needs a retry option of your HTTP library. Claude opens the exact version in your lock file. The option it had in mind arrived one major version later, so it uses the one you really have. |
 | **09:20** | **It runs its own code.** Claude edits, builds, and asks to run the tests. A card appears on your screen and you press **Approve**. Two tests fail. It reads them, fixes the cause, and runs them again. |
+| **09:26** | **A second pair of eyes.** Claude asks to run a cleanup script you do not quite follow. You press **Check this script**: an agent reads it, says what it does, and whether that matches the reason Claude gave. Then you decide. |
 | **09:31** | **It looks at the page.** Claude asks its browser agent to click through checkout on `localhost`. The answer comes back in three lines, not three thousand lines of HTML. |
 | **09:35** | **You say why, once.** *"Never retry a payment without an idempotency key."* That sentence becomes a note on the payment step. Every future chat that goes near it will know. |
 | **10:15** | **Your own tool joins in.** *"What is staging missing compared to dev?"* The small migration checker you wrote last month answers: two migrations and an index. Claude tells you which one must run first. |
-| **13:00** | **You are at lunch.** One agent reviews the morning's changes. Another notices that a rename moved two remembered steps, and repairs the memory. |
+| **13:00** | **You are at lunch.** One agent reviews the morning's changes. Another notices that a rename moved two remembered steps, and repairs the memory. The one question only you can answer waits on the wall. |
 | **Tomorrow** | **New chat. Nobody explains anything.** |
 
 ### How it fits together
@@ -113,17 +114,18 @@ What that means for you:
 
 - **Day 1 and day 100 start the same way:** already knowing.
 - **Your decisions outlive the chat.** The reason you gave in March is there in June.
+- **So do your todos.** Park an idea as a todo, and a new chat can pick it up by name.
 - **"Where else must this change?"** has an answer before the first edit.
 - **Branches are safe.** A step that is missing on this branch is kept for the branch that has it.
 - **It stays with you.** The memory is on your computer, stores names and never code, and needs no commit.
 
-Claude keeps all of this by itself as it works. Switch on the built-in agents and it goes on without you: `wm-cartographer` maps a new project and works out everything a change must reach; `wm-memory-steward` writes down your decisions and keeps the notes true; `wm-herald` sorts what all agents ask you, so you see each question once; `wm-script-checker` reads a shell script for you before you approve it and says whether it looks safe.
+Claude keeps all of this by itself as it works. Switch on the built-in agents and it goes on without you: `wm-cartographer` maps a new project and works out everything a change must reach, and `wm-memory-steward` writes down your decisions and keeps the notes true.
 
 <p align="center">
   <img src="docs/images/admin-flows.jpg" alt="The Flows page of Waymark's own workspace: 176 flows, checked against the code, with one opened to its steps" width="100%">
 </p>
 
-> **Waymark is built with Waymark.** This is its own memory: 176 flows and almost 400 notes. That is how a change made today still respects a decision from last month.
+> **Waymark is built with Waymark.** This is its own memory: almost 200 flows and more than 500 notes. That is how a change made today still respects a decision from last month.
 
 ### 2. It knows your packages as they are
 
@@ -150,19 +152,20 @@ Ask for the result, not for instructions.
 
 .NET, Python, Node, Java and git have typed actions that Waymark understands and checks. A shell covers everything else.
 
-From claude.ai this works on your phone too: ask from the sofa, and the work happens on your computer. Approving stays on the computer.
+From claude.ai this works on your phone too: ask from the sofa, and the work happens on your computer. Approving stays on the computer. Leaving a long build or test run behind? Claude asks whether to keep the computer awake until it is done.
 
-### 4. It has a team
+### 4. It has a team, and the team reports to you
 
 Waymark runs agents of its own in the background. Each is a Claude model you choose, often a cheaper one, with its own instructions, tools and daily token limit.
 
+- **One wall, not twelve logs.** Open **Base camp**. A question only you can decide stands there once, however many agents asked it, and your answer goes straight back to work. Runs that made a difference are there too, and you can comment on them.
+- **Only news gets through.** You say what each agent should tell you about. `wm-herald` merges repeats and keeps routine reports off, and shows you what it held back.
+- **It grows for the job.** When no agent fits, Claude can make up to five for one piece of work, after you said yes once. They answer, and an hour after their last work they are gone. One was good? Press **Keep**.
 - **They hold conversations.** Claude asks one, reads the answer, and asks for what is missing. The agent remembers everything it already read.
 - **They ask each other.** One splits a job, hands out the parts, waits, and writes a single report.
-- **It grows for the job.** When no agent fits, Claude can make up to five for one piece of work, after you said yes once. They answer, and an hour after their last work they are gone. One was good? Press **Keep**.
 - **They keep hours.** Every weekday at eight, or every thirty minutes, whether a chat is open or not.
 - **They keep your chat small.** An agent reads fifty files and hands back five sentences. Your chat pays for the five sentences.
-- **You can watch them.** Every agent's work is one live line on the Home page. Open it and follow along, call by call.
-- **They report to you.** Open Base camp: each question only you can decide stands on the wall once, however many agents asked it, and your answer goes straight back to work. Runs that made a difference are there too, and you can comment on them. The trail beside it shows everything they did since you were last there.
+- **You can watch them.** A live timeline shows what is done, who works now and what comes next, and the trail shows everything they did since you were last there.
 
 <p align="center">
   <img src="docs/images/admin-agents.jpg" alt="Your team in Base camp: Waymark's own agents, your agents and the agents of connected apps, each with what it is for, what it does now and its tokens today" width="100%">
@@ -339,6 +342,7 @@ Everything Claude does shows on your screen as it happens, and the risky part wa
 |---|---|
 | **Runs without asking** | Reading, searching, editing files in your workspaces, building, and reading git. Switch any tool off on **Tools**, editing included. |
 | **Waits for you** | Tests, running apps, installs, git changes, and every shell script, which you can edit before you approve it. Each kind can be Off, Ask or Auto. |
+| **Helps you decide** | **Check this script**: an agent with no tools at all reads a shell script, says whether it looks safe, and whether it does what Claude said it would. It only advises. |
 | **Only this computer can say yes** | Claude cannot approve anything. Nobody can through the tunnel. |
 | **Secrets are hidden** | Before a result leaves: the real values found in your environment and credential files, plus 480 known patterns. What cannot be checked is not sent. |
 | **Everything is recorded** | Every call, for 90 days. Its full input and output, for 10. |

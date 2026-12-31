@@ -133,11 +133,10 @@ Some agents come with Waymark itself. Their names start with `wm-`, which is kep
 |---|---|---|
 | `wm-cartographer` | a workspace finishes indexing and has no flows yet; every 30 minutes; someone asks it | reads the code: maps every feature as a flow, then works out how the flows of an area work together and every place a change must reach. It briefs the steward on what it learns. It holds [conversations](#conversations), so you and Claude can ask it more |
 | `wm-memory-steward` | it gets a brief; flows or notes were saved; memory drifted and your repair mode is **automatic**; every hour | writes the notes: records your decisions with their reasons, keeps the architecture, area and how-to-change notes, spreads each finding to the flows it matters to, and repairs drift |
-
 | `wm-herald` | an agent asked or reported something | keeps [the wall](#base-camp): merges questions that are the same, and keeps routine reports off. It reads neither your code nor your notes, only what agents wrote for you, and it changes no word of it |
 | `wm-script-checker` | you press **Check this script** on a shell script's approval card | reads that one script and says what it does and whether it looks safe. It has no tools at all, reads no file and no memory, and reports nothing to the wall: its answer shows on the card. See [Checking a script before you approve](#checking-a-script-before-you-approve) |
 
-All run on Claude Haiku, which you can change. The first two read code and write Waymark's memory only (no file changes, no commands). Each stops for the day at its token budget.
+All run on Claude Haiku, which you can change. The first two read code and write Waymark's memory only (no file changes, no commands); the herald and the script checker read no code at all. Each stops for the day at its token budget.
 
 ### Checking a script before you approve
 
@@ -165,7 +164,7 @@ A shell script always waits for you. When you are unsure about one, its approval
 
 Work you or Claude ask for goes ahead of their schedule. In a workspace where Waymark's agents are off, Claude saves the notes itself.
 
-**Starting them.** They are created switched off, so nothing runs until you say so. Once a provider key is saved, Base camp shows a **Start the team** card with each agent and the most they can spend in a day. **Start the team** switches them on and gives them the work already waiting: a workspace indexed with no flows is mapped, and repairs waiting are fixed. **Not now** hides the card; you can still switch any of them on from its own card under **Team**. An agent that a new version adds starts switched off too; the wall says so when `wm-herald` is off and something waits for it.
+**Starting them.** They are created switched off, so nothing runs until you say so. Once a provider key is saved, Base camp shows a **Start the team** card with each agent and the most they can spend in a day. **Start the team** switches every one of them on, `wm-herald` and `wm-script-checker` included, and gives them the work already waiting: a workspace indexed with no flows is mapped, and repairs waiting are fixed. **Not now** hides the card; you can still switch any of them on from its own card under **Team**. An agent that a new version adds starts switched off too; the wall says so when `wm-herald` is off and something waits for it.
 
 **What is yours and what is Waymark's.** Waymark owns what each built-in agent *is*: its name, description, instructions, what it tells you about, tools, whether it holds conversations, the agents it calls and its per-task limits. Each Waymark release can improve them, and the next start applies that, so you get better agents without doing anything. You own how it *runs*: on or off, its model, its approvals, its daily budget and its jobs' on/off switches; each workspace's own page says whether Waymark's agents may work there. Those settings survive every update. The settings show the rest with a lock but won't change it, and a built-in agent can't be deleted.
 
@@ -176,6 +175,7 @@ Work you or Claude ask for goes ahead of their schedule. In a workspace where Wa
 **Triggers.** Besides jobs, a built-in agent can wake on Waymark's own events. A trigger queues one task per workspace at job priority, and not again within its cooldown (an hour for repairs, a day for mapping) or while the same task still waits or runs. Triggers only wake agents that are switched on, allowed in that workspace, and able to run.
 
 **For authors: testing a draft team.** Built-in agents are JSON manifests (one per agent plus `team.json`), checked at start-up with the same rules as the editor; any error keeps the whole team out and Base camp lists why. To try a draft without rebuilding Waymark, set `Waymark:Agents:BuiltInFolder` to a folder of manifests and restart. Base camp then says they come from that folder. Remove the setting to go back.
+
 ## How work reaches an agent: one queue
 
 Every piece of work, whoever asks, becomes a **task** in one queue. The queue starts the highest priority first, then the oldest:
@@ -288,7 +288,7 @@ Waymark  deletes both, with everything they did
 
 **Keep one** with **Keep** on its card or its page. You give it a name and a daily budget; its work and conversations stay with it. Only you can do that.
 
-**You decide what Claude may do**, under **Agents > Team > What Claude may do**:
+**You decide what Claude may do**, under **Base camp > Team > What Claude may do**:
 
 | Setting | At the start | Choices |
 |---|---|---|
@@ -314,6 +314,7 @@ Waymark checks a request again when you approve it: your rules, the workspaces a
 - A new agent works only in the workspaces the request names, never in all of them.
 - An agent creates agents only if you allow it, by the same rules, and never gives one more tools, workspaces, apps or agents to call than it has itself. It may give work to the ones it made, and ask to change them, no others. A temporary agent never creates agents.
 - A temporary agent has no jobs. It writes to [the wall](#base-camp) like every other agent, and its reports and questions stay there under its name when it is gone; whoever asked also has the answer.
+
 ## Agents that call agents
 
 An agent with the `agents` tool (the **Orchestrator** preset) can give work to other agents and wait for their answers, from inside its own task. That's what lets a planner break a job into parts and hand them out.
@@ -371,6 +372,7 @@ Tips that make prompt-driven orchestration reliable:
 ## Agents of connected apps
 
 An app you connect on the **Connectors** page (Context7, DeepWiki, MDN and others) gets an agent of its own, listed under **For your connectors**, and you can add more to the same app, each with its own job and permissions. They take work, hold conversations, run jobs and have a budget like any other agent, but have only that app's tools: no files, no code, no commands and no workspace. Their tools and which changes ask you first are set on the connector; model, limits and schedule in their settings. An agent you added can be renamed, rewritten and deleted; the first one goes only when you disconnect the app. What they read in the app is not kept in their transcripts. See [connectors.md](connectors.md).
+
 ## Scheduled jobs
 
 A job is an agent's routine work: a prompt, an optional workspace, and a schedule. Add them in the agent's **Settings**, under **When it works**, or press **Make it a job** under a finished run. Its runs show in the agent's work under **On its own**, one line per job; open it and its runs stand side by side above the report. Base camp's **Team** side names the job that runs next.
@@ -430,6 +432,7 @@ Routine: a review that found nothing; style and naming.
 - An update that is called news is sent back to its agent when it names a source file, a line or the number of a note, flow or task, so that it is said in words you can read. The details are in the run's answer.
 - Empty is fine: then the general rule holds. New agents start with an example that fits their preset.
 - This field is for one agent. **Your rules for the wall**, under **Kept off the wall**, are for all of them and go first.
+
 ## Scenarios
 
 **Keep memory fresh while you work.** You and Claude build a feature in the chat. When the change is in, Claude queues memory-curator with *"Update the flows touched by changes in src/Loans since 14:00"* and carries on. The flows are current by the next chat, and none of the tracing filled your conversation.
