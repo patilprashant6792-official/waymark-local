@@ -68,6 +68,15 @@ public enum WallPostKind
     System
 }
 
+/// <summary>What an agent thinks of its own update. An opinion: the agent that keeps the wall decides.</summary>
+public enum WallPostLabel
+{
+    /// <summary>It changes what the owner does, decides or relies on.</summary>
+    News,
+
+    /// <summary>Upkeep and checks. It is handed in all the same, because another agent may see more in it.</summary>
+    Routine
+}
 public enum WallPostStatus
 {
     /// <summary>Waits for its run to end and for a verdict.</summary>
@@ -162,6 +171,7 @@ public sealed record WallAsk(
 /// <param name="OwnerVerdict">True when the owner put it on the wall against the verdict, false when they said the verdict was right.</param>
 /// <param name="Repeats">How often Waymark had the same to say.</param>
 /// <param name="ActivityUtc">When something last happened to it; the wall is in this order.</param>
+/// <param name="Label">What its agent calls it, for the one that sorts; null when the agent did not hand it in itself.</param>
 public sealed record WallPost(
     long Id,
     string? Workspace,
@@ -178,7 +188,8 @@ public sealed record WallPost(
     int Repeats,
     DateTimeOffset SubmittedUtc,
     DateTimeOffset? PublishedUtc,
-    DateTimeOffset ActivityUtc);
+    DateTimeOffset ActivityUtc,
+    WallPostLabel? Label = null);
 
 /// <summary>The owner's words under a post, or an agent's reply.</summary>
 /// <param name="TaskId">The run that answers it, or that wrote the reply.</param>
@@ -218,7 +229,9 @@ public sealed record NewWallAsk(
     long? Replaces = null,
     string? Why = null);
 
-public sealed record NewWallPost(string? Workspace, long? AgentId, string AgentName, long? TaskId, WallPostKind Kind, string Title, string Body);
+/// <param name="Label">What the agent calls it; null when Waymark took it from the agent's answer.</param>
+public sealed record NewWallPost(
+    string? Workspace, long? AgentId, string AgentName, long? TaskId, WallPostKind Kind, string Title, string Body, WallPostLabel? Label = null);
 
 public enum WallAskResult
 {

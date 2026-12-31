@@ -22,6 +22,8 @@ public sealed class AgentForm
 
     public string Instructions { get; set; } = string.Empty;
 
+    /// <summary>What of its work the owner wants to hear about, and what is routine.</summary>
+    public string News { get; set; } = string.Empty;
     public HashSet<string> Tools { get; } = new(StringComparer.Ordinal);
 
     public HashSet<string> Workspaces { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -50,6 +52,7 @@ public sealed class AgentForm
             Provider = settings.Provider,
             Model = settings.Model,
             Instructions = settings.Instructions,
+            News = settings.News,
             ApprovalMode = settings.ApprovalMode,
             Kind = settings.Kind,
             Enabled = settings.Enabled,
@@ -102,7 +105,8 @@ public sealed class AgentForm
             limits,
             [.. Delegates.Order()],
             Enabled,
-            Kind);
+            Kind,
+            News);
         if (errors.Count == 0)
         {
             return (settings, []);
@@ -132,6 +136,7 @@ public sealed class AgentForm
             && Provider == other.Provider
             && Model == other.Model
             && Instructions == other.Instructions
+            && News == other.News
             && ApprovalMode == other.ApprovalMode
             && Kind == other.Kind
             && SameNumber(MaxTurns, other.MaxTurns)
@@ -152,6 +157,7 @@ public sealed class AgentForm
             Provider = Provider,
             Model = Model,
             Instructions = Instructions,
+            News = News,
             ApprovalMode = ApprovalMode,
             Kind = Kind,
             Enabled = Enabled,
@@ -180,6 +186,7 @@ public sealed class AgentForm
         Provider = Provider == was.Provider ? now.Provider : Provider;
         Model = Model == was.Model ? now.Model : Model;
         Instructions = Instructions == was.Instructions ? now.Instructions : Instructions;
+        News = News == was.News ? now.News : News;
         ApprovalMode = ApprovalMode == was.ApprovalMode ? now.ApprovalMode : ApprovalMode;
         Kind = Kind == was.Kind ? now.Kind : Kind;
         MaxTurns = SameNumber(MaxTurns, was.MaxTurns) ? now.MaxTurns : MaxTurns;

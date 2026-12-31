@@ -32,12 +32,12 @@ public static partial class AgentReportReader
     }
 
     /// <summary>
-    /// An update for the wall from an answer whose agent handed in none: its first sentence as the title, the answer as the text. Null when it says that
-    /// nothing is new, or has no words.
+    /// An update for the wall from an answer whose agent handed in none: its first sentence as the title, the answer as the text. The line of a run that
+    /// found nothing is passed over: whether it did is for <see cref="AgentReportRules.ChangedNothing"/> to say. Null when no other words are left.
     /// </summary>
     public static AgentUpdate? Update(string? answer)
     {
-        if (SaysNothingNew(answer) || AgentTrailView.Lead(answer) is not { } lead)
+        if (AgentTrailView.Lead(answer) is not { } lead || SaysNothingNew(lead))
         {
             return null;
         }
@@ -45,6 +45,7 @@ public static partial class AgentReportReader
         var end = lead.IndexOf(". ", StringComparison.Ordinal);
         return new AgentUpdate(WallRules.Cut(end > 0 ? lead[..end] : lead.TrimEnd('.'), WallRules.MaxTitleChars), WallRules.Cut(answer!.Trim(), WallRules.MaxBodyChars));
     }
+
     /// <summary>The points left for the owner, each on one line without its marks, the same one once; none when the answer has no such part.</summary>
     public static IReadOnlyList<string> Points(string? answer)
     {

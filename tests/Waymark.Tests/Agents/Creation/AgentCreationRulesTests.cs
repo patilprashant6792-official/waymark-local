@@ -153,6 +153,22 @@ public sealed class AgentCreationRulesTests
     }
 
     [Fact]
+    public void WhatItTellsTheOwnerIsPartOfItsWorkAndComesBackWithAVersion()
+    {
+        var was = AgentSamples.Settings() with { News = "News: a fault." };
+        var now = AgentSamples.Definition();
+
+        Assert.False(AgentCreationRules.SameWork(was, now.Settings));
+        Assert.Equal(("What it tells you about", "", "News: a fault.", false), Assert.Single(AgentCreationRules.Changes(now.Settings, was, _ => null)) is var change ? (change.Field, change.Before, change.After, change.MoreAccess) : default);
+        Assert.Equal("News: a fault.", AgentCreationRules.Restored(now, was).News);
+        Assert.Equal("News: a fault.", AgentCreationRules.Restored(now with { ConnectorId = 3 }, was).News);
+        Assert.Empty(AgentCreationRules.Restored(now with { ConnectorId = 3, IsConnectorMain = true }, was).News);
+        Assert.Empty(AgentCreationRules.Restored(now with { BuiltIn = new BuiltInAgentInfo("wm-x", 1, false) }, was).News);
+        // Settings that were stored before there was such a field.
+        Assert.Empty(System.Text.Json.JsonSerializer.Deserialize<AgentSettings>(System.Text.Json.JsonSerializer.Serialize(was).Replace(",\"News\":\"News: a fault.\"", string.Empty, StringComparison.Ordinal))!.News);
+    }
+
+    [Fact]
     public void AfterGoingBackOnlyTheNewestVersionIsNow()
     {
         var first = AgentSamples.Settings();

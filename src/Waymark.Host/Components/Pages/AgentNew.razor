@@ -96,6 +96,12 @@
                     </div>
                 </div>
                 <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>What should it tell you about?</h3><p>@AgentsView.NewsLead</p></div>
+                    <div class="wm-setting-body">
+                        <WmTextField Label="What is news to you" @bind-Value="form.News" Lines="4" MaxLength="@AgentRules.MaxNewsLength" Placeholder="@AgentsView.NewsExample" Width="FieldWidth.Full" />
+                    </div>
+                </div>
+                <div class="wm-setting">
                     <div class="wm-setting-label"><h3>Tools</h3><p>It @AgentsView.DoesText(form.Tools).</p></div>
                     <div class="wm-setting-body">
                         <div class="wm-row">

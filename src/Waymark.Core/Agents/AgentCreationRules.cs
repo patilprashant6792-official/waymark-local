@@ -196,7 +196,7 @@ public static class AgentCreationRules
         ArgumentNullException.ThrowIfNull(spec);
         return new (string Name, string? Text)[]
         {
-            ("name", spec.Name), ("description", spec.Description), ("instructions", spec.Instructions), ("prompt", spec.Prompt),
+            ("name", spec.Name), ("description", spec.Description), ("instructions", spec.Instructions), ("news", spec.News), ("prompt", spec.Prompt),
         }.FirstOrDefault(field => field.Text is { } text && SensitiveDataScanner.ContainsMarker(text)).Name;
     }
 
@@ -241,7 +241,7 @@ public static class AgentCreationRules
         var limits = was.Limits with { DailyTokenBudget = now.Limits.DailyTokenBudget };
         return agent.IsBuiltIn ? now with { Model = was.Model, Workspaces = was.Workspaces }
             : agent.IsConnectorMain ? now with { Model = was.Model, Limits = limits }
-            : agent.IsConnector ? now with { Model = was.Model, Limits = limits, Description = was.Description, Instructions = was.Instructions }
+            : agent.IsConnector ? now with { Model = was.Model, Limits = limits, Description = was.Description, Instructions = was.Instructions, News = was.News }
             : was with { Name = now.Name, Enabled = now.Enabled, ApprovalMode = now.ApprovalMode, Limits = limits };
     }
 
@@ -291,6 +291,7 @@ public static class AgentCreationRules
         }
 
         Text("Instructions", before.Instructions, after.Instructions);
+        Text("What it tells you about", before.News, after.News);
         return changes;
 
         void Text(string field, string was, string now)

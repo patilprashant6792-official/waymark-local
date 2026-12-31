@@ -62,6 +62,15 @@
                                  HelperText="@($"{form.Instructions.Length:N0} of {AgentRules.MaxInstructionsLength:N0} characters")" />
                 </div>
             </div>
+            @if (!Kept || form.News.Length > 0)
+            {
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>What should it tell you about? @Lock</h3><p>@(Kept ? AgentsView.NewsKeptLead : AgentsView.NewsLead)</p></div>
+                    <div class="wm-setting-body">
+                        <WmTextField Label="What is news to you" @bind-Value="form.News" Lines="@(Kept ? 9 : 4)" MaxLength="@AgentRules.MaxNewsLength" Placeholder="@AgentsView.NewsExample" Width="FieldWidth.Full" ReadOnly="Kept" />
+                    </div>
+                </div>
+            }
         </section>
 
         @if (!Agent.IsConnector)

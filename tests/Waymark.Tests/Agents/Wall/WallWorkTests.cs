@@ -42,9 +42,9 @@ public sealed class WallWorkTests
         await Assert.ThrowsAsync<ArgumentException>(() => AskAsync(h, grant, new string('x', 1_001)));
         await Assert.ThrowsAsync<ArgumentException>(() => intake.AskAsync(grant, "Pick.", null, null, false, ["1", "2", "3", "4", "5"], null, null, _ct));
         await Assert.ThrowsAsync<KeyNotFoundException>(() => intake.AskAsync(grant, "Pick.", null, 99, false, null, null, null, _ct));
-        await Assert.ThrowsAsync<ArgumentException>(() => intake.PostAsync(grant, null, null, "x", null, _ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => intake.PostAsync(grant, "done", null, "x", null, _ct));
         await Assert.ThrowsAsync<ArgumentException>(() => intake.PostAsync(grant, "boast", "Did it", null, null, _ct));
-        await Assert.ThrowsAsync<ArgumentException>(() => intake.PostAsync(grant, null, new string('x', 161), null, null, _ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => intake.PostAsync(grant, "done", new string('x', 161), null, null, _ct));
         await Assert.ThrowsAsync<AgentRefusedException>(() => AskAsync(h, null, "Pick a name."));
         await Assert.ThrowsAsync<KeyNotFoundException>(() => intake.AskAsync(grant with { Workspaces = null }, "Pick.", "Nowhere", null, false, null, null, null, _ct));
 
@@ -68,8 +68,8 @@ public sealed class WallWorkTests
         Assert.Equal(WallRules.MaxAsksPerRun, await h.Wall.CountWaitingAsync(_ct));
 
         await h.WallIntake().PostAsync(grant, "found", "One", null, null, _ct);
-        await h.WallIntake().PostAsync(grant, null, "Two", null, null, _ct);
-        await Assert.ThrowsAsync<AgentRefusedException>(() => h.WallIntake().PostAsync(grant, null, "Three", null, null, _ct));
+        await h.WallIntake().PostAsync(grant, "done", "Two", null, null, _ct);
+        await Assert.ThrowsAsync<AgentRefusedException>(() => h.WallIntake().PostAsync(grant, "done", "Three", null, null, _ct));
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class WallWorkTests
         await AskAsync(h, await GrantAsync(h, agent), "May I delete note 12?");
         await AskAsync(h, await GrantAsync(h, agent), "Can note 12 go?");
         await AskAsync(h, await GrantAsync(h, agent), "No open questions.");
-        await h.WallIntake().PostAsync(await GrantAsync(h, agent, end: true), null, "Refreshed 3 flows", "Login, search, pay.", null, _ct);
+        await h.WallIntake().PostAsync(await GrantAsync(h, agent, end: true), "done", "Refreshed 3 flows", "Login, search, pay.", null, _ct);
         await h.WallService().SaveHouseRulesAsync("Never post about flows.", _ct);
         var herald = Grant(9, WallRules.HeraldName, 1);
         var desk = h.WallDesk();
@@ -370,13 +370,56 @@ public sealed class WallWorkTests
     {
         await using var h = await HarnessAsync();
         await PublishAsync(h, await h.AgentAsync(_ct, AgentSamples.Settings("second")), "The login flow is fresh", string.Empty);
-        await h.WallIntake().PostAsync(await GrantAsync(h, await h.AgentAsync(_ct), end: true), null, "Refreshed login", null, null, _ct);
+        await h.WallIntake().PostAsync(await GrantAsync(h, await h.AgentAsync(_ct), end: true), "done", "Refreshed login", null, null, _ct);
 
         var review = await h.WallDesk().ReviewAsync(Grant(9, WallRules.HeraldName, 1), _ct);
 
         Assert.Contains("last reports on the wall", review, StringComparison.Ordinal);
         Assert.Contains("The login flow is fresh", review, StringComparison.Ordinal);
         Assert.Contains("second", review, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task NewsIsSaidInWordsTheOwnerCanReadAndRoutineIsHandedInAsItIs()
+    {
+        await using var h = await HarnessAsync();
+        var agent = await h.AgentAsync(_ct);
+        var intake = h.WallIntake();
+        var grant = await GrantAsync(h, agent);
+
+        var refused = await Assert.ThrowsAsync<ArgumentException>(() => intake.PostAsync(grant, "found", "The export is broken", "See note #1209.", null, _ct));
+        Assert.Contains("'note #1209'", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("routine", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("needs kind", (await Assert.ThrowsAsync<ArgumentException>(() => intake.PostAsync(grant, null, "The export is broken", null, null, _ct))).Message, StringComparison.Ordinal);
+        Assert.Empty((await h.Wall.WaitingAsync(10, _ct)).Posts);
+
+        // A refused one does not use up what a run may post.
+        await intake.PostAsync(grant, "found", "The export is broken", "Its button is not connected.", null, _ct);
+        await intake.PostAsync(grant, "Routine", "Confirmed note #1209", null, null, _ct);
+
+        Assert.Equal(
+            [(WallPostKind.Found, WallPostLabel.News), (WallPostKind.Done, (WallPostLabel?)WallPostLabel.Routine)],
+            (await h.Wall.WaitingAsync(10, _ct)).Posts.Select(post => (post.Kind, post.Label)));
+    }
+
+    [Fact]
+    public async Task TheHeraldSeesWhatIsNewsFromEachSenderAndWhatItCallsItsReport()
+    {
+        await using var h = await HarnessAsync();
+        var builder = await h.AgentAsync(_ct, AgentSamples.Settings("builder") with { News = "News: a failing build.\nRoutine: a build that passed." });
+        await h.AgentAsync(_ct, AgentSamples.Settings("silent") with { News = "News: nothing it says waits." });
+        await h.WallIntake().PostAsync(await GrantAsync(h, builder), "warning", "The build fails since noon", null, null, _ct);
+        await h.WallIntake().PostAsync(await GrantAsync(h, builder), "routine", "The build passed", null, null, _ct);
+        await h.Wall.PostAsync(new NewWallPost("Shop", builder.Id, builder.Name, null, WallPostKind.Done, "Looked at the build", ""), DateTimeOffset.UtcNow, _ct);
+
+        var review = await h.WallDesk().ReviewAsync(Grant(9, WallRules.HeraldName, 1), _ct);
+
+        Assert.Contains("What counts as news from builder:", review, StringComparison.Ordinal);
+        Assert.Contains("  Routine: a build that passed.", review, StringComparison.Ordinal);
+        Assert.DoesNotContain("news from silent", review, StringComparison.Ordinal);
+        Assert.Contains("called news (warning)", review, StringComparison.Ordinal);
+        Assert.Contains("called routine", review, StringComparison.Ordinal);
+        Assert.Contains("not labelled: Looked at the build", review, StringComparison.Ordinal);
     }
 
     [Fact]

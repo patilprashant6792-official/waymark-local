@@ -99,7 +99,7 @@ internal sealed class AgentHarness : IAsyncDisposable
 
     public WallIntake WallIntake(TimeProvider? time = null) => new(Wall, Workspaces, Events, time ?? TimeProvider.System);
 
-    public WallReviewDesk WallDesk(TimeProvider? time = null) => new(Wall, Trail, Config, Events, time ?? TimeProvider.System, NullLogger<WallReviewDesk>.Instance);
+    public WallReviewDesk WallDesk(TimeProvider? time = null) => new(Wall, Trail, Agents, Config, Events, time ?? TimeProvider.System, NullLogger<WallReviewDesk>.Instance);
 
     public WallKeeper WallKeeper(TimeProvider? time = null, AgentOptions? options = null) => new(Wall, Agents, Tasks, Queue, Events, options ?? Options, time ?? TimeProvider.System, NullLogger<WallKeeper>.Instance);
 

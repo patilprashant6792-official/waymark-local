@@ -20,19 +20,19 @@ public sealed class WallTools(WallIntake intake, WallReviewDesk desk, AgentCalle
     [InternalTool]
     [Description(
         "Reaches the owner through the wall that wm-herald keeps: a question only they can settle, or the update on what your run did.\n" +
-        "USE: ask as soon as you meet the question, not at the end: when it was asked before you get the answer at once. post once, when your work is done and just before your final message: what you changed or found. wm-herald compares it with what is on the wall and decides whether the owner sees it, so you need not judge that. No post when nothing changed and nothing was found.\n" +
-        "ACTIONS: ask (needs text) → its number, or what the owner said about it before; post (needs title) → it goes to wm-herald when your run has ended well; open → what waits for the owner and what they answered lately.\n" +
-        "PARAMS: the owner has read neither the code nor your work: write for them, in plain words, without file paths, line numbers or names from the code. A question is one line that makes sense without your other words: name the thing, say what hangs on it, ask one thing. Give options when the answer is one of a few. When a listed question is yours too, pass sameAs instead of new words: it counts that you need it. why is for a question the owner settled before.\n" +
+        "USE: ask as soon as you meet the question, not at the end: when it was asked before you get the answer at once. post once, when your work is done and just before your final message. News is what changes what the owner does, decides or relies on; everything else is routine, and you post it as that: wm-herald reads both, compares them with what is on the wall and decides what the owner sees. No post when nothing changed and nothing was found.\n" +
+        "ACTIONS: ask (needs text) → its number, or what the owner said about it before; post (needs title and kind) → it goes to wm-herald when your run has ended well; open → what waits for the owner and what they answered lately.\n" +
+        "PARAMS: the owner has read neither the code nor your work: write as a colleague tells someone who was away, in plain words, without file paths, line numbers, note, flow or task numbers, or names from the code. News that has one of these is sent back to you. A question is one line that makes sense without your other words: name the thing, say what hangs on it, ask one thing. Give options when the answer is one of a few. When a listed question is yours too, pass sameAs instead of new words: it counts that you need it. why is for a question the owner settled before.\n" +
         "BEHAVIOR: nothing waits. The owner answers in their own time and the answer comes to you as a new task, so go on with what does not depend on it. The same question from several agents is one question to the owner. At most 10 asks and 2 posts a run. Neither can be taken back; replaces corrects an ask of this run that has not been reviewed yet.\n" +
         "RETURNS: one or two lines: the number it is filed under, the open question it counts for, or the owner's answer to act on.")]
     public Task<string> Wall(
         [Description("'ask', 'post' or 'open'")]
         string action,
-        [Description("ask: the question, one line, at most 1,000 characters. post: what it means for the owner, in one to four short sentences of plain words, at most 2,000 characters")]
+        [Description("ask: the question, one line, at most 1,000 characters. post: what it means for the owner, what happens next or that nothing is needed from them, and what you have not confirmed, in one to four short sentences, at most 2,000 characters")]
         string? text = null,
-        [Description("post: what changed or what you found, in one line of plain words, at most 160 characters")]
+        [Description("post: the news itself, in one line about the project and not about your run, at most 160 characters")]
         string? title = null,
-        [Description("post: 'done' (default) for work that changed something, 'found' for something learned, 'warning' for a risk")]
+        [Description("post: 'done' for work that made a difference to the owner, 'found' for something they should know, 'warning' for a risk; 'routine' for all else, such as upkeep and checks that passed")]
         string? kind = null,
         [Description("ask: the number of a question you were told about, when yours is the same")]
         long? sameAs = null,
@@ -60,7 +60,7 @@ public sealed class WallTools(WallIntake intake, WallReviewDesk desk, AgentCalle
     [Description(
         "Shows what agents asked and reported and nobody has sorted yet, at most 20 asks and 20 reports at a time, with the questions and reports they may belong to and the owner's own rules.\n" +
         "USE: first in every run, and again after each wall_decide until nothing waits.\n" +
-        "RETURNS: asks (a…) by workspace under the questions there are (q…), then reports (p…) with what is on the wall already.")]
+        "RETURNS: asks (a…) by workspace under the questions there are (q…), then reports (p…) with what is on the wall already, what counts as news from each agent, and whether the agent calls its report news or routine.")]
     public Task<string> Review(CancellationToken cancellationToken = default) =>
         RunAsync(() => desk.ReviewAsync(agentCaller.Grant, cancellationToken));
 

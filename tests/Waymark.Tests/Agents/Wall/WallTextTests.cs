@@ -131,6 +131,20 @@ public sealed class WallTextTests
         Assert.False(BuiltInAgents.WorksWithoutWorkspace("wm-memory-steward"));
     }
 
+    [Theory]
+    [InlineData("The CSV export cannot be started yet: its button is not connected.", null)]
+    [InlineData("Three notes and 12 flows disagree about refunds.", null)]
+    [InlineData("Issue #482 is fixed in Shop.", null)]
+    [InlineData("The README says the app needs Node.js 20, the code needs 22.", null)]
+    [InlineData("See https://example.com/docs/setup.html for the new steps; it runs on localhost:47100 now.", null)]
+    [InlineData("Login and/or sign-up skips the check since 10:37.", null)]
+    [InlineData("Five repairs (notes #1209, #1213) are resolved.", "notes #1209")]
+    [InlineData("Follow-up to task #736.", "task #736")]
+    [InlineData("The check is missing in src/Orders/OrderService.cs.", "src/Orders/OrderService.cs")]
+    [InlineData("It is in src\\Orders\\Pay.ts now.", "src\\Orders\\Pay.ts")]
+    [InlineData("OrderService.cs:42 swallows the error.", "OrderService.cs:42")]
+    [InlineData("", null)]
+    public void WhatOnlyTheAgentCanReadIsFoundAndPlainWordsAreNot(string text, string? mark) => Assert.Equal(mark, WallRules.MarkOfWork(text));
     private static WallQuestion Question(long id, string text) =>
         new(id, "Shop", text, WallQuestionStatus.Open, false, [], 1, 0, null, null, null, null, null, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null);
 }

@@ -298,9 +298,9 @@ public sealed class ConnectorStore(ISqliteConnectionFactory connections, IWriteQ
         SqliteConnection db, SqliteTransaction tx, long connectorId, AgentSettings agent, ConnectorAccess access, bool main, string changedBy, string now, CancellationToken ct) =>
         db.ExecuteScalarAsync<long>(new CommandDefinition(
             "INSERT INTO agents (id, name, description, provider, model, instructions, tools_json, workspaces_json, approval_mode, max_turns, " +
-            "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, created_utc, updated_utc, changed_by, connector_id, connector_access, connector_main) " +
+            "task_timeout_seconds, daily_token_budget, delegates_json, enabled, kind, news, created_utc, updated_utc, changed_by, connector_id, connector_access, connector_main) " +
             $"VALUES ({AgentStore.NextId}, @name, @description, @provider, @model, @instructions, @tools, @workspaces, @mode, @maxTurns, @timeout, @budget, @delegates, @enabled, @kind, " +
-            "@now, @now, @changedBy, @connectorId, @access, @main) RETURNING id",
+            "@news, @now, @now, @changedBy, @connectorId, @access, @main) RETURNING id",
             new
             {
                 connectorId,
@@ -318,6 +318,7 @@ public sealed class ConnectorStore(ISqliteConnectionFactory connections, IWriteQ
                 delegates = JsonSerializer.Serialize(agent.Delegates),
                 enabled = agent.Enabled ? 1 : 0,
                 kind = EnumText.ToDb(agent.Kind),
+                news = agent.News,
                 access = EnumText.ToDb(access),
                 main = main ? 1 : 0,
                 now,

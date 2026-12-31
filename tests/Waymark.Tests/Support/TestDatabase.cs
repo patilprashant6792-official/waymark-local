@@ -232,12 +232,18 @@ internal sealed class TestDatabase : IAsyncDisposable
             ct);
     }
 
+    /// <summary>Takes the schema back to before migration 049 (what is news from an agent, and what it calls its update), so a test can run it again as an existing database would.</summary>
+    public Task UndoAgentNewsMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync("ALTER TABLE agents DROP COLUMN news; ALTER TABLE wall_posts DROP COLUMN label; PRAGMA user_version = 48;", ct);
+
     /// <summary>
     /// Takes the schema back to before migration 048 (the wall), with the empty points table and the trigger of migration 045 where they were, so a
-    /// test can run it as an existing database would. The triggers go first: they name the tables.
+    /// test can run it as an existing database would. The triggers go first: they name the tables. Migration 049 is undone before it.
     /// </summary>
-    public Task UndoWallMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync(
+    public async Task UndoWallMigrationAsync(CancellationToken ct)
+    {
+        await UndoAgentNewsMigrationAsync(ct);
+        await ExecuteAsync(
             """
             DROP TRIGGER IF EXISTS trg_agent_tasks_ended; DROP TRIGGER IF EXISTS trg_agent_tasks_gone; DROP TRIGGER IF EXISTS trg_agents_wall;
             DROP TABLE IF EXISTS wall_place; DROP TABLE IF EXISTS wall_events; DROP TABLE IF EXISTS wall_comments; DROP TABLE IF EXISTS wall_asks;
@@ -261,6 +267,7 @@ internal sealed class TestDatabase : IAsyncDisposable
             PRAGMA user_version = 47;
             """,
             ct);
+    }
 
     public async ValueTask DisposeAsync()
     {

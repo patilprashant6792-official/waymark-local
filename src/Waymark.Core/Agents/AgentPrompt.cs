@@ -27,14 +27,19 @@ public static class AgentPrompt
     private const string InTheAnswer =
         $"- What only the owner can decide or do goes last, under the heading '{AgentReportRules.OwnerHeading}', one bullet on one line each, complete on its own. Leave the heading out when there is nothing.";
 
+    // The one place that says what an update is; the tool's description and wm-herald's instructions follow it.
     private const string OnTheWall =
         $"- You reach the owner with the tool {WallRules.ToolName}, not with your final message. The agent {WallRules.HeraldName} keeps the wall they read, and you always have this tool.\n" +
         "  - What only they can decide or do: ask it the moment you meet it (action ask), one question on one line, complete on its own; you hear at once when they settled it before.\n" +
-        $"  - When your work is done, just before your final message: hand {WallRules.HeraldName} one update (action post) on what you changed or found. It compares it with what is on the wall and decides whether the owner sees it, so hand it in also when you are unsure. None when nothing changed and nothing was found.\n" +
-        "  - The owner reads both without having seen the code or your work: plain words, what it means for them first, no file paths, line numbers or names from the code. Those go into your final message, which repeats neither.";
+        $"  - When your work is done, just before your final message: hand {WallRules.HeraldName} one update (action post). None only when nothing changed and nothing was found.\n" +
+        "  - Write it as a colleague tells someone who was away for a day: about their project, not about your run. The title is the news itself. The text says what it means for them, then what happens next or that nothing is needed from them, and what you have not confirmed.\n" +
+        "    Not: 'Hourly pass done: 3 notes repaired, export flow updated'. But: 'The CSV export cannot be started yet: its button is not connected to anything'.\n" +
+        "  - News (kind done, found or warning) changes what the owner does, decides or relies on: a fault or a risk, two things that contradict each other, something left half finished, something they can use now, work that stopped and why.\n" +
+        $"  - All else is kind routine, in one line: upkeep, checks that passed, your own bookkeeping, what the owner told you themselves, what whoever asked you reads in your answer. {WallRules.HeraldName} sees it too and can still pick it, so never dress it up as news.\n" +
+        "  - The owner reads questions and updates without having seen the code or your work: plain words, no file paths, line numbers, note, flow or task numbers, or names from the code. Those go into your final message, which repeats neither.";
 
     private const string WhenNothingNew =
-        $"- When this run found nothing worth the owner's time, make the first line exactly '{AgentReportRules.QuietLine}'";
+        $"- Only when this run changed nothing and found nothing, make the first line exactly '{AgentReportRules.QuietLine}'";
 
     /// <param name="wall">What waits for the owner where it works and what they answered lately, so neither is asked again.</param>
     public static string Compose(AgentDefinition agent, AgentTask task, DateTimeOffset now, WallBrief? wall = null)
@@ -207,7 +212,17 @@ public static class AgentPrompt
         return text.ToString();
     }
 
-    private static string ForTheOwner(AgentDefinition agent) => WallRules.IsHerald(agent.Name) ? InTheAnswer : OnTheWall;
+    private static string ForTheOwner(AgentDefinition agent)
+    {
+        if (WallRules.IsHerald(agent.Name))
+        {
+            return InTheAnswer;
+        }
+
+        return agent.Settings.News is { Length: > 0 } news
+            ? $"{OnTheWall}\n  - What counts as news from you. This goes before the general rule:\n    {news.ReplaceLineEndings("\n    ")}"
+            : OnTheWall;
+    }
 
     /// <summary>What waits for the owner where this run works, and what they answered: the agent neither asks it again nor waits for it.</summary>
     private static void AppendWall(StringBuilder text, WallBrief? wall)

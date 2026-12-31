@@ -76,8 +76,8 @@ public static class AgentRequestView
         ArgumentNullException.ThrowIfNull(agent);
         var back = agent.IsBuiltIn ? "Its model and workspaces"
             : agent.IsConnectorMain ? "Its model, turns and time limit"
-            : agent.IsConnector ? "What it is for, its instructions, model, turns and time limit"
-            : "What it is for, its instructions, tools, workspaces, model, kind, whom it may hand work to, turns and time limit";
+            : agent.IsConnector ? "What it is for, its instructions, what it tells you about, model, turns and time limit"
+            : "What it is for, its instructions, what it tells you about, tools, workspaces, model, kind, whom it may hand work to, turns and time limit";
         return $"{back} become what they were then. Its name, its work, its daily budget, {(agent.IsConnector ? string.Empty : "whether it asks before file changes ")}and whether it is on stay as you set them.";
     }
 

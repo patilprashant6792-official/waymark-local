@@ -105,6 +105,15 @@ public static partial class WallRules
         return text[..(char.IsHighSurrogate(text[keep - 1]) ? keep - 1 : keep)] + "\u2026";
     }
 
+    /// <summary>
+    /// The first thing in a text that only someone who saw the agent's work can read: the number of a note, flow or task, or a place in the source. Null
+    /// when there is none. A small model writes these however often it is told not to, so news that has one goes back to be said in words.
+    /// </summary>
+    public static string? MarkOfWork(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return WorkMark().Match(text) is { Success: true } mark ? mark.Value : null;
+    }
     private static double Alike(Dictionary<string, int> one, Dictionary<string, int> other)
     {
         // Against the shorter of the two: a long line that repeats several questions is like each of them.
@@ -121,4 +130,11 @@ public static partial class WallRules
 
     [GeneratedRegex(@"[#\p{L}\p{N}][\p{L}\p{N}_.:\-]*", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 200)]
     private static partial Regex Word();
+
+    // A number of Waymark's own records, or a source file with its folder or its line. An address on the web is neither.
+    [GeneratedRegex(
+        @"\b(?:notes?|flows?|tasks?|repairs?)\s+#\d+|(?<![:/\\\w.-])[\w.-]+(?:[/\\][\w.-]+)+\.(?:cs|razor|ts|tsx|js|jsx|vue|svelte|py|java|kt|go|rs|php|rb|swift|dart|sql|css|html|json|ya?ml|xml|md)\b|[\w-]+\.(?:cs|razor|ts|tsx|js|jsx|vue|svelte|py|java|kt|go|rs|php|rb|swift|dart|sql|css|html|json|ya?ml|xml|md):\d+",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
+        matchTimeoutMilliseconds: 200)]
+    private static partial Regex WorkMark();
 }

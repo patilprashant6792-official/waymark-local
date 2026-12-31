@@ -303,13 +303,15 @@ public sealed class AgentTaskExecutor(
         try
         {
             var points = AgentReportReader.Points(summary);
+            var nothing = AgentReportReader.SaysNothingNew(summary);
             // Sorting the wall is what the owner sees on the wall; the run itself is worth showing only when something went wrong.
-            var quiet = AgentReportRules.IsQuiet(task, AgentReportReader.SaysNothingNew(summary), points.Count, observer.FailedCalls, observer.Tools)
+            var quiet = AgentReportRules.IsQuiet(task, nothing, points.Count, observer.FailedCalls, observer.Tools)
                 || (WallRules.IsHerald(task.AgentName) && observer.FailedCalls == 0);
 
             // The agent that sorts the wall only sorts. For every other run that found or did something Waymark hands in its first words when the agent
-            // handed in no update of its own, so the one that sorts hears of it either way.
-            return WallRules.IsHerald(task.AgentName) ? new AgentReport(quiet, []) : new AgentReport(quiet, points, quiet ? null : AgentReportReader.Update(summary));
+            // handed in no update of its own, so the one that sorts hears of it either way. That nothing is new counts only from a run that only looked.
+            var silent = quiet || (nothing && AgentReportRules.ChangedNothing(observer.Tools));
+            return WallRules.IsHerald(task.AgentName) ? new AgentReport(quiet, []) : new AgentReport(quiet, points, silent ? null : AgentReportReader.Update(summary));
         }
         catch (Exception ex)
         {

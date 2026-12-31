@@ -252,7 +252,7 @@ public sealed class AgentAdminService(
 
     /// <summary>
     /// Saves what the owner may set on an agent of a connected app: its model, its limits and whether it is on, and for one the owner added also its
-    /// name, purpose and instructions. A request that changes anything else is refused rather than half applied.
+    /// name, purpose, instructions and what it tells the owner about. A request that changes anything else is refused rather than half applied.
     /// </summary>
     private async Task<AgentSaveResult> SaveConnectorAgentAsync(AgentDefinition agent, AgentSettings requested, DateTimeOffset? basedOn, string actor, CancellationToken ct)
     {
@@ -265,7 +265,7 @@ public sealed class AgentAdminService(
         var next = agent.Settings with { Provider = requested.Provider, Model = requested.Model, Limits = requested.Limits, Enabled = requested.Enabled };
         if (!agent.IsConnectorMain)
         {
-            next = next with { Name = requested.Name, Description = requested.Description, Instructions = requested.Instructions };
+            next = next with { Name = requested.Name, Description = requested.Description, Instructions = requested.Instructions, News = requested.News };
         }
 
         var errors = AgentRules.Normalize(next with { Tools = [AgentPrompt.AgentToolName] }, out var clean).ToList();

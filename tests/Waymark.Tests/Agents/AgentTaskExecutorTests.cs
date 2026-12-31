@@ -289,6 +289,25 @@ public sealed class AgentTaskExecutorTests
         Assert.Equal(quiet, Assert.Single(await h.Trail.ListAsync(0, null, 10, _ct)).Quiet);
     }
 
+    [Theory]
+    [InlineData(AgentTaskSources.Schedule, "memory_save", true)]
+    [InlineData(AgentTaskSources.Manual, "memory_save", true)]
+    [InlineData(AgentTaskSources.Schedule, "code_read", false)]
+    [InlineData(AgentTaskSources.Manual, "code_read", false)]
+    public async Task ARunThatChangedSomethingHandsInItsUpdateWhateverItsFirstLineSays(string source, string tool, bool handedIn)
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.CallTurn(("c1", tool, "{}")), AgentSamples.TextTurn("Nothing new. Two flows were repaired.")), _ct);
+        var agent = await h.AgentAsync(_ct, AgentSamples.Settings(tools: ["code_read", "memory_save"]));
+        await h.Tasks.EnqueueAsync(new NewAgentTask(agent.Id, "Check.", "Shop", source), DateTimeOffset.UtcNow, _ct);
+
+        await h.Executor.RunAsync((await h.Tasks.ClaimNextAsync([], DateTimeOffset.UtcNow, _ct))!, _ct);
+
+        var posts = (await h.Wall.WaitingAsync(10, _ct)).Posts;
+        Assert.Equal(handedIn ? ["Two flows were repaired"] : [], posts.Select(post => post.Title));
+        // Nobody said what it is worth: the agent that sorts is told so.
+        Assert.All(posts, post => Assert.Null(post.Label));
+    }
+
     [Fact]
     public async Task AFailedRunIsOnTheTrailAndAsksNothing()
     {

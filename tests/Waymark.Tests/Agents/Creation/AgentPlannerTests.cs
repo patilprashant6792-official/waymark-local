@@ -271,6 +271,23 @@ public sealed class AgentPlannerTests
     }
 
     [Fact]
+    public async Task WhatIsNewsFromAnAgentCanBeSaidAndChangedButNotOfWaymarksOwn()
+    {
+        await using var h = await CreationHarness.CreateAsync(_ct);
+        Assert.Empty((await PlanAsync(h, CreationHarness.Spec())).Settings.News);
+        Assert.Equal("News: a fault.", (await PlanAsync(h, CreationHarness.Spec() with { News = " News: a fault. " })).Settings.News);
+        Assert.Contains("at most 1,000", await RefusedAsync(h, CreationHarness.Spec() with { News = new string('x', AgentRules.MaxNewsLength + 1) }), StringComparison.Ordinal);
+        Assert.Contains("news holds", await RefusedAsync(h, CreationHarness.Spec() with { News = "[" + "redacted:token]" }), StringComparison.Ordinal);
+
+        var agent = await h.Agents.AgentAsync(_ct, AgentSamples.Settings(name: "reviewer", workspaces: ["Shop"]));
+        var changed = await h.Planner.PlanUpdateAsync(agent, new AgentSpec { News = "News: a risk." }, CreationHarness.Policy, null, null, _ct);
+        var refused = await h.Planner.PlanUpdateAsync(agent with { BuiltIn = new BuiltInAgentInfo("wm-x", 1, false) }, new AgentSpec { News = "News: a risk." }, CreationHarness.Policy, null, null, _ct);
+
+        Assert.Equal("News: a risk.", changed.Plan!.Settings.News);
+        Assert.Contains("so its news cannot be changed", string.Join(" ", refused.Errors), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task OfAnAppsMainAgentToo()
     {
         await using var h = await CreationHarness.CreateAsync(_ct);

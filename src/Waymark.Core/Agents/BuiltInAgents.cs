@@ -79,7 +79,8 @@ public static class BuiltInAgents
             new AgentLimits(limits.MaxTurns, limits.TaskTimeoutSeconds, dials.DailyTokenBudget),
             [.. delegates.Distinct().Order()],
             dials.Enabled,
-            KindOf(manifest.Kind) ?? AgentKind.Task);
+            KindOf(manifest.Kind) ?? AgentKind.Task,
+            (manifest.News ?? string.Empty).Trim());
     }
 
     /// <summary>
@@ -95,6 +96,7 @@ public static class BuiltInAgents
         if (!string.Equals(current.Description, requested.Description, StringComparison.Ordinal)) changes.Add("description");
         if (!string.Equals(current.Provider, requested.Provider, StringComparison.Ordinal)) changes.Add("provider");
         if (!string.Equals(current.Instructions, requested.Instructions, StringComparison.Ordinal)) changes.Add("instructions");
+        if (!string.Equals(current.News, requested.News, StringComparison.Ordinal)) changes.Add("what it tells you about");
         if (!current.Tools.ToHashSet(StringComparer.Ordinal).SetEquals(requested.Tools)) changes.Add("tools");
         if (!current.Delegates.ToHashSet().SetEquals(requested.Delegates)) changes.Add("the agents it may call");
         if (current.Limits.MaxTurns != requested.Limits.MaxTurns) changes.Add("max turns");
@@ -172,6 +174,7 @@ public sealed record BuiltInTrigger(string On, string Prompt, int CooldownMinute
 
 /// <summary>
 /// One built-in agent, as its manifest file describes it. Id is also its name and must start with wm-. Kind is task (the default) or conversation.
+/// News says what of its work the owner should hear about, and what is routine.
 /// </summary>
 public sealed record BuiltInAgentManifest(
     int SchemaVersion,
@@ -187,7 +190,8 @@ public sealed record BuiltInAgentManifest(
     BuiltInLimits? Limits = null,
     IReadOnlyList<BuiltInJob>? Jobs = null,
     IReadOnlyList<BuiltInTrigger>? Triggers = null,
-    string? Kind = null);
+    string? Kind = null,
+    string? News = null);
 
 /// <summary>The team: which built-in agents ship together, in the order the Agents page lists them.</summary>
 public sealed record BuiltInTeamManifest(int SchemaVersion, string Name, string Description, IReadOnlyList<string>? Agents = null);

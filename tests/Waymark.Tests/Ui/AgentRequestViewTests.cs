@@ -124,7 +124,7 @@ public sealed class AgentRequestViewTests
         var builtIn = own with { BuiltIn = new BuiltInAgentInfo("wm-x", 1, false) };
         var app = own with { ConnectorId = 3 };
 
-        Assert.StartsWith("What it is for, its instructions, tools, workspaces, model, kind", AgentRequestView.GoingBack(own), StringComparison.Ordinal);
+        Assert.StartsWith("What it is for, its instructions, what it tells you about, tools, workspaces, model, kind", AgentRequestView.GoingBack(own), StringComparison.Ordinal);
         Assert.StartsWith("Its model and workspaces become", AgentRequestView.GoingBack(builtIn), StringComparison.Ordinal);
         Assert.StartsWith("Its model, turns and time limit become", AgentRequestView.GoingBack(app with { IsConnectorMain = true }), StringComparison.Ordinal);
         Assert.DoesNotContain("tools", AgentRequestView.GoingBack(app), StringComparison.Ordinal);

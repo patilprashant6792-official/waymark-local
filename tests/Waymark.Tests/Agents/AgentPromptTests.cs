@@ -100,6 +100,20 @@ public sealed class AgentPromptTests
         Assert.Contains($"under the heading '{AgentReportRules.OwnerHeading}'", herald, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void WhatIsNewsFromAnAgentIsToldToItAndToNobodyElse()
+    {
+        var agent = AgentSamples.Definition(settings: AgentSamples.Settings() with { News = "News: a failing build.\r\nRoutine: a build that passed." });
+
+        foreach (var prompt in new[] { AgentPrompt.Compose(agent, AgentSamples.Task(), Now), AgentPrompt.ComposeConversation(agent, "Shop") })
+        {
+            Assert.Contains("What counts as news from you. This goes before the general rule:\n    News: a failing build.\n    Routine: a build that passed.", prompt, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("What counts as news from you", AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now), StringComparison.Ordinal);
+        Assert.DoesNotContain("What counts as news from you", AgentPrompt.Compose(agent with { Settings = agent.Settings with { Name = WallRules.HeraldName } }, AgentSamples.Task(), Now), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(AgentTaskSources.Schedule, true)]
     [InlineData(AgentTaskSources.Event, true)]

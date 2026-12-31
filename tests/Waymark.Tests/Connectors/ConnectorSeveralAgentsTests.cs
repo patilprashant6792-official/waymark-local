@@ -34,6 +34,21 @@ public sealed class ConnectorSeveralAgentsTests
         Assert.Contains(h.Agents.Audit.Entries, entry => entry.Action == "connector.agent_added");
     }
 
+    [Fact]
+    public async Task WhatIsNewsFromAnAddedAgentIsKeptAndCanBeChanged()
+    {
+        await using var h = await ConnectorHarness.CreateAsync(_ct);
+        var (connector, main) = await h.ConnectedAsync(_ct);
+        var added = (await h.Admin.AddAgentAsync(connector.Id, new NewConnectorAgent("triage", "Sorts.", "Label.", "fake-model", ConnectorAccess.Look, "News: an urgent ticket."), _ct)).Agent!;
+        Assert.Equal("News: an urgent ticket.", added.Settings.News);
+
+        var saved = await h.Agents.Admin().SaveAsync(added.Id, added.Settings with { News = "News: an angry customer." }, _ct);
+        var refused = await h.Agents.Admin().SaveAsync(main.Id, main.Settings with { News = "News: all." }, _ct);
+
+        Assert.Equal("News: an angry customer.", saved.Agent!.Settings.News);
+        Assert.False(refused.Saved);
+    }
+
     [Theory]
     [InlineData("Bad Name", "x", "x")]
     [InlineData("wm-mine", "x", "x")]

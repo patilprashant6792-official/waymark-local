@@ -22,6 +22,7 @@ public static class AgentReportRules
     public const int MaxPointChars = 1_000;
 
     private const int CareFrom = 2;
+    private const string SaveTool = "memory_save";
 
     /// <summary>
     /// Tells whether two texts are the same point: the case of letters, the spaces and what ends the sentence make no difference. Nothing else is
@@ -36,7 +37,7 @@ public static class AgentReportRules
 
     /// <summary>
     /// Whether a run may fold away as a quiet check. What the agent says is not enough: it must have started by itself, with every call answered,
-    /// nothing left for the owner, and nothing touched but memory. A run that was started again is shown, as nobody watched its first try. Looking at the
+    /// nothing left for the owner, and nothing changed. A run that was started again is shown, as nobody watched its first try. Looking at the
     /// wall touches nothing; what was put on it is checked where the ending is written.
     /// </summary>
     /// <param name="saysSo">Its answer begins with <see cref="QuietLine"/>.</param>
@@ -50,7 +51,17 @@ public static class AgentReportRules
             && task.Attempts <= 1
             && points == 0
             && failedCalls == 0
-            && tools.All(tool => tool == WallRules.ToolName || ToolGroups.Of(tool) is ToolGroup.Guide or ToolGroup.Code or ToolGroup.Memory or ToolGroup.Packages);
+            && ChangedNothing(tools);
+    }
+
+    /// <summary>
+    /// Whether a run only looked, whatever it says of itself. Saving to memory is a change; a tool that may have changed something counts as one that did.
+    /// Its own word on the wall is no work.
+    /// </summary>
+    public static bool ChangedNothing(IEnumerable<string> tools)
+    {
+        ArgumentNullException.ThrowIfNull(tools);
+        return tools.All(tool => tool == WallRules.ToolName || (tool != SaveTool && ToolGroups.Of(tool) is ToolGroup.Guide or ToolGroup.Code or ToolGroup.Memory or ToolGroup.Packages));
     }
 
     /// <summary>Whether so many of a run's calls failed that its answer may rest on very little.</summary>

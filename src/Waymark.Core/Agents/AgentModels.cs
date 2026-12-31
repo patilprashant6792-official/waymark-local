@@ -30,7 +30,8 @@ public sealed record AgentLimits(int MaxTurns, int TaskTimeoutSeconds, long Dail
 /// What the owner configures for one agent. Tools are tool names (the allowlist the server enforces); Workspaces are workspace names, empty meaning
 /// every workspace. Provider is the id of an <see cref="IAgentModelProvider"/> ("anthropic"). Delegates are the ids of the agents this one may give
 /// work to with the agents tool; empty means none. Scheduled work is kept apart, as the agent's jobs (<see cref="AgentJob"/>). Kind says whether
-/// the asker can go on asking (<see cref="AgentKind"/>).
+/// the asker can go on asking (<see cref="AgentKind"/>). News says what of its work the owner wants to hear about and what is routine; empty means the
+/// general rule every agent has (<see cref="AgentPrompt"/>).
 /// </summary>
 public sealed record AgentSettings(
     string Name,
@@ -44,7 +45,8 @@ public sealed record AgentSettings(
     AgentLimits Limits,
     IReadOnlyList<long> Delegates,
     bool Enabled,
-    AgentKind Kind = AgentKind.Task);
+    AgentKind Kind = AgentKind.Task,
+    string News = "");
 
 /// <summary>
 /// A built-in agent's link to the manifest it came from: the manifest id (also its name), the manifest version last applied, and whether Waymark

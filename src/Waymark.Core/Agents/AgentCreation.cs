@@ -45,6 +45,8 @@ public sealed record AgentSpec
     [Description("How it works: its job, what to look at, what to return. At most 20,000 characters")]
     public string? Instructions { get; init; }
 
+    [Description("What of its work is news for the owner, and what is only routine, in a few lines of plain words. Worth it for an agent that works by itself. At most 1,000 characters")]
+    public string? News { get; init; }
     [Description("A starting set of tools: reader (default), memory, editor or orchestrator")]
     public string? Preset { get; init; }
 

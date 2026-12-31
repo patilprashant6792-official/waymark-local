@@ -168,4 +168,20 @@ public sealed class AgentsMigrationTests
         await db.ExecuteAsync("UPDATE agent_tasks SET status = 'succeeded', finished_utc = '2026-12-04T00:00:00.000Z' WHERE id = 2", _ct);
         Assert.Equal(WallQuestionStatus.Resolved, (await wall.GetQuestionAsync(answered.Id, _ct))!.Status);
     }
+
+    [Fact]
+    public async Task AgentsAndReportsFromBeforeGoOnUnderTheGeneralRule()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var agents = new AgentStore(db.Connections, db.Writes);
+        var wall = new WallStore(db.Connections, db.Writes);
+        var agent = (await agents.CreateAsync(AgentSamples.Settings(), "test", DateTimeOffset.UnixEpoch, _ct))!;
+        var post = await wall.PostAsync(new NewWallPost("Shop", agent.Id, agent.Name, null, WallPostKind.Found, "The export is broken", ""), DateTimeOffset.UnixEpoch, _ct);
+        await db.UndoAgentNewsMigrationAsync(_ct);
+
+        await db.CreateMigrator().MigrateAsync(_ct);
+
+        Assert.Equal(string.Empty, (await agents.GetAsync(agent.Id, _ct))!.Settings.News);
+        Assert.Equal(("The export is broken", (WallPostLabel?)null), ((await wall.GetPostAsync(post, _ct))!.Title, (await wall.GetPostAsync(post, _ct))!.Label));
+    }
 }

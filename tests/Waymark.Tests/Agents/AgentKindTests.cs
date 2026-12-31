@@ -69,6 +69,23 @@ public sealed class AgentKindTests
     }
 
     [Fact]
+    public void EveryShippedAgentThatReportsSaysWhatIsNewsFromIt()
+    {
+        var agents = BuiltInAgentCatalogProvider.ReadEmbedded(typeof(BuiltInAgentCatalogProvider).Assembly)
+            .Select(file => System.Text.Json.JsonDocument.Parse(file.Json).RootElement)
+            .Where(manifest => manifest.TryGetProperty("id", out _))
+            .ToDictionary(manifest => manifest.GetProperty("id").GetString()!, manifest => manifest.TryGetProperty("news", out var news) ? news.GetString()! : string.Empty);
+
+        // The one that sorts reports to nobody.
+        Assert.Empty(agents[WallRules.HeraldName]);
+        Assert.All(agents.Where(agent => agent.Key != WallRules.HeraldName), agent =>
+        {
+            Assert.StartsWith("News: ", agent.Value, StringComparison.Ordinal);
+            Assert.Contains("\nRoutine: ", agent.Value, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public void AConversationsSystemPromptNamesNothingOfATurn()
     {
         var prompt = AgentPrompt.ComposeConversation(AgentSamples.Definition(), "Shop");

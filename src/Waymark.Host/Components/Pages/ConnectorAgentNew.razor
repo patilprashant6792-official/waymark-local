@@ -48,6 +48,12 @@
                         <WmTextField Label="Instructions" @bind-Value="_instructions" Lines="8" Placeholder="What to look for, how to answer, and what to leave alone." MaxLength="@AgentRules.MaxInstructionsLength" Width="FieldWidth.Full" />
                     </div>
                 </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>What should it tell you about?</h3><p>@AgentsView.NewsLead</p></div>
+                    <div class="wm-setting-body">
+                        <WmTextField Label="What is news to you" @bind-Value="_news" Lines="4" MaxLength="@AgentRules.MaxNewsLength" Placeholder="@AgentsView.NewsExample" Width="FieldWidth.Full" />
+                    </div>
+                </div>
                 @if (row.Agents.Any(agent => agent.Tools.Any(tool => tool.Kind == ConnectorToolKind.Change)))
                 {
                     <ConnectorAccessChoice Title="What it may do" @bind-Value="_access" Disabled="_busy" />

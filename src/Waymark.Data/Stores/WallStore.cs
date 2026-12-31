@@ -25,7 +25,7 @@ public sealed partial class WallStore(ISqliteConnectionFactory connections, IWri
 
     private const string SelectPost =
         "SELECT p.id, p.workspace, p.agent_id, p.agent_name, p.task_id, p.kind, p.title, p.body, p.status, p.reason, p.joined_to, p.owner_verdict, p.repeats, p.submitted_utc, " +
-        "p.published_utc, p.activity_utc FROM wall_posts p ";
+        "p.published_utc, p.activity_utc, p.label FROM wall_posts p ";
 
     private const string SelectAsk =
         "SELECT k.id, k.question_id, k.workspace, k.agent_id, k.agent_name, k.task_id, k.text, k.text_key, k.source, k.blocking, k.options, k.verdict, k.reason, k.asked_utc FROM wall_asks k ";
@@ -39,8 +39,8 @@ public sealed partial class WallStore(ISqliteConnectionFactory connections, IWri
     /// <summary>The same inside a write that is under way: the end of a run hands in its update with it.</summary>
     internal static Task<long> PostAsync(SqliteConnection connection, SqliteTransaction tx, NewWallPost post, DateTimeOffset now, CancellationToken ct) =>
         connection.ExecuteScalarAsync<long>(new CommandDefinition(
-            "INSERT INTO wall_posts (workspace, agent_id, agent_name, task_id, kind, title, body, submitted_utc, activity_utc) " +
-            "VALUES (@workspace, @AgentId, @AgentName, @TaskId, @kind, @title, @body, @at, @at) RETURNING id",
+            "INSERT INTO wall_posts (workspace, agent_id, agent_name, task_id, kind, title, body, label, submitted_utc, activity_utc) " +
+            "VALUES (@workspace, @AgentId, @AgentName, @TaskId, @kind, @title, @body, @label, @at, @at) RETURNING id",
             new
             {
                 workspace = post.Workspace ?? string.Empty,
@@ -50,6 +50,7 @@ public sealed partial class WallStore(ISqliteConnectionFactory connections, IWri
                 kind = EnumText.ToDb(post.Kind),
                 title = WallRules.Cut(post.Title, WallRules.MaxTitleChars),
                 body = WallRules.Cut(post.Body, WallRules.MaxBodyChars),
+                label = post.Label is { } label ? EnumText.ToDb(label) : null,
                 at = Timestamp.Format(now),
             },
             tx,
@@ -450,7 +451,8 @@ public sealed partial class WallStore(ISqliteConnectionFactory connections, IWri
         (int)row.Repeats,
         Timestamp.Parse(row.SubmittedUtc),
         Timestamp.ParseNullable(row.PublishedUtc),
-        Timestamp.Parse(row.ActivityUtc));
+        Timestamp.Parse(row.ActivityUtc),
+        row.Label is { } label ? EnumText.FromDb<WallPostLabel>(label) : null);
 
     private static WallAsk ToAsk(AskRow row) => new(
         row.Id,
@@ -538,6 +540,8 @@ public sealed partial class WallStore(ISqliteConnectionFactory connections, IWri
         public string? PublishedUtc { get; set; }
 
         public string ActivityUtc { get; set; } = string.Empty;
+
+        public string? Label { get; set; }
     }
 
     private sealed class AskRow

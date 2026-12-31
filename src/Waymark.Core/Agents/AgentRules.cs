@@ -19,6 +19,9 @@ public static partial class AgentRules
     public const int MaxNameLength = 40;
     public const int MaxDescriptionLength = 300;
     public const int MaxInstructionsLength = 20_000;
+
+    /// <summary>A few lines: every run of the agent reads it, and so does the agent that sorts the wall.</summary>
+    public const int MaxNewsLength = 1_000;
     public const int MaxPromptLength = 20_000;
     public const int MaxModelLength = 100;
     public const int MaxTools = 200;
@@ -157,7 +160,13 @@ public static partial class AgentRules
             errors.Add("Choose whether the agent takes single tasks or holds conversations.");
         }
 
-        normalized = new AgentSettings(name, description, provider, model, instructions, tools, workspaces, input.ApprovalMode, limits, delegates, input.Enabled, input.Kind);
+        var news = (input.News ?? string.Empty).Trim();
+        if (news.Length > MaxNewsLength)
+        {
+            errors.Add($"What it should tell you about can be at most {MaxNewsLength:N0} characters.");
+        }
+
+        normalized = new AgentSettings(name, description, provider, model, instructions, tools, workspaces, input.ApprovalMode, limits, delegates, input.Enabled, input.Kind, news);
         return errors;
     }
 

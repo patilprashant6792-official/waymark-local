@@ -50,16 +50,25 @@ public sealed class WallIntake(IWallStore wall, IWorkspaceStore workspaces, IEve
         var agent = Caller(grant);
         var line = WallRules.OneLine(title) ?? throw new ArgumentException("post needs title: what happened, in one line.");
         var body = (text ?? string.Empty).Trim();
-        var what = (kind ?? "done").Trim().ToLowerInvariant() switch
+        var (what, label) = (kind ?? string.Empty).Trim().ToLowerInvariant() switch
         {
-            "done" => WallPostKind.Done,
-            "found" => WallPostKind.Found,
-            "warning" => WallPostKind.Warning,
-            _ => throw new ArgumentException($"Unknown kind '{kind}'. post accepts: done, found, warning."),
+            "done" => (WallPostKind.Done, WallPostLabel.News),
+            "found" => (WallPostKind.Found, WallPostLabel.News),
+            "warning" => (WallPostKind.Warning, WallPostLabel.News),
+            "routine" => (WallPostKind.Done, WallPostLabel.Routine),
+            "" => throw new ArgumentException("post needs kind: done, found or warning when it is news for the owner, routine for upkeep and checks."),
+            _ => throw new ArgumentException($"Unknown kind '{kind}'. post accepts: done, found, warning, routine."),
         };
         if (line.Length > WallRules.MaxTitleChars || body.Length > WallRules.MaxBodyChars)
         {
             throw new ArgumentException($"A post has a title of at most {WallRules.MaxTitleChars} characters and a text of at most {WallRules.MaxBodyChars:N0}. Keep what the owner needs; your final message has room for the rest.");
+        }
+
+        // Routine is for the agent that sorts; news is what the owner reads as it stands, because nobody rewrites it.
+        if (label == WallPostLabel.News && WallRules.MarkOfWork(line + "\n" + body) is { } mark)
+        {
+            throw new ArgumentException(
+                $"Not filed yet: the owner cannot read '{mark}'. Say in plain words what it is and what it means for them, and post again; the reference goes into your final message. When it only matters to your own work, post it with kind 'routine'.");
         }
 
         if ((await wall.CountOfRunAsync(agent.TaskId, ct).ConfigureAwait(false)).Posts >= WallRules.MaxPostsPerRun)
@@ -68,8 +77,8 @@ public sealed class WallIntake(IWallStore wall, IWorkspaceStore workspaces, IEve
         }
 
         var place = await PlaceAsync(agent, workspace, ct).ConfigureAwait(false);
-        await wall.PostAsync(new NewWallPost(place, agent.AgentId, agent.AgentName, agent.TaskId, what, line, body), time.GetUtcNow(), ct).ConfigureAwait(false);
-        return "Filed. It is reviewed when this run has ended well, and put on the wall if it is worth the owner's time. Do not post it again.";
+        await wall.PostAsync(new NewWallPost(place, agent.AgentId, agent.AgentName, agent.TaskId, what, line, body, label), time.GetUtcNow(), ct).ConfigureAwait(false);
+        return $"Filed. {WallRules.HeraldName} reviews it when this run has ended well, and puts it on the wall if it is worth the owner's time. Do not post it again.";
     }
 
     public async Task<string> OpenAsync(AgentGrant? grant, string? workspace, CancellationToken ct)

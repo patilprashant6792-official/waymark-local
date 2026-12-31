@@ -99,7 +99,10 @@ public sealed class AgentReportReaderTests
     [Theory]
     [InlineData("Refreshed 3 flows. All links hold.", "Refreshed 3 flows")]
     [InlineData("## Result\n\nFixed the **login** flow.", "Fixed the login flow")]
-    [InlineData("Nothing new. I read six files.", null)]
+    [InlineData("Nothing new. I read six files.", "I read six files")]
+    [InlineData("Nothing new.", null)]
+    [InlineData("Nothing new", null)]
+    [InlineData("**Nothing new.**\n\nTwo flows were repaired.", "Two flows were repaired")]
     [InlineData(" \n ", null)]
     [InlineData(null, null)]
     public void AnAnswerMakesAnUpdateOfItsFirstSentence(string? answer, string? title) => Assert.Equal(title, AgentReportReader.Update(answer)?.Title);
@@ -120,7 +123,8 @@ public sealed class AgentReportReaderTests
     }
 
     [Theory]
-    [InlineData(AgentTaskSources.Schedule, true, 0, 0, "memory_save", 1, true)]
+    [InlineData(AgentTaskSources.Schedule, true, 0, 0, "memory_recall", 1, true)]
+    [InlineData(AgentTaskSources.Schedule, true, 0, 0, "memory_save", 1, false)]
     [InlineData(AgentTaskSources.Event, true, 0, 0, "code_read", 1, true)]
     [InlineData(AgentTaskSources.Manual, true, 0, 0, "code_read", 1, false)]
     [InlineData(AgentTaskSources.Schedule, false, 0, 0, "code_read", 1, false)]
@@ -134,6 +138,17 @@ public sealed class AgentReportReaderTests
     public void ARunIsQuietOnlyWhenEverythingAgrees(string source, bool saysSo, int points, int failed, string tool, int attempts, bool quiet) =>
         Assert.Equal(quiet, AgentReportRules.IsQuiet(AgentSamples.Task(source: source) with { Attempts = attempts }, saysSo, points, failed, ["waymark_guide", tool]));
 
+    [Theory]
+    [InlineData("code_read", true)]
+    [InlineData("memory_recall", true)]
+    [InlineData("pkg_find", true)]
+    [InlineData("wall", true)]
+    [InlineData("memory_save", false)]
+    [InlineData("file_write", false)]
+    [InlineData("cmd_project", false)]
+    [InlineData("agents", false)]
+    [InlineData("con_tickets_find", false)]
+    public void OnlyARunThatLookedChangedNothing(string tool, bool nothing) => Assert.Equal(nothing, AgentReportRules.ChangedNothing(["waymark_guide", tool]));
     [Theory]
     [InlineData(0, 0, false)]
     [InlineData(1, 1, false)]

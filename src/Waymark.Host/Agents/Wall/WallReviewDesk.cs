@@ -19,7 +19,8 @@ public sealed record WallDecision(
 /// What the agent that keeps the wall reads and decides. It only sorts: it cannot change a word of what was asked or reported, answer for the owner, or
 /// close a question. Only its own grant reaches this.
 /// </summary>
-public sealed class WallReviewDesk(IWallStore wall, IAgentTrailStore trail, IConfigStore config, IEventBus events, TimeProvider time, ILogger<WallReviewDesk> logger)
+public sealed class WallReviewDesk(
+    IWallStore wall, IAgentTrailStore trail, IAgentStore agents, IConfigStore config, IEventBus events, TimeProvider time, ILogger<WallReviewDesk> logger)
 {
     private const int ShowAllUpTo = 12;
     private const int Closest = 6;
@@ -214,12 +215,19 @@ public sealed class WallReviewDesk(IWallStore wall, IAgentTrailStore trail, ICon
             text.AppendLine(CultureInfo.InvariantCulture, $"- p{other.Id} by {other.AgentName} in {other.Workspace ?? "no workspace"}, {other.PublishedUtc ?? other.SubmittedUtc:yyyy-MM-dd HH:mm} UTC: {other.Title}");
         }
 
-        text.AppendLine().AppendLine("## Reports");
+        text.AppendLine();
+        var senders = posts.Select(post => post.AgentId).OfType<long>().ToHashSet();
+        foreach (var agent in (await agents.ListAsync(ct).ConfigureAwait(false)).Where(agent => senders.Contains(agent.Id) && agent.Settings.News.Length > 0))
+        {
+            text.AppendLine(CultureInfo.InvariantCulture, $"What counts as news from {agent.Name}:").Append("  ").AppendLine(agent.Settings.News.ReplaceLineEndings("\n  ")).AppendLine();
+        }
+
+        text.AppendLine("## Reports");
         foreach (var post in posts)
         {
             var run = post.TaskId is { } id ? runs.GetValueOrDefault(id) : null;
             var facts = run is null ? string.Empty : $", {AgentWords.Count(run.ToolCalls, "call")}, started by {(run.Source is AgentTaskSources.Schedule or AgentTaskSources.Event ? "itself" : "a request")}";
-            text.AppendLine(CultureInfo.InvariantCulture, $"- p{post.Id} from {post.AgentName} in {post.Workspace ?? "no workspace"}, {post.Kind.ToString().ToLowerInvariant()}{facts}: {post.Title}");
+            text.AppendLine(CultureInfo.InvariantCulture, $"- p{post.Id} from {post.AgentName} in {post.Workspace ?? "no workspace"}, {CalledBy(post)}{facts}: {post.Title}");
             if (post.Body.Length > 0)
             {
                 text.Append("  ").AppendLine(post.Body.ReplaceLineEndings("\n  "));
@@ -232,6 +240,12 @@ public sealed class WallReviewDesk(IWallStore wall, IAgentTrailStore trail, ICon
         }
     }
 
+    private static string CalledBy(WallPost post) => post.Label switch
+    {
+        WallPostLabel.Routine => "called routine",
+        WallPostLabel.News => $"called news ({post.Kind.ToString().ToLowerInvariant()})",
+        _ => "not labelled",
+    };
     private static void EnsureHerald(AgentGrant? grant)
     {
         if (grant is null || !WallRules.IsHerald(grant.AgentName))

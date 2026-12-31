@@ -53,7 +53,8 @@ public sealed record ConnectStart(ConnectorAttempt? Attempt, IReadOnlyList<strin
 /// <summary>An agent the owner adds to a connected app.</summary>
 /// <param name="Description">Its purpose in one line; Claude picks it by this.</param>
 /// <param name="Instructions">Its own job. The rules every agent of an app works by are added when it runs.</param>
-public sealed record NewConnectorAgent(string Name, string Description, string Instructions, string Model, ConnectorAccess Access);
+/// <param name="News">What of its work the owner wants to hear about; empty: the general rule.</param>
+public sealed record NewConnectorAgent(string Name, string Description, string Instructions, string Model, ConnectorAccess Access, string News = "");
 
 /// <summary>
 /// What the Connectors pages do: connect, sign in again, add agents, choose how far each may go, switch their tools, disconnect. Every change is
@@ -218,7 +219,11 @@ public sealed class ConnectorAdminService(
 
         // Checked with one real tool, because an agent without tools is an error for every other kind.
         var errors = AgentRules.Normalize(
-            main.Settings with { Name = request.Name, Description = request.Description, Instructions = request.Instructions, Model = request.Model, Tools = [AgentPrompt.AgentToolName], Enabled = true },
+            main.Settings with
+            {
+                Name = request.Name, Description = request.Description, Instructions = request.Instructions, News = request.News, Model = request.Model,
+                Tools = [AgentPrompt.AgentToolName], Enabled = true,
+            },
             out var clean).ToList();
         if (AgentAdminService.NameError(null, clean.Name) is { } nameError)
         {

@@ -47,7 +47,7 @@ public sealed partial class AgentPlanner(IAgentStore agents, IConnectorStore con
         var limits = temporary ? AgentRules.DefaultLimits with { DailyTokenBudget = 0 } : AgentRules.DefaultLimits;
         var draft = new AgentSettings(
             name, description, (providers.Find(DefaultProvider) ?? providers.All.FirstOrDefault())?.Id ?? string.Empty, model, spec.Instructions ?? string.Empty,
-            [], [], AgentApprovalMode.Ask, limits, [], true, kind);
+            [], [], AgentApprovalMode.Ask, limits, [], true, kind, spec.News ?? string.Empty);
         var plan = new AgentPlan(draft, temporary ? minutes : null, Prompt: spec.Prompt?.Trim());
         plan = string.IsNullOrWhiteSpace(spec.Connector)
             ? await ForWorkspacesAsync(plan, spec, all, maker, grant, errors, ct).ConfigureAwait(false)
@@ -83,13 +83,13 @@ public sealed partial class AgentPlanner(IAgentStore agents, IConnectorStore con
         var modelOnly = target.IsBuiltIn || target.IsConnectorMain;
         var refused = new (string Field, bool Set)[]
         {
-            ("description", modelOnly && spec.Description is not null), ("instructions", modelOnly && spec.Instructions is not null),
+            ("description", modelOnly && spec.Description is not null), ("instructions", modelOnly && spec.Instructions is not null), ("news", modelOnly && spec.News is not null),
             ("tools", (modelOnly || target.IsConnector) && (spec.Tools is not null || spec.Preset is not null)), ("workspaces", (modelOnly || target.IsConnector) && spec.Workspaces is not null),
             ("mayCall", (modelOnly || target.IsConnector) && spec.MayCall is not null), ("kind", (modelOnly || target.IsConnector) && spec.Kind is not null),
         }.Where(field => field.Set).Select(field => field.Field).ToList();
         if (refused.Count > 0)
         {
-            errors.Add($"{target.Name} {(target.IsBuiltIn ? "comes with Waymark" : "works in a connected app")}, so its {string.Join(", ", refused)} cannot be changed. {(modelOnly ? "Only its model can." : "Its description, instructions and model can.")}");
+            errors.Add($"{target.Name} {(target.IsBuiltIn ? "comes with Waymark" : "works in a connected app")}, so its {string.Join(", ", refused)} cannot be changed. {(modelOnly ? "Only its model can." : "Its description, instructions, news and model can.")}");
         }
 
 
@@ -113,6 +113,11 @@ public sealed partial class AgentPlanner(IAgentStore agents, IConnectorStore con
         if (spec.Instructions is { } instructions)
         {
             after = after with { Instructions = instructions.Trim() };
+        }
+
+        if (spec.News is { } news)
+        {
+            after = after with { News = news.Trim() };
         }
 
         if (spec.Model is not null)
