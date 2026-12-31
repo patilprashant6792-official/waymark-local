@@ -80,6 +80,7 @@ public static class DataServiceCollectionExtensions
         services.AddSingleton<IAgentStore, AgentStore>();
         services.AddSingleton<IAgentTaskStore, AgentTaskStore>();
         services.AddSingleton<IAgentTrailStore, AgentTrailStore>();
+        services.AddSingleton<IWallStore, WallStore>();
         services.AddSingleton<IAgentJobStore, AgentJobStore>();
         services.AddSingleton<IAgentRequestStore, AgentRequestStore>();
         services.AddSingleton<IConnectorStore, ConnectorStore>();

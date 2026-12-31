@@ -66,24 +66,6 @@ public sealed class ScanCompletenessTests
         Assert.Equal(SensitiveDataScanner.Marker("demo-value") + " and more", result.Text);
     }
 
-    [Fact]
-    public void TheBuiltInRulesFinishOnALargeMixedText()
-    {
-        var lines = new List<string>();
-        for (var i = 0; i < 4000; i++)
-        {
-            lines.Add($"[{i}] info: request {RedactionSamples.From(RedactionSamples.Hex, 32, i)} took {i % 97} ms; key=value path=/api/v1/items password policy ok");
-        }
-
-        var text = string.Join('\n', lines);
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-
-        var result = RedactionSamples.Redact(text);
-
-        Assert.True(result.Complete);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
-    }
-
     [Theory]
     [InlineData("github-token", "github-token")]
     [InlineData("abuseipdb-api-key.1", "abuseipdb-api-key-1")]

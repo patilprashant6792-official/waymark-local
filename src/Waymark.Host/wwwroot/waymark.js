@@ -259,13 +259,6 @@ window.wmTrail = {
         observer.observe(end);
         document.addEventListener('visibilitychange', judge);
     },
-    // A map wider than the page opens at now, its right end; earlier runs are to the left.
-    toNow: function () {
-        const map = document.querySelector('.wm-trail-map');
-        if (map) {
-            map.scrollLeft = map.scrollWidth;
-        }
-    },
     // Brings the chosen run of a strip into view, sideways only: the page itself stays where it is.
     showRun: function (id) {
         const strip = document.querySelector('#' + id + ' .wm-run-strip');
@@ -403,7 +396,8 @@ document.addEventListener('keydown', function (event) {
             }
         } else if (event.key === 'n' || event.key === 'N' || event.key === 'e' || event.key === 'w') {
             const id = event.key === 'n' ? 'wm-term-next' : event.key === 'N' ? 'wm-term-prev' : event.key === 'e' ? 'wm-term-error' : 'wm-term-wrap';
-            const button = document.getElementById(id);
+            // On a page without a console, w opens or closes the news of the wall.
+            const button = document.getElementById(id) || (event.key === 'w' ? document.getElementById('wm-wall-bell') : null);
             if (button && !button.disabled) {
                 event.preventDefault();
                 button.click();
@@ -443,6 +437,13 @@ document.addEventListener('keydown', function (event) {
                     bell.focus();
                 }
             }
+            } else if (document.getElementById('wm-wall-tray')) {
+                const bell = document.getElementById('wm-wall-bell');
+                if (bell) {
+                    event.preventDefault();
+                    bell.click();
+                    bell.focus();
+                }
         }
     });
 })();

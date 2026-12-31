@@ -209,172 +209,15 @@ public sealed class AgentTrailStoreTests
     }
 
     [Fact]
-    public async Task TheSameWordsAgainAreOnePointWithItsNewestRun()
-    {
-        await using var s = await Setup.CreateAsync(_ct);
-        await s.RunAsync(T0, _ct, report: Left("Set the GitHub rules for develop."));
-        var second = await s.RunAsync(T0.AddHours(1), _ct, report: Left("set the  GitHub rules for develop", "Pick a name."));
-
-        var points = await s.Trail.OpenPointsAsync(null, null, 10, _ct);
-
-        Assert.Equal(["Pick a name.", "Set the GitHub rules for develop."], points.Select(point => point.Text));
-        Assert.All(points, point => Assert.Equal((second, T0.AddHours(1), "Shop", "memory-curator"), (point.TaskId, point.SeenUtc, point.Workspace, point.AgentName)));
-        Assert.Equal(T0, points[1].CreatedUtc);
-        Assert.Equal(2, await s.Trail.CountOpenPointsAsync(_ct));
-    }
-
-    [Fact]
-    public async Task PointsAreFoundByAgentAndWorkspace()
-    {
-        await using var s = await Setup.CreateAsync(_ct);
-        await s.RunAsync(T0, _ct, report: Left("In the shop."));
-        await s.RunAsync(T0, _ct, report: Left("Anywhere."), workspace: null);
-
-        Assert.Equal("In the shop.", Assert.Single(await s.Trail.OpenPointsAsync(s.Agent.Id, "Shop", 10, _ct)).Text);
-        var anywhere = Assert.Single(await s.Trail.OpenPointsAsync(s.Agent.Id, string.Empty, 10, _ct));
-        Assert.Equal(("Anywhere.", (string?)null), (anywhere.Text, anywhere.Workspace));
-        Assert.Empty(await s.Trail.OpenPointsAsync(s.Agent.Id + 1, null, 10, _ct));
-    }
-
-    [Fact]
-    public async Task ASettledPointStaysSettledWhenItIsLeftAgain()
-    {
-        await using var s = await Setup.CreateAsync(_ct);
-        await s.RunAsync(T0, _ct, report: Left("Pick a name."));
-        var point = Assert.Single(await s.Trail.OpenPointsAsync(null, null, 10, _ct));
-        Assert.True(await s.Trail.SettlePointAsync(point.Id, T0, _ct));
-        Assert.False(await s.Trail.SettlePointAsync(point.Id, T0, _ct));
-
-        await s.RunAsync(T0.AddDays(40), _ct, report: Left("Pick a name."));
-
-        Assert.Empty(await s.Trail.OpenPointsAsync(null, null, 10, _ct));
-        // An agent still says it: the row is what keeps it settled, so it is not removed however old the owner's word is.
-        Assert.Equal(0, await s.Trail.PrunePointsAsync(T0.AddDays(30), _ct));
-        Assert.True(await s.Trail.ReopenPointAsync(point.Id, _ct));
-        Assert.False(await s.Trail.ReopenPointAsync(point.Id, _ct));
-        Assert.Null(Assert.Single(await s.Trail.OpenPointsAsync(null, null, 10, _ct)).SettledUtc);
-    }
-
-    [Fact]
-    public async Task OnlySettledPointsAreRemovedWithTime()
-    {
-        await using var s = await Setup.CreateAsync(_ct);
-        await s.RunAsync(T0, _ct, report: Left("Old and open.", "Old and settled."));
-        var settled = (await s.Trail.OpenPointsAsync(null, null, 10, _ct)).Single(point => point.Text == "Old and settled.");
-        await s.Trail.SettlePointAsync(settled.Id, T0, _ct);
-
-        Assert.Equal(1, await s.Trail.PrunePointsAsync(T0.AddDays(30), _ct));
-
-        Assert.Null(await s.Trail.GetPointAsync(settled.Id, _ct));
-        Assert.Equal("Old and open.", Assert.Single(await s.Trail.OpenPointsAsync(null, null, 10, _ct)).Text);
-    }
-
-    [Fact]
-    public async Task APointOutlivesItsRunAndEndsWithItsAgent()
-    {
-        await using var s = await Setup.CreateAsync(_ct);
-        await s.RunAsync(T0, _ct, report: Left("Pick a name."));
-        await s.Tasks.PruneAsync(T0.AddDays(1), _ct);
-
-        Assert.Null(Assert.Single(await s.Trail.OpenPointsAsync(null, null, 10, _ct)).TaskId);
-
-        await s.Agents.DeleteAsync(s.Agent.Id, _ct);
-        Assert.Equal(0, await s.Trail.CountOpenPointsAsync(_ct));
-    }
-
-    [Fact]
-    public async Task AnAnswerAndItsTaskAreOneWrite()
-    {
-        await using var s = await Setup.CreateAsync(_ct);
-        var point = await s.PointAsync("Pick a name.", _ct);
-
-        var (task, duplicate) = await s.Tasks.EnqueueAsync(s.New(answers: new AgentPointAnswer(point.Id, "Call it Shop.")), T0, _ct);
-
-        Assert.False(duplicate);
-        var answered = (await s.Trail.GetPointAsync(point.Id, _ct))!;
-        Assert.Equal((AgentPointStatus.Answered, "Call it Shop.", task.Id), (answered.Status, answered.Answer, answered.AnswerTaskId));
-        Assert.Empty(await s.Trail.OpenPointsAsync(null, null, 10, _ct));
-
-        // A second answer finds the first one's task, and queues nothing.
-        var (again, second) = await s.Tasks.EnqueueAsync(s.New(answers: new AgentPointAnswer(point.Id, "No, Store.")), T0, _ct);
-        Assert.Equal((task.Id, true), (again.Id, second));
-        Assert.Single(await s.Tasks.ListAsync(new AgentTaskQuery(OpenOnly: true), _ct));
-    }
-
-    [Fact]
-    public async Task AnAnswerToNothingQueuesNothing()
-    {
-        await using var s = await Setup.CreateAsync(_ct);
-        var point = await s.PointAsync("Pick a name.", _ct);
-        await s.Trail.SettlePointAsync(point.Id, T0, _ct);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => s.Tasks.EnqueueAsync(s.New(answers: new AgentPointAnswer(point.Id, "x")), T0, _ct));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => s.Tasks.EnqueueAsync(s.New(answers: new AgentPointAnswer(999, "x")), T0, _ct));
-
-        Assert.Empty(await s.Tasks.ListAsync(new AgentTaskQuery(OpenOnly: true), _ct));
-    }
-
-    [Fact]
-    public async Task WhenTheAnswersWorkSucceedsThePointIsSettled()
-    {
-        await using var s = await Setup.CreateAsync(_ct);
-        var point = await s.PointAsync("Pick a name.", _ct);
-
-        await s.RunAsync(T0.AddHours(1), _ct, answers: new AgentPointAnswer(point.Id, "Call it Shop."));
-
-        var settled = (await s.Trail.GetPointAsync(point.Id, _ct))!;
-        Assert.Equal((AgentPointStatus.Settled, T0.AddHours(1)), (settled.Status, settled.SettledUtc));
-    }
-
-    [Theory]
-    [InlineData(AgentTaskStatus.Failed)]
-    [InlineData(AgentTaskStatus.Cancelled)]
-    public async Task WhenItDoesNotThePointIsBackWithTheOwnersWords(AgentTaskStatus status)
-    {
-        await using var s = await Setup.CreateAsync(_ct);
-        var point = await s.PointAsync("Pick a name.", _ct);
-
-        await s.RunAsync(T0.AddHours(1), _ct, status: status, answers: new AgentPointAnswer(point.Id, "Call it Shop."));
-
-        var open = Assert.Single(await s.Trail.OpenPointsAsync(null, null, 10, _ct));
-        Assert.Equal((AgentPointStatus.Open, "Call it Shop.", (DateTimeOffset?)null), (open.Status, open.Answer, open.SettledUtc));
-    }
-
-    [Fact]
-    public async Task CancelledBeforeItStartedThePointIsBackToo()
-    {
-        await using var s = await Setup.CreateAsync(_ct);
-        var point = await s.PointAsync("Pick a name.", _ct);
-        var (task, _) = await s.Tasks.EnqueueAsync(s.New(answers: new AgentPointAnswer(point.Id, "Call it Shop.")), T0, _ct);
-
-        await s.Tasks.CancelQueuedAsync(task.Id, T0, _ct);
-
-        Assert.Equal(AgentPointStatus.Open, (await s.Trail.GetPointAsync(point.Id, _ct))!.Status);
-    }
-
-    [Fact]
-    public async Task ThePointComesBackWhenTheRunThatWasToSettleItLeavesItAgain()
-    {
-        await using var s = await Setup.CreateAsync(_ct);
-        var point = await s.PointAsync("Pick a name.", _ct);
-
-        await s.RunAsync(T0.AddHours(1), _ct, report: Left("Pick a name."), answers: new AgentPointAnswer(point.Id, "Whatever."));
-
-        Assert.Equal((AgentPointStatus.Open, (DateTimeOffset?)null), ((await s.Trail.GetPointAsync(point.Id, _ct))!.Status, (await s.Trail.GetPointAsync(point.Id, _ct))!.SettledUtc));
-    }
-
-    [Fact]
-    public async Task ARunThatHadEndedAlreadyLeavesNothing()
+    public async Task ARunThatHadEndedAlreadyIsNotEndedAgain()
     {
         await using var s = await Setup.CreateAsync(_ct);
         var id = await s.RunAsync(T0, _ct);
 
-        Assert.False(await s.Tasks.CompleteAsync(id, Setup.Outcome(AgentTaskStatus.Succeeded, "late", Left("Too late.")), T0, _ct));
+        Assert.False(await s.Tasks.CompleteAsync(id, Setup.Outcome(AgentTaskStatus.Succeeded, "late", new AgentReport(false, ["Too late."])), T0, _ct));
 
-        Assert.Equal(0, await s.Trail.CountOpenPointsAsync(_ct));
+        Assert.Equal(0, await s.Db.CountAsync("wall_asks", _ct));
     }
-
-    private static AgentReport Left(params string[] points) => new(false, points);
 
     private sealed class Setup : IAsyncDisposable
     {
@@ -406,23 +249,17 @@ public sealed class AgentTrailStoreTests
         public static AgentTaskOutcome Outcome(AgentTaskStatus status, string? summary = "done", AgentReport? report = null) =>
             new(status, summary, null, AgentUsage.Zero, 1, 0, "fake-model", Report: report);
 
-        public NewAgentTask New(long? agentId = null, string? workspace = "Shop", string prompt = "Refresh.", AgentPointAnswer? answers = null) =>
-            new(agentId ?? Agent.Id, prompt, workspace, AgentTaskSources.Manual, Answers: answers);
+        public NewAgentTask New(long? agentId = null, string? workspace = "Shop", string prompt = "Refresh.") =>
+            new(agentId ?? Agent.Id, prompt, workspace, AgentTaskSources.Manual);
 
         public async Task<long> RunAsync(
             DateTimeOffset endedAt, CancellationToken ct, AgentTaskStatus status = AgentTaskStatus.Succeeded, AgentReport? report = null, long? agentId = null,
-            string? workspace = "Shop", string? summary = "done", string prompt = "Refresh.", AgentPointAnswer? answers = null)
+            string? workspace = "Shop", string? summary = "done", string prompt = "Refresh.")
         {
-            var (task, _) = await Tasks.EnqueueAsync(New(agentId, workspace, prompt, answers), endedAt, ct);
+            var (task, _) = await Tasks.EnqueueAsync(New(agentId, workspace, prompt), endedAt, ct);
             await Tasks.ClaimNextAsync([], endedAt, ct);
             Assert.True(await Tasks.CompleteAsync(task.Id, Outcome(status, summary, report), endedAt, ct));
             return task.Id;
-        }
-
-        public async Task<AgentPoint> PointAsync(string text, CancellationToken ct)
-        {
-            await RunAsync(T0, ct, report: Left(text));
-            return Assert.Single(await Trail.OpenPointsAsync(null, null, 10, ct));
         }
 
         public ValueTask DisposeAsync() => Db.DisposeAsync();

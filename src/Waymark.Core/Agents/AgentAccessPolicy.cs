@@ -51,7 +51,7 @@ public static class AgentAccessPolicy
 
         if (string.IsNullOrEmpty(tool) || !grant.Tools.Contains(tool))
         {
-            return $"The agent '{grant.AgentName}' may not use '{tool}'. Its tools are chosen by the owner on the Agents page; continue with the tools you have.";
+            return $"The agent '{grant.AgentName}' may not use '{tool}'. Its tools are chosen by the owner in Waymark's Base camp; continue with the tools you have.";
         }
 
         if (grant.Workspaces is null)

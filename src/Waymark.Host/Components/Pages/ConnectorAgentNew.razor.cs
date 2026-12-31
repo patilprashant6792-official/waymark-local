@@ -19,6 +19,7 @@ public partial class ConnectorAgentNew : LiveComponentBase
     private string _name = string.Empty;
     private string _description = string.Empty;
     private string _instructions = string.Empty;
+    private string _news = string.Empty;
     private string _model = string.Empty;
     private bool _loaded;
     private bool _busy;
@@ -72,7 +73,7 @@ public partial class ConnectorAgentNew : LiveComponentBase
         _failure = null;
         try
         {
-            var added = await Connect.AddAgentAsync(Id, new NewConnectorAgent(_name, _description, _instructions, _model, _access), Cancel);
+            var added = await Connect.AddAgentAsync(Id, new NewConnectorAgent(_name, _description, _instructions, _model, _access, _news), Cancel);
             _errors = added.Errors;
             if (added.Agent is { } agent)
             {

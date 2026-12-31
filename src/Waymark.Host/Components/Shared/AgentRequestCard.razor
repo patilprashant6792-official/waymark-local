@@ -73,6 +73,11 @@
                     <dd class="wm-mono">@settings.Model</dd>
                     <dt>First task</dt>
                     <dd class="wm-prewrap">@(plan.Prompt ?? "None yet")</dd>
+                    @if (settings.News.Length > 0)
+                    {
+                        <dt>Tells you about</dt>
+                        <dd class="wm-prewrap">@settings.News</dd>
+                    }
                     <dt>Instructions</dt>
                     <dd><pre class="wm-cmd-pre wm-prewrap" tabindex="0">@settings.Instructions</pre></dd>
                 </dl>

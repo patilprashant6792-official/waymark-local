@@ -361,7 +361,7 @@ public sealed class AgentConversationFlowTests
         await AskAsync(h);
         await WorkAsync(h);
 
-        Assert.Equal(["code_read"], h.Factory.Grant!.Tools);
+        Assert.Equal(["code_read", WallRules.ToolName], h.Factory.Grant!.Tools);
         Assert.Equal(["Shop"], h.Factory.Grant.Workspaces!);
     }
 

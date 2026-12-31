@@ -49,7 +49,7 @@ public static class AgentDelegation
         ArgumentNullException.ThrowIfNull(nameOf);
         if (!target.Settings.Enabled)
         {
-            return $"The agent '{target.Name}' is switched off. The owner switches it on on the Agents page.";
+            return $"The agent '{target.Name}' is switched off. The owner switches it on in Waymark, under Base camp.";
         }
 
         if (callerAgent is null)

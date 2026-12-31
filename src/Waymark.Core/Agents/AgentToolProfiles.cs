@@ -53,7 +53,7 @@ public static class AgentToolProfiles
         var list = tools as IReadOnlyCollection<ToolDescriptor> ?? tools.ToList();
         return
         [
-            .. list.Where(tool => wanted(tool) && !IsWithheld(tool.Name))
+            .. list.Where(tool => wanted(tool) && !IsWithheld(tool.Name) && !WallRules.IsWallTool(tool.Name))
                 .Select(tool => tool.Name)
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal),
@@ -65,7 +65,7 @@ public static class AgentToolProfiles
     {
         ArgumentNullException.ThrowIfNull(selected);
         var list = tools as IReadOnlyCollection<ToolDescriptor> ?? tools.ToList();
-        var set = new HashSet<string>(selected.Where(name => !IsWithheld(name)), StringComparer.Ordinal);
+        var set = new HashSet<string>(selected.Where(name => !IsWithheld(name) && !WallRules.IsWallTool(name)), StringComparer.Ordinal);
         return All.Select(profile => profile.Id).FirstOrDefault(id => set.SetEquals(Resolve(id, list)));
     }
 
@@ -75,10 +75,10 @@ public static class AgentToolProfiles
     /// </summary>
     public static bool IsWithheld(string toolName) => string.Equals(toolName, GuideRules.OverviewTool, StringComparison.Ordinal);
 
-    /// <summary>The tools an agent may be given: the registered ones less the withheld, in registry order.</summary>
+    /// <summary>The tools the owner may give an agent: the registered ones less the withheld and the wall's, which every agent has without being given them.</summary>
     public static IReadOnlyList<ToolDescriptor> Offered(IEnumerable<ToolDescriptor> tools)
     {
         ArgumentNullException.ThrowIfNull(tools);
-        return [.. tools.Where(tool => !IsWithheld(tool.Name))];
+        return [.. tools.Where(tool => !IsWithheld(tool.Name) && !WallRules.IsWallTool(tool.Name))];
     }
 }

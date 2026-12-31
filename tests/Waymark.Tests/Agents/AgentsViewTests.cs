@@ -19,7 +19,7 @@ public sealed class AgentsViewTests
             workspaces: ["Api", "Shop"],
             mode: AgentApprovalMode.Ask,
             limits: new AgentLimits(12, 90, 1_000),
-            delegates: [4, 2]);
+            delegates: [4, 2]) with { News = "News: a fault." };
 
         var form = AgentForm.From(settings);
         Assert.Equal("1.5", form.TimeLimitMinutes);
@@ -31,7 +31,7 @@ public sealed class AgentsViewTests
         Assert.Equal([2L, 4L], back.Delegates);
         Assert.Equal(settings.Tools, back.Tools);
         Assert.Equal(settings.Workspaces, back.Workspaces);
-        Assert.Equal((settings.Name, settings.Model, settings.ApprovalMode, settings.Enabled), (back.Name, back.Model, back.ApprovalMode, back.Enabled));
+        Assert.Equal((settings.Name, settings.Model, settings.ApprovalMode, settings.Enabled, "News: a fault."), (back.Name, back.Model, back.ApprovalMode, back.Enabled, back.News));
     }
 
     [Fact]
@@ -140,14 +140,14 @@ public sealed class AgentsViewTests
     public void AChangeSavedElsewhereReachesTheFieldsTheOwnerLeftAlone()
     {
         var before = AgentSamples.Settings(tools: ["code_read"], workspaces: ["Shop"]);
-        var elsewhere = before with { Limits = before.Limits with { MaxTurns = 9 }, Tools = ["code_read", "code_grep"], Description = "Theirs." };
+        var elsewhere = before with { Limits = before.Limits with { MaxTurns = 9 }, Tools = ["code_read", "code_grep"], Description = "Theirs.", News = "News: theirs." };
         var form = AgentForm.From(before);
         form.Description = "Mine.";
         form.Workspaces.Add("Api");
 
         form.Rebase(AgentForm.From(before), AgentForm.From(elsewhere));
 
-        Assert.Equal(("Mine.", "9"), (form.Description, form.MaxTurns));
+        Assert.Equal(("Mine.", "9", "News: theirs."), (form.Description, form.MaxTurns, form.News));
         Assert.Equal(["code_grep", "code_read"], form.Tools.Order());
         Assert.Equal(["Api", "Shop"], form.Workspaces.Order());
     }
@@ -155,7 +155,7 @@ public sealed class AgentsViewTests
     [Fact]
     public void ACopyOfAFormIsTheSameUntilTheFormChanges()
     {
-        var form = AgentForm.From(AgentSamples.Settings(tools: ["code_read"], delegates: [4]) with { Kind = AgentKind.Conversation });
+        var form = AgentForm.From(AgentSamples.Settings(tools: ["code_read"], delegates: [4]) with { Kind = AgentKind.Conversation, News = "News: a fault." });
         var refused = form.Copy();
         Assert.True(form.SameAs(refused));
 
@@ -176,7 +176,7 @@ public sealed class AgentsViewTests
         Assert.NotEqual(refused, form);
     }
 
-    public static TheoryData<string> FormChanges => ["name", "description", "provider", "model", "instructions", "approvals", "kind", "turns", "time", "budget", "workspaces", "delegates"];
+    public static TheoryData<string> FormChanges => ["name", "description", "provider", "model", "instructions", "news", "approvals", "kind", "turns", "time", "budget", "workspaces", "delegates"];
 
     [Theory]
     [MemberData(nameof(FormChanges))]
@@ -191,6 +191,7 @@ public sealed class AgentsViewTests
             case "provider": form.Provider = "other"; break;
             case "model": form.Model = "other"; break;
             case "instructions": form.Instructions = "Other."; break;
+            case "news": form.News = "Other."; break;
             case "approvals": form.ApprovalMode = AgentApprovalMode.Ask; break;
             case "kind": form.Kind = AgentKind.Conversation; break;
             case "turns": form.MaxTurns = "9"; break;

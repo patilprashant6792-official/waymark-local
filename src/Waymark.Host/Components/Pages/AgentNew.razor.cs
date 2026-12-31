@@ -130,7 +130,7 @@ public partial class AgentNew : LiveComponentBase
         }
     }
 
-    /// <summary>Takes a template's tools and approvals; its instructions replace the field only while the owner has not written their own.</summary>
+    /// <summary>Takes a template's tools and approvals; its instructions and its news replace a field only while the owner has not written their own.</summary>
     private void UseTemplate(AgentTemplate template)
     {
         if (_form is not { } form)
@@ -139,6 +139,7 @@ public partial class AgentNew : LiveComponentBase
         }
 
         var untouched = form.Instructions.Length == 0 || form.Instructions == _template.ExampleInstructions;
+        var newsUntouched = form.News.Length == 0 || form.News == _template.ExampleNews;
         _template = template;
         // A blank start has no tools: the owner picks each one.
         form.Tools.Clear();
@@ -151,6 +152,11 @@ public partial class AgentNew : LiveComponentBase
         if (untouched)
         {
             form.Instructions = template.ExampleInstructions;
+        }
+
+        if (newsUntouched)
+        {
+            form.News = template.ExampleNews;
         }
 
         // The open tool list follows the shape; a blank start opens it, as it has nothing picked to show.

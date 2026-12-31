@@ -1,0 +1,79 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* The team at a glance, on top of the wall: what is done, who works now and what comes next, from left to right as time goes. It is always as high,
+   whoever works, so the reports under it never move while they are read. *@
+@{
+    var now = Time.GetUtcNow();
+    var working = Working;
+    var ahead = AgentTrailView.Ahead([.. _open.Where(task => task.Status == AgentTaskStatus.Queued)], Jobs, Rows, HeldOf, now);
+}
+<section class="wm-line" aria-label="What your agents do">
+    @if (_error is not null)
+    {
+        <p class="wm-line-error" role="status">@_error</p>
+    }
+    <div class="wm-line-done">
+        <h2>Done</h2>
+        @if (_loaded && _runs.Count == 0)
+        {
+            <p class="wm-line-none">Nobody has worked yet. The first run leaves the first cairn here.</p>
+        }
+        else
+        {
+            <div class="wm-line-scroll" role="group" aria-label="The last runs, the newest on the right" tabindex="0">
+                <ol>
+                    @foreach (var stop in AgentTrailView.Line(_runs, _facts, Posts, now))
+                    {
+                        @if (stop.Kind == AgentTrailStopKind.Day)
+                        {
+                            <li class="wm-line-day" @key="@($"day-{stop.TaskId}")"><span>@stop.Title</span></li>
+                        }
+                        else
+                        {
+                            <li class="wm-trail-gap-@stop.Gap" @key="stop.TaskId">
+                                <a class="wm-line-run @(stop.Failed ? "fails" : null) @(stop.Told ? "told" : null)" href="@stop.Href" title="@stop.Label" aria-label="@stop.Label">
+                                    <span class="wm-line-up"><CairnMark Cairn="stop.Cairn" Scale="0.74" MaxHeight="68" /></span>
+                                    <span class="wm-line-label"><b>@stop.Title</b>@stop.Sub</span>
+                                </a>
+                            </li>
+                        }
+                    }
+                </ol>
+            </div>
+        }
+    </div>
+    <div class="wm-line-part @(working.Count > 0 ? "busy" : null)">
+        <h2>Now @if (working.Count > Shown) { <a href="@AgentSections.Trail">and @(working.Count - Shown) more</a> }</h2>
+        @foreach (var task in working.Take(Shown))
+        {
+            <WallWorking @key="task.Id" Task="task" Waits="Waits(task)" />
+        }
+        @if (_loaded && working.Count == 0)
+        {
+            <p class="wm-line-none"><strong>Nobody is working</strong>@(_runs.Count > 0 ? $"The last run ended {DisplayFormat.Ago(_runs[^1].Task.FinishedUtc ?? _runs[^1].Task.CreatedUtc, now)}." : null)</p>
+        }
+    </div>
+    <div class="wm-line-part next">
+        <h2>Next @if (ahead.Count > Shown) { <span>and @(ahead.Count - Shown) more</span> }</h2>
+        @foreach (var turn in ahead.Take(Shown))
+        {
+            <a class="wm-line-turn" @key="turn.Key" href="@turn.Href" title="@($"{turn.Agent}: {turn.What}, {turn.When}")">
+                <span class="wm-line-mark"><ConnectorMark Slug="@AppOf(turn.AgentId)" Letters="@AgentChatView.Initials(turn.Agent)" /></span>
+                <span class="wm-line-text">
+                    <span><strong>@turn.Agent</strong><small>@turn.When</small></span>
+                    <span class="@(turn.Held ? "held" : null)">@turn.What</span>
+                </span>
+            </a>
+        }
+        @if (_loaded && ahead.Count == 0)
+        {
+            <p class="wm-line-none"><strong>Nothing is planned</strong><span>Give an agent a job in its settings, under <a href="@AgentSections.Team">Team</a>.</span></p>
+        }
+    </div>
+    <div class="wm-line-foot">
+        <CairnLegend Told="true" />
+        <a href="@AgentSections.Trail" title="Everything they did, run by run">@WallView.Today(_today)</a>
+    </div>
+</section>

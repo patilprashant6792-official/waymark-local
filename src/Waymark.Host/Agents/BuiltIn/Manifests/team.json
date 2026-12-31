@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "name": "Waymark team",
-  "description": "Agents that keep Waymark's memory of your code true: one reads the code and maps how it works, the other files what was decided and why, and repairs what drifts. Claude hands them what your conversations settle.",
-  "agents": ["wm-cartographer", "wm-memory-steward"]
+  "description": "Agents that keep Waymark's memory of your code true, and one that keeps your wall short: one reads the code and maps how it works, one files what was decided and why and repairs what drifts, and one sorts what all agents ask and report so you see each question once.",
+  "agents": ["wm-cartographer", "wm-memory-steward", "wm-herald"]
 }

@@ -3,10 +3,10 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-<PageFrame Title="New agent" Back="@(new PageFrame.PageBack("agents", "Agents"))"
+<PageFrame Title="New agent" Back="@(new PageFrame.PageBack(AgentSections.Team, AgentSections.Title))"
            Lead="Three choices make an agent: what it starts from, what it is, and where and how far it may go. The sentence below says what you are about to create.">
     <Actions>
-        <WmButton Kind="ButtonKind.Ghost" Href="agents">Cancel</WmButton>
+        <WmButton Kind="ButtonKind.Ghost" Href="@AgentSections.Team">Cancel</WmButton>
         <WmButton Disabled="@(_busy || _form is null)" OnClick="() => CreateAsync(false)">Create</WmButton>
         <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.Send" Disabled="@(_busy || _form is null || _form?.Enabled != true)" OnClick="() => CreateAsync(true)"
                   title="Creates it, then opens Give work for it">Create and give it work</WmButton>
@@ -93,6 +93,12 @@
                     <div class="wm-setting-label"><h3>Instructions</h3><p>How it should work and use its tools. Agents never read Waymark's guides, so teach it here. @($"{form.Instructions.Length:N0} of {AgentRules.MaxInstructionsLength:N0} characters.")</p></div>
                     <div class="wm-setting-body">
                         <WmTextField Label="Instructions" @bind-Value="form.Instructions" Lines="10" MaxLength="@AgentRules.MaxInstructionsLength" Width="FieldWidth.Full" />
+                    </div>
+                </div>
+                <div class="wm-setting">
+                    <div class="wm-setting-label"><h3>What should it tell you about?</h3><p>@AgentsView.NewsLead</p></div>
+                    <div class="wm-setting-body">
+                        <WmTextField Label="What is news to you" @bind-Value="form.News" Lines="4" MaxLength="@AgentRules.MaxNewsLength" Placeholder="@AgentsView.NewsExample" Width="FieldWidth.Full" />
                     </div>
                 </div>
                 <div class="wm-setting">

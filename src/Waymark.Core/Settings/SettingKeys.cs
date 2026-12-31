@@ -51,5 +51,8 @@ public static class SettingKeys
     /// <summary>What Claude may do with agents: create them, ask to change them, and the limits of temporary ones (<see cref="Waymark.Core.Agents.AgentCreationPolicy"/>).</summary>
     public const string AgentCreation = "agents.creation";
 
+    /// <summary>What the owner wants to see on the wall, in their own words, for the agent that sorts it. Empty by default.</summary>
+    public const string WallHouseRules = "agents.wall_rules";
+
     public static string MemoryKey(string provider) => MemoryKeyPrefix + provider;
 }

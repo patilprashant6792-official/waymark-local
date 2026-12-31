@@ -68,6 +68,7 @@ public sealed class ServiceWiringTests
         Assert.NotNull(app.Services.GetRequiredService<AgentReadiness>());
         Assert.NotNull(app.Services.GetRequiredService<IPendingDecisionSource>());
         Assert.NotNull(ActivatorUtilities.CreateInstance<AgentTools>(scope.ServiceProvider));
+        Assert.NotNull(ActivatorUtilities.CreateInstance<WallTools>(scope.ServiceProvider));
     }
 
     private static IEnumerable<PropertyInfo> Injected(Type? type)
@@ -114,7 +115,7 @@ public sealed class ServiceWiringTests
         builder.Logging.AddLiveLog();
         IMcpModule[] modules = [new CodeModule(), new PackagesModule(), new FilesModule(), new CommandsModule()];
         services.AddWaymarkTools(configuration, [typeof(WaymarkTools).Assembly, .. modules.Select(module => module.GetType().Assembly)]);
-        var mcp = services.AddMcpServer().WithHttpTransport(options => options.Stateless = true).WithTools<WaymarkTools>().WithTools<AgentTools>().WithWaymarkToolPipeline();
+        var mcp = services.AddMcpServer().WithHttpTransport(options => options.Stateless = true).WithTools<WaymarkTools>().WithTools<AgentTools>().WithTools<WallTools>().WithWaymarkToolPipeline();
         foreach (var module in modules)
         {
             module.AddServices(services, configuration);

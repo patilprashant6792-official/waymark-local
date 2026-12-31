@@ -21,7 +21,8 @@ public static class AgentToolAccess
         var (grant, ended) = grants.FromUser(user);
         if (grant is null && !ended)
         {
-            return tools;
+            // The wall is between the owner and their agents; whoever talks with the owner already has no use for it.
+            return [.. tools.Where(tool => !WallRules.IsWallTool(tool.Name))];
         }
 
         return grant is null ? [] : [.. tools.Where(tool => AgentAccessPolicy.Lists(grant, tool.Name))];

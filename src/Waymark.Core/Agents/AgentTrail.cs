@@ -12,44 +12,14 @@ public sealed record AgentTrailCount(int Runs, int Quiet, int Agents);
 /// <summary>How far the owner has read: every run up to No. Previous is where they stood before the visit that moved it.</summary>
 public sealed record AgentTrailPlace(long No, DateTimeOffset AtUtc, long? PreviousNo, DateTimeOffset? PreviousUtc);
 
-public enum AgentPointStatus
-{
-    /// <summary>Waits for the owner.</summary>
-    Open,
+/// <summary>What Waymark reads out of a finished run's answer: whether it was a quiet check, and what it asks the owner.</summary>
+/// <param name="Update">Handed to the agent that keeps the wall when the run handed in none itself; null when there is nothing to tell.</param>
+public sealed record AgentReport(bool Quiet, IReadOnlyList<string> Points, AgentUpdate? Update = null);
 
-    /// <summary>The owner answered, and the task that acts on it has not ended.</summary>
-    Answered,
+/// <summary>What a run did, for the wall: one line, and the words under it.</summary>
+public sealed record AgentUpdate(string Title, string Body);
 
-    /// <summary>Done: the owner said so, or the answer's task succeeded.</summary>
-    Settled
-}
-
-/// <summary>Something an agent could not settle itself and left for the owner.</summary>
-/// <param name="Workspace">Where the run worked; null for work in no workspace.</param>
-/// <param name="TaskId">The newest run that left it; null once that run is no longer kept.</param>
-/// <param name="Answer">What the owner answered last. On an open point: the answer did not settle it.</param>
-/// <param name="AnswerTaskId">The task that acted, or acts, on that answer.</param>
-public sealed record AgentPoint(
-    long Id,
-    long AgentId,
-    string AgentName,
-    string? Workspace,
-    long? TaskId,
-    string Text,
-    AgentPointStatus Status,
-    string? Answer,
-    long? AnswerTaskId,
-    DateTimeOffset CreatedUtc,
-    DateTimeOffset SeenUtc,
-    DateTimeOffset? SettledUtc);
-
-/// <summary>On a new task: it carries the owner's answer to this point.</summary>
-public sealed record AgentPointAnswer(long PointId, string Text);
-
-/// <summary>What Waymark reads out of a finished run's answer: whether it was a quiet check, and what it left for the owner.</summary>
-public sealed record AgentReport(bool Quiet, IReadOnlyList<string> Points);
-
-/// <summary>The trail of the Agents page: the runs in the order they ended, how far the owner has read, and the points agents left.</summary>
+/// <summary>The trail of the Agents page: the runs in the order they ended, and how far the owner has read.</summary>
 public interface IAgentTrailStore
 {
     /// <summary>The newest runs after one number and, when given, before another, in the order they ended.</summary>
@@ -79,22 +49,4 @@ public interface IAgentTrailStore
 
     /// <summary>Puts the place back to where it was before the last visit; false when there is nothing to go back to.</summary>
     Task<bool> PutBackAsync(CancellationToken ct);
-
-    /// <summary>The open points, the ones left last first.</summary>
-    /// <param name="agentId">Only this agent's.</param>
-    /// <param name="workspace">Only the ones of work here; empty for work in no workspace, null for any.</param>
-    Task<IReadOnlyList<AgentPoint>> OpenPointsAsync(long? agentId, string? workspace, int limit, CancellationToken ct);
-
-    Task<int> CountOpenPointsAsync(CancellationToken ct);
-
-    Task<AgentPoint?> GetPointAsync(long pointId, CancellationToken ct);
-
-    /// <summary>Marks an open point as done; false when it was not open.</summary>
-    Task<bool> SettlePointAsync(long pointId, DateTimeOffset now, CancellationToken ct);
-
-    /// <summary>Takes that back; false when the point was not settled.</summary>
-    Task<bool> ReopenPointAsync(long pointId, CancellationToken ct);
-
-    /// <summary>Removes points settled before a time that no run has left again since; open ones stay.</summary>
-    Task<int> PrunePointsAsync(DateTimeOffset settledBefore, CancellationToken ct);
 }

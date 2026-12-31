@@ -114,5 +114,5 @@ public sealed class ConnectorNoKeyTests
 
     private static AgentWorker Worker(ConnectorHarness h) => new(
         h.Agents.Agents, h.Agents.Tasks, h.Agents.Jobs, h.Agents.Queue, h.Agents.Providers, h.Agents.Keys, h.Agents.Health, h.Executor(), h.Agents.Runs, h.Agents.Signal,
-        h.Agents.Config, h.Agents.Events, TimeProvider.System, h.Agents.Options, h.Agents.Workspaces, h.Agents.Trail, NullLogger<AgentWorker>.Instance, h.Readiness);
+            h.Agents.Config, h.Agents.Events, TimeProvider.System, h.Agents.Options, h.Agents.Workspaces, h.Agents.Wall, NullLogger<AgentWorker>.Instance, h.Readiness);
 }

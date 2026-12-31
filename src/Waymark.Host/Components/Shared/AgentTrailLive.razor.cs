@@ -8,19 +8,10 @@ using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Shared;
 
-/// <summary>One task on top of the trail that is queued or runs. It listens to its own steps and draws only itself.</summary>
-public partial class AgentTrailLive : LiveComponentBase
+/// <summary>One task on top of the trail that is queued or runs.</summary>
+public partial class AgentTrailLive : RunningTaskBase
 {
-    private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);
-
-    private AgentTask? _now;
-    private string? _doing;
-    private int _load;
     private bool _busy;
-
-    [Parameter, EditorRequired]
-    public AgentTask Task { get; set; } = default!;
-
     [Parameter]
     public string? App { get; set; }
 
@@ -42,9 +33,6 @@ public partial class AgentTrailLive : LiveComponentBase
     public EventCallback OnStopped { get; set; }
 
     [Inject]
-    private AgentAdminService Admin { get; set; } = default!;
-
-    [Inject]
     private IDialogService Dialogs { get; set; } = default!;
 
     [Inject]
@@ -52,69 +40,6 @@ public partial class AgentTrailLive : LiveComponentBase
 
     [Inject]
     private IJSRuntime Js { get; set; } = default!;
-
-    [Inject]
-    private TimeProvider Time { get; set; } = default!;
-
-    [Inject]
-    private ILogger<AgentTrailLive> Logger { get; set; } = default!;
-
-    protected override void OnInitialized()
-    {
-        RefreshOn<AgentStepAdded>(step => step.TaskId == Task.Id ? LoadAsync() : System.Threading.Tasks.Task.CompletedTask);
-        _ = CountAsync();
-    }
-
-    protected override Task OnParametersSetAsync() => LoadAsync();
-
-    private async Task LoadAsync()
-    {
-        if (Task.Status != AgentTaskStatus.Running)
-        {
-            return;
-        }
-
-        var load = ++_load;
-        try
-        {
-            var doing = (await Admin.ListNowAsync(Cancel)).FirstOrDefault(now => now.TaskId == Task.Id);
-            var task = await Admin.GetTaskAsync(Task.Id, Cancel);
-            if (load == _load)
-            {
-                _doing = doing?.Intent ?? doing?.Tool;
-                _now = task;
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "What the running task {TaskId} does could not be read", Task.Id);
-        }
-    }
-
-    // While the model thinks no event arrives: the running time still moves, so the owner sees that the agent is at it.
-    private async Task CountAsync()
-    {
-        try
-        {
-            using var timer = new PeriodicTimer(Tick, Time);
-            while (await timer.WaitForNextTickAsync(Cancel))
-            {
-                if (Task.Status == AgentTaskStatus.Running)
-                {
-                    await InvokeAsync(StateHasChanged);
-                }
-            }
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
-        {
-            // The page was closed.
-        }
-    }
-
     private async Task StopAsync()
     {
         _busy = true;

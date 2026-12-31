@@ -60,7 +60,7 @@ public sealed class AgentQueueService(
         }
 
         var workspace = string.IsNullOrWhiteSpace(task.Workspace) ? null : task.Workspace.Trim();
-        if (workspace is null && agent.IsBuiltIn)
+        if (workspace is null && agent.IsBuiltIn && !BuiltInAgents.WorksWithoutWorkspace(agent.Name))
         {
             return new EnqueueOutcome(EnqueueResult.WorkspaceNotAllowed, null, BuiltInAgents.NoWorkspaceMessage(agent.Name));
         }

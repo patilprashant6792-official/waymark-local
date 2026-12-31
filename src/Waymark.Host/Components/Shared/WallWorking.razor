@@ -1,0 +1,20 @@
+@inherits RunningTaskBase
+
+@* One agent at work: its cairn grows with every call, beside who it is, how long it has been at it and what it does now. *@
+<a class="wm-line-turn" href="@(Waits ? ApprovalsHref : AgentSections.TrailHref(Task.Id))" title="@($"{Task.AgentName}, {AgentTrailView.CallsText(SoFar)}: {What}")">
+    <span class="wm-line-mark live"><AgentLiveCairn TaskId="Task.Id" Scale="0.6" MaxWidth="38" MaxHeight="38" /></span>
+    <span class="wm-line-text">
+        <span><strong>@Task.AgentName</strong><small>@AgentsView.Duration(Task, Time.GetUtcNow())</small></span>
+        <span class="@(Waits ? "held" : null)">@What</span>
+    </span>
+</a>
+
+@code {
+    private const string ApprovalsHref = AgentSections.Wall + "?" + Waymark.Host.Notifications.ApprovalNoticeText.OpenTrayQuery;
+
+    /// <summary>A call of it waits for the owner: the row then opens the bell.</summary>
+    [Parameter]
+    public bool Waits { get; set; }
+
+    private string What => Waits ? "Waits for your approval" : Doing;
+}

@@ -11,6 +11,19 @@ public sealed record AgentSection(string Slug, string Title)
 /// <summary>What the address names under Work: a conversation, a task, or an empty box for something new; nothing means the newest.</summary>
 public sealed record AgentPlace(long? Chat = null, long? TaskId = null, bool New = false);
 
+/// <summary>The three sides of the agents' page.</summary>
+public enum AgentsSide
+{
+    /// <summary>What they ask and report.</summary>
+    Wall,
+
+    /// <summary>Everything they did.</summary>
+    Trail,
+
+    /// <summary>Who they are.</summary>
+    Team
+}
+
 /// <summary>
 /// The two halves of an agent's page: Work (what was asked and what it answered) and Settings (who it is, when it works, what it may do). The
 /// addresses of the five tabs the page had before still work: links to them are in notes, tasks and browser histories.
@@ -32,16 +45,38 @@ public static class AgentSections
 
     public static IReadOnlyList<AgentSection> All { get; } = [Work, Settings];
 
-    /// <summary>The Agents page: what every agent did, from where the owner was.</summary>
-    public const string Trail = "agents";
+    /// <summary>What the page of the agents is called: where the team comes back to, with its wall, its trail and its people.</summary>
+    public const string Title = "Base camp";
 
-    /// <summary>Its other side: the agents themselves, as cards.</summary>
+    /// <summary>The page opens on the wall: what the agents ask and report.</summary>
+    public const string Wall = "agents";
+    public const string WallView = "wall";
+
+    /// <summary>Its second side: what every agent did, from where the owner was.</summary>
+    public const string TrailView = "trail";
+    public const string Trail = $"{Wall}?view={TrailView}";
+
+    /// <summary>Its third side: the agents themselves, as cards.</summary>
     public const string TeamView = "team";
-    public const string Team = $"{Trail}?view={TeamView}";
+    public const string Team = $"{Wall}?view={TeamView}";
 
     /// <summary>What Claude may do with agents: create them, ask to change them, and the limits.</summary>
-    public const string Rules = $"{Trail}/rules";
+    public const string Rules = $"{Wall}/rules";
 
+    /// <summary>What was kept off the wall, and the owner's rules for it.</summary>
+    public const string Held = $"{Wall}/held";
+
+    /// <summary>The wall with only what one agent asks and reports.</summary>
+    public static string WallHref(long? who) => who is { } agent ? string.Create(CultureInfo.InvariantCulture, $"{Wall}?view={WallView}&who={agent}") : Wall;
+
+    /// <summary>The ids of one report and one question on the wall, and the addresses that go straight to them.</summary>
+    public static string PostId(long id) => string.Create(CultureInfo.InvariantCulture, $"post-{id}");
+
+    public static string QuestionId(long id) => string.Create(CultureInfo.InvariantCulture, $"question-{id}");
+
+    public static string PostHref(long id) => $"{Wall}#{PostId(id)}";
+
+    public static string QuestionHref(long id) => $"{Wall}#{QuestionId(id)}";
     /// <summary>The trail with one run open, and as narrow as it was: one agent's runs, or those that failed today.</summary>
     public static string TrailHref(long? run = null, long? who = null, bool failed = false)
     {
@@ -61,8 +96,27 @@ public static class AgentSections
             parts.Add("failed=true");
         }
 
-        return parts.Count == 0 ? Trail : $"{Trail}?{string.Join('&', parts)}";
+        return parts.Count == 0 ? Trail : $"{Trail}&{string.Join('&', parts)}";
     }
+
+    /// <summary>
+    /// Which side an address means: the one it names, and without a name the wall. Links from before the wall name a run, an agent or failed runs but no
+    /// side; they are the trail's.
+    /// </summary>
+    public static AgentsSide SideOf(string? view, bool namesRuns) => view?.ToLowerInvariant() switch
+    {
+        TeamView => AgentsSide.Team,
+        TrailView => AgentsSide.Trail,
+        null when namesRuns => AgentsSide.Trail,
+        _ => AgentsSide.Wall,
+    };
+
+    public static string SideHref(AgentsSide side) => side switch
+    {
+        AgentsSide.Trail => Trail,
+        AgentsSide.Team => Team,
+        _ => Wall,
+    };
 
     /// <summary>The id of a run's entry on the trail, to bring it into view.</summary>
     public static string RunId(long taskId) => string.Create(CultureInfo.InvariantCulture, $"run-{taskId}");

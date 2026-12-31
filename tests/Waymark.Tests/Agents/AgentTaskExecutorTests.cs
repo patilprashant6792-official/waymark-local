@@ -41,7 +41,7 @@ public sealed class AgentTaskExecutorTests
         await h.Executor.RunAsync(task, _ct);
 
         var grant = h.Factory.Grant!;
-        Assert.Equal(["code_read"], grant.Tools);
+        Assert.Equal(["code_read", WallRules.ToolName], grant.Tools);
         Assert.Equal(["Shop"], grant.Workspaces!);
         Assert.Equal(task.Id, grant.TaskId);
         Assert.Equal("agent:memory-curator", h.Factory.ClientName);
@@ -56,7 +56,7 @@ public sealed class AgentTaskExecutorTests
 
         await h.Executor.RunAsync(task, _ct);
 
-        Assert.Equal(["code_read"], h.Factory.Grant!.Tools);
+        Assert.Equal(["code_read", WallRules.ToolName], h.Factory.Grant!.Tools);
     }
 
     [Fact]
@@ -207,37 +207,74 @@ public sealed class AgentTaskExecutorTests
     }
 
     [Fact]
-    public async Task WhatTheAnswerLeavesForTheOwnerIsKeptAndToldToTheNextRun()
+    public async Task WhatTheAnswerAsksTheOwnerIsFiledAndToldToTheNextRun()
     {
         await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.TextTurn("Done.\n\n## For the owner\n- Pick a name."), AgentSamples.TextTurn("Done again.")), _ct);
         var agent = await h.AgentAsync(_ct);
-        var left = 0;
-        using var listening = h.Events.Subscribe<AgentPointsChanged>(_ => { left++; return ValueTask.CompletedTask; });
+        var filed = 0;
+        using var listening = h.Events.Subscribe<WallChanged>(change => { filed += change.Kind == WallChangeKind.Submitted ? 1 : 0; return ValueTask.CompletedTask; });
         var first = await h.ClaimedTaskAsync(agent, _ct);
 
         await h.Executor.RunAsync(first, _ct);
+        var ask = Assert.Single((await h.Wall.WaitingAsync(10, _ct)).Asks);
+        Assert.Equal(("Pick a name.", first.Id, "Shop", 1, WallAskSource.Report), (ask.Text, ask.TaskId, ask.Workspace, filed, ask.Source));
+        await h.Wall.FallBackAsync(DateTimeOffset.UtcNow.AddMinutes(1), false, DateTimeOffset.UtcNow, _ct);
         await h.Executor.RunAsync(await h.ClaimedTaskAsync(agent, _ct), _ct);
 
-        var point = Assert.Single(await h.Trail.OpenPointsAsync(agent.Id, null, 10, _ct));
-        Assert.Equal(("Pick a name.", first.Id, "Shop", 1), (point.Text, point.TaskId, point.Workspace, left));
         Assert.DoesNotContain("Pick a name.", h.Provider.Requests[0].System, StringComparison.Ordinal);
-        Assert.Contains("  - Pick a name.", h.Provider.Requests[1].System, StringComparison.Ordinal);
+        Assert.Contains("  - 1: Pick a name.", h.Provider.Requests[1].System, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EveryRunThatDidSomethingHandsInAnUpdateEvenWhenItsAgentForgot(bool temporary)
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.TextTurn("Refreshed the login flow. It had two dead steps.\n\nFor the owner\n- Pick a name.")), _ct);
+        var agent = await h.AgentAsync(_ct);
+        if (temporary)
+        {
+            await h.Db.ExecuteAsync($"UPDATE agents SET idle_minutes = 60, made_by = 'claude' WHERE id = {agent.Id}", _ct);
+        }
+
+        var task = await h.ClaimedTaskAsync(agent, _ct);
+        await h.Executor.RunAsync(task, _ct);
+
+        var waiting = await h.Wall.WaitingAsync(10, _ct);
+        var post = Assert.Single(waiting.Posts);
+        Assert.Equal(("Refreshed the login flow", task.Id, "Shop", WallPostStatus.Pending), (post.Title, post.TaskId, post.Workspace, post.Status));
+        Assert.Contains("two dead steps", post.Body, StringComparison.Ordinal);
+        Assert.Equal("Pick a name.", Assert.Single(waiting.Asks).Text);
     }
 
     [Fact]
-    public async Task ATemporaryAgentLeavesNoPointsBecauseTheyWouldGoWithIt()
+    public async Task AnAgentThatReportedItselfIsNotReportedTwice()
     {
-        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.TextTurn("Done.\n\n## For the owner\n- Pick a name.")), _ct);
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.TextTurn("Refreshed the login flow.")), _ct);
         var agent = await h.AgentAsync(_ct);
-        await h.Db.ExecuteAsync($"UPDATE agents SET idle_minutes = 60, made_by = 'claude' WHERE id = {agent.Id}", _ct);
         var task = await h.ClaimedTaskAsync(agent, _ct);
+        await h.Wall.PostAsync(new NewWallPost("Shop", agent.Id, agent.Name, task.Id, WallPostKind.Found, "Two steps were dead", string.Empty), DateTimeOffset.UtcNow, _ct);
 
         await h.Executor.RunAsync(task, _ct);
 
-        Assert.Equal(0, await h.Trail.CountOpenPointsAsync(_ct));
-        // Whoever asked still reads them in the answer.
-        Assert.Contains("Pick a name.", (await h.Tasks.GetAsync(task.Id, _ct))!.Summary, StringComparison.Ordinal);
+        Assert.Equal("Two steps were dead", Assert.Single((await h.Wall.WaitingAsync(10, _ct)).Posts).Title);
     }
+
+    [Fact]
+    public async Task AnAnswerToACommentIsAReplyAndNoReportOfItsOwn()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.TextTurn("Login was the worst.")), _ct);
+        var agent = await h.AgentAsync(_ct);
+        var post = await h.Wall.PostAsync(new NewWallPost("Shop", agent.Id, agent.Name, null, WallPostKind.Done, "Refreshed 3 flows", string.Empty), DateTimeOffset.UtcNow, _ct);
+        await h.Wall.DecidePostAsync(post, WallPostStatus.Published, null, null, DateTimeOffset.UtcNow, _ct);
+        await h.WallService().CommentAsync(post, "Which was worst?", null, _ct);
+
+        await h.Executor.RunAsync((await h.Tasks.ClaimNextAsync([], DateTimeOffset.UtcNow, _ct))!, _ct);
+
+        Assert.Equal(0, await h.Wall.CountWaitingAsync(_ct));
+        Assert.Equal(2, (await h.Wall.CommentsAsync([post], _ct)).Count);
+    }
+
     [Theory]
     [InlineData("code_read", true)]
     [InlineData("file_write", false)]
@@ -252,14 +289,33 @@ public sealed class AgentTaskExecutorTests
         Assert.Equal(quiet, Assert.Single(await h.Trail.ListAsync(0, null, 10, _ct)).Quiet);
     }
 
+    [Theory]
+    [InlineData(AgentTaskSources.Schedule, "memory_save", true)]
+    [InlineData(AgentTaskSources.Manual, "memory_save", true)]
+    [InlineData(AgentTaskSources.Schedule, "code_read", false)]
+    [InlineData(AgentTaskSources.Manual, "code_read", false)]
+    public async Task ARunThatChangedSomethingHandsInItsUpdateWhateverItsFirstLineSays(string source, string tool, bool handedIn)
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.CallTurn(("c1", tool, "{}")), AgentSamples.TextTurn("Nothing new. Two flows were repaired.")), _ct);
+        var agent = await h.AgentAsync(_ct, AgentSamples.Settings(tools: ["code_read", "memory_save"]));
+        await h.Tasks.EnqueueAsync(new NewAgentTask(agent.Id, "Check.", "Shop", source), DateTimeOffset.UtcNow, _ct);
+
+        await h.Executor.RunAsync((await h.Tasks.ClaimNextAsync([], DateTimeOffset.UtcNow, _ct))!, _ct);
+
+        var posts = (await h.Wall.WaitingAsync(10, _ct)).Posts;
+        Assert.Equal(handedIn ? ["Two flows were repaired"] : [], posts.Select(post => post.Title));
+        // Nobody said what it is worth: the agent that sorts is told so.
+        Assert.All(posts, post => Assert.Null(post.Label));
+    }
+
     [Fact]
-    public async Task AFailedRunIsOnTheTrailAndLeavesNoPoints()
+    public async Task AFailedRunIsOnTheTrailAndAsksNothing()
     {
         await using var h = await AgentHarness.CreateAsync(new ScriptedProvider(_ => throw new ModelProviderException(ModelFailure.Unauthorized, "401")), _ct);
 
         await h.Executor.RunAsync(await h.ClaimedTaskAsync(await h.AgentAsync(_ct), _ct), _ct);
 
         Assert.False(Assert.Single(await h.Trail.ListAsync(0, null, 10, _ct)).Quiet);
-        Assert.Equal(0, await h.Trail.CountOpenPointsAsync(_ct));
+        Assert.Equal(0, await h.Wall.CountWaitingAsync(_ct));
     }
 }

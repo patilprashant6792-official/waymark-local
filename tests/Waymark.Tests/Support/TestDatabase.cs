@@ -218,13 +218,56 @@ internal sealed class TestDatabase : IAsyncDisposable
             ct);
     }
 
-    /// <summary>Takes the schema back to before migration 047 (whose work it is by the agent's number, spending of interrupted runs), so a test can run it as an existing database would.</summary>
-    public Task UndoAgentIdentityMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync(
+    /// <summary>
+    /// Takes the schema back to before migration 047 (whose work it is by the agent's number, spending of interrupted runs), so a test can run it as an
+    /// existing database would. Migration 048 is undone before it.
+    /// </summary>
+    public async Task UndoAgentIdentityMigrationAsync(CancellationToken ct)
+    {
+        await UndoWallMigrationAsync(ct);
+        await ExecuteAsync(
             "DROP TRIGGER IF EXISTS trg_agents_temporary_usage; DROP VIEW IF EXISTS agent_spending; DROP TABLE IF EXISTS agent_task_attempts; " +
             "ALTER TABLE agent_temporary_usage DROP COLUMN other_tokens; ALTER TABLE agent_tasks DROP COLUMN requested_by_agent_id; " +
             "ALTER TABLE agent_threads DROP COLUMN opened_by_agent_id; PRAGMA user_version = 46;",
             ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 049 (what is news from an agent, and what it calls its update), so a test can run it again as an existing database would.</summary>
+    public Task UndoAgentNewsMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync("ALTER TABLE agents DROP COLUMN news; ALTER TABLE wall_posts DROP COLUMN label; PRAGMA user_version = 48;", ct);
+
+    /// <summary>
+    /// Takes the schema back to before migration 048 (the wall), with the empty points table and the trigger of migration 045 where they were, so a
+    /// test can run it as an existing database would. The triggers go first: they name the tables. Migration 049 is undone before it.
+    /// </summary>
+    public async Task UndoWallMigrationAsync(CancellationToken ct)
+    {
+        await UndoAgentNewsMigrationAsync(ct);
+        await ExecuteAsync(
+            """
+            DROP TRIGGER IF EXISTS trg_agent_tasks_ended; DROP TRIGGER IF EXISTS trg_agent_tasks_gone; DROP TRIGGER IF EXISTS trg_agents_wall;
+            DROP TABLE IF EXISTS wall_place; DROP TABLE IF EXISTS wall_events; DROP TABLE IF EXISTS wall_comments; DROP TABLE IF EXISTS wall_asks;
+            DROP TABLE IF EXISTS wall_questions; DROP TABLE IF EXISTS wall_posts;
+            CREATE TABLE agent_points (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER NOT NULL REFERENCES agents (id) ON DELETE CASCADE, workspace TEXT NOT NULL DEFAULT '',
+                task_id INTEGER REFERENCES agent_tasks (id) ON DELETE SET NULL, text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 1000), text_key TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'answered', 'settled')), answer TEXT, answer_task_id INTEGER,
+                created_utc TEXT NOT NULL, seen_utc TEXT NOT NULL, settled_utc TEXT
+            ) STRICT;
+            CREATE UNIQUE INDEX ux_agent_points_text ON agent_points (agent_id, workspace, text_key);
+            CREATE TRIGGER trg_agent_tasks_ended
+            AFTER UPDATE OF status ON agent_tasks
+            WHEN NEW.status IN ('succeeded', 'failed', 'cancelled') AND OLD.status IN ('queued', 'running')
+            BEGIN
+                INSERT INTO agent_trail (task_id) VALUES (NEW.id);
+                UPDATE agent_points
+                SET status = CASE WHEN NEW.status = 'succeeded' THEN 'settled' ELSE 'open' END, settled_utc = CASE WHEN NEW.status = 'succeeded' THEN NEW.finished_utc END
+                WHERE answer_task_id = NEW.id AND status = 'answered';
+            END;
+            PRAGMA user_version = 47;
+            """,
+            ct);
+    }
 
     public async ValueTask DisposeAsync()
     {

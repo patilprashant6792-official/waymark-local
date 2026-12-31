@@ -1,0 +1,48 @@
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* Who is on the wall: everyone that asks, failed or reported, each a filter; the rest only as a number that leads to the team. *@
+<div class="wm-wall-team" role="group" aria-label="Whose">
+    @foreach (var member in Members)
+    {
+        var one = member;
+        <WmToggle @key="one.Id" Pressed="@(Who == one.Id)" OnClick="() => Navigation.NavigateTo(AgentSections.WallHref(Who == one.Id ? null : one.Id))" title="@one.Title">
+            <ConnectorMark Slug="@one.App" Letters="@AgentChatView.Initials(one.Name)" />
+            <span>@one.Name</span>
+            @if (one.Failed)
+            {
+                <span class="wm-wall-team-failed">failed</span>
+            }
+            @if (one.Waiting > 0)
+            {
+                <span class="wm-wall-team-count" aria-label="@AgentWords.Count(one.Waiting, "question")">@one.Waiting</span>
+            }
+        </WmToggle>
+    }
+    @if (Idle > 0)
+    {
+        <a href="@AgentSections.Team">@Idle more</a>
+    }
+    @if (Off > 0)
+    {
+        <a href="@AgentSections.Team">@Off off</a>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<WallMember> Members { get; set; } = [];
+
+    /// <summary>Agents that are on and have nothing on the wall.</summary>
+    [Parameter]
+    public int Idle { get; set; }
+
+    [Parameter]
+    public int Off { get; set; }
+
+    [Parameter]
+    public long? Who { get; set; }
+
+    [Inject]
+    private NavigationManager Navigation { get; set; } = default!;
+}

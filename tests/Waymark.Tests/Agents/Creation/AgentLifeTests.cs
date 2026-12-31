@@ -198,5 +198,5 @@ public sealed class AgentLifeTests
 
     private static AgentWorker Worker(CreationHarness h, AgentOptions? options = null) => new(
         h.Agents.Agents, h.Agents.Tasks, h.Agents.Jobs, h.Agents.Queue, h.Agents.Providers, h.Agents.Keys, h.Agents.Health, h.Agents.Executor, h.Agents.Runs, h.Agents.Signal, h.Agents.Config,
-        h.Agents.Events, h.Clock, options ?? h.Agents.Options, h.Agents.Workspaces, h.Agents.Trail, NullLogger<AgentWorker>.Instance, h.Readiness, h.Life, h.Requests);
+        h.Agents.Events, h.Clock, options ?? h.Agents.Options, h.Agents.Workspaces, h.Agents.Wall, NullLogger<AgentWorker>.Instance, h.Readiness, h.Life, h.Requests);
 }

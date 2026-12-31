@@ -76,12 +76,12 @@ public sealed class AgentToolProfilesTests
     }
 
     [Fact]
-    public void OfferedIsTheRegistryLessWaymarkGuideInRegistryOrder()
+    public void OfferedIsTheRegistryLessWaymarkGuideAndTheWallInRegistryOrder()
     {
         var offered = AgentToolProfiles.Offered(Tools).Select(tool => tool.Name).ToList();
 
         Assert.DoesNotContain("waymark_guide", offered);
-        Assert.Equal(Tools.Where(tool => tool.Name != "waymark_guide").Select(tool => tool.Name), offered);
+        Assert.Equal(Tools.Where(tool => tool.Name != "waymark_guide" && !WallRules.IsWallTool(tool.Name)).Select(tool => tool.Name), offered);
     }
 
     [Fact]

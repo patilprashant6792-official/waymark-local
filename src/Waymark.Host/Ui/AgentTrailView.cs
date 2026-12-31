@@ -26,29 +26,27 @@ public sealed record AgentTrailItem(IReadOnlyList<AgentTrailRun> Runs, bool Fold
 
 public enum AgentTrailStopKind
 {
-    /// <summary>Where the owner stood.</summary>
-    Place,
-    Run,
-
-    /// <summary>Work that is under way.</summary>
-    Live,
-    Now,
-
-    /// <summary>A job's next run.</summary>
-    Next
+    /// <summary>Another day begins.</summary>
+    Day,
+    Run
 }
 
-/// <summary>One thing on the map of the trail.</summary>
+/// <summary>One thing on the line of runs that ended.</summary>
 /// <param name="Label">Everything the drawing says, in words.</param>
 /// <param name="Gap">How much time passed since the one before, in five steps.</param>
-/// <param name="Dim">The search or filter left it out.</param>
-public sealed record AgentTrailStop(AgentTrailStopKind Kind, string Title, string? Sub, string Label, int Gap = 0, string? Href = null, CairnDrawing? Cairn = null, bool Dim = false, long? TaskId = null);
+/// <param name="Told">Its report stands on the page.</param>
+public sealed record AgentTrailStop(AgentTrailStopKind Kind, string Title, string? Sub, string Label, int Gap = 0, string? Href = null, CairnDrawing? Cairn = null, bool Failed = false, bool Told = false, long? TaskId = null);
 
-/// <summary>How the trail of the Agents page reads: its headline, its entries, its map and the words of one run. Pure, so it is tested on its own.</summary>
+/// <summary>Work that has not begun: a task in the queue, or the next run of a job.</summary>
+/// <param name="What">What it will do, or why it does not start.</param>
+/// <param name="Held">Something keeps it from starting.</param>
+public sealed record AgentTurnAhead(string Key, long AgentId, string Agent, string What, string When, string Href, bool Held);
+
+/// <summary>How the trail of the Agents page reads: its headline, its entries, its line and the words of one run. Pure, so it is tested on its own.</summary>
 public static class AgentTrailView
 {
     private const int LeadChars = 320;
-    private const int NextShown = 2;
+    private static readonly Dictionary<string, string> NoClients = [];
     private static readonly string[] Numbers = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
     private static readonly TimeSpan[] Gaps = [TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(40), TimeSpan.FromHours(3)];
 
@@ -236,8 +234,6 @@ public static class AgentTrailView
         return task.ToolCalls == 0 ? "no calls" : AgentWords.Count(task.ToolCalls, "call");
     }
 
-    public static string LeftText(int points) => $"Left {AgentWords.Count(points, "thing")} for you";
-
     /// <summary>What stands under an opened run, before its buttons.</summary>
     public static string FootText(AgentTask task)
     {
@@ -245,69 +241,94 @@ public static class AgentTrailView
         return task.ThreadId is null ? AgentChatView.SingleRunText(task) : "One turn of a conversation: open it in its work to ask more.";
     }
 
-    /// <summary>The map: where the owner stood, every run since, what runs now, now, and what comes next.</summary>
-    /// <param name="from">The number the owner had read up to; null on a first visit, which has no such place.</param>
-    /// <param name="shown">The tasks a search or filter found; null when it shows everything.</param>
-    public static IReadOnlyList<AgentTrailStop> Map(
-        IReadOnlyList<AgentTrailRun> runs,
-        IReadOnlyDictionary<long, AgentRunFacts> facts,
-        (long No, DateTimeOffset AtUtc)? from,
-        IReadOnlyList<AgentTask> live,
-        IReadOnlyList<(AgentJob Job, string Agent)> next,
-        IReadOnlySet<long>? shown,
-        DateTimeOffset now)
+    /// <summary>The runs that ended, as a line from old to new, with a sign where another day begins.</summary>
+    /// <param name="runs">In the order they ended.</param>
+    /// <param name="posts">The report a run has on the page, by its task: such a cairn leads to the report, every other to its run on the trail.</param>
+    public static IReadOnlyList<AgentTrailStop> Line(IReadOnlyList<AgentTrailRun> runs, IReadOnlyDictionary<long, AgentRunFacts> facts, IReadOnlyDictionary<long, long> posts, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(facts);
-        ArgumentNullException.ThrowIfNull(live);
-        ArgumentNullException.ThrowIfNull(next);
+        ArgumentNullException.ThrowIfNull(posts);
         var stops = new List<AgentTrailStop>();
-        var placed = from is null;
+        var today = now.ToLocalTime().Date;
+        // A line that is all of today needs no sign.
+        var day = today;
         DateTimeOffset? before = null;
         foreach (var run in runs)
         {
-            if (!placed && run.No > from!.Value.No)
+            var task = run.Task;
+            var at = EndedAt(task);
+            var date = at.ToLocalTime().Date;
+            if (date != day)
             {
-                stops.Add(Place(from.Value.AtUtc));
-                placed = true;
+                var name = date == today ? "Today" : When(task).Day;
+                stops.Add(new AgentTrailStop(AgentTrailStopKind.Day, name, null, name, TaskId: task.Id));
+                day = date;
                 before = null;
             }
 
-            var task = run.Task;
-            var at = EndedAt(task);
             var fact = facts.GetValueOrDefault(task.Id) ?? AgentRunFacts.None;
-            var (time, _) = When(task);
-            var state = task.Status switch { AgentTaskStatus.Failed => ", failed", AgentTaskStatus.Cancelled => ", cancelled", _ => run.Quiet ? ", nothing new" : string.Empty };
+            var failed = task.Status == AgentTaskStatus.Failed;
+            var state = failed ? ", failed" : task.Status == AgentTaskStatus.Cancelled ? ", cancelled" : run.Quiet ? ", nothing new" : string.Empty;
             var many = fact.Cairn is { CallsPerStone: > 1 } big ? $", {big.CallsPerStone} calls to a stone" : string.Empty;
+            var told = posts.TryGetValue(task.Id, out var post);
             stops.Add(new AgentTrailStop(
                 AgentTrailStopKind.Run,
-                run.Quiet ? string.Empty : time,
+                run.Quiet ? string.Empty : When(task).Time,
                 run.Quiet ? null : AgentChatView.Initials(task.AgentName),
-                $"{task.AgentName}, {DisplayFormat.DayAndClock(at)}, {CallsText(task)}{state}{many}",
+                $"{task.AgentName}, {DisplayFormat.DayAndClock(at)}, {CallsText(task)}{state}{many}{(told ? ". Its report is below" : string.Empty)}",
                 GapOf(before, at),
-                AgentSections.TrailHref(task.Id),
+                told ? AgentSections.PostHref(post) : AgentSections.TrailHref(task.Id),
                 fact.Cairn,
-                shown is not null && !shown.Contains(task.Id),
+                failed,
+                told,
                 task.Id));
             before = before is { } last && last > at ? last : at;
         }
 
-        foreach (var task in live)
+        return stops;
+    }
+
+    /// <summary>
+    /// What comes next: work whose turn comes, then the jobs, the soonest first. Work that something holds back will not run next, but the owner should see
+    /// it: it stands right after the first that will.
+    /// </summary>
+    /// <param name="held">Why a task does not start; null when only its turn has not come.</param>
+    public static IReadOnlyList<AgentTurnAhead> Ahead(IReadOnlyList<AgentTask> queued, IReadOnlyList<AgentJob> jobs, IReadOnlyList<AgentOverviewRow> rows, Func<AgentTask, string?> held, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(queued);
+        ArgumentNullException.ThrowIfNull(held);
+        var tasks = queued.OrderByDescending(task => task.Priority).ThenBy(task => task.Id).Select(task =>
         {
-            stops.Add(new AgentTrailStop(AgentTrailStopKind.Live, "now", AgentChatView.Initials(task.AgentName), $"{task.AgentName} is working", GapOf(before, now), TaskId: task.Id));
-            before = now;
+            var why = held(task);
+            return new AgentTurnAhead($"task-{task.Id}", task.AgentId, task.AgentName, why ?? Reason(task, jobs, NoClients).What, why is null ? "in the queue" : "waits", AgentSections.TrailHref(task.Id), why is not null);
+        }).ToList();
+        var planned = NextJobs(jobs, rows).Select(item =>
+        {
+            var at = item.Job.NextRunUtc!.Value;
+            var clock = at.ToLocalTime().Date == now.ToLocalTime().Date ? at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) : DisplayFormat.DayAndClock(at);
+            return new AgentTurnAhead($"job-{item.Job.Id}", item.Job.AgentId, item.Agent, $"{item.Job.Settings.Name}, {clock}", In(at - now), AgentSections.JobsHref(item.Job.AgentId), false);
+        });
+        List<AgentTurnAhead> coming = [.. tasks.Where(turn => !turn.Held), .. planned];
+        return [.. coming.Take(1), .. tasks.Where(turn => turn.Held), .. coming.Skip(1)];
+    }
+
+    /// <summary>How far off something is, without seconds: "in 27 min", "in 3 h 10 min", "in 2 days", "due now".</summary>
+    public static string In(TimeSpan ahead)
+    {
+        if (ahead <= TimeSpan.Zero)
+        {
+            return "due now";
         }
 
-        var clock = now.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
-        stops.Add(new AgentTrailStop(AgentTrailStopKind.Now, placed ? $"Now, {clock}" : "You are here", placed ? null : $"Now, {clock}", "Now"));
-        stops.AddRange(next.Take(NextShown).Select(item => new AgentTrailStop(
-            AgentTrailStopKind.Next,
-            item.Job.NextRunUtc!.Value.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture),
-            item.Job.Settings.Name,
-            $"{item.Job.Settings.Name} of {item.Agent} runs next, {AgentsView.NextRunIn(item.Job, now)}")));
-        return stops;
-
-        static AgentTrailStop Place(DateTimeOffset at) => new(AgentTrailStopKind.Place, "You were here", DisplayFormat.DayAndClock(at), $"You were here on {DisplayFormat.DayAndClock(at)}");
+        var minutes = (int)Math.Ceiling(ahead.TotalMinutes);
+        return minutes switch
+        {
+            1 => "in a minute",
+            < 60 => string.Create(CultureInfo.InvariantCulture, $"in {minutes} min"),
+            < 24 * 60 => string.Create(CultureInfo.InvariantCulture, $"in {minutes / 60} h{(minutes % 60 == 0 ? string.Empty : $" {minutes % 60} min")}"),
+            _ => $"in {AgentWords.Count(minutes / (24 * 60), "day")}",
+        };
     }
 
     /// <summary>The jobs that run next, the soonest first: those that are on, of agents that are on.</summary>

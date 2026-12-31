@@ -1,4 +1,5 @@
 using System.Globalization;
+using Waymark.Core.Agents;
 using Waymark.Core.Commands;
 using Waymark.Core.Tools;
 using Waymark.Host.Components.Theme;
@@ -57,7 +58,7 @@ public sealed class ToolGroupTests
         Assert.Equal(MudBlazor.Icons.Material.Outlined.SmartToy, ToolGroupView.Icon(ToolGroup.Agents));
         Assert.StartsWith("Agents:", ToolGroupView.Description(ToolGroup.Agents), StringComparison.Ordinal);
         Assert.Equal(LineFilter.Agents, ToolGroupView.FilterOf(ToolGroup.Agents));
-        Assert.Equal(["agents"], LineService.PrefixesOf(LineFilter.Agents));
+        Assert.Equal(["agents", WallRules.ToolName], LineService.PrefixesOf(LineFilter.Agents));
     }
 
     [Fact]

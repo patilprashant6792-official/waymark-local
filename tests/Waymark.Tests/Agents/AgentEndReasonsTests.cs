@@ -94,6 +94,7 @@ public sealed class AgentEndReasonsTests
             Assert.False(BuiltInAgents.IsReservedName(template.ExampleName));
             Assert.InRange(template.ExampleInstructions.Length, 1, AgentRules.MaxInstructionsLength);
             Assert.InRange(template.ExampleDescription.Length, 1, AgentRules.MaxDescriptionLength);
+            Assert.InRange(template.ExampleNews.Length, 1, AgentRules.MaxNewsLength);
         });
     }
 

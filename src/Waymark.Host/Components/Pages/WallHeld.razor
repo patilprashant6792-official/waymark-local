@@ -1,0 +1,203 @@
+@page "/agents/held"
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents.Wall
+
+@* What did not reach the wall, so nothing is decided behind the owner's back: reports that were kept off, questions they closed, and their own rules. *@
+<PageFrame Title="Kept off the wall" Back="@(new PageFrame.PageBack(AgentSections.Wall, AgentSections.Title))" Lead="@($"{WallRules.HeraldName} decides what is worth your time. Correct it here, and it learns from it.")">
+    <ChildContent>
+        @if (_error is not null)
+        {
+            <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
+        }
+        <section class="wm-panel wm-setup-section" aria-labelledby="held-rules">
+            <div class="wm-panel-head"><h2 id="held-rules">Your rules for the wall</h2></div>
+            <div class="wm-setup-body">
+                <WmTextField Placeholder="For example: always post when memory of the Shop workspace changes; never post about refreshed flows" aria-label="Your rules for the wall" @bind-Value="_rules" Immediate="true" Lines="3" MaxLength="@WallRules.MaxHouseRulesChars" Width="FieldWidth.Full" />
+                <div class="wm-row">
+                    <WmButton Small="true" Kind="ButtonKind.Primary" Disabled="@(_busy || _rules.Trim() == _savedRules)" OnClick="SaveRulesAsync">Save</WmButton>
+                    <span class="wm-muted wm-setup-small">In your own words. They go before its general rules.</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="wm-panel wm-setup-section" aria-labelledby="held-posts">
+            <div class="wm-panel-head"><h2 id="held-posts">Reports of the last @WallRules.HeldKept.Days days</h2></div>
+            @if (_loaded && _posts.Count == 0)
+            {
+                <div class="wm-setup-body"><p class="wm-muted wm-flush">Nothing was kept off the wall.</p></div>
+            }
+            <ul class="wm-wall-held">
+                @foreach (var post in _posts)
+                {
+                    var one = post;
+                    <li @key="one.Id">
+                        <span class="wm-agents-mark" aria-hidden="true">@AgentChatView.Initials(one.AgentName)</span>
+                        <div>
+                            <strong>@one.Title</strong>
+                            @if (one.Body.Length > 0)
+                            {
+                                <span>@WallRules.Cut(one.Body, 240)</span>
+                            }
+                            <span class="wm-wall-meta"><span>@one.AgentName@(one.Workspace is { } where ? $" in {where}" : null)</span>
+                                @if (one.TaskId is { } run)
+                                {
+                                    <a href="@AgentSections.TrailHref(run)">@DisplayFormat.DayAndClock(one.SubmittedUtc)</a>
+                                }
+                                else
+                                {
+                                    <span>@DisplayFormat.DayAndClock(one.SubmittedUtc)</span>
+                                }
+                                <span>@WallView.OffTheWall(one)</span>
+                            </span>
+                        </div>
+                        <div class="wm-row">
+                            <WmButton Small="true" Disabled="_busy" OnClick="() => ActAsync(() => Wall.OverruleAsync(one.Id, true, CancellationToken.None))">Put it on the wall</WmButton>
+                            @if (one.OwnerVerdict is null)
+                            {
+                                <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="() => ActAsync(() => Wall.OverruleAsync(one.Id, false, CancellationToken.None))">Right to keep off</WmButton>
+                            }
+                            else
+                            {
+                                <span class="wm-muted">You agreed</span>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
+
+        @if (_questions.Count > 0)
+        {
+            <section class="wm-panel wm-setup-section" aria-labelledby="held-questions">
+                <div class="wm-panel-head"><h2 id="held-questions">Questions that are closed or put off</h2></div>
+                <ul class="wm-wall-held">
+                    @foreach (var question in _questions)
+                    {
+                        var one = question;
+                        <li @key="one.Id">
+                            <span class="wm-agents-mark" aria-hidden="true">@AgentChatView.Initials(one.Askers.Count > 0 ? one.Askers[0].Name : "?")</span>
+                            <div>
+                                <strong>@one.Text</strong>
+                                @if (one.Answer is { } answer)
+                                {
+                                    <span>You answered: @WallRules.Cut(answer, 240)</span>
+                                }
+                                <span class="wm-wall-meta"><span>@StateOf(one)</span><span>@(one.Workspace is { } where ? $"in {where}" : null)</span></span>
+                            </div>
+                            <WmButton Small="true" Disabled="_busy" OnClick="() => ActAsync(() => ReopenAsync(one))">Open it again</WmButton>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    </ChildContent>
+</PageFrame>
+
+@code {
+    private const int Limit = 100;
+    private const int QuestionLimit = 500;
+
+    private IReadOnlyList<WallPost> _posts = [];
+    private IReadOnlyList<WallQuestion> _questions = [];
+    private string _rules = string.Empty;
+    private string _savedRules = string.Empty;
+    private string? _error;
+    private bool _busy;
+    private bool _loaded;
+
+    [Inject]
+    private WallService Wall { get; set; } = default!;
+
+    [Inject]
+    private WallReviewDesk Desk { get; set; } = default!;
+
+    [Inject]
+    private IWallStore Store { get; set; } = default!;
+
+    [Inject]
+    private TimeProvider Time { get; set; } = default!;
+
+    [Inject]
+    private ISnackbar Snackbar { get; set; } = default!;
+
+    [Inject]
+    private ILogger<WallHeld> Logger { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        RefreshOn<WallChanged>(LoadAsync);
+        await LoadAsync();
+        if (_error is null)
+        {
+            _rules = _savedRules = await Desk.HouseRulesAsync(Cancel);
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var now = Time.GetUtcNow();
+            _posts = await Store.PostsAsync(new WallPostQuery([WallPostStatus.Held, WallPostStatus.Joined, WallPostStatus.Unreviewed], Limit: Limit), Cancel);
+            var closed = await Store.QuestionsAsync(new WallQuestionQuery([WallQuestionStatus.Muted, WallQuestionStatus.Dismissed, WallQuestionStatus.Resolved, WallQuestionStatus.Open], Limit: QuestionLimit, WithSnoozed: true), now, Cancel);
+            _questions = [.. closed.Where(question => question.Status != WallQuestionStatus.Open || question.SnoozeUntilUtc > now)
+                .OrderBy(question => question.Status == WallQuestionStatus.Open ? 0 : question.Status == WallQuestionStatus.Muted ? 1 : 2).ThenByDescending(question => question.ClosedUtc ?? question.LastAskedUtc)];
+            _error = null;
+            _loaded = true;
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "What was kept off the wall could not be loaded");
+            _error = "This could not be loaded. The Live page has the details.";
+        }
+    }
+
+    private static string StateOf(WallQuestion question) => question.Status switch
+    {
+        WallQuestionStatus.Muted => "You do not want to be asked this" + (question.HiddenAsks > 0 ? $". Asked {AgentWords.Count(question.HiddenAsks, "time")} since" : string.Empty),
+        WallQuestionStatus.Open => $"Put off until {DisplayFormat.DayAndClock(question.SnoozeUntilUtc ?? question.LastAskedUtc)}",
+        WallQuestionStatus.Dismissed when question.Answer is null && question.ClosedUtc - question.LastAskedUtc >= WallRules.UnansweredKept => $"Closed by itself: nobody asked again for {WallRules.UnansweredKept.Days} days",
+        WallQuestionStatus.Dismissed => $"You settled it {DisplayFormat.DayAndClock(question.ClosedUtc ?? question.LastAskedUtc)}",
+        _ => $"Done {DisplayFormat.DayAndClock(question.ClosedUtc ?? question.LastAskedUtc)}",
+    };
+
+    private Task ReopenAsync(WallQuestion question) =>
+        question.Status == WallQuestionStatus.Open ? Wall.WakeAsync(question.Id, CancellationToken.None) : Wall.ReopenAsync(question.Id, CancellationToken.None);
+
+    private Task SaveRulesAsync() =>
+        ActAsync(async () =>
+        {
+            if (await Wall.SaveHouseRulesAsync(_rules, CancellationToken.None) is { } problem)
+            {
+                Snackbar.Add(problem, Severity.Warning);
+                return;
+            }
+
+            _savedRules = _rules = _rules.Trim();
+            Snackbar.Add("Saved. The next review goes by them.", Severity.Success);
+        });
+
+    // Not cancelled with the page: what the owner pressed is done, even when they leave at once.
+    private async Task ActAsync(Func<Task> work)
+    {
+        _busy = true;
+        try
+        {
+            await work();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "An action on what was kept off the wall failed");
+            Snackbar.Add("That did not work. The Live page has the details.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

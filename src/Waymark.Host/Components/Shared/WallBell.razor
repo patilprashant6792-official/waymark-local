@@ -1,0 +1,184 @@
+@inherits LiveComponentBase
+@using Microsoft.AspNetCore.Components.Routing
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents.Wall
+
+@* The wall's button in the header, on every page: yellow with a count while something there is new, the same as the bell beside it. It opens a short list
+   of what is new. Esc closes it from waymark.js, the same as the approvals tray. *@
+<div class="wm-appr">
+    <button type="button" id="wm-wall-bell" class="wm-appr-bell @(_counts.NewEvents > 0 ? "waiting" : null)" aria-haspopup="dialog" aria-expanded="@(_open ? "true" : "false")" aria-controls="wm-wall-tray" aria-label="@WallView.BellLabel(_counts)" title="What your agents ask and report ( W )" @onclick="ToggleAsync">
+        <MudIcon Icon="@Icons.Material.Outlined.Campaign" Size="Size.Small" />
+        @if (_counts.NewEvents > 0)
+        {
+            <span class="wm-appr-bell-count">@_counts.NewEvents</span><span class="wm-appr-bell-word">new</span>
+        }
+        else if (_counts.OpenQuestions > 0)
+        {
+            <span class="wm-appr-bell-count">@_counts.OpenQuestions</span><span class="wm-appr-bell-word">to answer</span>
+        }
+        else
+        {
+            <span class="wm-appr-bell-word">No news</span>
+        }
+    </button>
+
+    @if (_open)
+    {
+        <div class="wm-appr-scrim" aria-hidden="true" @onclick="Close"></div>
+        <section id="wm-wall-tray" class="wm-appr-tray wm-wall-tray" role="dialog" aria-label="New on the wall" tabindex="-1" @ref="_tray">
+            <div class="wm-appr-head">
+                <div><strong>New on the wall</strong>@if (_counts.NewEvents > 0) { <span class="wm-muted"> · @_counts.NewEvents</span> }</div>
+                <a class="wm-appr-all" href="@AgentSections.Wall" @onclick="Close">Open the wall</a>
+            </div>
+            <div class="wm-appr-list">
+                @foreach (var one in _news)
+                {
+                    <a class="wm-wall-news" href="@WallView.NewsHref(one)" @key="one.No" @onclick="Close">
+                        <span class="wm-agents-mark" aria-hidden="true">@AgentChatView.Initials(one.AgentName)</span>
+                        <span class="wm-wall-news-text"><strong>@WallView.News(one)</strong><span>@one.Text</span></span>
+                        <time>@DisplayFormat.Ago(one.AtUtc, Time.GetUtcNow())</time>
+                    </a>
+                }
+                @if (_news.Count == 0)
+                {
+                    <div class="wm-appr-empty">
+                        <strong>Nothing new</strong>
+                        <span>@(_counts.OpenQuestions > 0 ? $"{AgentWords.Count(_counts.OpenQuestions, "question you saw still waits", "questions you saw still wait")} for you." : "What your agents ask and report shows up here.")</span>
+                    </div>
+                }
+            </div>
+            <div class="wm-appr-foot wm-wall-tray-foot">
+                <span><kbd>W</kbd> opens this · <kbd>Esc</kbd> closes</span>
+                @if (_counts.NewEvents > 0)
+                {
+                    <WmLinkButton OnClick="ReadAllAsync">Mark all as read</WmLinkButton>
+                }
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private const int Shown = 8;
+
+    private WallCounts _counts = WallCounts.None;
+    private IReadOnlyList<WallEvent> _news = [];
+    private ElementReference _tray;
+    private bool _focus;
+    private bool _open;
+
+    [Inject]
+    private IWallStore Wall { get; set; } = default!;
+
+    [Inject]
+    private WallService Work { get; set; } = default!;
+
+    [Inject]
+    private NavigationManager Navigation { get; set; } = default!;
+
+    [Inject]
+    private TimeProvider Time { get; set; } = default!;
+
+    [Inject]
+    private ILogger<WallBell> Logger { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        RefreshOn<WallChanged>(LoadAsync);
+        Navigation.LocationChanged += OnLocationChanged;
+        await LoadAsync();
+    }
+
+    // Keyboard users land in the list when it opens.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focus)
+        {
+            return;
+        }
+
+        _focus = false;
+        try
+        {
+            await _tray.FocusAsync();
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
+        {
+            Logger.LogDebug(ex, "The list of what is new on the wall could not take focus");
+        }
+    }
+
+    private async Task ToggleAsync()
+    {
+        _open = !_open;
+        if (_open)
+        {
+            await LoadAsync();
+            _focus = _open;
+        }
+    }
+
+    private void Close() => _open = false;
+
+    private async Task ReadAllAsync()
+    {
+        try
+        {
+            await Work.SeenAsync(_counts.LastEvent, Cancel);
+            await LoadAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The news of the wall could not be marked as read");
+        }
+    }
+
+    // Going to another page closes the list.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        if (!_open)
+        {
+            return;
+        }
+
+        _open = false;
+        try
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The circuit ended.
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _counts = await Wall.CountsAsync(Time.GetUtcNow(), Cancel);
+            if (_open)
+            {
+                _news = await Wall.EventsAsync(await Wall.SeenAsync(Cancel), Shown, Cancel);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "What is new on the wall could not be counted");
+        }
+    }
+
+    public override void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        base.Dispose();
+    }
+}

@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Waymark.Core.Agents;
 using Waymark.Host.Agents.Providers;
 using Waymark.Host.Agents.BuiltIn;
+using Waymark.Host.Agents.Wall;
 
 namespace Waymark.Host.Agents;
 
@@ -48,6 +49,9 @@ public static class AgentServiceCollectionExtensions
         services.TryAddSingleton<AgentDelegationService>();
         services.TryAddSingleton<AgentAdminService>();
         services.TryAddSingleton<AgentTrailService>();
+        services.TryAddSingleton<WallIntake>();
+        services.TryAddSingleton<WallReviewDesk>();
+        services.TryAddSingleton<WallService>();
         services.TryAddSingleton<AgentPlanner>();
         services.TryAddSingleton<AgentRequests>();
         services.TryAddSingleton<AgentLife>();
@@ -62,6 +66,8 @@ public static class AgentServiceCollectionExtensions
         services.AddHostedService<BuiltInAgentStartup>();
         services.AddHostedService(provider => provider.GetRequiredService<BuiltInAgentTriggers>());
 
+        // Before the worker, so it hears the first run end.
+        services.AddHostedService<WallKeeper>();
         services.AddHostedService<AgentWorker>();
         return services;
     }

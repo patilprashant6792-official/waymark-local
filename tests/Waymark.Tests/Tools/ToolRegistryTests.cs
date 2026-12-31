@@ -1,3 +1,4 @@
+using Waymark.Core.Agents;
 using Waymark.Core.Guides;
 using Waymark.Core.Tools;
 using Waymark.Host.Mcp;
@@ -9,12 +10,12 @@ public sealed class ToolRegistryTests
     private static readonly ToolRegistry Registry = new([typeof(WaymarkTools).Assembly]);
 
     [Fact]
-    public void TheHostToolsAreTheInternalOverviewAndTheSwitchableAgentsTool()
+    public void TheHostToolsAreTheOverviewAndTheWallBothInternalAndTheSwitchableAgentsTool()
     {
         var host = Registry.Tools.Where(t => t.Module == ToolRegistry.HostModule).OrderBy(t => t.Name, StringComparer.Ordinal).ToList();
 
-        Assert.Equal([AgentTools.ToolName, GuideRules.OverviewTool], host.Select(t => t.Name));
-        Assert.True(host.Single(t => t.Name == GuideRules.OverviewTool).Internal);
+        Assert.Equal([AgentTools.ToolName, WallRules.ToolName, WallRules.DecideTool, WallRules.ReviewTool, GuideRules.OverviewTool], host.Select(t => t.Name));
+        Assert.All(host.Where(t => t.Name != AgentTools.ToolName), t => Assert.True(t.Internal));
         var agents = host.Single(t => t.Name == AgentTools.ToolName);
         Assert.False(agents.Internal);
         Assert.Equal(ToolGate.Read, agents.Gate);

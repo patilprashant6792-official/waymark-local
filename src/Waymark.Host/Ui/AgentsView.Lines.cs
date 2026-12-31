@@ -341,6 +341,13 @@ public static partial class AgentsView
         }
     }
 
+    /// <summary>What the field for an agent's news is for.</summary>
+    public const string NewsLead = "What you want to hear from it on the wall, and what is only routine. wm-herald reads this too when it decides what you see. Leave it empty for the general rule.";
+
+    /// <summary>The same for an agent whose news Waymark keeps: what the owner can do instead.</summary>
+    public const string NewsKeptLead = "What you hear from it on the wall, and what is only routine. Waymark keeps this. Your own rules for the wall go before it: write them under Kept off the wall.";
+    public const string NewsExample = "News: a failing build; a test that was removed.\nRoutine: a build that passed.";
+
     /// <summary>What an agent's kind means for whoever gives it work, under the choice in the editor.</summary>
     public static string KindText(AgentKind kind) => kind == AgentKind.Conversation
         ? "Whoever asked can ask more: it remembers what was said and what it read. For questions, research and anything that takes a few rounds. Its scheduled jobs stay single tasks."
@@ -482,10 +489,11 @@ public static partial class AgentsView
                 "job schedule cron " + names[job.AgentId]));
         }
 
-        entries.Add(new AgentPaletteEntry("Open the trail", AgentSections.Trail, "Agents · from where you were", "trail activity history what happened runs cairn left for you"));
+        entries.Add(new AgentPaletteEntry("Open the trail", AgentSections.Trail, $"{AgentSections.Title} · from where you were", "trail activity history what happened runs cairn"));
+        entries.Add(new AgentPaletteEntry("Kept off the wall", AgentSections.Held, $"{AgentSections.Title} · held reports, closed questions and your rules", "wall held muted rules herald reports questions"));
         foreach (var template in AgentTemplates.All)
         {
-            entries.Add(new AgentPaletteEntry($"New agent: {template.Title}", $"agents/new?from={template.Id}", "Agents · " + template.Line, "new create agent template"));
+            entries.Add(new AgentPaletteEntry($"New agent: {template.Title}", $"agents/new?from={template.Id}", $"{AgentSections.Title} · {template.Line}", "new create agent template"));
         }
 
         return entries;

@@ -5,7 +5,7 @@
 @* A task's lasting address (the bell, the audit trail, notes and other tasks link here). The task itself reads in its agent's chat. *@
 @if (_problem is not null)
 {
-    <PageFrame Title="@($"Task #{Id}")" Back="@(new PageFrame.PageBack("agents", "Agents"))">
+<PageFrame Title="@($"Task #{Id}")" Back="@(new PageFrame.PageBack(AgentSections.Trail, AgentSections.Title))">
         <ChildContent>
             <EmptyState Icon="@Icons.Material.Outlined.Inbox" Title="@_problem" Text="Finished tasks are kept for a while, then removed." />
         </ChildContent>

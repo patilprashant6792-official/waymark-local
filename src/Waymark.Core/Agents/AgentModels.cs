@@ -30,7 +30,8 @@ public sealed record AgentLimits(int MaxTurns, int TaskTimeoutSeconds, long Dail
 /// What the owner configures for one agent. Tools are tool names (the allowlist the server enforces); Workspaces are workspace names, empty meaning
 /// every workspace. Provider is the id of an <see cref="IAgentModelProvider"/> ("anthropic"). Delegates are the ids of the agents this one may give
 /// work to with the agents tool; empty means none. Scheduled work is kept apart, as the agent's jobs (<see cref="AgentJob"/>). Kind says whether
-/// the asker can go on asking (<see cref="AgentKind"/>).
+/// the asker can go on asking (<see cref="AgentKind"/>). News says what of its work the owner wants to hear about and what is routine; empty means the
+/// general rule every agent has (<see cref="AgentPrompt"/>).
 /// </summary>
 public sealed record AgentSettings(
     string Name,
@@ -44,7 +45,8 @@ public sealed record AgentSettings(
     AgentLimits Limits,
     IReadOnlyList<long> Delegates,
     bool Enabled,
-    AgentKind Kind = AgentKind.Task);
+    AgentKind Kind = AgentKind.Task,
+    string News = "");
 
 /// <summary>
 /// A built-in agent's link to the manifest it came from: the manifest id (also its name), the manifest version last applied, and whether Waymark
@@ -136,7 +138,8 @@ public static class AgentPriorities
 /// A request for work. DedupeKey: while a task of the same agent with the same key is queued or running, a new one is skipped (a job that
 /// fires while its last run still works). Higher Priority runs first. ParentTaskId, RequestedBy, Depth and JobId record who asked (see <see cref="AgentTask"/>).
 /// ThreadId continues that conversation; OpensThread starts one with this task (the queue sets it for a conversation agent). Answers: the task carries
-/// the owner's answer to a point; when that point is no longer open, the task that already answers it is returned as a duplicate.
+/// the owner's answer to a question of the wall; when that question is no longer open, the task that already acts on it is returned as a duplicate.
+/// Comments: the task answers what the owner wrote under a post, and its answer becomes the reply there.
 /// RequestedByAgentId is the agent behind RequestedBy, when an agent asked: names can change and be used again, its number never is.
 /// </summary>
 public sealed record NewAgentTask(
@@ -152,8 +155,9 @@ public sealed record NewAgentTask(
     long? JobId = null,
     long? ThreadId = null,
     bool OpensThread = false,
-    AgentPointAnswer? Answers = null,
-    long? RequestedByAgentId = null);
+    AgentWallAnswer? Answers = null,
+    long? RequestedByAgentId = null,
+    AgentWallComment? Comments = null);
 
 public sealed record AgentUsage(long InputTokens, long OutputTokens, long CacheReadTokens, long CacheWriteTokens)
 {

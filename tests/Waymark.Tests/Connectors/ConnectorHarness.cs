@@ -65,7 +65,7 @@ internal sealed class ConnectorHarness : IAsyncDisposable
 
     public AgentTaskExecutor Executor() => new(
         Agents.Agents, Agents.Tasks, Agents.Providers, Agents.Keys, Agents.Health, Agents.Grants, Agents.Factory, Agents.Approvals, new FakeToolRegistry(AgentSamples.Registry),
-        Agents.Runs, Agents.Signal, Agents.Events, TimeProvider.System, Agents.Options, Agents.Workspaces, Agents.Trail, NullLogger<AgentTaskExecutor>.Instance, Hub);
+            Agents.Runs, Agents.Signal, Agents.Events, TimeProvider.System, Agents.Options, Agents.Workspaces, Agents.Wall, NullLogger<AgentTaskExecutor>.Instance, Hub);
 
     public static async Task UntilAsync(Func<bool> done, CancellationToken ct)
     {

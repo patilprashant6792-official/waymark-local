@@ -28,7 +28,7 @@ public sealed class AgentWorker(
     TimeProvider time,
     AgentOptions options,
     Waymark.Core.Workspaces.IWorkspaceStore workspaces,
-    IAgentTrailStore trail,
+    IWallStore wall,
     ILogger<AgentWorker> logger,
     AgentReadiness? readiness = null,
     AgentLife? life = null,
@@ -294,10 +294,16 @@ public sealed class AgentWorker(
             logger.LogInformation("Removed {Count} agent task(s) older than {Days} days", removed, options.RetentionDays);
         }
 
-        var points = await trail.PrunePointsAsync(time.GetUtcNow() - TimeSpan.FromDays(options.RetentionDays), ct).ConfigureAwait(false);
-        if (points > 0)
+        var now = time.GetUtcNow();
+        var expired = await wall.ExpireAsync(now - WallRules.UnansweredKept, now, ct).ConfigureAwait(false);
+        if (expired > 0)
         {
-            logger.LogInformation("Removed {Count} settled point(s) older than {Days} days", points, options.RetentionDays);
+            logger.LogInformation("Closed {Count} question(s) of agents that waited {Days} days without an answer", expired, WallRules.UnansweredKept.Days);
+        }
+        var reports = await wall.PruneAsync(now - TimeSpan.FromDays(options.RetentionDays), now - WallRules.HeldKept, ct).ConfigureAwait(false);
+        if (reports > 0)
+        {
+            logger.LogInformation("Removed {Count} settled question(s) and report(s) that were kept off the wall", reports);
         }
     }
 

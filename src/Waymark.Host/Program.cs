@@ -117,6 +117,7 @@ var mcpServer = builder.Services.AddMcpServer(options =>
 var mcp = (isStdio ? mcpServer.WithStdioServerTransport() : mcpServer.WithHttpTransport(options => options.Stateless = true))
     .WithTools<WaymarkTools>()
     .WithTools<AgentTools>()
+    .WithTools<WallTools>()
     .WithWaymarkToolPipeline();
 
 foreach (var module in modules)

@@ -6,8 +6,8 @@ using Waymark.Data.Sqlite;
 namespace Waymark.Data.Stores;
 
 /// <summary>
-/// The trail in SQLite. A run gets its number from a trigger on agent_tasks (migration 045), so no way a task can end is missed; whether it was
-/// quiet and the points it left are written with its ending (<see cref="AgentTaskStore.CompleteAsync"/>).
+/// The trail in SQLite. A run gets its number from a trigger on agent_tasks (migrations 045 and 048), so no way a task can end is missed; whether it was
+/// quiet is written with its ending (<see cref="AgentTaskStore.CompleteAsync"/>).
 /// </summary>
 public sealed class AgentTrailStore(ISqliteConnectionFactory connections, IWriteQueue writes) : IAgentTrailStore
 {
@@ -26,10 +26,6 @@ public sealed class AgentTrailStore(ISqliteConnectionFactory connections, IWrite
         "t.created_utc, t.started_utc, t.finished_utc, substr(t.summary, 1, @summaryChars) AS summary, t.error, " + AgentTaskStore.SpentColumns + ", " +
         "t.turns, t.tool_calls, t.model, t.parent_task_id, t.requested_by, t.requested_by_agent_id, t.depth, t.job_id, t.end_reason, t.thread_id, t.thread_turn " +
         "FROM agent_trail r JOIN agent_tasks t ON t.id = r.task_id JOIN agents a ON a.id = t.agent_id ";
-
-    private const string SelectPoint =
-        "SELECT p.id, p.agent_id, a.name AS agent_name, p.workspace, p.task_id, p.text, p.status, p.answer, p.answer_task_id, p.created_utc, p.seen_utc, p.settled_utc " +
-        "FROM agent_points p JOIN agents a ON a.id = p.agent_id ";
 
     public async Task<IReadOnlyList<AgentTrailRun>> ListAsync(long after, long? before, int limit, CancellationToken ct)
     {
@@ -148,66 +144,31 @@ public sealed class AgentTrailStore(ISqliteConnectionFactory connections, IWrite
                 cancellationToken: k)) > 0,
             ct);
 
-    public async Task<IReadOnlyList<AgentPoint>> OpenPointsAsync(long? agentId, string? workspace, int limit, CancellationToken ct)
-    {
-        await using var connection = await connections.OpenAsync(ct);
-        var rows = await connection.QueryAsync<PointRow>(new CommandDefinition(
-            SelectPoint + "WHERE p.status = 'open' AND (@agentId IS NULL OR p.agent_id = @agentId) AND (@workspace IS NULL OR p.workspace = @workspace) " +
-            "ORDER BY p.seen_utc DESC, p.id DESC LIMIT @limit",
-            new { agentId, workspace, limit = Math.Clamp(limit, 1, MaxAtOnce) },
-            cancellationToken: ct));
-        return [.. rows.Select(ToPoint)];
-    }
-
-    public async Task<int> CountOpenPointsAsync(CancellationToken ct)
-    {
-        await using var connection = await connections.OpenAsync(ct);
-        return (int)await connection.ExecuteScalarAsync<long>(new CommandDefinition("SELECT COUNT(*) FROM agent_points WHERE status = 'open'", cancellationToken: ct));
-    }
-
-    public async Task<AgentPoint?> GetPointAsync(long pointId, CancellationToken ct)
-    {
-        await using var connection = await connections.OpenAsync(ct);
-        var row = await connection.QuerySingleOrDefaultAsync<PointRow>(new CommandDefinition(SelectPoint + "WHERE p.id = @pointId", new { pointId }, cancellationToken: ct));
-        return row is null ? null : ToPoint(row);
-    }
-
-    public Task<bool> SettlePointAsync(long pointId, DateTimeOffset now, CancellationToken ct) =>
-        ChangePointAsync("UPDATE agent_points SET status = 'settled', settled_utc = @now WHERE id = @pointId AND status = 'open'", new { pointId, now = Timestamp.Format(now) }, ct);
-
-    public Task<bool> ReopenPointAsync(long pointId, CancellationToken ct) =>
-        ChangePointAsync("UPDATE agent_points SET status = 'open', settled_utc = NULL WHERE id = @pointId AND status = 'settled'", new { pointId }, ct);
-
-    // Left again since it was settled: while an agent still says it, the row is what keeps it settled.
-    public Task<int> PrunePointsAsync(DateTimeOffset settledBefore, CancellationToken ct) =>
-        writes.ExecuteAsync<int>(async (connection, tx, k) =>
-            await connection.ExecuteAsync(new CommandDefinition(
-                "DELETE FROM agent_points WHERE status = 'settled' AND settled_utc < @before AND seen_utc < @before",
-                new { before = Timestamp.Format(settledBefore) },
-                tx,
-                cancellationToken: k)),
-            ct);
-
-    /// <summary>Keeps what a finished run's answer holds for the trail, in the write that ends the run.</summary>
+    /// <summary>Keeps what a finished run's answer holds for the owner, in the write that ends the run: whether it was quiet, and what it asks.</summary>
     internal static async Task SaveReportAsync(SqliteConnection connection, SqliteTransaction tx, long taskId, AgentReport report, DateTimeOffset now, CancellationToken ct)
     {
-        if (report.Quiet)
-        {
-            await connection.ExecuteAsync(new CommandDefinition("UPDATE agent_trail SET quiet = 1 WHERE task_id = @taskId", new { taskId }, tx, cancellationToken: ct));
-        }
-
+        var from = await connection.QuerySingleAsync<ReportRow>(new CommandDefinition(
+            "SELECT t.agent_id, a.name AS agent_name, t.workspace FROM agent_tasks t JOIN agents a ON a.id = t.agent_id WHERE t.id = @taskId", new { taskId }, tx, cancellationToken: ct));
         foreach (var text in report.Points.Take(AgentReportRules.MaxPointsPerRun))
         {
-            // The same words again: one point, with its newest run. Settled stays settled, unless this very run was to act on the owner's answer.
+            await WallStore.AskAsync(connection, tx, new NewWallAsk(from.Workspace, from.AgentId, from.AgentName, taskId, text, WallAskSource.Report), now, ct);
+        }
+
+        if (report.Quiet)
+        {
+            // What it put on the wall is there to be read, whatever its last line says.
             await connection.ExecuteAsync(new CommandDefinition(
-                "INSERT INTO agent_points (agent_id, workspace, task_id, text, text_key, created_utc, seen_utc) " +
-                "SELECT agent_id, COALESCE(workspace, ''), id, @text, @key, @now, @now FROM agent_tasks WHERE id = @taskId " +
-                "ON CONFLICT (agent_id, workspace, text_key) DO UPDATE SET task_id = excluded.task_id, seen_utc = excluded.seen_utc, " +
-                "status = CASE WHEN agent_points.answer_task_id = excluded.task_id THEN 'open' ELSE agent_points.status END, " +
-                "settled_utc = CASE WHEN agent_points.answer_task_id = excluded.task_id THEN NULL ELSE agent_points.settled_utc END",
-                new { taskId, text = text.Length > AgentReportRules.MaxPointChars ? text[..AgentReportRules.MaxPointChars] : text, key = AgentReportRules.KeyOf(text), now = Timestamp.Format(now) },
+                "UPDATE agent_trail SET quiet = 1 WHERE task_id = @taskId AND NOT EXISTS (SELECT 1 FROM wall_posts p WHERE p.task_id = @taskId) AND NOT EXISTS (SELECT 1 FROM wall_asks k WHERE k.task_id = @taskId)",
+                new { taskId },
                 tx,
                 cancellationToken: ct));
+        }
+
+        // Only for a run that handed in none itself. The answer to a comment stands under its post already.
+        if (report.Update is { } update && await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+            "SELECT EXISTS (SELECT 1 FROM wall_posts WHERE task_id = @taskId) OR EXISTS (SELECT 1 FROM wall_comments WHERE task_id = @taskId)", new { taskId }, tx, cancellationToken: ct)) == 0)
+        {
+            await WallStore.PostAsync(connection, tx, new NewWallPost(from.Workspace, from.AgentId, from.AgentName, taskId, WallPostKind.Done, update.Title, update.Body), now, ct);
         }
     }
 
@@ -217,24 +178,7 @@ public sealed class AgentTrailStore(ISqliteConnectionFactory connections, IWrite
         return taskIds.Count > MaxAtOnce ? throw new ArgumentOutOfRangeException(nameof(taskIds), $"At most {MaxAtOnce} tasks at a time.") : [.. taskIds.Distinct()];
     }
 
-    private Task<bool> ChangePointAsync(string sql, object parameters, CancellationToken ct) =>
-        writes.ExecuteAsync<bool>(async (connection, tx, k) => await connection.ExecuteAsync(new CommandDefinition(sql, parameters, tx, cancellationToken: k)) > 0, ct);
-
     private static AgentTrailRun ToRun(RunRow row) => new(row.No, row.Quiet != 0, AgentTaskStore.ToTask(row));
-
-    private static AgentPoint ToPoint(PointRow row) => new(
-        row.Id,
-        row.AgentId,
-        row.AgentName,
-        row.Workspace.Length == 0 ? null : row.Workspace,
-        row.TaskId,
-        row.Text,
-        EnumText.FromDb<AgentPointStatus>(row.Status),
-        row.Answer,
-        row.AnswerTaskId,
-        Timestamp.Parse(row.CreatedUtc),
-        Timestamp.Parse(row.SeenUtc),
-        Timestamp.ParseNullable(row.SettledUtc));
 
     private sealed class RunRow : AgentTaskStore.TaskRow
     {
@@ -282,30 +226,12 @@ public sealed class AgentTrailStore(ISqliteConnectionFactory connections, IWrite
         public string? Text { get; set; }
     }
 
-    private sealed class PointRow
+    private sealed class ReportRow
     {
-        public long Id { get; set; }
-
         public long AgentId { get; set; }
 
         public string AgentName { get; set; } = string.Empty;
 
-        public string Workspace { get; set; } = string.Empty;
-
-        public long? TaskId { get; set; }
-
-        public string Text { get; set; } = string.Empty;
-
-        public string Status { get; set; } = string.Empty;
-
-        public string? Answer { get; set; }
-
-        public long? AnswerTaskId { get; set; }
-
-        public string CreatedUtc { get; set; } = string.Empty;
-
-        public string SeenUtc { get; set; } = string.Empty;
-
-        public string? SettledUtc { get; set; }
+        public string? Workspace { get; set; }
     }
 }

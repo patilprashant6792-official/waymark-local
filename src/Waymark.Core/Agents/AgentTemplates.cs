@@ -2,7 +2,7 @@ namespace Waymark.Core.Agents;
 
 /// <summary>
 /// One starting point of the New agent page: a tool preset (<see cref="AgentToolProfiles"/>, or none for a blank agent), how file changes are
-/// approved, and a worked example of a name, a description and instructions the owner can start from.
+/// approved, and a worked example of a name, a description, instructions and what is news from it, for the owner to start from.
 /// </summary>
 public sealed record AgentTemplate(
     string Id,
@@ -12,7 +12,8 @@ public sealed record AgentTemplate(
     AgentApprovalMode ApprovalMode,
     string ExampleName,
     string ExampleDescription,
-    string ExampleInstructions);
+    string ExampleInstructions,
+    string ExampleNews);
 
 /// <summary>The starting points for a new agent, and the daily budgets the page offers. Pure.</summary>
 public static class AgentTemplates
@@ -69,15 +70,19 @@ public static class AgentTemplates
     public static IReadOnlyList<AgentTemplate> All { get; } =
     [
         new(Memory, "Memory keeper", "Reads code, keeps flows and notes.", AgentToolProfiles.Memory, AgentApprovalMode.Auto,
-            "memory-curator", "Keeps flows and notes in step with the code.", MemoryInstructions),
+            "memory-curator", "Keeps flows and notes in step with the code.", MemoryInstructions,
+            "News: documentation that says something the code does not do; a decision the code no longer follows.\nRoutine: notes and flows added, repaired or merged."),
         new(Reader, "Reader", "Reads code, memory and package APIs.", AgentToolProfiles.Reader, AgentApprovalMode.Auto,
-            "code-explainer", "Answers questions about the code by reading it.", ReaderInstructions),
+            "code-explainer", "Answers questions about the code by reading it.", ReaderInstructions,
+            "News: a fault, a risk or a contradiction met while reading, also when nobody asked about it.\nRoutine: the answers themselves; whoever asked has them."),
         new(Editor, "Editor", "Reader, plus it writes and moves files.", AgentToolProfiles.Editor, AgentApprovalMode.Ask,
-            "small-fixer", "Makes small, careful code changes and asks before each one.", EditorInstructions),
+            "small-fixer", "Makes small, careful code changes and asks before each one.", EditorInstructions,
+            "News: something that now behaves differently for the people who use it; a problem the change did not solve; work left half done, and why.\nRoutine: a small edit that went as asked."),
         new(Orchestrator, "Orchestrator", "Reader, plus it hands work to agents.", AgentToolProfiles.Orchestrator, AgentApprovalMode.Auto,
-            "planner", "Splits work and hands it to the agents it may call.", OrchestratorInstructions),
+            "planner", "Splits work and hands it to the agents it may call.", OrchestratorInstructions,
+            "News: a result to use or decide on; work that stopped, and why.\nRoutine: who got which piece, and progress on the way."),
         new(Blank, "Blank", "No tools yet: pick each one yourself.", null, AgentApprovalMode.Auto,
-            string.Empty, string.Empty, string.Empty),
+            string.Empty, string.Empty, string.Empty, string.Empty),
     ];
 
     /// <summary>Daily token budgets offered as one click; 0 is no budget.</summary>

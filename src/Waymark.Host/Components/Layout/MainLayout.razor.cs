@@ -28,6 +28,8 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
     private bool _appsOpen;
     private IDisposable? _agentApprovalsSubscription;
     private IDisposable? _agentTasksSubscription;
+    private IDisposable? _wallSubscription;
+    private int _questions;
 
     [Inject]
     private ShellStatus Status { get; set; } = default!;
@@ -61,6 +63,9 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
 
     [Inject]
     private Waymark.Host.Agents.AgentRuns AgentRuns { get; set; } = default!;
+
+    [Inject]
+    private Waymark.Core.Agents.IWallStore Wall { get; set; } = default!;
 
     private string AppsText => Status.RunningTerminals == 1 ? "1 app live" : $"{Status.RunningTerminals} apps live";
 
@@ -98,6 +103,7 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
         NavBadge.Approvals when WaitingTotal > 0 => (WaitingTotal, ApprovalText),
         NavBadge.Commands when Status.PendingCommands > 0 => (Status.PendingCommands, CommandText),
         NavBadge.Agents when AgentApprovals.Count > 0 => (AgentApprovals.Count, AgentApprovals.Count == 1 ? "1 agent call waiting for your decision" : $"{AgentApprovals.Count} agent calls waiting for your decision"),
+        NavBadge.Agents when _questions > 0 => (_questions, _questions == 1 ? "1 question from your agents waits for you" : $"{_questions} questions from your agents wait for you"),
         _ => null
     };
 
@@ -118,6 +124,12 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
             OnStatusChanged();
             return ValueTask.CompletedTask;
         });
+        _wallSubscription = Events.Subscribe<Waymark.Core.Agents.WallChanged>(async _ =>
+        {
+            await CountQuestionsAsync();
+            OnStatusChanged();
+        });
+        await CountQuestionsAsync();
         _ = PollAsync();
     }
 
@@ -274,6 +286,22 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
         }
     }
 
+    private async Task CountQuestionsAsync()
+    {
+        try
+        {
+            _questions = (await Wall.CountsAsync(Time.GetUtcNow(), _cancel.Token)).OpenQuestions;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The circuit ended.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The questions on the wall could not be counted for the menu");
+        }
+    }
+
     private void OnStatusChanged()
     {
         try
@@ -301,6 +329,7 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
         Status.Changed -= OnStatusChanged;
         _agentApprovalsSubscription?.Dispose();
         _agentTasksSubscription?.Dispose();
+        _wallSubscription?.Dispose();
         _cancel.Cancel();
         _cancel.Dispose();
         GC.SuppressFinalize(this);

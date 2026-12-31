@@ -34,7 +34,7 @@ public partial class AgentTrail
 
             _arrivals.Read(stretch.Runs, _open);
             _error = null;
-            await LoadPointsAsync();
+            await MarkAsync();
             if (!first && Run is { } open_ && _turn is null && stretch.Runs.Any(run => run.Task.Id == open_))
             {
                 // The run the owner watched has ended: its report opens where they are.
@@ -53,13 +53,21 @@ public partial class AgentTrail
         }
     }
 
-    private async Task LoadPointsAsync()
+    // What each run left on the wall. A verdict can come after the run ended, so all that is shown is asked for again.
+    private async Task MarkAsync()
     {
         try
         {
-            var points = await Trail.OpenPointsAsync(Cancel);
-            _pointCount = points.Count < AgentTrailService.MaxPoints ? points.Count : await Trail.CountOpenPointsAsync(Cancel);
-            _points = points;
+            var marks = new Dictionary<long, WallRunMarks>();
+            foreach (var some in All.Concat(_found ?? []).Append(_extra).OfType<AgentTrailRun>().Select(run => run.Task.Id).Distinct().Chunk(AgentTrailService.MaxRuns))
+            {
+                foreach (var (id, left) in await Wall.MarksAsync(some, Cancel))
+                {
+                    marks[id] = left;
+                }
+            }
+
+            _marks = marks;
         }
         catch (OperationCanceledException)
         {
@@ -67,8 +75,8 @@ public partial class AgentTrail
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "The points agents left for the owner could not be loaded");
-            _error = "What your agents left for you could not be loaded. The Live page has the details.";
+            // The trail reads without them.
+            Logger.LogError(ex, "What the runs on the trail left on the wall could not be loaded");
         }
     }
 
@@ -92,6 +100,7 @@ public partial class AgentTrail
             {
                 _found = runs;
                 _error = null;
+                await MarkAsync();
             }
         }
         catch (OperationCanceledException)
@@ -136,6 +145,7 @@ public partial class AgentTrail
                 _extra = (await Trail.OfTasksAsync([id], Cancel)).FirstOrDefault();
                 await AddFactsAsync(_extra is null ? [] : [_extra]);
                 await NameClientsAsync([task]);
+                await MarkAsync();
             }
 
             _reveal = stay ? null : AgentSections.RunId(id);
@@ -192,6 +202,7 @@ public partial class AgentTrail
             await NameClientsAsync([.. earlier.Select(run => run.Task)]);
             _earlier = [.. earlier, .. _earlier];
             _moreEarlier = earlier.Count == AgentTrailService.StepBack;
+            await MarkAsync();
         }
         catch (OperationCanceledException)
         {

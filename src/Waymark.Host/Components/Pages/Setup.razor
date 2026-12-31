@@ -243,7 +243,7 @@
                     <h2 id="setup-notify">Desktop notifications</h2>
                     @if (Notifier.IsSupported)
                     {
-                        <WmSwitch Value="_notifyEnabled" ValueChanged="SetNotifyAsync" Disabled="_busy" Label="Desktop notifications for approvals"
+                        <WmSwitch Value="_notifyEnabled" ValueChanged="SetNotifyAsync" Disabled="_busy" Label="Desktop notifications"
                                   Tooltip="@(_notifyEnabled ? "On: a notification tells you when something waits" : "Off: only this page's tab shows it")" />
                     }
                     else

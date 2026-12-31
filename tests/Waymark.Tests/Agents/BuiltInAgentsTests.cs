@@ -245,6 +245,20 @@ public sealed class BuiltInAgentRulesTests
     }
 
     [Fact]
+    public void WhatIsNewsFromItComesWithTheManifest()
+    {
+        var manifest = BuiltInSamples.Agent() with { News = " News: a broken rule. " };
+        var settings = BuiltInAgents.ToSettings(manifest, BuiltInAgents.DefaultDials(manifest), []);
+
+        Assert.Equal("News: a broken rule.", settings.News);
+        Assert.Equal(["what it tells you about"], BuiltInAgents.OwnedChanges(settings, settings with { News = "All." }));
+        Assert.True(BuiltInSamples.Catalog(manifest).IsValid);
+        Assert.False(BuiltInSamples.Catalog(manifest with { News = new string('x', AgentRules.MaxNewsLength + 1) }).IsValid);
+        // One saved before there was any gets it with the next start.
+        Assert.Equal(BuiltInChange.Update, Assert.Single(BuiltInSync.PlanAgents(BuiltInSamples.Catalog(manifest), [BuiltInSamples.Saved(1, BuiltInSamples.Agent())])).Change);
+    }
+
+    [Fact]
     public void ACopyGetsAFreeNameWithoutThePrefix()
     {
         var taken = new HashSet<string> { "memory-steward-copy", "memory-steward-copy-2" };

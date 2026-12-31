@@ -1,11 +1,11 @@
-@inherits LiveComponentBase
+@inherits RunningTaskBase
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
 @* Work that is under way, on top of the trail: its cairn grows with every call, and the line says what it does now. A call that waits for the
    owner is only named here: it is decided in the bell. *@
 @{
-    var running = Task.Status == AgentTaskStatus.Running;
+    var running = Running;
     var (why, what) = AgentTrailView.Reason(Task, Jobs, Clients);
 }
 <article class="wm-trail-run" id="@AgentSections.RunId(Task.Id)" aria-label="@($"{Task.AgentName}, {(running ? "working now" : "in the queue")}")" tabindex="-1">
@@ -30,7 +30,7 @@
         </div>
         @if (running)
         {
-            <p class="wm-trail-lead">@(_doing ?? "Reading its task")</p>
+            <p class="wm-trail-lead">@Doing</p>
         }
         <div class="wm-trail-does">
             @if (Waits)
@@ -53,7 +53,7 @@
     <div class="wm-trail-facts">
         @if (running)
         {
-            <span>@AgentTrailView.CallsText(_now ?? Task)</span>
+            <span>@AgentTrailView.CallsText(SoFar)</span>
             <span>@AgentsView.Duration(Task, Time.GetUtcNow())</span>
         }
     </div>

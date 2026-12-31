@@ -3,15 +3,16 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-<PageFrame Title="Agents" Wide="true">
+<PageFrame Title="@AgentSections.Title" Wide="true">
     <LeadContent>
         @if (_loaded && _rows.Count > 0)
         {
             var pulse = Pulse;
             <p class="wm-lead">
-                @($"{pulse.On} of {pulse.Total} on · {pulse.Running} working{(pulse.Queued > 0 ? $" · {pulse.Queued} queued" : string.Empty)} · ")
+                @* Who works and what runs next stand on the wall's timeline, live. *@
+                @(Side == AgentsSide.Wall ? $"{pulse.On} of {pulse.Total} on · " : $"{pulse.On} of {pulse.Total} on · {pulse.Running} working{(pulse.Queued > 0 ? $" · {pulse.Queued} queued" : string.Empty)} · ")
                 <span title="@(pulse.BudgetToday > 0 ? $"The agents that are on used {AgentsView.Tokens(pulse.BudgetUsedToday)} of the {AgentsView.Tokens(pulse.BudgetToday)} they may spend today" : null)">@AgentsView.Tokens(pulse.TokensToday) tokens today</span>
-                @if (pulse.NextJob is { } next)
+                @if (Side != AgentsSide.Wall && pulse.NextJob is { } next)
                 {
                     <span class="wm-agents-next" title="@AgentsView.NextRunText(next.Job, Time.GetUtcNow())">@(" · next job ")<a href="@AgentSections.JobsHref(next.Job.AgentId)">@next.Job.Settings.Name</a> @AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span>
                 }
@@ -19,8 +20,8 @@
         }
     </LeadContent>
     <Actions>
-        <WmSegmented TValue="bool" Label="Show" Options="ViewOptions" Value="OnTeam" ValueChanged="ShowTeam" />
-        <input id="@SearchId" class="wm-input wm-agents-search" type="search" placeholder="Search agents and their work" aria-label="Search agents and their work" maxlength="@MaxQuery" value="@_query" @oninput="SearchAsync" />
+        <WmSegmented TValue="AgentsSide" Label="Show" Options="ViewOptions" Value="Side" ValueChanged="side => Nav.NavigateTo(AgentSections.SideHref(side))" />
+        <input id="@SearchId" class="wm-input wm-agents-search" type="search" placeholder="@SearchText" aria-label="@SearchText" maxlength="@MaxQuery" value="@_query" @oninput="SearchAsync" />
         @if (OnTeam)
         {
             <WmButton Href="@AgentSections.Rules" title="Whether Claude may create and change agents, and the limits">What Claude may do</WmButton>
@@ -89,14 +90,18 @@
         {
             <p class="wm-lead" aria-live="polite">Loading...</p>
         }
-        else if (!OnTeam)
+        else if (Side == AgentsSide.Wall)
+        {
+            <AgentWall Rows="_rows" Jobs="_jobs" Approvals="_approvals" Apps="_slugs" Who="Who" Query="@_searched" OnClear="ClearSearchAsync" />
+        }
+        else if (Side == AgentsSide.Trail)
         {
             <AgentTrail Rows="_rows" Jobs="_jobs" Approvals="_approvals" Apps="_slugs" FailedToday="_failed" Run="Run" Who="Who" Failed="@(Failed == true)" Query="@_searched" OnClear="ClearSearchAsync" />
         }
         else
         {
             var shown = Shown;
-            <AgentCards Rows="shown" Apps="_apps" Slugs="_slugs" Searching="Searching" Busy="_busy" LineOf="LineOf" Cairns="_cairns"
+            <AgentCards Rows="shown" Apps="_apps" Slugs="_slugs" Searching="Searching" Busy="_busy" LineOf="LineOf" Cairns="_cairns" Waiting="_waiting" LastPosts="_lastPosts"
                         OnEnabled="change => SetEnabledAsync(change.Agent, change.On)" OnDuplicate="DuplicateAsync" OnDelete="DeleteAsync" OnKeep="KeepAsync" />
 
             @if (Searching && _hits is { Count: > 0 } hits)
