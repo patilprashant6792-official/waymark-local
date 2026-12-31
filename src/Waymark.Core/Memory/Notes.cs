@@ -75,7 +75,10 @@ public sealed record NoteAuthor(NoteAuthorKind Kind, string Id)
     }
 }
 
-/// <summary>What a note is: a plain note, why something is so, a trap, a convention, a decision, or how to do something.</summary>
+/// <summary>
+/// What a note is: a plain note, why something is so, a trap, a convention, a decision, how to do something, or a todo: something still to build or
+/// do. A todo is open while the note is active and done once it is retired (<see cref="NoteKinds.IsOpenTodo"/>).
+/// </summary>
 public enum NoteKind
 {
     Note,
@@ -84,12 +87,13 @@ public enum NoteKind
     Convention,
     Decision,
     Howto,
+    Todo,
 }
 
 /// <summary>The stored text forms of <see cref="NoteKind"/>, lower case.</summary>
 public static class NoteKinds
 {
-    public static IReadOnlyList<NoteKind> All { get; } = [NoteKind.Note, NoteKind.Why, NoteKind.Gotcha, NoteKind.Convention, NoteKind.Decision, NoteKind.Howto];
+    public static IReadOnlyList<NoteKind> All { get; } = [NoteKind.Note, NoteKind.Why, NoteKind.Gotcha, NoteKind.Convention, NoteKind.Decision, NoteKind.Howto, NoteKind.Todo];
 
     public static string ToText(NoteKind kind) => kind switch
     {
@@ -98,10 +102,21 @@ public static class NoteKinds
         NoteKind.Convention => "convention",
         NoteKind.Decision => "decision",
         NoteKind.Howto => "howto",
+        NoteKind.Todo => "todo",
         _ => "note",
     };
 
-    /// <summary>Reads a kind in any letter case; 'how-to' and 'how to' are 'howto'. Empty is <see cref="NoteKind.Note"/>.</summary>
+    /// <summary>
+    /// A todo that still waits: of kind <see cref="NoteKind.Todo"/> and active. Retiring the note is how a todo is marked done or dropped, so there is no
+    /// second state to keep in step, and its text stays in the note's history.
+    /// </summary>
+    public static bool IsOpenTodo(Note note)
+    {
+        ArgumentNullException.ThrowIfNull(note);
+        return note.Kind == NoteKind.Todo && note.IsActive;
+    }
+
+    /// <summary>Reads a kind in any letter case; 'how-to' and 'how to' are 'howto', 'to-do' and 'to do' are 'todo'. Empty is <see cref="NoteKind.Note"/>.</summary>
     public static bool TryParse(string? text, out NoteKind kind)
     {
         var clean = (text ?? string.Empty).Trim().ToLowerInvariant().Replace("-", string.Empty, StringComparison.Ordinal).Replace(" ", string.Empty, StringComparison.Ordinal);

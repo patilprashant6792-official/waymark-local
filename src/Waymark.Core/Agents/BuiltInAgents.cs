@@ -45,8 +45,23 @@ public static class BuiltInAgents
     public static string NoWorkspaceMessage(string agentName) =>
         $"{agentName} is one of Waymark's agents and works in one workspace at a time: name a workspace where Waymark agents are on.";
 
-    /// <summary>The one built-in agent whose work is in no workspace: it sorts what agents report, and reads neither code nor memory.</summary>
-    public static bool WorksWithoutWorkspace(string agentName) => WallRules.IsHerald(agentName);
+    /// <summary>
+    /// The built-in agents whose work is in no workspace: the one that sorts what agents report, and the one that checks a shell script before the
+    /// owner decides. Neither reads code or memory, so no workspace's opt-in is theirs to wait for.
+    /// </summary>
+    public static bool WorksWithoutWorkspace(string agentName) => WallRules.IsHerald(agentName) || ScriptCheckRules.IsChecker(agentName);
+
+    /// <summary>
+    /// The one agent that has no tools and needs none: the script checker judges the text it is handed. Without tools, nothing a script says to it
+    /// can become an action.
+    /// </summary>
+    public static bool WorksWithoutTools(string? agentName) => ScriptCheckRules.IsChecker(agentName);
+
+    /// <summary>
+    /// The built-in agents that file nothing on the owner's wall and are not told how to: the one that sorts the wall, and the script checker, whose
+    /// answer is read where the owner asked for it. Their runs stay on the trail like any other.
+    /// </summary>
+    public static bool StaysOffTheWall(string? agentName) => WallRules.IsHerald(agentName) || ScriptCheckRules.IsChecker(agentName);
     /// <summary>The dials a new built-in starts with: switched off, the manifest's model and budget, every workspace, the manifest's approvals.</summary>
     public static BuiltInDials DefaultDials(BuiltInAgentManifest manifest)
     {

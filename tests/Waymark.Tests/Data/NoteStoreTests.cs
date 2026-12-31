@@ -223,6 +223,67 @@ public sealed class NoteStoreTests
         Assert.Equal([step.Id, about.Id], found);
     }
 
+    [Fact]
+    public async Task OpenTodosAreTheActiveNotesOfThatKindNewestFirst()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var (store, workspaceId, mapId) = await SetUpAsync(db);
+        var first = await store.AddAsync(new NewNote(workspaceId, null, null, null, NoteKind.Todo, "Add an export button", Claude, null, null), Now, _ct);
+        var done = await store.AddAsync(new NewNote(workspaceId, null, null, "src/A.cs", NoteKind.Todo, "Cache the lookup", Owner, null, null), Now.AddMinutes(1), _ct);
+        var onFlow = await store.AddAsync(new NewNote(workspaceId, mapId, null, null, NoteKind.Todo, "Retry the delivery", Claude, null, 1), Now.AddMinutes(2), _ct);
+        await store.AddAsync(new NewNote(workspaceId, null, null, null, NoteKind.Note, "todo is only a word here", Claude, null, null), Now.AddMinutes(3), _ct);
+        await store.RetireAsync(workspaceId, done.Id, Owner, Now.AddMinutes(4), _ct);
+
+        var open = await store.ListOpenTodosAsync(workspaceId, 10, _ct);
+
+        Assert.Equal(2, open.Total);
+        Assert.Equal([onFlow.Id, first.Id], open.Items.Select(note => note.Id));
+        Assert.All(open.Items, note => Assert.True(NoteKinds.IsOpenTodo(note)));
+    }
+
+    [Fact]
+    public async Task OpenTodosAreCutToWhatWasAskedButCountedInFull()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var (store, workspaceId, _) = await SetUpAsync(db);
+        for (var i = 0; i < 3; i++)
+        {
+            await store.AddAsync(new NewNote(workspaceId, null, null, null, NoteKind.Todo, $"Thing {i} to build", Claude, null, null), Now.AddMinutes(i), _ct);
+        }
+
+        var open = await store.ListOpenTodosAsync(workspaceId, 2, _ct);
+        var none = await store.ListOpenTodosAsync(workspaceId + 1, 2, _ct);
+
+        Assert.Equal((2, 3), (open.Items.Count, open.Total));
+        Assert.Equal((0, 0), (none.Items.Count, none.Total));
+    }
+
+    [Fact]
+    public async Task ARevisedTodoStaysOneOpenTodoAndIsFoundByItsKind()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var (store, workspaceId, _) = await SetUpAsync(db);
+        var todo = await store.AddAsync(new NewNote(workspaceId, null, null, null, NoteKind.Todo, "Add an export button", Claude, null, null), Now, _ct);
+
+        var revised = await store.ReviseAsync(workspaceId, todo.Id, Claude, "Export button", "Add an export button to the orders page", NoteKind.Todo, null, null, Now.AddMinutes(1), _ct);
+
+        var open = await store.ListOpenTodosAsync(workspaceId, 10, _ct);
+        Assert.Equal(revised.Note!.Id, Assert.Single(open.Items).Id);
+        Assert.Equal(1, open.Total);
+        Assert.Equal(revised.Note.Id, Assert.Single(await store.SearchWordsAsync(workspaceId, "\"todo\"*", 10, _ct)).NoteId);
+    }
+
+    [Fact]
+    public async Task ATodoThatBecomesAnotherKindIsNoLongerOpen()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var (store, workspaceId, _) = await SetUpAsync(db);
+        var todo = await store.AddAsync(new NewNote(workspaceId, null, null, null, NoteKind.Todo, "Decide the export format", Claude, null, null), Now, _ct);
+
+        await store.ReviseAsync(workspaceId, todo.Id, Claude, "Export format", "Exports are CSV", NoteKind.Decision, null, null, Now.AddMinutes(1), _ct);
+
+        Assert.Equal(0, (await store.ListOpenTodosAsync(workspaceId, 10, _ct)).Total);
+    }
     private static async Task<(NoteStore Store, long WorkspaceId, long MapId)> SetUpAsync(TestDatabase db)
     {
         var ct = TestContext.Current.CancellationToken;

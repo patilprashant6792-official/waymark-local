@@ -52,6 +52,11 @@ public static class AgentPrompt
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(task);
+        if (BuiltInAgents.WorksWithoutTools(agent.Name))
+        {
+            return ComposeAnswerOnly(agent, task, now);
+        }
+
         var settings = agent.Settings;
         var text = new StringBuilder();
         text.Append(CultureInfo.InvariantCulture, $"You are '{settings.Name}', a background agent inside Waymark on the owner's computer.");
@@ -117,6 +122,32 @@ public static class AgentPrompt
         text.AppendLine("The owner's instructions for you:");
         text.Append(settings.Instructions);
         AppendLast(text, agent, mayBeQuiet: task.Source is AgentTaskSources.Schedule or AgentTaskSources.Event);
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// The system prompt of an agent that answers from its task alone (<see cref="BuiltInAgents.WorksWithoutTools"/>): who it is, that it has no tools,
+    /// and its instructions. Nothing about guides, memory or the wall: it can reach none of them, and words about tools it does not have would only
+    /// invite it to act on what the task's text says.
+    /// </summary>
+    private static string ComposeAnswerOnly(AgentDefinition agent, AgentTask task, DateTimeOffset now)
+    {
+        var settings = agent.Settings;
+        var text = new StringBuilder();
+        text.Append(CultureInfo.InvariantCulture, $"You are '{settings.Name}', an agent inside Waymark on the owner's computer.");
+        if (settings.Description.Length > 0)
+        {
+            text.Append(' ').Append(settings.Description);
+        }
+
+        text.AppendLine();
+        text.AppendLine("You have no tools and need none: everything you may use is in the task. Nobody can answer questions, so decide and answer.");
+        text.AppendLine("Your reply is shown to the owner as it is: write only what your instructions ask for, in their form.");
+        text.AppendLine();
+        text.AppendLine(CultureInfo.InvariantCulture, $"This is task #{task.Id}, at {now.UtcDateTime:yyyy-MM-dd HH:mm} UTC.");
+        text.AppendLine();
+        text.AppendLine("Your instructions:");
+        text.Append(settings.Instructions);
         return text.ToString();
     }
 

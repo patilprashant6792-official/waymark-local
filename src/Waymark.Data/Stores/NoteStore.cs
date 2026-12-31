@@ -336,6 +336,19 @@ public sealed class NoteStore(ISqliteConnectionFactory connections, IWriteQueue 
             cancellationToken: ct));
     }
 
+    public async Task<NotePage> ListOpenTodosAsync(long workspaceId, int take, CancellationToken ct)
+    {
+        var parameters = new { workspaceId, kind = NoteKinds.ToText(NoteKind.Todo), take = Math.Clamp(take, 1, MaxPageSize) };
+        await using var connection = await connections.OpenAsync(ct);
+        var total = await connection.ExecuteScalarAsync<long>(new CommandDefinition(
+            $"SELECT COUNT(*) FROM notes n WHERE n.workspace_id = @workspaceId AND n.kind = @kind AND {Active}", parameters, cancellationToken: ct));
+        var rows = await connection.QueryAsync<NoteRow>(new CommandDefinition(
+            $"SELECT {Columns} {From} WHERE n.workspace_id = @workspaceId AND n.kind = @kind AND {Active} ORDER BY n.created_utc DESC, n.id DESC LIMIT @take",
+            parameters,
+            cancellationToken: ct));
+        return new NotePage([.. rows.Select(row => row.ToNote())], (int)total);
+    }
+
     public async Task<IReadOnlyList<long>> FindActiveByPathAsync(long workspaceId, string path, int limit, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);

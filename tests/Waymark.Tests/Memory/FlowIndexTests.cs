@@ -239,6 +239,69 @@ public sealed class FlowIndexTests
     private static FeatureMap Map(long id, string name) =>
         new(id, name, "A flow summary.", 1, true, string.Empty, Now, [new FeatureMapStep("src/A.cs:A.Run", 0, "call", string.Empty)]);
 
+    [Fact]
+    public async Task TheGuideListsTheOpenTodosByTitleNewestFirstAndNeverTheirText()
+    {
+        await using var kit = await Kit.CreateAsync(_ct);
+        var owner = new NoteAuthor(NoteAuthorKind.Human, "admin-ui");
+        var first = await kit.Notes.AddAsync(new NewNote(kit.Workspace.Id, null, null, null, NoteKind.Todo, "The body of the first todo stays out.", Claude, null, null, "Add an export button"), Now, _ct);
+        var second = await kit.Notes.AddAsync(new NewNote(kit.Workspace.Id, null, null, "src/A.cs", NoteKind.Todo, "The body of the second todo stays out.", owner, null, null, "Cache the lookup"), Now.AddMinutes(1), _ct);
+        var done = await kit.Notes.AddAsync(new NewNote(kit.Workspace.Id, null, null, null, NoteKind.Todo, "Built last week.", Claude, null, null, "Rename the page"), Now.AddMinutes(2), _ct);
+        await kit.Notes.RetireAsync(kit.Workspace.Id, done.Id, Claude, Now.AddMinutes(3), _ct);
+        await kit.Notes.AddAsync(new NewNote(kit.Workspace.Id, null, null, null, NoteKind.Gotcha, "Watch the cache.", Claude, null, null, "Cache trap"), Now.AddMinutes(4), _ct);
+
+        var text = await kit.Setup().DescribeAsync(kit.Workspace, _ct);
+
+        Assert.Contains("- Open todos: 2, still to build or do", text, StringComparison.Ordinal);
+        Assert.Contains("memory_save(action='retire_note') marks it done", text, StringComparison.Ordinal);
+        var secondAt = text.IndexOf($"  - #{second.Id} [owner] (about src/A.cs): Cache the lookup", StringComparison.Ordinal);
+        var firstAt = text.IndexOf($"  - #{first.Id} [agent] (workspace): Add an export button", StringComparison.Ordinal);
+        Assert.True(secondAt > 0 && firstAt > secondAt, text);
+        Assert.DoesNotContain("stays out", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Rename the page", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Cache trap", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("older: memory_recall", text, StringComparison.Ordinal);
+        Assert.Contains("- Notes: 3 notes;", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheGuideShowsOnlyTheNewestTodosAndSaysHowToFindTheRest()
+    {
+        await using var kit = await Kit.CreateAsync(_ct);
+        for (var i = 0; i < WorkspaceSetup.MaxTodosShown + 2; i++)
+        {
+            await kit.Notes.AddAsync(new NewNote(kit.Workspace.Id, null, null, null, NoteKind.Todo, $"Body {i}.", Claude, null, null, $"Todo number {i}"), Now.AddMinutes(i), _ct);
+        }
+
+        var text = await kit.Setup().DescribeAsync(kit.Workspace, _ct);
+
+        Assert.Contains($"- Open todos: {WorkspaceSetup.MaxTodosShown + 2},", text, StringComparison.Ordinal);
+        Assert.Contains($"): Todo number {WorkspaceSetup.MaxTodosShown + 1}", text, StringComparison.Ordinal);
+        Assert.Contains("): Todo number 2", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("): Todo number 1\n", text.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("  - and 2 older: memory_recall(action='list', query='todo') finds them.", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AWorkspaceWithoutOpenTodosHasNoTodoLineInItsGuide()
+    {
+        await using var kit = await Kit.CreateAsync(_ct);
+        await kit.Notes.AddAsync(new NewNote(kit.Workspace.Id, null, null, null, NoteKind.Note, "A plain note about a todo.", Claude, null, null, "todo is only a word"), Now, _ct);
+
+        var text = await kit.Setup().DescribeAsync(kit.Workspace, _ct);
+
+        Assert.DoesNotContain("Open todos", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATodoLineIsOneLineWithItsAuthorAndFallsBackToTheBodyForATitle()
+    {
+        var note = new Note(9, 1, 4, "guide-delivery", "src/A.cs:Delivery.Attach", null, null, NoteKind.Todo, "Two\nlines", "Body. More.", "h", Claude, null, 1, null, null, null, null, null, false, Now, Now);
+
+        Assert.Equal("#9 [agent] (flow guide-delivery step Delivery.Attach): Two lines", WorkspaceSetup.TodoLine(note));
+        Assert.Equal("#9 [agent] (flow guide-delivery): Body", WorkspaceSetup.TodoLine(note with { StepSpec = null, Title = string.Empty }));
+        Assert.Throws<ArgumentNullException>(() => WorkspaceSetup.TodoLine(null!));
+    }
     private sealed class Kit : IAsyncDisposable
     {
         private readonly EventBus _events = new(NullLogger<EventBus>.Instance);

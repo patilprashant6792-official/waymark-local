@@ -173,7 +173,8 @@ public sealed class AgentTaskExecutor(
                     agent.Settings.Limits.MaxTurns,
                     turn.Conversation,
                     app is not null ? null : DescribeCall,
-                    app?.Tools.ToDictionary(tool => tool.Name, tool => new AgentToolLabel(tool.Label, app.Connector!.Name), StringComparer.Ordinal));
+                    app?.Tools.ToDictionary(tool => tool.Name, tool => new AgentToolLabel(tool.Label, app.Connector!.Name), StringComparer.Ordinal),
+                    WorksWithoutTools: app is null && BuiltInAgents.WorksWithoutTools(agent.Name));
                 result = await new AgentRunner(provider, options.Runner).RunAsync(plan, tools, approvals, observer, run.Token).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is HttpRequestException or McpException)
@@ -289,8 +290,8 @@ public sealed class AgentTaskExecutor(
         }
     }
 
-    /// <summary>Whether an agent reports to the owner itself: every one does, but the one that sorts the wall only sorts.</summary>
-    private static bool Reports(AgentDefinition agent) => !WallRules.IsHerald(agent.Name);
+    /// <summary>Whether an agent reports to the owner itself: every one does, but the one that sorts the wall only sorts, and the script checker's answer is read where the owner asked for it.</summary>
+    private static bool Reports(AgentDefinition agent) => !BuiltInAgents.StaysOffTheWall(agent.Name);
 
     /// <summary>What a finished answer holds for the trail; null when the run did not succeed or its answer could not be read.</summary>
     private AgentReport? ReportOf(AgentTask task, StoreObserver observer, AgentTaskStatus status, string? summary)
@@ -304,14 +305,16 @@ public sealed class AgentTaskExecutor(
         {
             var points = AgentReportReader.Points(summary);
             var nothing = AgentReportReader.SaysNothingNew(summary);
-            // Sorting the wall is what the owner sees on the wall; the run itself is worth showing only when something went wrong.
+            // Sorting the wall is what the owner sees on the wall, and a script check is read on the approval card; such a run is worth showing only
+            // when something went wrong.
+            var offTheWall = BuiltInAgents.StaysOffTheWall(task.AgentName);
             var quiet = AgentReportRules.IsQuiet(task, nothing, points.Count, observer.FailedCalls, observer.Tools)
-                || (WallRules.IsHerald(task.AgentName) && observer.FailedCalls == 0);
+                || (offTheWall && observer.FailedCalls == 0);
 
-            // The agent that sorts the wall only sorts. For every other run that found or did something Waymark hands in its first words when the agent
+            // Those two hand in nothing. For every other run that found or did something Waymark hands in its first words when the agent
             // handed in no update of its own, so the one that sorts hears of it either way. That nothing is new counts only from a run that only looked.
             var silent = quiet || (nothing && AgentReportRules.ChangedNothing(observer.Tools));
-            return WallRules.IsHerald(task.AgentName) ? new AgentReport(quiet, []) : new AgentReport(quiet, points, silent ? null : AgentReportReader.Update(summary));
+            return offTheWall ? new AgentReport(quiet, []) : new AgentReport(quiet, points, silent ? null : AgentReportReader.Update(summary));
         }
         catch (Exception ex)
         {

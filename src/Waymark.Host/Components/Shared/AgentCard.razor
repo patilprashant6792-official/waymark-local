@@ -45,6 +45,10 @@
         {
             <span>Decides what is worth your time.</span> <a href="@AgentSections.Held">What it kept off the wall</a>
         }
+        else if (ScriptCheckRules.IsChecker(agent.Name))
+        {
+            <span>Reads a script when you ask on its approval card. It reports nothing here.</span>
+        }
         else
         {
             @if (LastPost is { } last)

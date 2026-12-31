@@ -78,7 +78,7 @@
                         <li><strong>@member.Name</strong> <span class="wm-muted">· @member.Settings.Model</span> - @member.Settings.Description</li>
                     }
                 </ul>
-                <p class="wm-muted wm-setup-small">They read code and write Waymark's memory only: no file changes, no commands. They work only in workspaces you let them in (the Waymark agents switch on a workspace's page), and each stops for the day at its token budget (together at most @AgentsView.Tokens(team.Agents.Sum(member => member.Settings.Limits.DailyTokenBudget)) a day). Starting switches them on and gives them the work already waiting there; you can switch any of them off or change its model and budget later.</p>
+                <p class="wm-muted wm-setup-small">They read code, write Waymark's memory, sort your wall and read a script when you ask: no file changes, no commands. They work only in workspaces you let them in (the Waymark agents switch on a workspace's page), and each stops for the day at its token budget (together at most @AgentsView.Tokens(team.Agents.Sum(member => member.Settings.Limits.DailyTokenBudget)) a day). Starting switches them on and gives them the work already waiting there; you can switch any of them off or change its model and budget later.</p>
                 <div class="wm-row">
                     <WmButton Kind="ButtonKind.Primary" Icon="@Icons.Material.Outlined.PlayArrow" Disabled="_busy" OnClick="StartTeamAsync">Start the team</WmButton>
                     <WmButton Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="DismissTeamAsync">Not now</WmButton>

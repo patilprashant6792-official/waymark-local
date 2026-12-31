@@ -476,6 +476,10 @@
 .wm-cmd-actions { justify-content: flex-end; margin-top: var(--wm-space-4); padding-top: var(--wm-space-3); border-top: 1px solid var(--wm-line); }
 .wm-cmd-actions .wm-input { margin-top: 0; }
 .wm-reason { flex: 1 1 220px; min-width: 0; }
+/* the script check on a shell script's card: one line to ask, then the verdict as status, summary and reasons; advice, so it stays quieter than the card's own buttons */
+.wm-script-check { display: flex; flex-direction: column; gap: var(--wm-space-2); margin-top: var(--wm-space-3); padding: var(--wm-space-3); border: 1px solid var(--wm-line); border-radius: var(--wm-r-sm); background: var(--wm-surface-2); }
+.wm-script-check-summary { margin: 0; font-size: var(--wm-text-sm); }
+.wm-script-check-reasons { margin: 0; padding-left: 1.2rem; font-size: var(--wm-text-sm); color: var(--wm-muted); overflow-wrap: anywhere; }
 
 /* ---------- workspaces ---------- */
 .wm-ws-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--wm-space-3); margin: 0; padding: 0; list-style: none; }
@@ -675,6 +679,7 @@
 .wm-kind-convention { --wm-kind: var(--wm-g-packages); }
 .wm-kind-decision { --wm-kind: var(--wm-g-memory); }
 .wm-kind-howto { --wm-kind: var(--wm-g-commands); }
+.wm-kind-todo { --wm-kind: var(--wm-g-agents); }
 .wm-kind-note { --wm-kind: var(--wm-muted); }
 /* a list row of notes: kind, title and meta, anchor, last used */
 .wm-note-row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) minmax(0, 13rem) 5.5rem; gap: var(--wm-space-3); align-items: center; }

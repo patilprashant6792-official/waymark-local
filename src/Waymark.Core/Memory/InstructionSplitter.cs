@@ -103,6 +103,13 @@ public static partial class InstructionSplitter
     {
         ArgumentNullException.ThrowIfNull(body);
         var text = body.ToLowerInvariant();
+
+        // First: a line marked as still to do says what it is, whatever other words it uses ('TODO: never ship without ...').
+        if (text.StartsWith("todo:", StringComparison.Ordinal) || text.StartsWith("todo ", StringComparison.Ordinal)
+            || Contains(text, " todo:", "to-do:", "[ ]", "not built yet", "still to build", "still to do"))
+        {
+            return NoteKind.Todo;
+        }
         if (Contains(text, "never", "don't", "do not", "avoid", "careful", "beware", "gotcha", "watch out", "pitfall", "trap"))
         {
             return NoteKind.Gotcha;

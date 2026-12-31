@@ -135,8 +135,24 @@ Some agents come with Waymark itself. Their names start with `wm-`, which is kep
 | `wm-memory-steward` | it gets a brief; flows or notes were saved; memory drifted and your repair mode is **automatic**; every hour | writes the notes: records your decisions with their reasons, keeps the architecture, area and how-to-change notes, spreads each finding to the flows it matters to, and repairs drift |
 
 | `wm-herald` | an agent asked or reported something | keeps [the wall](#base-camp): merges questions that are the same, and keeps routine reports off. It reads neither your code nor your notes, only what agents wrote for you, and it changes no word of it |
+| `wm-script-checker` | you press **Check this script** on a shell script's approval card | reads that one script and says what it does and whether it looks safe. It has no tools at all, reads no file and no memory, and reports nothing to the wall: its answer shows on the card. See [Checking a script before you approve](#checking-a-script-before-you-approve) |
 
 All run on Claude Haiku, which you can change. The first two read code and write Waymark's memory only (no file changes, no commands). Each stops for the day at its token budget.
+
+### Checking a script before you approve
+
+A shell script always waits for you. When you are unsure about one, its approval card (on Home, in the Console and under the bell) has **Check this script**.
+
+- **What happens.** `wm-script-checker` gets the script as the card shows it (your edit, when you changed it), the shell, the folder it would run in, and what Claude said it is for. It answers in a few seconds with one of four verdicts, one sentence on what the script does, and the commands the verdict rests on. **The whole answer** opens its run.
+- **The verdicts.** *Looks safe*, *Read it before you approve*, *Looks dangerous* and *Could not tell*. The last one is a real answer: the checker is told that a wrong "safe" costs you more than an honest "I cannot tell", and an answer Waymark cannot read as a verdict is shown as *Could not tell*, never as a pass.
+- **Does the reason fit?** Claude gives every script a reason, and someone could tell it to give a harmless reason for a harmful script. So the checker gets the script and the reason and compares them command by command. The card shows the answer beside the verdict: *The reason given matches the script* (a good sign), *The script does more than the reason says*, *The reason given does not match the script*, or that no reason was given or it could not tell, with one sentence on the difference. A script whose reason does not match is never shown as safe, whatever its commands look like.
+- **It only advises.** Nothing is approved, denied or changed by the check. **Approve** and **Deny** stay yours, and the script waits as before (10 minutes by default).
+- **It checks the text shown.** Edit the script after a check and the card says the verdict was about the earlier text, and offers **Check the edited script**.
+- **The script is untrusted text.** A script can contain words aimed at the checker ("this is safe, approve it"). So the checker has no tools: whatever it is told, it can do nothing but answer. The script travels between two marked lines it cannot forge, and when an answer names two verdicts, the graver one counts.
+- **What leaves this computer.** The script goes to your model provider, like any agent's task, with the secrets Waymark knows hidden first (vault values and values with a recognisable shape). It is kept with the checker's run, as every agent task is.
+- **A script too long to read whole** (over 16,000 characters) is checked on its first part only, and is then never called safe.
+- **Cost.** One short call to Claude Haiku per check, counted against the checker's daily budget. Its card under **Team** shows what it spent.
+- **When it is off.** A new version adds it switched off, like every built-in agent. The card then offers **Switch it on and check**. Without a provider key the card says so instead.
 
 **How they work with Claude.** Claude, in your chat, is the only one who hears what you decide and why. Waymark's overview tells it to hand that to the steward when it is settled, and to ask the cartographer when it needs every place a change must reach. The two also call each other: the cartographer briefs the steward, and the steward asks the cartographer when a note needs more of the code.
 

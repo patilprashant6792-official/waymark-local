@@ -95,6 +95,12 @@ public interface INoteStore
     /// <summary>How many active notes the workspace has.</summary>
     Task<int> CountActiveAsync(long workspaceId, CancellationToken ct);
 
+    /// <summary>
+    /// The open todos of the workspace (active notes of kind <see cref="NoteKind.Todo"/>), the newest first, at most <paramref name="take"/> of them, with how
+    /// many there are in all. A todo that was retired is done and not among them.
+    /// </summary>
+    Task<NotePage> ListOpenTodosAsync(long workspaceId, int take, CancellationToken ct);
+
     /// <summary>Ids of active notes anchored in this file: a workspace note about it (or a member of it), or a step note whose step is in it. At most <paramref name="limit"/>.</summary>
     Task<IReadOnlyList<long>> FindActiveByPathAsync(long workspaceId, string path, int limit, CancellationToken ct);
 

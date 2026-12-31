@@ -107,6 +107,8 @@ public sealed class NoteAdminServicePagingTests
 
         public Task<int> CountActiveAsync(long workspaceId, CancellationToken ct) => throw new NotSupportedException();
 
+        public Task<NotePage> ListOpenTodosAsync(long workspaceId, int take, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<IReadOnlyList<long>> FindActiveByPathAsync(long workspaceId, string path, int limit, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<int> RebaseStepAsync(long workspaceId, long mapId, string oldSpec, string newSpec, CancellationToken ct) => throw new NotSupportedException();

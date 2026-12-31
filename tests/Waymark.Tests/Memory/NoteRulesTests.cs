@@ -93,6 +93,9 @@ public sealed class NoteRulesTests
     [Theory]
     [InlineData("gotcha", NoteKind.Gotcha)]
     [InlineData("How-To", NoteKind.Howto)]
+    [InlineData("todo", NoteKind.Todo)]
+    [InlineData("To-Do", NoteKind.Todo)]
+    [InlineData(" TO DO ", NoteKind.Todo)]
     [InlineData("", NoteKind.Note)]
     public void KindsAreReadInAnyCase(string text, NoteKind expected)
     {
@@ -100,8 +103,35 @@ public sealed class NoteRulesTests
         Assert.Equal(expected, kind);
     }
 
+    [Theory]
+    [InlineData("rule")]
+    [InlineData("todos")]
+    [InlineData("done")]
+    public void AnUnknownKindIsRefused(string text) => Assert.False(NoteKinds.TryParse(text, out _));
+
     [Fact]
-    public void AnUnknownKindIsRefused() => Assert.False(NoteKinds.TryParse("rule", out _));
+    public void EveryKindHasItsOwnStoredTextAndIsReadBackFromIt()
+    {
+        Assert.Equal(Enum.GetValues<NoteKind>().Order(), NoteKinds.All.Order());
+        Assert.Equal(NoteKinds.All.Count, NoteKinds.All.Select(NoteKinds.ToText).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(NoteKinds.All, kind => Assert.Equal(kind, NoteKinds.FromStored(NoteKinds.ToText(kind))));
+        Assert.Equal("todo", NoteKinds.ToText(NoteKind.Todo));
+    }
+
+    [Fact]
+    public void AStoredKindThisBuildDoesNotKnowIsReadAsAPlainNote() => Assert.Equal(NoteKind.Note, NoteKinds.FromStored("milestone"));
+
+    [Fact]
+    public void ATodoIsOpenWhileItsNoteIsActive()
+    {
+        var todo = NoteBy(Claude) with { Kind = NoteKind.Todo };
+
+        Assert.True(NoteKinds.IsOpenTodo(todo));
+        Assert.False(NoteKinds.IsOpenTodo(todo with { RetiredUtc = At }));
+        Assert.False(NoteKinds.IsOpenTodo(todo with { SupersededUtc = At }));
+        Assert.False(NoteKinds.IsOpenTodo(todo with { Kind = NoteKind.Note }));
+        Assert.Throws<ArgumentNullException>(() => NoteKinds.IsOpenTodo(null!));
+    }
 
     [Fact]
     public void OneLineCutsAndFlattens()

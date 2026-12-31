@@ -34,7 +34,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
         ArgumentNullException.ThrowIfNull(observer);
 
         var specs = await tools.ListToolsAsync(ct).ConfigureAwait(false);
-        if (specs.Count == 0)
+        if (specs.Count == 0 && !plan.WorksWithoutTools)
         {
             // The caller writes the error line of every failed run, so it is not written here.
             const string none = "No tools are available to this agent: its tools are switched off in Waymark or not allowed for it.";

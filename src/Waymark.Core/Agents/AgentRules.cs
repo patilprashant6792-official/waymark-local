@@ -105,7 +105,8 @@ public static partial class AgentRules
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToList();
-        if (tools.Count == 0)
+        // The one agent that needs none: it judges a text it is handed and must not be able to do anything a script could talk it into.
+        if (tools.Count == 0 && !BuiltInAgents.WorksWithoutTools(name))
         {
             errors.Add("Give the agent at least one tool, or pick a preset.");
         }
