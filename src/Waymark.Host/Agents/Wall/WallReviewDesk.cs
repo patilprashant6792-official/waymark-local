@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Waymark.Core.Agents;
 using Waymark.Core.Events;
 using Waymark.Core.Settings;
@@ -19,13 +20,14 @@ public sealed record WallDecision(
 /// What the agent that keeps the wall reads and decides. It only sorts: it cannot change a word of what was asked or reported, answer for the owner, or
 /// close a question. Only its own grant reaches this.
 /// </summary>
-public sealed class WallReviewDesk(
+public sealed partial class WallReviewDesk(
     IWallStore wall, IAgentTrailStore trail, IAgentStore agents, IConfigStore config, IEventBus events, TimeProvider time, ILogger<WallReviewDesk> logger)
 {
     private const int ShowAllUpTo = 12;
     private const int Closest = 6;
     private const int Examples = 6;
     private const int LatelyShown = 15;
+    private const int MaxSaidChars = 60;
 
     public async Task<string> ReviewAsync(AgentGrant? grant, CancellationToken ct)
     {
@@ -101,7 +103,7 @@ public sealed class WallReviewDesk(
     private async Task<string?> DecideOneAsync(WallDecision decision, DateTimeOffset now, CancellationToken ct)
     {
         var verdict = VerdictOf(decision);
-        var reason = WallRules.OneLine(decision.Reason) is { } line ? WallRules.Cut(line, WallRules.MaxReasonChars) : null;
+        var reason = await ReadableAsync(decision.Reason, ct).ConfigureAwait(false);
         if (reason is null && verdict is "not_a_question" or "hold" or "join")
         {
             return $"{verdict} needs a reason the owner can read.";
@@ -152,6 +154,35 @@ public sealed class WallReviewDesk(
 
         return $"'{decision.Item}' is no item. Use the numbers wall_review shows: 'a12' for an ask, 'p7' for a report.";
     }
+
+    /// <summary>
+    /// A reason with what its numbers stand for: the owner never sees the numbers of a review. A small model writes them however often it is told not to,
+    /// and asking it again would cost a run for a few words.
+    /// </summary>
+    private async Task<string?> ReadableAsync(string? reason, CancellationToken ct)
+    {
+        if (WallRules.OneLine(reason) is not { } line)
+        {
+            return null;
+        }
+
+        foreach (var item in ItemNumber().Matches(line).Select(match => match.Value).Distinct(StringComparer.Ordinal))
+        {
+            var said = Number(item, 'p') is { } post
+                ? (await wall.GetPostAsync(post, ct).ConfigureAwait(false))?.Title
+                : Number(item, 'q') is { } question ? (await wall.GetQuestionAsync(question, ct).ConfigureAwait(false))?.Text : null;
+            if (said is not null)
+            {
+                line = Regex.Replace(line, $@"\b{item}\b", _ => $"\u201c{WallRules.Cut(said, MaxSaidChars)}\u201d", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200));
+            }
+        }
+
+        return WallRules.Cut(line, WallRules.MaxReasonChars);
+    }
+
+    // Small letters only: Q3 is a quarter.
+    [GeneratedRegex(@"\b[pq]\d+\b", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 200)]
+    private static partial Regex ItemNumber();
 
     private async Task AppendAsksAsync(StringBuilder text, IReadOnlyList<WallAsk> asks, DateTimeOffset now, CancellationToken ct)
     {

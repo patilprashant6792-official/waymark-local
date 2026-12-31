@@ -402,6 +402,23 @@ public sealed class WallWorkTests
             (await h.Wall.WaitingAsync(10, _ct)).Posts.Select(post => (post.Kind, post.Label)));
     }
 
+    [Theory]
+    [InlineData("already covered by p1", "already covered by \u201cThe export is broken\u201d")]
+    [InlineData("p1 says it, see p1", "\u201cThe export is broken\u201d says it, see \u201cThe export is broken\u201d")]
+    [InlineData("q1 asks it already", "\u201cPick a name.\u201d asks it already")]
+    [InlineData("nothing for Q3, p99 or http2", "nothing for Q3, p99 or http2")]
+    [InlineData("routine upkeep", "routine upkeep")]
+    public async Task AReasonSaysWhatItsNumbersStandFor(string reason, string shown)
+    {
+        await using var h = await HarnessAsync();
+        var (_, agent) = await QuestionAsync(h, "Pick a name.");
+        await PublishAsync(h, agent, "The export is broken", string.Empty);
+        var held = await h.Wall.PostAsync(new NewWallPost("Shop", agent.Id, agent.Name, null, WallPostKind.Done, "Looked at it", ""), DateTimeOffset.UtcNow, _ct);
+
+        await h.WallDesk().DecideAsync(Grant(9, WallRules.HeraldName, 1), [new WallDecision($"p{held}", "hold", Reason: reason)], _ct);
+
+        Assert.Equal(shown, (await h.Wall.GetPostAsync(held, _ct))!.Reason);
+    }
     [Fact]
     public async Task TheHeraldSeesWhatIsNewsFromEachSenderAndWhatItCallsItsReport()
     {

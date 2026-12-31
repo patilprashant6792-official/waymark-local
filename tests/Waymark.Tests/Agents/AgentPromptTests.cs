@@ -17,7 +17,7 @@ public sealed class AgentPromptTests
         Assert.Contains("guide: true", prompt, StringComparison.Ordinal);
         Assert.Contains("Work in the workspace 'Shop' only.", prompt, StringComparison.Ordinal);
         Assert.Contains("Task #7, from manual, at 2026-12-12 09:30 UTC.", prompt, StringComparison.Ordinal);
-        Assert.EndsWith("Keep flows accurate.", prompt, StringComparison.Ordinal);
+        Assert.Contains("The owner's instructions for you:" + Environment.NewLine + "Keep flows accurate.", prompt, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class AgentPromptTests
 
         Assert.Contains("Asked by agent:planner from its task #41.", prompt, StringComparison.Ordinal);
         Assert.Contains("returned to it as the answer", prompt, StringComparison.Ordinal);
-        Assert.EndsWith("Keep flows accurate.", prompt, StringComparison.Ordinal);
+        Assert.Contains("The owner's instructions for you:" + Environment.NewLine + "Keep flows accurate.", prompt, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -112,6 +112,25 @@ public sealed class AgentPromptTests
 
         Assert.DoesNotContain("What counts as news from you", AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(), Now), StringComparison.Ordinal);
         Assert.DoesNotContain("What counts as news from you", AgentPrompt.Compose(agent with { Settings = agent.Settings with { Name = WallRules.HeraldName } }, AgentSamples.Task(), Now), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(AgentTaskSources.Schedule, true)]
+    [InlineData(AgentTaskSources.Event, true)]
+    [InlineData(AgentTaskSources.Manual, false)]
+    [InlineData(AgentTaskSources.Api, false)]
+    public void HandingInIsTheLastThingSaidAndOnlyACheckMayStayQuiet(string source, bool quiet)
+    {
+        const string Last = "Not when the task tells you not to post.";
+        const string Quiet = "changed nothing and found nothing.";
+        var prompt = AgentPrompt.Compose(AgentSamples.Definition(), AgentSamples.Task(source: source), Now);
+
+        Assert.EndsWith(quiet ? Quiet : Last, prompt, StringComparison.Ordinal);
+        Assert.True(prompt.IndexOf("Keep flows accurate.", StringComparison.Ordinal) < prompt.IndexOf(Last, StringComparison.Ordinal));
+        Assert.EndsWith(Last, AgentPrompt.ComposeConversation(AgentSamples.Definition(), "Shop"), StringComparison.Ordinal);
+
+        var herald = AgentSamples.Definition(settings: AgentSamples.Settings(WallRules.HeraldName));
+        Assert.EndsWith("Keep flows accurate.", AgentPrompt.Compose(herald, AgentSamples.Task(source: source), Now), StringComparison.Ordinal);
     }
 
     [Theory]
