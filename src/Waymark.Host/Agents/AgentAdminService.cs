@@ -349,9 +349,10 @@ public sealed class AgentAdminService(
         return true;
     }
 
-    public async Task<EnqueueOutcome> RunNowAsync(long agentId, string prompt, string? workspace, CancellationToken ct)
+    /// <param name="dedupeKey">While a task of this agent with the same key waits or runs, no second one is queued: the outcome is a duplicate that names it.</param>
+    public async Task<EnqueueOutcome> RunNowAsync(long agentId, string prompt, string? workspace, CancellationToken ct, string? dedupeKey = null)
     {
-        var outcome = await queue.EnqueueAsync(new NewAgentTask(agentId, prompt, workspace, AgentTaskSources.Manual, Priority: AgentPriorities.Owner), ct);
+        var outcome = await queue.EnqueueAsync(new NewAgentTask(agentId, prompt, workspace, AgentTaskSources.Manual, dedupeKey, AgentPriorities.Owner), ct);
         if (outcome.Task is { } task && outcome.Accepted)
         {
             await AuditAsync("agent.task.queued", AgentRules.ClientIdOf(task.AgentName), $"#{task.Id}", ct);

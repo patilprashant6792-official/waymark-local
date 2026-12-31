@@ -1,0 +1,173 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Core.Commands
+@using Waymark.Host.Agents
+@using Waymark.Host.Ui
+@inject ScriptCheckService Checks
+@inject ILogger<ScriptCheckPanel> Logger
+
+@* On the approval card of a shell script: one button that has the built-in script checker read the script, then its verdict. The verdict only
+   advises; Approve and Deny stay the card's own buttons. A verdict belongs to the text it was given for, so after an edit the card says so and
+   offers to check the edited text. *@
+@if (_view is { } view)
+{
+    <div class="wm-script-check" role="status" aria-live="polite">
+        @switch (view.State)
+        {
+            case ScriptCheckState.Ready:
+                <div class="wm-row">
+                    <WmButton Small="true" Kind="ButtonKind.Secondary" Icon="@Icons.Material.Outlined.FactCheck" Disabled="_busy" OnClick="CheckAsync">@ScriptCheckDisplay.CheckLabel(view, Script)</WmButton>
+                    <span class="wm-muted wm-setup-small">@ScriptCheckDisplay.Lead</span>
+                </div>
+                break;
+            case ScriptCheckState.SwitchedOff:
+                <div class="wm-row">
+                    <span class="wm-muted wm-setup-small">@ScriptCheckDisplay.SwitchedOffLine</span>
+                    <WmButton Small="true" Kind="ButtonKind.Secondary" Disabled="_busy" OnClick="SwitchOnAndCheckAsync">Switch it on and check</WmButton>
+                </div>
+                break;
+            case ScriptCheckState.Unavailable:
+                <p class="wm-muted wm-setup-small wm-flush">
+                    The script cannot be checked now: @view.Message
+                    @if (view.AgentId is { } unavailable)
+                    {
+                        <a href="@AgentSections.Settings.Href(unavailable)">Its settings</a>
+                    }
+                </p>
+                break;
+            case ScriptCheckState.Checking:
+                <WmStatus State="StatusState.Working" Live="true" Text="@ScriptCheckDisplay.CheckingLine" />
+                break;
+            case ScriptCheckState.Done when view.Verdict is { } verdict:
+                <div class="wm-row">
+                    <WmStatus State="ScriptCheckDisplay.StateOf(verdict.Level)" Text="@ScriptCheckRules.Label(verdict.Level)" />
+                    @if (view.AgentId is { } agentId && view.TaskId is { } taskId)
+                    {
+                        <a class="wm-setup-small" href="@AgentSections.TaskHref(agentId, taskId)">The whole answer</a>
+                    }
+                </div>
+                @if (!view.IsFor(Script))
+                {
+                    <InlineAlert Severity="Severity.Warning">@ScriptCheckDisplay.EditedLine</InlineAlert>
+                }
+                <p class="wm-script-check-summary">@verdict.Summary</p>
+                @* The reason Claude gave is a claim: whether the script does what it says is a sign of its own, shown beside the verdict. *@
+                <div class="wm-row">
+                    <WmStatus State="ScriptCheckDisplay.StateOf(verdict.Purpose)" Text="@ScriptCheckRules.PurposeLabel(verdict.Purpose)" />
+                    @if (verdict.PurposeNote.Length > 0)
+                    {
+                        <span class="wm-muted wm-setup-small">@verdict.PurposeNote</span>
+                    }
+                </div>
+                @if (verdict.Reasons.Count > 0)
+                {
+                    <ul class="wm-script-check-reasons" aria-label="What the verdict rests on">
+                        @foreach (var reason in verdict.Reasons)
+                        {
+                            <li>@reason</li>
+                        }
+                    </ul>
+                }
+                <p class="wm-muted wm-setup-small wm-flush">@ScriptCheckDisplay.AdviceLine</p>
+                @if (ScriptCheckDisplay.OffersCheck(view, Script))
+                {
+                    <div class="wm-row">
+                        <WmButton Small="true" Kind="ButtonKind.Secondary" Disabled="_busy" OnClick="CheckAsync">@ScriptCheckDisplay.CheckLabel(view, Script)</WmButton>
+                    </div>
+                }
+                break;
+            default:
+                <InlineAlert Severity="Severity.Warning">The script was not checked: @(view.Message ?? ScriptCheckService.NoAnswerMessage)</InlineAlert>
+                <div class="wm-row">
+                    <WmButton Small="true" Kind="ButtonKind.Secondary" Disabled="_busy" OnClick="CheckAsync">@ScriptCheckDisplay.CheckLabel(view, Script)</WmButton>
+                </div>
+                break;
+        }
+        @if (_error is not null)
+        {
+            <InlineAlert Severity="Severity.Warning">@_error</InlineAlert>
+        }
+    </div>
+}
+
+@code {
+    private ScriptCheckView? _view;
+    private bool _busy;
+    private string? _error;
+
+    /// <summary>The waiting shell run the script belongs to.</summary>
+    [Parameter, EditorRequired]
+    public CommandRun Run { get; set; } = default!;
+
+    /// <summary>The script as the card shows it now: the original, or the owner's edit. This text is what gets checked.</summary>
+    [Parameter, EditorRequired]
+    public string Script { get; set; } = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+
+        // The checker's task moving on, and the checker being switched on or off (here or on its own page).
+        RefreshOn<AgentTaskChanged>(change => _view?.TaskId == change.TaskId || Checks.Follows(Run.Id, change.TaskId) ? LoadAsync() : Task.CompletedTask);
+        RefreshOn<AgentsChanged>(LoadAsync);
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _view = await Checks.GetAsync(Run.Id, Cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            // The card was closed.
+        }
+        catch (Exception ex)
+        {
+            // The card works without the check: the owner still reads the script and decides.
+            Logger.LogWarning(ex, "The script check of command run {RunId} could not be read", Run.Id);
+            _view = null;
+        }
+    }
+
+    private Task CheckAsync() => ActAsync(async () => _view = await Checks.StartAsync(Run, Script, Cancel));
+
+    private Task SwitchOnAndCheckAsync() => ActAsync(async () =>
+    {
+        if (!await Checks.SwitchOnAsync(Cancel))
+        {
+            _error = "It could not be switched on. Its page under Base camp has the details.";
+            _view = await Checks.GetAsync(Run.Id, Cancel);
+            return;
+        }
+
+        _view = await Checks.StartAsync(Run, Script, Cancel);
+    });
+
+    private async Task ActAsync(Func<Task> action)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await action();
+        }
+        catch (OperationCanceledException)
+        {
+            // The card was closed.
+        }
+        catch (ArgumentException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The script of command run {RunId} could not be handed to the script checker", Run.Id);
+            _error = "The check could not be started. The Live page has the details.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

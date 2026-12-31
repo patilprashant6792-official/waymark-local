@@ -232,9 +232,56 @@ internal sealed class TestDatabase : IAsyncDisposable
             ct);
     }
 
-    /// <summary>Takes the schema back to before migration 049 (what is news from an agent, and what it calls its update), so a test can run it again as an existing database would.</summary>
-    public Task UndoAgentNewsMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync("ALTER TABLE agents DROP COLUMN news; ALTER TABLE wall_posts DROP COLUMN label; PRAGMA user_version = 48;", ct);
+    /// <summary>
+    /// Takes the schema back to before migration 049 (what is news from an agent, and what it calls its update), so a test can run it again as an existing
+    /// database would. Migration 050 is undone before it.
+    /// </summary>
+    public async Task UndoAgentNewsMigrationAsync(CancellationToken ct)
+    {
+        await UndoNoteKindTodoMigrationAsync(ct);
+        await ExecuteAsync("ALTER TABLE agents DROP COLUMN news; ALTER TABLE wall_posts DROP COLUMN label; PRAGMA user_version = 48;", ct);
+    }
+
+    /// <summary>
+    /// Takes the schema back to before migration 050 (the note kind 'todo'): the notes table as migrations 022, 024 and 025 left it, with every row kept
+    /// under its id, so a test can run the migration again as an existing database would. The older CHECK knows no 'todo', so such a note goes back as a
+    /// plain note. The trigger on feature_maps names the table and goes first.
+    /// </summary>
+    public Task UndoNoteKindTodoMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync(
+            """
+            DROP TRIGGER IF EXISTS trg_feature_maps_detach_notes;
+            CREATE TABLE notes_old (
+                id INTEGER PRIMARY KEY, workspace_id INTEGER NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
+                map_id INTEGER NULL REFERENCES feature_maps (id) ON DELETE SET NULL, step_spec TEXT NULL COLLATE NOCASE, about TEXT NULL COLLATE NOCASE,
+                detached_from TEXT NULL, kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'why', 'gotcha', 'convention', 'decision', 'howto')),
+                body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 1200), content_hash TEXT NOT NULL,
+                author_kind TEXT NOT NULL CHECK (author_kind IN ('human', 'claude-client', 'internal-model')), author_id TEXT NOT NULL, code_hash TEXT NULL,
+                flow_version INTEGER NULL, confirmed_utc TEXT NULL, replaces_id INTEGER NULL REFERENCES notes_old (id) ON DELETE SET NULL,
+                superseded_utc TEXT NULL, retired_utc TEXT NULL, retired_by TEXT NULL, pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+                created_utc TEXT NOT NULL, updated_utc TEXT NOT NULL, last_used_utc TEXT NULL, title TEXT NOT NULL DEFAULT '' CHECK (length(title) <= 80),
+                CHECK (step_spec IS NULL OR map_id IS NOT NULL OR detached_from IS NOT NULL), CHECK (about IS NULL OR map_id IS NULL)
+            ) STRICT;
+            INSERT INTO notes_old (
+                id, workspace_id, map_id, step_spec, about, detached_from, kind, body, content_hash, author_kind, author_id, code_hash, flow_version,
+                confirmed_utc, replaces_id, superseded_utc, retired_utc, retired_by, pinned, created_utc, updated_utc, last_used_utc, title)
+            SELECT
+                id, workspace_id, map_id, step_spec, about, detached_from, CASE kind WHEN 'todo' THEN 'note' ELSE kind END, body, content_hash, author_kind,
+                author_id, code_hash, flow_version, confirmed_utc, replaces_id, superseded_utc, retired_utc, retired_by, pinned, created_utc, updated_utc,
+                last_used_utc, title
+            FROM notes ORDER BY id;
+            DROP TABLE notes;
+            ALTER TABLE notes_old RENAME TO notes;
+            CREATE INDEX ix_notes_anchor ON notes (workspace_id, map_id, step_spec) WHERE retired_utc IS NULL AND superseded_utc IS NULL;
+            CREATE INDEX ix_notes_pinned ON notes (workspace_id) WHERE pinned = 1 AND retired_utc IS NULL AND superseded_utc IS NULL;
+            CREATE INDEX ix_notes_about ON notes (about) WHERE about IS NOT NULL;
+            CREATE INDEX ix_notes_replaces ON notes (replaces_id) WHERE replaces_id IS NOT NULL;
+            CREATE INDEX ix_notes_map ON notes (map_id) WHERE map_id IS NOT NULL;
+            CREATE TRIGGER trg_feature_maps_detach_notes BEFORE DELETE ON feature_maps BEGIN UPDATE notes SET detached_from = OLD.name WHERE map_id = OLD.id; END;
+            CREATE TRIGGER trg_notes_fts_delete AFTER DELETE ON notes BEGIN DELETE FROM note_fts WHERE rowid = OLD.id; END;
+            PRAGMA user_version = 49;
+            """,
+            ct);
 
     /// <summary>
     /// Takes the schema back to before migration 048 (the wall), with the empty points table and the trigger of migration 045 where they were, so a

@@ -48,7 +48,7 @@ Building, testing and many git commands load files that can run code: MSBuild pr
 
 ## Approval is local only
 
-`ICommandRuns.DecideAsync` is called only by the admin UI, which listens on localhost. No MCP tool can approve, deny or change a gate, and the tunnel serves only OAuth and MCP. The owner may edit a shell script before approving; the edited text is what runs and is stored (`original_command` keeps what Claude asked for). A request nobody decides is denied after `ApprovalMinutes`.
+`ICommandRuns.DecideAsync` is called only by the admin UI, which listens on localhost. No MCP tool can approve, deny or change a gate, and the tunnel serves only OAuth and MCP. The owner may edit a shell script before approving; the edited text is what runs and is stored (`original_command` keeps what Claude asked for). The card of a shell script also has **Check this script**: the built-in agent `wm-script-checker` reads the text shown and answers with a verdict that only advises (see [agents.md](agents.md#checking-a-script-before-you-approve)); it approves and denies nothing. A request nobody decides is denied after `ApprovalMinutes`.
 
 ## Checked again before anything starts
 

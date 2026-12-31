@@ -76,9 +76,10 @@ public sealed class AgentKindTests
             .Where(manifest => manifest.TryGetProperty("id", out _))
             .ToDictionary(manifest => manifest.GetProperty("id").GetString()!, manifest => manifest.TryGetProperty("news", out var news) ? news.GetString()! : string.Empty);
 
-        // The one that sorts reports to nobody.
+        // The one that sorts reports to nobody, and the script checker answers on the approval card: neither hands in news.
         Assert.Empty(agents[WallRules.HeraldName]);
-        Assert.All(agents.Where(agent => agent.Key != WallRules.HeraldName), agent =>
+        Assert.Empty(agents[ScriptCheckRules.AgentName]);
+        Assert.All(agents.Where(agent => !BuiltInAgents.StaysOffTheWall(agent.Key)), agent =>
         {
             Assert.StartsWith("News: ", agent.Value, StringComparison.Ordinal);
             Assert.Contains("\nRoutine: ", agent.Value, StringComparison.Ordinal);

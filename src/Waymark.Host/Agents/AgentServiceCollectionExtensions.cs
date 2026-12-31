@@ -48,6 +48,7 @@ public static class AgentServiceCollectionExtensions
         services.TryAddSingleton<AgentCallerContext>();
         services.TryAddSingleton<AgentDelegationService>();
         services.TryAddSingleton<AgentAdminService>();
+        services.TryAddSingleton<ScriptCheckService>();
         services.TryAddSingleton<AgentTrailService>();
         services.TryAddSingleton<WallIntake>();
         services.TryAddSingleton<WallReviewDesk>();

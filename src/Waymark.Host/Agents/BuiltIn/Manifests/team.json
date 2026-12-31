@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
   "name": "Waymark team",
-  "description": "Agents that keep Waymark's memory of your code true, and one that keeps your wall short: one reads the code and maps how it works, one files what was decided and why and repairs what drifts, and one sorts what all agents ask and report so you see each question once.",
-  "agents": ["wm-cartographer", "wm-memory-steward", "wm-herald"]
+  "description": "Agents that keep Waymark's memory of your code true, one that keeps your wall short, and one that reads a shell script for you before you approve it: one reads the code and maps how it works, one files what was decided and why and repairs what drifts, one sorts what all agents ask and report so you see each question once, and one says what a script does and whether it looks safe.",
+  "agents": ["wm-cartographer", "wm-memory-steward", "wm-herald", "wm-script-checker"]
 }

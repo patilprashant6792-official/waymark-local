@@ -65,7 +65,8 @@ public sealed class MemoryTools(IFeatureMemoryService memory, ICallerContext cal
     [Description(
         "Writes this workspace's memory for later sessions: creates, changes or deletes a flow (one trigger to one outcome as ordered method steps), and adds, edits, retires or confirms a note. memory_recall reads it back.\n" +
         "USE: save a flow after a change that adds, removes, renames or moves its steps, or for a new trigger; an edit inside a step needs no save. " +
-        "Add a note for one idea the code does not say (why, a gotcha, a convention, a decision, how to); search first with memory_recall list and edit a matching note instead of adding a duplicate.\n" +
+        "Add a note for one idea the code does not say (why, a gotcha, a convention, a decision, how to, or a todo: something still to build); search first with memory_recall list and edit a matching note instead of adding a duplicate. " +
+        "A todo is open while its note is active: retire_note it when it is built or dropped.\n" +
         "ACTIONS: save_feature_map, delete_feature_map, add_note, edit_note, retire_note, confirm_note; each parameter's text names the actions that read it.\n" +
         "PARAMS: expectedVersion decides what a save does: left out it creates a flow (name, summary and steps required), given it replaces that flow's steps with the whole new list (and newName renames it). " +
         "distinct is needed only to create a second flow that starts at the same trigger as an existing one. " +
@@ -104,7 +105,7 @@ public sealed class MemoryTools(IFeatureMemoryService memory, ICallerContext cal
         string? step = null,
         [Description("add_note without name: what the workspace note is about, 'path' or 'path:Type.Member'")]
         string? about = null,
-        [Description("add_note, edit_note: note (default), why, gotcha, convention, decision or howto")]
+        [Description("add_note, edit_note: note (default), why, gotcha, convention, decision, howto or todo")]
         string? kind = null,
         CancellationToken cancellationToken = default) =>
         RunAsync(() => ActionOf(action) switch

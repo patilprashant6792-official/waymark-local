@@ -59,4 +59,31 @@ public sealed class InstructionSplitterTests
     [InlineData("")]
     [InlineData("# Only a heading")]
     public void NothingGivesNoNotes(string? text) => Assert.Empty(InstructionSplitter.Split(text));
+
+    [Theory]
+    [InlineData("TODO: add an export button")]
+    [InlineData("todo add an export button")]
+    [InlineData("To-do: never ship without the export button")]
+    [InlineData("[ ] add an export button")]
+    [InlineData("The export button is not built yet.")]
+    [InlineData("Still to build: the export button, because finance asked.")]
+    public void WhatIsMarkedAsStillToDoIsATodoWhateverItsOtherWords(string body) => Assert.Equal(NoteKind.Todo, InstructionSplitter.Guess(body));
+
+    [Theory]
+    [InlineData("The todo list page shows open items", NoteKind.Note)]
+    [InlineData("Mastodon posts are cached", NoteKind.Note)]
+    [InlineData("Never call a real API in tests.", NoteKind.Gotcha)]
+    [InlineData("We decided to keep one writer.", NoteKind.Decision)]
+    public void TheWordAloneDoesNotMakeATodo(string body, NoteKind expected) => Assert.Equal(expected, InstructionSplitter.Guess(body));
+
+    [Fact]
+    public void ATodoItemUnderAHeadingIsStillATodo()
+    {
+        var notes = InstructionSplitter.Split("# Export\n\n- TODO: add the CSV button\n- Use the shared writer.\n");
+
+        Assert.Equal(2, notes.Count);
+        Assert.Equal("Export: TODO: add the CSV button", notes[0].Body);
+        Assert.Equal(NoteKind.Todo, notes[0].Kind);
+        Assert.Equal(NoteKind.Convention, notes[1].Kind);
+    }
 }

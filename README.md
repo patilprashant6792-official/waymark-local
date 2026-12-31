@@ -117,7 +117,7 @@ What that means for you:
 - **Branches are safe.** A step that is missing on this branch is kept for the branch that has it.
 - **It stays with you.** The memory is on your computer, stores names and never code, and needs no commit.
 
-Claude keeps all of this by itself as it works. Switch on the built-in agents and it goes on without you: `wm-cartographer` maps a new project and works out everything a change must reach; `wm-memory-steward` writes down your decisions and keeps the notes true; `wm-herald` sorts what all agents ask you, so you see each question once.
+Claude keeps all of this by itself as it works. Switch on the built-in agents and it goes on without you: `wm-cartographer` maps a new project and works out everything a change must reach; `wm-memory-steward` writes down your decisions and keeps the notes true; `wm-herald` sorts what all agents ask you, so you see each question once; `wm-script-checker` reads a shell script for you before you approve it and says whether it looks safe.
 
 <p align="center">
   <img src="docs/images/admin-flows.jpg" alt="The Flows page of Waymark's own workspace: 176 flows, checked against the code, with one opened to its steps" width="100%">
@@ -364,7 +364,7 @@ Waymark is free under the [MIT License](LICENSE). claude.ai needs a plan that al
 Not yet. Windows and macOS.
 
 **Is it stable?**
-Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 6,783 automated tests and is tested on Windows and macOS.
+Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 6,943 automated tests and is tested on Windows and macOS.
 
 **How does it work inside?**
 [Ask DeepWiki](https://deepwiki.com/patilprashant6792-official/waymark-local) about the architecture, or read the [docs](docs/): [install and update](docs/install.md) · [connecting](docs/auth-and-setup.md) · [safety](docs/safety.md) · [commands](docs/commands-policy.md) · [agents](docs/agents.md) · [connectors](docs/connectors.md) · [languages](docs/language-support/) · [the NuGet package](docs/packaging.md) · [what changed](CHANGELOG.md)

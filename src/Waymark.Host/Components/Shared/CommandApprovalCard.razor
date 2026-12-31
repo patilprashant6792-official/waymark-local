@@ -12,7 +12,7 @@
         <h2 class="wm-card-title">Claude wants to run: @Title</h2>
         <WmStatus State="StatusState.Attention" Text="@ExpiresText" />
     </div>
-    <p class="wm-muted">Nothing runs until you approve. You can read it first and, for a shell script, change it.</p>
+    <p class="wm-muted">Nothing runs until you approve. You can read it first and, for a shell script, change it or have it checked.</p>
     <dl class="wm-dl">
         <dt>Where</dt>
         <dd>@Run.WorkspaceName <span class="wm-mono wm-muted">@Run.WorkingDirectory</span></dd>
@@ -64,6 +64,12 @@
     else
     {
         <pre class="wm-cmd-pre" tabindex="0">@Run.CommandLine</pre>
+    }
+
+    @if (Run.Tier == CommandTier.Shell)
+    {
+        @* Advice only: the buttons below decide. It checks the text shown above, so an edit is checked as edited. *@
+        <ScriptCheckPanel @key="Run.Id" Run="Run" Script="@(_editing ? _script : Run.CommandLine)" />
     }
 
     @if (_error is not null)

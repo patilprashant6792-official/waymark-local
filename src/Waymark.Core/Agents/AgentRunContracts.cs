@@ -58,6 +58,7 @@ public interface IAgentRunObserver
 /// <param name="Conversation">Set for a turn of a conversation: what was said before, and when to summarize it. Null for a task that stands alone.</param>
 /// <param name="DescribeCall">What a call asks for, in a few words for its transcript line, from the tool and its arguments.</param>
 /// <param name="AppTools">The tools of a connected app among the agent's tools. What they return is the owner's private content, so the transcript says only how much came back.</param>
+/// <param name="WorksWithoutTools">The agent answers from the task alone (<see cref="BuiltInAgents.WorksWithoutTools"/>): having no tools is how it is meant to run, not a fault.</param>
 public sealed record AgentRunPlan(
     long TaskId,
     long AgentId,
@@ -72,7 +73,8 @@ public sealed record AgentRunPlan(
     int MaxTurns,
     AgentConversationPlan? Conversation = null,
     Func<string, JsonElement, string?>? DescribeCall = null,
-    IReadOnlyDictionary<string, AgentToolLabel>? AppTools = null);
+    IReadOnlyDictionary<string, AgentToolLabel>? AppTools = null,
+    bool WorksWithoutTools = false);
 
 /// <param name="History">The conversation so far; null on its first turn.</param>
 /// <param name="CompactionTriggerTokens">Above this many input tokens a provider that can summarizes the older part.</param>
