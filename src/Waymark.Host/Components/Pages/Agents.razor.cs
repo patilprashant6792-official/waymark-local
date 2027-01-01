@@ -14,9 +14,9 @@ namespace Waymark.Host.Components.Pages;
 
 /// <summary>
 /// Base camp, the page of the agents, with three sides. The wall: what they ask the owner and report (<see cref="AgentWall"/>). The trail: what every
-/// agent did since the owner was here (<see cref="AgentTrail"/>). The team: every agent as a card. The address says which side, which run is open and what
-/// is filtered, so links and the back button work. Work is given here, on an agent's own page, or by a link with ?give=&lt;agent id&gt;. Calls that wait
-/// for the owner are decided in the bell; this page only says that one waits.
+/// agent did since the owner was here (<see cref="AgentTrail"/>). The team: who they are and what each is doing (<see cref="AgentTeam"/>). The address
+/// says which side, which run is open and what is filtered, so links and the back button work. Work is given here, on an agent's own page, or by a link
+/// with ?give=&lt;agent id&gt;. Calls that wait for the owner are decided in the bell; this page only says that one waits.
 /// </summary>
 public partial class Agents : LiveComponentBase
 {
@@ -63,6 +63,9 @@ public partial class Agents : LiveComponentBase
     private IReadOnlyDictionary<long, int> _waiting = new Dictionary<long, int>();
     private IReadOnlyDictionary<long, WallPost> _lastPosts = new Dictionary<long, WallPost>();
     private int _newOnWall;
+    private AgentModelChoices _models = new(string.Empty, [], null);
+    private (long Spent, long Limit) _shared;
+    private readonly Dictionary<string, string> _makers = new(StringComparer.Ordinal);
 
     /// <summary>"trail" or "team"; the wall for anything else (<see cref="AgentSections.SideOf"/>).</summary>
     [SupplyParameterFromQuery(Name = "view")]
@@ -79,6 +82,10 @@ public partial class Agents : LiveComponentBase
     /// <summary>True for the runs that failed today.</summary>
     [SupplyParameterFromQuery(Name = "failed")]
     public bool? Failed { get; set; }
+
+    /// <summary>Which of the team are shown: needs, working, idle or off; everyone without it.</summary>
+    [SupplyParameterFromQuery(Name = "show")]
+    public string? Show { get; set; }
 
     /// <summary>An agent to give work to, from a link (Ctrl K, a workspace): opens the dialog once, then leaves the address.</summary>
     [SupplyParameterFromQuery(Name = "give")]
@@ -120,6 +127,15 @@ public partial class Agents : LiveComponentBase
     [Inject]
     private IJSRuntime Js { get; set; } = default!;
 
+    [Inject]
+    private AgentModelCatalog Models { get; set; } = default!;
+
+    [Inject]
+    private AgentTemporaryBudget Temporary { get; set; } = default!;
+
+    [Inject]
+    private HomeFactsService Facts { get; set; } = default!;
+
     private AgentsPulse Pulse => AgentsView.Pulse(_rows, _jobs, _approvals.Count, _spentByDeleted);
 
     private AgentsSide Side => AgentSections.SideOf(View, Run is not null || Failed is not null || Who is not null);
@@ -136,8 +152,30 @@ public partial class Agents : LiveComponentBase
 
     private IReadOnlyList<AgentOverviewRow> Shown => AgentChatView.Matching(_rows, _query);
 
-    private AgentCardLine LineOf(AgentOverviewRow row) =>
-        AgentChatView.Card(row, _now.GetValueOrDefault(row.Agent.Id), _approvals.Count(pending => pending.Request.AgentId == row.Agent.Id), Time.GetUtcNow());
+    /// <summary>Every agent with what the team shows of it.</summary>
+    private IReadOnlyList<AgentTeamMember> Members
+    {
+        get
+        {
+            var now = Time.GetUtcNow();
+            return
+            [
+                .. _rows.Select(row =>
+                {
+                    var agent = row.Agent;
+                    var app = agent.ConnectorId is { } connector ? _apps.GetValueOrDefault(connector) : null;
+                    var slug = agent.ConnectorId is { } id ? _slugs.GetValueOrDefault(id) : null;
+                    var model = string.Equals(agent.Settings.Provider, _models.Provider, StringComparison.OrdinalIgnoreCase) ? _models.Find(agent.Settings.Model) : null;
+                    return AgentTeamView.Member(
+                        row,
+                        new AgentTeamFacts(
+                            _approvals.Count(pending => pending.Request.AgentId == agent.Id), _waiting.GetValueOrDefault(agent.Id), _now.GetValueOrDefault(agent.Id),
+                            _failed.FirstOrDefault(task => task.AgentId == agent.Id), model, app, slug),
+                        now);
+                }),
+            ];
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -176,6 +214,11 @@ public partial class Agents : LiveComponentBase
             await LoadWallAsync();
         }
 
+        else if (_loaded && OnTeam && Show is not null)
+        {
+            // The header says that someone works: who it is may have changed since the page was read.
+            await LoadAsync();
+        }
         _shownTeam = OnTeam;
     }
 
@@ -263,6 +306,11 @@ public partial class Agents : LiveComponentBase
             (_apps, _slugs, _rows, _jobs, _now, _cairns, _failed, _team, _hasKey, _waymarkWorkspaces) = (apps, slugs, rows, jobs, now, cairns, failed, team, hasKey, waymarkWorkspaces);
             _spentByDeleted = spentByDeleted;
             _approvals = Admin.PendingApprovals;
+            if (OnTeam)
+            {
+                await LoadTeamAsync();
+            }
+
             _loaded = true;
         }
         catch (OperationCanceledException)
@@ -277,6 +325,19 @@ public partial class Agents : LiveComponentBase
         }
     }
 
+    // What only the team shows: the models (from the provider when the list is old), the budget temporary agents share and who made them.
+    private async Task LoadTeamAsync()
+    {
+        _models = await Models.GetAsync(Admin.Providers.Count > 0 ? Admin.Providers[0].Id : string.Empty, Cancel);
+        _shared = await Temporary.TodayAsync(Cancel);
+        foreach (var maker in _rows.Select(row => row.Agent.MadeBy).OfType<string>().Where(maker => AgentRules.NameOf(maker) is null && !_makers.ContainsKey(maker)).Distinct().ToList())
+        {
+            if (await Facts.ClientNameAsync(maker, Cancel) is var name && name != HomeFactsService.UnknownClient)
+            {
+                _makers[maker] = name;
+            }
+        }
+    }
     // What the other sides show of the wall: a dot on its tab, and on each card what the agent said last and still asks.
     private async Task LoadWallAsync()
     {
@@ -383,6 +444,27 @@ public partial class Agents : LiveComponentBase
                 _error = agent.BuiltIn is { Retired: true } ? $"{agent.Name} was retired by Waymark and stays off. Duplicate it to keep using it." : "That agent no longer exists.";
             }
         });
+
+    private Task ChangeManyAsync((IReadOnlyCollection<long> Ids, AgentManyChange Change) many) =>
+        RunAsync(async () =>
+        {
+            var result = await Admin.ChangeManyAsync(many.Ids, many.Change, Cancel);
+            if (result.Errors.Count > 0)
+            {
+                _error = string.Join(" ", result.Errors);
+            }
+
+            if (result.Changed > 0)
+            {
+                Snackbar.Add($"Changed {AgentWords.Count(result.Changed, "agent")}.", Severity.Success);
+            }
+        });
+
+    private async Task ShowEveryoneAsync()
+    {
+        await ClearSearchAsync();
+        Nav.NavigateTo(AgentSections.Team, replace: true);
+    }
 
     private async Task DeleteAsync(AgentDefinition agent)
     {

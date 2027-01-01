@@ -93,7 +93,12 @@ public sealed class ModelProviderException : Exception
 
 /// <summary>Whether a key works, in words for the Setup page, and the models it can use (empty when unknown).</summary>
 /// <param name="KeyRejected">The provider refused the key itself, as opposed to a check that could not be made (no network, an outage).</param>
-public sealed record ModelKeyCheck(bool Ok, string Message, IReadOnlyList<string> Models, bool KeyRejected = false);
+/// <param name="Details">The same models with what the provider says about each; null when it only gave names.</param>
+public sealed record ModelKeyCheck(bool Ok, string Message, IReadOnlyList<string> Models, bool KeyRejected = false, IReadOnlyList<AgentModelInfo>? Details = null)
+{
+    /// <summary>The models with what is known about each.</summary>
+    public IReadOnlyList<AgentModelInfo> Listed => Details ?? [.. Models.Select(id => new AgentModelInfo(id, id))];
+}
 
 /// <summary>One model provider: checks a key and runs one turn of a conversation with tools.</summary>
 public interface IAgentModelProvider
@@ -115,6 +120,13 @@ public interface IAgentModelProvider
     bool CompactsConversations(string model) => false;
     /// <summary>Checks the key without spending tokens where the provider allows it. Never throws for a rejected key: Ok is false.</summary>
     Task<ModelKeyCheck> CheckKeyAsync(string apiKey, CancellationToken ct);
+
+    /// <summary>Every model the key can use, newest first. Never throws for a rejected key or an outage: Problem says what happened.</summary>
+    async Task<AgentModelListing> ListModelsAsync(string apiKey, CancellationToken ct)
+    {
+        var check = await CheckKeyAsync(apiKey, ct).ConfigureAwait(false);
+        return check.Ok ? new AgentModelListing(check.Listed) : new AgentModelListing([], check.Message, check.KeyRejected);
+    }
 
     /// <exception cref="ModelProviderException">The provider refused or failed after the provider's own retries.</exception>
     Task<ModelTurn> CompleteAsync(ModelRequest request, string apiKey, CancellationToken ct);

@@ -1,0 +1,82 @@
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* Whom an agent may ask and wait for, how far the work can travel from there, and who may ask it. *@
+@{
+    var chain = AgentsView.Chain(Agent with { Settings = Agent.Settings with { Delegates = [.. Form.Delegates.Order()] } }, All, MaxDepth);
+    var callers = AgentsView.Callers(Agent, All);
+}
+<div class="wm-set-two">
+    <section class="wm-set-pane" aria-labelledby="set-hands">
+        <div class="wm-set-head"><h2 id="set-hands">May hand work to</h2><span class="wm-muted wm-setup-small">Agents it may ask and wait for</span></div>
+        <AgentHandoffPicker Self="Agent.Id" All="All" Chosen="Form.Delegates" Slugs="Slugs" Disabled="Agent.IsBuiltIn" OnChanged="OnChanged" />
+        @if (Form.Delegates.Count > 0 && !Form.Tools.Contains(AgentPrompt.AgentToolName))
+        {
+            <div class="wm-team-strip need"><span>It needs the @AgentPrompt.AgentToolName tool to do that.</span><WmButton Small="true" OnClick="GiveToolAsync">Give it the tool</WmButton></div>
+        }
+    </section>
+    <section class="wm-set-pane" aria-labelledby="set-travel">
+        <h2 id="set-travel">How work can travel</h2>
+        <p class="wm-muted wm-setup-small wm-flush">@(MaxDepth == 0 ? "Handing on is " : "Work goes ")@AgentsView.DepthText(MaxDepth).</p>
+        <ol class="wm-travel" aria-label="The agents below it">
+            <li class="wm-travel-0"><AgentTeamMark Agent="Agent" Slug="@SlugOf(Agent)" CssClass="small" /><strong>@Agent.Name</strong></li>
+            @foreach (var link in chain)
+            {
+                <li class="@LevelCss(link.Level)">
+                    <MudIcon Icon="@Icons.Material.Outlined.SubdirectoryArrowRight" Size="Size.Small" />
+                    <AgentTeamMark Agent="link.Agent" Slug="@SlugOf(link.Agent)" CssClass="small" />
+                    <a href="@AgentSections.HandoffsTab.Href(link.Agent.Id)">@link.Agent.Name</a>
+                    @if (!link.Agent.Settings.Enabled)
+                    {
+                        <WmTag Text="off" Tone="Tone.Warn" Title="Work handed to it waits until it is switched on" />
+                    }
+                </li>
+            }
+        </ol>
+        <p class="wm-set-foot"><span class="wm-muted">Who may hand work to it: </span>
+            @for (var index = 0; index < callers.Count; index++)
+            {
+                var caller = callers[index];
+                @(index > 0 ? ", " : null)<a href="@AgentSections.HandoffsTab.Href(caller.Id)">@caller.Name</a>
+            }
+            @(callers.Count == 0 ? "no agent. You, Claude and its jobs can." : ". You, Claude and its jobs can too.")
+        </p>
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public AgentDefinition Agent { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public AgentForm Form { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentDefinition> All { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyDictionary<long, string> Slugs { get; set; } = new Dictionary<long, string>();
+
+    /// <summary>How many levels deep agents may hand work on.</summary>
+    [Parameter]
+    public int MaxDepth { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private string? SlugOf(AgentDefinition agent) => agent.ConnectorId is { } id ? Slugs.GetValueOrDefault(id) : null;
+
+    private static string LevelCss(int level) => level switch
+    {
+        1 => "wm-travel-1",
+        2 => "wm-travel-2",
+        3 => "wm-travel-3",
+        _ => "wm-travel-4",
+    };
+
+    private Task GiveToolAsync()
+    {
+        Form.Tools.Add(AgentPrompt.AgentToolName);
+        return OnChanged.InvokeAsync();
+    }
+}

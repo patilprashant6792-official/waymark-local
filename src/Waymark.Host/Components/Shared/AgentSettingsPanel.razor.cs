@@ -1,18 +1,19 @@
 using Microsoft.AspNetCore.Components;
-using Microsoft.JSInterop;
 using MudBlazor;
 using Waymark.Core.Agents;
 using Waymark.Core.Workspaces;
 using Waymark.Host.Agents;
 using Waymark.Host.Agents.BuiltIn;
 using Waymark.Host.Components.Ui;
+using Waymark.Host.Connectors;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Shared;
 
 /// <summary>
-/// An agent's settings on one page: who it is, what it may do, when it works and how far it goes. Save shows once something changed. What Waymark
-/// keeps for a built-in agent carries a lock. Jobs save on their own, as they are not part of the agent's settings.
+/// An agent's settings: one sentence that says what it is set to, and a tab for each part of it. What the owner changes on any tab is one draft, saved or
+/// undone together. What Waymark keeps for a built-in agent, or a connector for its agent, reads as text. Jobs save on their own, as they are not part of
+/// the agent's settings.
 /// </summary>
 public partial class AgentSettingsPanel : LiveComponentBase
 {
@@ -21,40 +22,57 @@ public partial class AgentSettingsPanel : LiveComponentBase
     private AgentDefinition? _from;
     private AgentForm? _form;
     private AgentForm? _saved;
-    private IReadOnlyList<AgentDefinition> _others = [];
+    private ConnectorPermissions? _may;
+    private ConnectorRow? _mayFrom;
+    private bool _maySaved;
+    private AgentModelChoices? _models;
     private IReadOnlyList<string> _workspaces = [];
     private IReadOnlyList<Workspace> _waymarkWorkspaces = [];
     private IReadOnlyList<AgentWake> _wakes = [];
-    private AgentJobForm? _jobForm;
-    private IReadOnlyList<string> _jobErrors = [];
     private IReadOnlyList<string> _errors = [];
     private AgentForm? _refused;
     private string? _loadError;
-    private string? _revealed;
-    private AgentNameStatus _nameStatus = AgentNameStatus.Free;
-    private int _nameCheck;
-    private long? _prefilledFrom;
+    private bool _scheduleOpened;
+    private bool _moved;
     private bool _busy;
 
     [Parameter, EditorRequired]
     public AgentDefinition Agent { get; set; } = default!;
 
+    /// <summary>The tab the address names.</summary>
+    [Parameter, EditorRequired]
+    public AgentSettingsTab Tab { get; set; } = default!;
+
+    /// <summary>The app it works in with every agent of it; null for an agent of no app, and while the app is not connected.</summary>
+    [Parameter]
+    public ConnectorRow? Connector { get; set; }
+
     /// <summary>Every agent, for the ones it may hand work to and those that hand work to it.</summary>
     [Parameter]
     public IReadOnlyList<AgentDefinition> All { get; set; } = [];
 
+    /// <summary>The ids of the connected apps, for their icons.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<long, string> Slugs { get; set; } = new Dictionary<long, string>();
+
     [Parameter]
     public IReadOnlyList<AgentJob> Jobs { get; set; } = [];
+
+    [Parameter]
+    public long SpentToday { get; set; }
 
     /// <summary>A finished task to make a job from.</summary>
     [Parameter]
     public long? FromTask { get; set; }
 
-    [Parameter]
-    public EventCallback OnDuplicate { get; set; }
-
     [Inject]
     private AgentAdminService Admin { get; set; } = default!;
+
+    [Inject]
+    private ConnectorAdminService Connect { get; set; } = default!;
+
+    [Inject]
+    private AgentModelCatalog Models { get; set; } = default!;
 
     [Inject]
     private BuiltInAgentCatalogProvider Catalog { get; set; } = default!;
@@ -63,46 +81,38 @@ public partial class AgentSettingsPanel : LiveComponentBase
     private ISnackbar Snackbar { get; set; } = default!;
 
     [Inject]
-    private IDialogService Dialogs { get; set; } = default!;
-
-    [Inject]
-    private TimeProvider Time { get; set; } = default!;
-
-    [Inject]
     private NavigationManager Navigation { get; set; } = default!;
-
-    [Inject]
-    private IJSRuntime Js { get; set; } = default!;
 
     [Inject]
     private ILogger<AgentSettingsPanel> Logger { get; set; } = default!;
 
-    private bool IsBuiltIn => Agent.IsBuiltIn;
-
     /// <summary>Whether its name, purpose and instructions are decided elsewhere: by Waymark, or by its connector for the agent an app was connected with.</summary>
     private bool Kept => Agent.IsBuiltIn || Agent.IsConnectorMain;
 
-    /// <summary>Whether its kind and hand-offs are decided elsewhere: also for an agent the owner added to an app.</summary>
+    /// <summary>Whether how it answers is decided elsewhere: also for an agent the owner added to an app.</summary>
     private bool Fixed => Agent.IsBuiltIn || Agent.IsConnector;
 
-    private bool Changed => _form is not null && _saved is not null && !_form.SameAs(_saved);
+    private string KeptBy => Agent.IsConnector ? "Comes from its connector" : "Kept by Waymark";
+
+    private ConnectorAgentRow? SavedRow => Connector?.Agents.FirstOrDefault(row => row.Agent.Id == Agent.Id);
+
+    private bool PermissionsChanged => !_maySaved && SavedRow is { } row && _may?.Changes(row) == true;
+
+    private IReadOnlyList<AgentSettingsChange> Changes =>
+        _form is { } form && _saved is { } saved ? AgentSettingsView.Changes(form.ChangedFrom(saved), PermissionsChanged) : [];
 
     /// <summary>What the last save found wrong, while the fields are still as they were then.</summary>
     private IReadOnlyList<string> Errors => _refused is not null && _form?.SameAs(_refused) == true ? _errors : [];
 
-    private IReadOnlyList<WmOption<string>> ProviderOptions =>
-        [.. Admin.Providers.Select(provider => new WmOption<string>(provider.Id, provider.DisplayName))];
+    private IReadOnlyList<AgentSettingsPart> Sentence => _form is not { } form ? [] : AgentSettingsView.Sentence(
+        Agent, form, _models?.Find(form.Model)?.Name ?? form.Model, Connector?.Connector.Name,
+        SavedRow is { } row && _may is { } may ? ConnectorPermissions.MayText(may.Applied(row)) : null,
+        Jobs, id => All.FirstOrDefault(other => other.Id == id)?.Name, [.. _waymarkWorkspaces.Select(workspace => workspace.Name)]);
 
     private static IReadOnlyList<WmOption<AgentApprovalMode>> ApprovalOptions { get; } =
     [
-        new(AgentApprovalMode.Auto, "Run at once"),
         new(AgentApprovalMode.Ask, "Ask me first"),
-    ];
-
-    private static IReadOnlyList<WmOption<AgentKind>> KindOptions { get; } =
-    [
-        new(AgentKind.Task, "Single tasks"),
-        new(AgentKind.Conversation, "Conversations"),
+        new(AgentApprovalMode.Auto, "Run at once"),
     ];
 
     /// <summary>
@@ -113,7 +123,7 @@ public partial class AgentSettingsPanel : LiveComponentBase
     {
         get
         {
-            if (IsBuiltIn)
+            if (Agent.IsBuiltIn)
             {
                 return [.. _waymarkWorkspaces.Select(workspace => new WmOption<string>(workspace.Name, workspace.Name))];
             }
@@ -132,46 +142,60 @@ public partial class AgentSettingsPanel : LiveComponentBase
     {
         RefreshOn<Waymark.Core.Events.WorkspaceChanged>(LoadWorkspacesAsync);
         await LoadWorkspacesAsync();
+        try
+        {
+            _models = await Models.GetAsync(Agent.Settings.Provider, Cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            // Only the model's name is missing then: its id stands in the sentence.
+            Logger.LogWarning(ex, "The saved models could not be read for agent {AgentId}", Agent.Id);
+        }
     }
 
-    protected override async Task OnParametersSetAsync()
+    protected override void OnParametersSet()
     {
-        _others = [.. All.Where(other => other.Id != Agent.Id && other.BuiltIn is not { Retired: true }).OrderBy(other => other.Name, StringComparer.Ordinal)];
         var triggers = Agent.BuiltIn is { Retired: false } info && Catalog.Current.Find(info.Id) is { } manifest ? manifest.Triggers ?? [] : [];
         _wakes = AgentsView.Wakes(Agent, Jobs, triggers, All);
+        _scheduleOpened |= Tab == AgentSections.ScheduleTab;
 
-        // Saved elsewhere (another tab, an update of Waymark). Only a newer agent counts: right after a save here the page still holds the older one.
+        // Saved elsewhere (another tab of the browser, an update of Waymark). Only a newer agent counts: right after a save here the page still holds the older one.
         if (_from is null || Agent.UpdatedUtc > _from.UpdatedUtc)
         {
             Take(Agent);
         }
 
-        await PrefillJobAsync();
+        if (!ReferenceEquals(_mayFrom, Connector))
+        {
+            // What the owner is choosing stays; what was saved, or never touched, follows the app.
+            var keep = _may is not null && !_maySaved && _mayFrom?.Agents.FirstOrDefault(row => row.Agent.Id == Agent.Id) is { } before && _may.Changes(before);
+            _mayFrom = Connector;
+            _maySaved = false;
+            if (!keep)
+            {
+                _may = SavedRow is { } row ? new ConnectorPermissions(row.Agent.Access) : null;
+            }
+        }
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override void OnAfterRender(bool firstRender)
     {
-        // A link to one part of the settings: the part exists only once the form is drawn, later than the router looks for it.
+        // An address from before the tabs names a part of the page: it leads to the tab that part became.
+        if (_moved || !firstRender)
+        {
+            return;
+        }
+
+        _moved = true;
         var uri = Navigation.Uri;
-        if (_form is null || uri == _revealed)
-        {
-            return;
-        }
-
-        _revealed = uri;
         var part = uri.IndexOf('#', StringComparison.Ordinal);
-        if (part < 0 || !uri.Contains("/" + AgentSections.Settings.Slug, StringComparison.Ordinal))
+        if (part >= 0 && AgentSections.TabOfAnchor(uri[(part + 1)..]) is { } tab && tab.Slug != Tab.Slug)
         {
-            return;
-        }
-
-        try
-        {
-            await Js.InvokeVoidAsync("waymark.reveal", Cancel, uri[(part + 1)..]);
-        }
-        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
-        {
-            Logger.LogDebug(ex, "The linked part of the settings could not be brought into view");
+            Navigation.NavigateTo(FromTask is { } task && tab == AgentSections.ScheduleTab ? AgentSections.JobFromTaskHref(Agent.Id, task) : tab.Href(Agent.Id), replace: true);
         }
     }
 
@@ -186,7 +210,6 @@ public partial class AgentSettingsPanel : LiveComponentBase
         else
         {
             _form = FormOf(agent);
-            _nameStatus = AgentNameStatus.Free;
         }
 
         _saved = now;
@@ -197,8 +220,8 @@ public partial class AgentSettingsPanel : LiveComponentBase
     {
         var form = AgentForm.From(agent.Settings);
 
-        // An agent deleted since has no chip to untick; drop it here so saving is not blocked by it.
-        form.Delegates.IntersectWith(_others.Select(other => other.Id));
+        // An agent deleted since cannot be taken away by hand; drop it here so saving is not blocked by it.
+        form.Delegates.IntersectWith(All.Select(other => other.Id));
         return form;
     }
 
@@ -222,82 +245,21 @@ public partial class AgentSettingsPanel : LiveComponentBase
         }
     }
 
-    /// <summary>"Make it a job": once per task, a new job with that task's text and workspace.</summary>
-    private async Task PrefillJobAsync()
-    {
-        if (FromTask is not { } taskId)
-        {
-            // Left behind: the same task opens the editor again when the owner comes back with it.
-            _prefilledFrom = null;
-            return;
-        }
+    private int CountOf(AgentSettingsTab tab) =>
+        tab == AgentSections.PermissionsTab ? SavedRow?.Tools.Count ?? 0
+        : tab == AgentSections.ToolsTab ? _form!.Tools.Count(tool => !AgentToolProfiles.IsWithheld(tool))
+        : tab == AgentSections.HandoffsTab ? _form!.Delegates.Count
+        : tab == AgentSections.ScheduleTab ? Jobs.Count : 0;
 
-        if (_prefilledFrom == taskId)
-        {
-            return;
-        }
+    private bool IsLocked(AgentSettingsTab tab) =>
+        (Kept && (tab == AgentSections.ProfileTab || tab == AgentSections.InstructionsTab)) || (Agent.IsBuiltIn && tab == AgentSections.HandoffsTab);
 
-        _prefilledFrom = taskId;
-        try
-        {
-            if (await Admin.GetTaskAsync(taskId, Cancel) is { } task && task.AgentId == Agent.Id)
-            {
-                _jobErrors = [];
-                _jobForm = new AgentJobForm
-                {
-                    Name = Jobs.Count == 0 ? "daily-pass" : string.Empty,
-                    Prompt = task.Prompt,
-                    Workspace = task.Workspace ?? AnyWorkspace,
-                };
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Task {TaskId} could not be read to make a job", taskId);
-        }
-    }
-
-    private void ChangeProvider(string provider)
-    {
-        if (_form is null || _form.Provider == provider)
-        {
-            return;
-        }
-
-        _form.Provider = provider;
-        _form.Model = Admin.Providers.FirstOrDefault(p => p.Id == provider)?.DefaultModel ?? string.Empty;
-    }
-
-    private async Task NameChangedAsync(string name)
-    {
-        if (_form is null)
-        {
-            return;
-        }
-
-        _form.Name = name;
-        var check = ++_nameCheck;
-        try
-        {
-            var status = await Admin.NameStatusAsync(name, Agent.Id, Cancel);
-            if (check == _nameCheck)
-            {
-                _nameStatus = status;
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "The agent name could not be checked");
-        }
-    }
+    /// <summary>What a tab has to tell while another is open: something to fix, something unsaved, or something that waits for the owner.</summary>
+    private (string Css, string Says)? DotOf(AgentSettingsTab tab, IReadOnlyList<AgentSettingsChange> changes) =>
+        Errors.Any(error => AgentSettingsView.TabOfError(error)?.Slug == tab.Slug) ? ("err", "Something to fix")
+        : changes.Any(change => change.Tab.Slug == tab.Slug) ? ("draft", "Not saved yet")
+        : (tab == AgentSections.PermissionsTab && SavedRow?.ToReview > 0) || (tab == AgentSections.AppTab && Connector?.Connector.State == Waymark.Core.Connectors.ConnectorState.SignedOut) ? ("warn", "Needs you")
+        : null;
 
     private static void Toggle<T>(HashSet<T> set, T value)
     {
@@ -312,20 +274,25 @@ public partial class AgentSettingsPanel : LiveComponentBase
         var last = _from ?? Agent;
         _form = FormOf(last);
         _saved = FormOf(last);
+        _may = SavedRow is { } row ? new ConnectorPermissions(row.Agent.Access) : null;
         _errors = [];
-        _nameStatus = AgentNameStatus.Free;
     }
 
-    // What Save found wrong stays until the owner changes something: then it may no longer be true.
+    // What Save found wrong stays until the owner changes something: then it may no longer be true. The page goes where it can be put right.
     private void Refuse(IReadOnlyList<string> errors)
     {
         _errors = errors;
         _refused = _form?.Copy();
+        var tabs = errors.Select(AgentSettingsView.TabOfError).OfType<AgentSettingsTab>().ToList();
+        if (tabs.Count > 0 && tabs.All(tab => tab.Slug != Tab.Slug))
+        {
+            Navigation.NavigateTo(tabs[0].Href(Agent.Id));
+        }
     }
 
     private async Task SaveAsync()
     {
-        if (_form is not { } form)
+        if (_busy || _form is not { } form || _saved is not { } before)
         {
             return;
         }
@@ -343,22 +310,38 @@ public partial class AgentSettingsPanel : LiveComponentBase
         _errors = [];
         try
         {
-            var result = await Admin.SaveAsync(Agent.Id, settings, Cancel, _from?.UpdatedUtc);
-            if (result is not { Agent: { } saved })
+            if (!form.SameAs(before))
             {
-                if (result.Stale && await Admin.GetAsync(Agent.Id, Cancel) is { } latest)
+                var result = await Admin.SaveAsync(Agent.Id, settings, Cancel, _from?.UpdatedUtc);
+                if (result is not { Agent: { } saved })
                 {
-                    Take(latest);
+                    if (result.Stale && await Admin.GetAsync(Agent.Id, Cancel) is { } latest)
+                    {
+                        Take(latest);
+                    }
+
+                    Refuse(result.Errors);
+                    return;
                 }
 
-                Refuse(result.Errors);
-                return;
+                _form = FormOf(saved);
+                _saved = FormOf(saved);
+                _from = saved;
             }
 
-            _form = FormOf(saved);
-            _saved = FormOf(saved);
-            _from = saved;
-            Snackbar.Add($"Saved {saved.Name}.", Severity.Success);
+            if (PermissionsChanged && SavedRow is { } row && _may is { } may)
+            {
+                if (!await Connect.SavePermissionsAsync(Agent.Id, may.Access, may.Decided(row), Cancel))
+                {
+                    Refuse(["Its app is no longer connected, so its permissions could not be saved."]);
+                    return;
+                }
+
+                // The page reads the app again in a moment; until then this is what counts.
+                _maySaved = true;
+            }
+
+            Snackbar.Add($"Saved {_from?.Name ?? Agent.Name}.", Severity.Success);
         }
         catch (OperationCanceledException)
         {
@@ -368,116 +351,6 @@ public partial class AgentSettingsPanel : LiveComponentBase
         {
             Logger.LogError(ex, "Agent {AgentId} could not be saved", Agent.Id);
             Refuse(["That did not work. The Live page has the details."]);
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
-
-    private void NewJob()
-    {
-        _jobErrors = [];
-        _jobForm = new AgentJobForm { Name = Jobs.Count == 0 ? "daily-pass" : string.Empty };
-    }
-
-    private void EditJob(AgentJob job)
-    {
-        _jobErrors = [];
-        _jobForm = AgentJobForm.From(job);
-    }
-
-    private void CloseJob()
-    {
-        _jobErrors = [];
-        _jobForm = null;
-    }
-
-    private async Task SaveJobAsync(bool runOnce)
-    {
-        if (_jobForm is not { } jobForm)
-        {
-            return;
-        }
-
-        var (settings, formErrors) = jobForm.ToSettings();
-        if (settings is null)
-        {
-            _jobErrors = formErrors;
-            return;
-        }
-
-        await JobActionAsync(async () =>
-        {
-            var result = await Admin.SaveJobAsync(Agent.Id, jobForm.Id, settings, Cancel);
-            if (!result.Saved)
-            {
-                _jobErrors = result.Errors;
-                return;
-            }
-
-            var job = result.Job!;
-            if (runOnce)
-            {
-                var outcome = await Admin.RunJobNowAsync(job.Id, Cancel);
-                Snackbar.Add(outcome.Accepted ? $"Saved the job {job.Settings.Name} and queued it once now." : $"Saved the job {job.Settings.Name}. {outcome.Message}", outcome.Accepted ? Severity.Success : Severity.Warning);
-            }
-            else
-            {
-                Snackbar.Add($"Saved the job {job.Settings.Name}.", Severity.Success);
-            }
-
-            _jobForm = null;
-        });
-    }
-
-    private Task SetJobEnabledAsync(AgentJob job, bool enabled) =>
-        JobActionAsync(() => Admin.SetJobEnabledAsync(job.Id, enabled, Cancel));
-
-    private Task RunJobNowAsync(AgentJob job) =>
-        JobActionAsync(async () =>
-        {
-            var outcome = await Admin.RunJobNowAsync(job.Id, Cancel);
-            Snackbar.Add(outcome.Message, outcome.Accepted ? Severity.Success : Severity.Warning);
-        });
-
-    private async Task DeleteJobAsync(AgentJob job)
-    {
-        var confirmed = await ConfirmDialogs.AskAsync(
-            Dialogs,
-            $"Delete the job {job.Settings.Name}?",
-            "It stops queuing work. Tasks it already queued stay, with their transcripts.",
-            "Delete",
-            destructive: true);
-        if (confirmed)
-        {
-            await JobActionAsync(async () =>
-            {
-                if (await Admin.DeleteJobAsync(job.Id, Cancel) && _jobForm?.Id == job.Id)
-                {
-                    _jobForm = null;
-                }
-            });
-        }
-    }
-
-    // Every job change is announced, and the page reloads the jobs then; nothing is loaded here.
-    private async Task JobActionAsync(Func<Task> work)
-    {
-        _busy = true;
-        _jobErrors = [];
-        try
-        {
-            await work();
-        }
-        catch (OperationCanceledException)
-        {
-            // The page was closed.
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "A job action failed for agent {AgentId}", Agent.Id);
-            _jobErrors = ["That did not work. The Live page has the details."];
         }
         finally
         {

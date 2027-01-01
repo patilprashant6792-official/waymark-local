@@ -25,7 +25,14 @@
         <div class="wm-header-chips">
             <WmStatus State="ServerChip.State" Text="@ServerChip.Text" />
             <WmStatus State="TunnelChip.State" Text="@TunnelChip.Text" Title="@Status.Tunnel.Message" />
-            <a class="wm-header-link" href="audit?view=live" title="Tool calls and commands in progress: open the live log"><WmStatus State="ActiveState" Text="@ActiveText" /></a>
+            @if (Status.ActiveNow > 0 || AgentRuns.Count == 0)
+            {
+                <a class="wm-header-link" href="audit?view=live" title="Tool calls and commands in progress: open the live log"><WmStatus State="@(Status.ActiveNow > 0 ? StatusState.Working : StatusState.Off)" Text="@Waymark.Host.Ui.AgentsView.ActiveText(Status.ActiveNow, 0)" /></a>
+            }
+            @if (AgentRuns.Count > 0)
+            {
+                <a class="wm-header-link" href="@AgentSections.TeamHref(AgentTeamFilter.Working)" title="See who works, where and on what"><WmStatus State="StatusState.Working" Live="true" Text="@Waymark.Host.Ui.AgentsView.ActiveText(0, AgentRuns.Count)" /></a>
+            }
             @if (Status.RunningTerminals > 0 || Status.StartingTerminals > 0 || Status.CrashedTerminals.Count > 0)
             {
                 <div class="wm-apps">

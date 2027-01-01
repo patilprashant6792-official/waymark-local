@@ -442,6 +442,17 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
             cancellationToken: ct));
     }
 
+    public async Task<IReadOnlyList<AgentDayTokens>> TokensByDayAsync(long agentId, DateTimeOffset since, CancellationToken ct)
+    {
+        await using var connection = await connections.OpenAsync(ct);
+        // A time is stored as UTC in ISO 8601, so its first ten characters are its day.
+        var rows = await connection.QueryAsync<DayRow>(new CommandDefinition(
+            "SELECT substr(started_utc, 1, 10) AS day, SUM(tokens) AS tokens FROM agent_spending WHERE agent_id = @agentId AND started_utc >= @since GROUP BY day ORDER BY day",
+            new { agentId, since = Timestamp.Format(since) },
+            cancellationToken: ct));
+        return [.. rows.Select(row => new AgentDayTokens(DateOnly.ParseExact(row.Day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), row.Tokens))];
+    }
+
     public Task AppendStepAsync(long taskId, AgentStep step, DateTimeOffset now, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(step);
@@ -622,12 +633,12 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
     {
         await using var connection = await connections.OpenAsync(ct);
         var rows = await connection.QueryAsync<NowRow>(new CommandDefinition(
-            "SELECT t.agent_id, t.id AS task_id, t.prompt, s.tool, s.intent FROM agent_tasks t " +
+            "SELECT t.agent_id, t.id AS task_id, t.prompt, t.workspace, s.tool, s.intent FROM agent_tasks t " +
             "LEFT JOIN agent_task_steps s ON s.task_id = t.id AND s.seq = " +
             "(SELECT MAX(c.seq) FROM agent_task_steps c WHERE c.task_id = t.id AND c.kind = 'toolcall') " +
             "WHERE t.status = 'running' ORDER BY t.id",
             cancellationToken: ct));
-        return [.. rows.Select(row => new AgentNow(row.AgentId, row.TaskId, row.Prompt, row.Tool, row.Intent))];
+        return [.. rows.Select(row => new AgentNow(row.AgentId, row.TaskId, row.Prompt, row.Tool, row.Intent, row.Workspace))];
     }
     public async Task<AgentThread?> GetThreadAsync(long threadId, CancellationToken ct)
     {
@@ -862,6 +873,15 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         public string? Tool { get; set; }
 
         public string? Intent { get; set; }
+
+        public string? Workspace { get; set; }
+    }
+
+    private sealed class DayRow
+    {
+        public string Day { get; set; } = string.Empty;
+
+        public long Tokens { get; set; }
     }
     private sealed class SummaryRow
     {

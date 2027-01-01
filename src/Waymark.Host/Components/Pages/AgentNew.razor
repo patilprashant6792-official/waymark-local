@@ -66,20 +66,13 @@
                     </div>
                 </div>
                 <div class="wm-setting">
-                    <div class="wm-setting-label"><h3>Model</h3><p>A cheaper model suits steady background work. Save and test a key on the <a href="setup#setup-agents">Setup page</a> to list every model your key can use.</p></div>
+                    <div class="wm-setting-label"><h3>Model</h3><p>A cheaper model suits steady background work. The list is what your key can use now; the key is on the <a href="setup#setup-agents">Setup page</a>.</p></div>
                     <div class="wm-setting-body">
                         @if (Admin.Providers.Count > 1)
                         {
                             <WmSelect TValue="string" Label="Provider" Options="ProviderOptions" Value="form.Provider" ValueChanged="ChangeProvider" Width="FieldWidth.Full" />
                         }
-                        <div class="wm-chips" aria-label="Models">
-                            @foreach (var model in Admin.ModelsFor(form.Provider))
-                            {
-                                var id = model;
-                                <WmToggle Pressed="@(form.Model == id)" OnClick="() => form.Model = id">@id</WmToggle>
-                            }
-                        </div>
-                        <WmTextField Label="Model id" @bind-Value="form.Model" MaxLength="@AgentRules.MaxModelLength" Width="FieldWidth.Full" />
+                        <AgentModelPicker Provider="@form.Provider" Value="@form.Model" ValueChanged="model => form.Model = model" />
                     </div>
                 </div>
                 <div class="wm-setting">
@@ -146,20 +139,7 @@
                     <div class="wm-setting">
                         <div class="wm-setting-label"><h3>May hand work to</h3><p>The agents it may give work to and wait for: @AgentsView.DepthText(Admin.Options.MaxDepth).</p></div>
                         <div class="wm-setting-body">
-                            @if (_agents.Count == 0)
-                            {
-                                <p class="wm-muted wm-setup-small wm-flush">There are no other agents yet.</p>
-                            }
-                            else
-                            {
-                                <div class="wm-chips" aria-label="Agents it may call">
-                                    @foreach (var other in _agents)
-                                    {
-                                        var otherId = other.Id;
-                                        <WmToggle Pressed="@form.Delegates.Contains(otherId)" OnClick="() => Toggle(form.Delegates, otherId)" title="@other.Settings.Description">@other.Name</WmToggle>
-                                    }
-                                </div>
-                            }
+                            <AgentHandoffPicker All="_agents" Chosen="form.Delegates" Slugs="_slugs" OnChanged="StateHasChanged" />
                             @if (form.Delegates.Count > 0 && !form.Tools.Contains(AgentPrompt.AgentToolName))
                             {
                                 <InlineAlert Severity="Severity.Warning" Title="It needs the agents tool">Tick @AgentPrompt.AgentToolName under Adjust tools so it can call them.</InlineAlert>

@@ -57,7 +57,7 @@ public sealed record AgentConversationView(long Id, AgentThread? Thread, IReadOn
 /// What the Setup and Agents pages do, in one place: the provider keys (save, test, remove), the agents (create, change, switch, delete), their
 /// jobs, work (run now, ask more, cancel) and which calls wait for the owner. Every change is checked, audited and announced on the event bus.
 /// </summary>
-public sealed class AgentAdminService(
+public sealed partial class AgentAdminService(
     IAgentStore agents,
     IAgentTaskStore tasks,
     IAgentJobStore jobs,
@@ -75,7 +75,8 @@ public sealed class AgentAdminService(
     IEventBus events,
     TimeProvider time,
     AgentOptions options,
-    ILogger<AgentAdminService> logger)
+    ILogger<AgentAdminService> logger,
+    AgentModelCatalog? models = null)
 {
     /// <summary>Every step a transcript can hold (the store stops at this many), so a long run never hides its newest calls.</summary>
     public const int TranscriptLimit = 2_000;
@@ -109,19 +110,6 @@ public sealed class AgentAdminService(
             AgentRules.DefaultLimits,
             [],
             true);
-    }
-
-    /// <summary>The models the editor offers: the ones the last key check listed, else the provider's suggestions.</summary>
-    public IReadOnlyList<string> ModelsFor(string provider)
-    {
-        var found = providers.Find(provider);
-        if (found is null)
-        {
-            return [];
-        }
-
-        var listed = health.Get(found.Id).LastCheck?.Models;
-        return listed is { Count: > 0 } ? [.. listed.Order(StringComparer.Ordinal)] : found.SuggestedModels;
     }
 
     public async Task<IReadOnlyList<Workspace>> WorkspacesAsync(CancellationToken ct) =>
@@ -578,6 +566,7 @@ public sealed class AgentAdminService(
         var found = providers.Find(provider) ?? throw new ArgumentException($"There is no provider '{provider}'.", nameof(provider));
         await keys.SetAsync(found.Id, key, AuthDefaults.AdminActor, ct);
         health.Reset(found.Id);
+        models?.Expire(found.Id);
         await AuditAsync("agent.key.saved", found.Id, null, ct);
         await events.PublishAsync(new AgentProviderChanged(found.Id));
         signal.Notify();
@@ -588,6 +577,7 @@ public sealed class AgentAdminService(
         var found = providers.Find(provider) ?? throw new ArgumentException($"There is no provider '{provider}'.", nameof(provider));
         await keys.ClearAsync(found.Id, AuthDefaults.AdminActor, ct);
         health.Reset(found.Id);
+        models?.Expire(found.Id);
         await AuditAsync("agent.key.cleared", found.Id, null, ct);
         await events.PublishAsync(new AgentProviderChanged(found.Id));
     }
@@ -601,6 +591,11 @@ public sealed class AgentAdminService(
             ? new ModelKeyCheck(false, $"No {found.DisplayName} key is saved.", [], KeyRejected: true)
             : await found.CheckKeyAsync(key, ct);
         health.RecordCheck(found.Id, check);
+        if (check.Ok && check.Listed is { Count: > 0 } listed && models is not null)
+        {
+            await models.KeepAsync(found.Id, listed, ct);
+        }
+
         await AuditAsync("agent.key.tested", found.Id, check.Ok ? "ok" : check.Message, ct, check.Ok ? AuditOutcome.Ok : AuditOutcome.Error);
         await events.PublishAsync(new AgentProviderChanged(found.Id));
         if (check.Ok)

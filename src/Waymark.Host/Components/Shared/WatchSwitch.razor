@@ -1,0 +1,113 @@
+@inherits LiveComponentBase
+@using Microsoft.AspNetCore.Components.Routing
+@using Waymark.Core.Agents
+@using Waymark.Core.LiveFeed
+@using Waymark.Host.Agents
+
+@* The way between the two pages the owner watches: Home, where the connected Claude works, and Base camp, where the agents do. It stands at the same
+   place on both, and each half says what happens there now. *@
+<nav class="wm-watch" aria-label="What to watch">
+    @foreach (var (side, name, hint, now) in Sides)
+    {
+        var here = side == Side;
+        <a @key="side" id="@(here ? null : OtherId)" class="@(here ? "wm-watch-side on" : "wm-watch-side")" href="@Places.HrefOf(side)" aria-current="@(here ? "page" : null)" title="@(here ? hint : $"{hint} ( B )")">
+            <strong>@name</strong>
+            <WmStatus State="now.State" Live="now.Live" Text="@now.Text" />
+        </a>
+    }
+</nav>
+
+@code {
+    // The B key presses the link with this id (waymark.js).
+    private const string OtherId = "wm-watch-other";
+
+    private int _questions;
+
+    /// <summary>The side whose page this stands on.</summary>
+    [Parameter, EditorRequired]
+    public WatchSide Side { get; set; }
+
+    [Inject]
+    private WatchPlaces Places { get; set; } = default!;
+
+    [Inject]
+    private ShellStatus Status { get; set; } = default!;
+
+    [Inject]
+    private LiveActivity Activity { get; set; } = default!;
+
+    [Inject]
+    private AgentRuns Runs { get; set; } = default!;
+
+    [Inject]
+    private AgentApprovals Approvals { get; set; } = default!;
+
+    [Inject]
+    private IWallStore Wall { get; set; } = default!;
+
+    [Inject]
+    private TimeProvider Time { get; set; } = default!;
+
+    [Inject]
+    private NavigationManager Nav { get; set; } = default!;
+
+    [Inject]
+    private ILogger<WatchSwitch> Logger { get; set; } = default!;
+
+    private IReadOnlyList<(WatchSide Side, string Name, string Hint, WatchNow Now)> Sides =>
+    [
+        (WatchSide.Claude, "Claude", "Home: what the connected Claude does, call by call", WatchView.Claude(Status.Paused, Activity.Current(), Status.WaitingCommands)),
+        (WatchSide.Camp, AgentSections.Title, "Base camp: what your agents do, ask and report", WatchView.Camp(Status.Paused, Runs.Count, Approvals.Count, Status.WaitingCommands, _questions)),
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Remember();
+        Nav.LocationChanged += OnLocationChanged;
+        // Calls, commands and the pause switch all arrive through the shell's status.
+        Status.Changed += OnStatusChanged;
+        RefreshOn<AgentTaskChanged>(() => Task.CompletedTask);
+        RefreshOn<AgentApprovalsChanged>(() => Task.CompletedTask);
+        RefreshOn<WallChanged>(CountQuestionsAsync);
+        await CountQuestionsAsync();
+    }
+
+    private async Task CountQuestionsAsync()
+    {
+        try
+        {
+            _questions = (await Wall.CountsAsync(Time.GetUtcNow(), Cancel)).OpenQuestions;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The questions on the wall could not be counted for the switch to Base camp");
+        }
+    }
+
+    private void Remember() => Places.Remember(Nav.ToBaseRelativePath(Nav.Uri));
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs change) => Remember();
+
+    private void OnStatusChanged()
+    {
+        try
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The circuit ended while the change was in flight.
+        }
+    }
+
+    public override void Dispose()
+    {
+        Nav.LocationChanged -= OnLocationChanged;
+        Status.Changed -= OnStatusChanged;
+        base.Dispose();
+    }
+}

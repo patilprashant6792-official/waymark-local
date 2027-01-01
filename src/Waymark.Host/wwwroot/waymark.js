@@ -415,6 +415,13 @@ document.addEventListener('keydown', function (event) {
                 event.preventDefault();
                 bell.click();
             }
+        } else if (event.key === 'b' || event.key === 'B') {
+            // On Home and on Base camp: the other one of the two.
+            const other = document.getElementById('wm-watch-other');
+            if (other) {
+                event.preventDefault();
+                other.click();
+            }
         } else if (event.key === '?') {
             const panel = document.getElementById('wm-shortcuts');
             if (panel) {

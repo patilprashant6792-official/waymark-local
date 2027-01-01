@@ -1,0 +1,152 @@
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* Whom an agent may hand work to: a search over everyone, grouped by whose they are, with the ones chosen right below it. The list opens below those, so what was just added is seen. *@
+@{
+    var groups = _open ? AgentSettingsView.Found(AgentSettingsView.Candidates(Self, All, Chosen), _query) : [];
+    var flat = groups.SelectMany(group => group.Agents).Take(MaxShown).ToList();
+    var marked = flat.Count == 0 ? -1 : Math.Clamp(_marked, 0, flat.Count - 1);
+}
+<div class="wm-hands">
+    @if (!Disabled)
+    {
+        <input id="@InputId" class="wm-input" role="combobox" autocomplete="off" aria-label="Add an agent" aria-expanded="@(_open ? "true" : "false")" aria-controls="@ListId"
+               aria-activedescendant="@(marked < 0 ? null : OptionId(flat[marked].Id))" placeholder="Add an agent: type a name or what it does" value="@_query"
+               @oninput="Search" @onfocus="Open" @onclick="Open" @onblur="() => _open = false" @onkeydown="key => KeyAsync(key, flat, marked)" />
+    }
+    <ul class="wm-hands-chosen" aria-label="May hand work to">
+        @foreach (var id in Chosen.Order())
+        {
+            if (All.FirstOrDefault(agent => agent.Id == id) is not { } other)
+            {
+                continue;
+            }
+
+            <li @key="id">
+                <AgentTeamMark Agent="other" Slug="@SlugOf(other)" CssClass="small" />
+                <a href="@AgentSections.Work.Href(other.Id)" title="@other.Settings.Description">@other.Name</a>
+                @if (!other.Settings.Enabled)
+                {
+                    <WmTag Text="off" Tone="Tone.Warn" Title="Work handed to it waits until it is switched on" />
+                }
+                @if (!Disabled)
+                {
+                    <WmPress CssClass="wm-hands-drop" aria-label="@($"Take {other.Name} away")" title="Take away" OnClick="() => ChangeAsync(other.Id)"><MudIcon Icon="@Icons.Material.Outlined.Close" Size="Size.Small" /></WmPress>
+                }
+            </li>
+        }
+        @if (Chosen.Count == 0)
+        {
+            <li class="none">Nobody: it does its work alone.</li>
+        }
+    </ul>
+    @if (_open && !Disabled)
+    {
+        @* Pressing in the list must not take the focus out of the field, which would close it before the click arrives. *@
+        <div id="@ListId" class="wm-hands-list" role="listbox" aria-label="Agents" @onmousedown:preventDefault="true">
+            @foreach (var (group, agents) in groups)
+            {
+                <div @key="group" class="@AgentTeamView.Css(group)" role="group" aria-label="@AgentTeamView.Title(group)">
+                    <div class="wm-hands-group"><i class="wm-team-dot"></i>@AgentTeamView.Title(group)<span class="wm-muted">@agents.Count</span></div>
+                    @foreach (var agent in agents.Where(flat.Contains))
+                    {
+                        var one = agent;
+                        var here = marked >= 0 && flat[marked].Id == one.Id;
+                        <WmPress @key="one.Id" id="@OptionId(one.Id)" CssClass="@(here ? "wm-option on" : "wm-option")" role="option" aria-selected="@(here ? "true" : "false")" tabindex="-1" OnClick="() => ChangeAsync(one.Id)">
+                            <AgentTeamMark Agent="one" Slug="@SlugOf(one)" /><strong>@one.Name</strong><span>@one.Settings.Description</span>
+                        </WmPress>
+                    }
+                </div>
+            }
+            @if (flat.Count == 0)
+            {
+                <p class="wm-hands-none">@(_query.Trim().Length > 0 ? "No agent matches that." : "There is no other agent to add.")</p>
+            }
+            else if (groups.Sum(group => group.Agents.Count) > MaxShown)
+            {
+                <p class="wm-hands-none">Type to find the others.</p>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private const string InputId = "agent-hands";
+    private const string ListId = "agent-hands-list";
+
+    // Enough to scroll through; with more agents than this, typing is faster.
+    private const int MaxShown = 100;
+
+    private string _query = string.Empty;
+    private bool _open;
+    private int _marked;
+
+    /// <summary>The id of the agent that hands on, which is not offered to itself; null while it is being created.</summary>
+    [Parameter]
+    public long? Self { get; set; }
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentDefinition> All { get; set; } = [];
+
+    /// <summary>The ids it may hand work to; changed in place.</summary>
+    [Parameter, EditorRequired]
+    public HashSet<long> Chosen { get; set; } = [];
+
+    /// <summary>The ids of the connected apps, for their icons.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<long, string> Slugs { get; set; } = new Dictionary<long, string>();
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private static string OptionId(long id) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"hand-{id}");
+
+    private string? SlugOf(AgentDefinition agent) => agent.ConnectorId is { } id ? Slugs.GetValueOrDefault(id) : null;
+
+    private void Open() => _open = true;
+
+    private void Search(ChangeEventArgs change)
+    {
+        _query = change.Value?.ToString() ?? string.Empty;
+        _marked = 0;
+        _open = true;
+    }
+
+    private async Task KeyAsync(KeyboardEventArgs key, IReadOnlyList<AgentDefinition> flat, int marked)
+    {
+        switch (key.Key)
+        {
+            case "ArrowDown":
+                _marked = _open ? Math.Min(marked + 1, Math.Max(0, flat.Count - 1)) : 0;
+                _open = true;
+                break;
+            case "ArrowUp":
+                _marked = Math.Max(0, marked - 1);
+                break;
+            case "Enter" when _open && marked >= 0:
+                await ChangeAsync(flat[marked].Id);
+                break;
+            case "Escape":
+                _open = false;
+                break;
+            case "Backspace" when _query.Length == 0 && Chosen.Count > 0:
+                await ChangeAsync(Chosen.Max());
+                break;
+        }
+    }
+
+    private async Task ChangeAsync(long id)
+    {
+        if (!Chosen.Remove(id))
+        {
+            Chosen.Add(id);
+            _query = string.Empty;
+            _marked = 0;
+        }
+
+        await OnChanged.InvokeAsync();
+    }
+}

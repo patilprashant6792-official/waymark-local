@@ -4,19 +4,20 @@
 @using Waymark.Host.Agents.Wall
 
 @* What did not reach the wall, so nothing is decided behind the owner's back: reports that were kept off, questions they closed, and their own rules. *@
-<PageFrame Title="Kept off the wall" Back="@(new PageFrame.PageBack(AgentSections.Wall, AgentSections.Title))" Lead="@($"{WallRules.HeraldName} decides what is worth your time. Correct it here, and it learns from it.")">
+<PageFrame Title="Kept off the wall" Back="@(new PageFrame.PageBack(AgentSections.Wall, AgentSections.Title))" Lead="@($"{WallRules.HeraldName} decides what is worth your time. Write your own rules for it, or correct what it did, and it learns from it.")">
     <ChildContent>
         @if (_error is not null)
         {
             <InlineAlert Severity="Severity.Error">@_error</InlineAlert>
         }
-        <section class="wm-panel wm-setup-section" aria-labelledby="held-rules">
-            <div class="wm-panel-head"><h2 id="held-rules">Your rules for the wall</h2></div>
+        <section class="wm-panel wm-setup-section" id="@AgentSections.WallRulesId" aria-labelledby="held-rules-title">
+            <div class="wm-panel-head"><h2 id="held-rules-title">Your rules for the wall</h2><span class="wm-muted wm-setup-small">@($"{_rules.Length:N0} of {WallRules.MaxHouseRulesChars:N0} characters")</span></div>
             <div class="wm-setup-body">
-                <WmTextField Placeholder="For example: always post when memory of the Shop workspace changes; never post about refreshed flows" aria-label="Your rules for the wall" @bind-Value="_rules" Immediate="true" Lines="3" MaxLength="@WallRules.MaxHouseRulesChars" Width="FieldWidth.Full" />
+                <WmTextField Placeholder="For example: always post when memory of the Shop workspace changes; never post about refreshed flows" aria-label="Your rules for the wall" data-wm-field="wall-rules" @bind-Value="_rules" Immediate="true" Lines="5" MaxLength="@WallRules.MaxHouseRulesChars" Width="FieldWidth.Full" />
                 <div class="wm-row">
                     <WmButton Small="true" Kind="ButtonKind.Primary" Disabled="@(_busy || _rules.Trim() == _savedRules)" OnClick="SaveRulesAsync">Save</WmButton>
-                    <span class="wm-muted wm-setup-small">In your own words. They go before its general rules.</span>
+                    <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="@(_busy || _rules.Trim() == _savedRules)" OnClick="() => _rules = _savedRules">Undo</WmButton>
+                    <span class="wm-muted wm-setup-small">In your own words. They go before its general rules, from its next review on.</span>
                 </div>
             </div>
         </section>
@@ -105,6 +106,7 @@
     private string? _error;
     private bool _busy;
     private bool _loaded;
+    private bool _revealed;
 
     [Inject]
     private WallService Wall { get; set; } = default!;
@@ -123,6 +125,31 @@
 
     [Inject]
     private ILogger<WallHeld> Logger { get; set; } = default!;
+
+    [Inject]
+    private NavigationManager Navigation { get; set; } = default!;
+
+    [Inject]
+    private Microsoft.JSInterop.IJSRuntime Js { get; set; } = default!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // "Your rules" on the wall leads straight into the field; it is there once the page has loaded.
+        if (_revealed || !_loaded || !Navigation.Uri.EndsWith("#" + AgentSections.WallRulesId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _revealed = true;
+        try
+        {
+            await Js.InvokeVoidAsync("waymark.focusField", Cancel, "wall-rules");
+        }
+        catch (Exception ex) when (ex is Microsoft.JSInterop.JSException or Microsoft.JSInterop.JSDisconnectedException or InvalidOperationException or OperationCanceledException)
+        {
+            Logger.LogDebug(ex, "The field with the wall's rules could not be focused");
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {

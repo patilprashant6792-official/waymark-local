@@ -173,6 +173,30 @@ public sealed class ConnectorStore(ISqliteConnectionFactory connections, IWriteQ
             await db.ExecuteAsync(new CommandDefinition(
                 "UPDATE agents SET connector_access = @access WHERE id = @agentId AND connector_id IS NOT NULL", new { agentId, access = EnumText.ToDb(access) }, tx, cancellationToken: k)) > 0, ct);
 
+    public Task<bool> SavePermissionsAsync(long agentId, ConnectorAccess access, IReadOnlyList<ConnectorChoice> choices, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(choices);
+        return writes.ExecuteAsync<bool>(async (db, tx, k) =>
+        {
+            var found = await db.ExecuteAsync(new CommandDefinition(
+                "UPDATE agents SET connector_access = @access WHERE id = @agentId AND connector_id IS NOT NULL", new { agentId, access = EnumText.ToDb(access) }, tx, cancellationToken: k));
+            if (found == 0)
+            {
+                return false;
+            }
+
+            foreach (var choice in choices)
+            {
+                // A tool the app dropped meanwhile has no row any more; the other choices still count.
+                await db.ExecuteAsync(new CommandDefinition(
+                    "UPDATE connector_agent_tools SET enabled = @enabled, asks_first = @asks, review = 'none' WHERE agent_id = @agentId AND remote_name = @remoteName",
+                    new { agentId, remoteName = choice.RemoteName, enabled = choice.Enabled ? 1 : 0, asks = choice.AsksFirst ? 1 : 0 }, tx, cancellationToken: k));
+            }
+
+            return true;
+        }, ct);
+    }
+
     public Task<bool> SetStateAsync(long id, ConnectorState state, string? detail, DateTimeOffset now, CancellationToken ct) =>
         writes.ExecuteAsync<bool>(async (db, tx, k) =>
             await db.ExecuteAsync(new CommandDefinition(

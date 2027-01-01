@@ -1,0 +1,171 @@
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+@inject TimeProvider Time
+
+@* One agent beside the list: what it needs, what it does now and where, its last day, and the ways into its work and its settings. *@
+@{
+    var row = Member.Row;
+    var agent = row.Agent;
+    var now = Time.GetUtcNow();
+    var retired = agent.BuiltIn is { Retired: true };
+    var job = Jobs.Where(one => one.AgentId == agent.Id && one.Settings.Enabled && one.NextRunUtc is not null).OrderBy(one => one.NextRunUtc).FirstOrDefault();
+    var talks = agent.Settings.Kind == AgentKind.Conversation;
+}
+<aside class="wm-team-detail @AgentTeamView.Css(Member.Group)" aria-label="@agent.Name">
+    <div class="wm-team-detail-head">
+        <AgentTeamMark Agent="agent" Slug="@Member.Facts.Slug" CssClass="big" />
+        <div>
+            <h3 title="@agent.Name">@agent.Name</h3>
+            <span class="wm-team-kind">@AgentTeamView.KindOf(agent, Member.Facts.App)</span>
+        </div>
+        <WmMenu Label="@($"More actions for {agent.Name}")" Disabled="Busy">
+            @if (agent.ConnectorId is { } connectorId)
+            {
+                <WmMenuItem Icon="@Icons.Material.Outlined.Cable" Href="@ConnectorLinks.Item(connectorId, agent.Id)">Its connector</WmMenuItem>
+            }
+            else
+            {
+                <WmMenuItem Icon="@Icons.Material.Outlined.ContentCopy" OnClick="() => OnDuplicate.InvokeAsync()">@(agent.IsBuiltIn ? "Duplicate as my own" : "Duplicate")</WmMenuItem>
+            }
+            <WmMenuItem Icon="@Icons.Material.Outlined.History" Href="@AgentSections.CallsHref(agent.ClientId)">Its calls in the Audit trail</WmMenuItem>
+            @if (!agent.IsBuiltIn && !agent.IsConnectorMain)
+            {
+                <WmMenuItem Icon="@Icons.Material.Outlined.DeleteOutline" Danger="true" OnClick="() => OnDelete.InvokeAsync()">Delete</WmMenuItem>
+            }
+        </WmMenu>
+        <WmSwitch Value="Member.On" ValueChanged="OnEnabled" Disabled="@(Busy || retired)" Label="@($"Agent {agent.Name} on")"
+                  Tooltip="@(retired ? "Retired by Waymark: it stays off" : Member.On ? "On: it takes work" : "Off: its queued tasks wait")" />
+    </div>
+
+    @if (Member.Need is { } need)
+    {
+        <div class="wm-team-strip need"><span>@need.Why</span><WmButton Small="true" Kind="ButtonKind.Primary" Href="@need.Href">@need.Fix</WmButton></div>
+    }
+    @if (Member.LiveHref is { } live)
+    {
+        <div class="wm-team-strip live"><span><WmStatus State="StatusState.Working" Live="true" Text="Working now" /><small>@AgentTeamView.DoingText(Member)</small></span><WmButton Small="true" Href="@live">Watch it</WmButton></div>
+    }
+    else if (Member.Need is null && row.Waiting is { } why && Member.On)
+    {
+        <div class="wm-team-strip"><span>@why</span></div>
+    }
+    @if (agent.IsTemporary)
+    {
+        var ends = AgentTeamView.EndsText(row, now);
+        <div class="wm-team-strip temp">
+            <span>
+                <strong>@(ends ?? "Its time has not started")</strong>
+                <progress class="wm-progress" max="100" value="@AgentTeamView.EndsPercent(row, now)" aria-label="How much of its time is left"></progress>
+                <small>@(ends is null ? $"Its {agent.IdleMinutes} minutes start when the work is done." : $"Then it is deleted with its work. New work starts the {agent.IdleMinutes} minutes again.")</small>
+            </span>
+            <WmButton Small="true" Disabled="Busy" OnClick="() => OnKeep.InvokeAsync()">Keep it</WmButton>
+        </div>
+    }
+
+    <p>@agent.Settings.Description</p>
+    <div class="wm-row">
+        <WmButton Small="true" Icon="@(talks ? Icons.Material.Outlined.Forum : Icons.Material.Outlined.Checklist)" Href="@AgentSections.Work.Href(agent.Id)">@(talks ? "Open chat" : "Open work")</WmButton>
+        <WmButton Small="true" Icon="@Icons.Material.Outlined.Tune" Href="@AgentSections.Settings.Href(agent.Id)">Settings</WmButton>
+    </div>
+
+    <div class="wm-team-day">
+        <div><span>Last 24 hours</span><span>@(Runs.Count == 0 ? "no runs" : Runs.Count >= AgentTrailService.RunsPerCard ? $"the last {Runs.Count} runs" : AgentWords.Count(Runs.Count, "run"))</span></div>
+        <div class="wm-team-day-runs">
+            @foreach (var cairn in Runs)
+            {
+                <CairnMark Cairn="cairn" Scale="0.5" MaxWidth="36" MaxHeight="46" />
+            }
+        </div>
+    </div>
+
+    <dl>
+        <dt>Last report</dt>
+        <dd>
+            @if (WallRules.IsHerald(agent.Name))
+            {
+                <span>It posts for the others.</span> <a href="@AgentSections.Held">What it kept off the wall</a>
+            }
+            else if (ScriptCheckRules.IsChecker(agent.Name))
+            {
+                <span>It answers on the approval card.</span>
+            }
+            else if (LastPost is { } last)
+            {
+                <a href="@AgentSections.PostHref(last.Id)" title="@last.Title">@last.Title</a> <small>@DisplayFormat.DayAndClock(last.PublishedUtc ?? last.SubmittedUtc)</small>
+            }
+            else
+            {
+                <span>It has not reported yet</span>
+            }
+        </dd>
+        @if (agent.IsTemporary)
+        {
+            <dt>Made</dt>
+            <dd>by @(Made ?? "a client"), @DisplayFormat.DayAndClock(agent.CreatedUtc)</dd>
+        }
+        else
+        {
+            <dt>Next</dt>
+            <dd>
+                @if (job is not null)
+                {
+                    <a href="@AgentSections.JobsHref(agent.Id)" title="@AgentsView.NextRunText(job, now)">@job.Settings.Name</a>@($" {AgentsView.NextRunIn(job, now)}")
+                }
+                else
+                {
+                    <span>when someone gives it work</span>
+                }
+            </dd>
+        }
+        <dt>Model</dt>
+        <dd><a href="@AgentSections.ModelHref(agent.Id)" title="@agent.Settings.Model">@ModelName</a></dd>
+        <dt>Tokens today</dt>
+        <dd>@AgentTeamView.TokensText(row)@(agent.IsTemporary && SharedLimit > 0 ? $", from the {AgentsView.Tokens(SharedLimit)} they share" : null)</dd>
+        <dt>Works in</dt>
+        <dd>@WorksIn</dd>
+    </dl>
+</aside>
+
+@code {
+    [Parameter, EditorRequired]
+    public AgentTeamMember Member { get; set; } = default!;
+
+    /// <summary>Its last runs of the last day, the newest last.</summary>
+    [Parameter]
+    public IReadOnlyList<CairnDrawing?> Runs { get; set; } = [];
+
+    [Parameter]
+    public WallPost? LastPost { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<AgentJob> Jobs { get; set; } = [];
+
+    /// <summary>Who created it through the agents tool.</summary>
+    [Parameter]
+    public string? Made { get; set; }
+
+    [Parameter]
+    public string WorksIn { get; set; } = string.Empty;
+
+    [Parameter]
+    public string ModelName { get; set; } = string.Empty;
+
+    /// <summary>The daily budget all temporary agents share; 0 for none.</summary>
+    [Parameter]
+    public long SharedLimit { get; set; }
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public EventCallback<bool> OnEnabled { get; set; }
+
+    [Parameter]
+    public EventCallback OnDuplicate { get; set; }
+
+    [Parameter]
+    public EventCallback OnDelete { get; set; }
+
+    [Parameter]
+    public EventCallback OnKeep { get; set; }
+}

@@ -11,8 +11,9 @@ using Waymark.Host.Ui;
 namespace Waymark.Host.Components.Pages;
 
 /// <summary>
-/// One agent: a slim head (its state, the on switch, rarer actions) over its two halves. Work is a chat with everything it was asked; Settings is
-/// who it is, when it works and what it may do. A call that waits for the owner is only named here: it is decided in the bell.
+/// One agent: a slim head (whose it is, the way to another one, its state, the on switch, rarer actions) over its two halves. Work is a chat with
+/// everything it was asked; Settings is who it is, when it works and what it may do, in tabs with addresses of their own. A call that waits for the
+/// owner is only named here: it is decided in the bell.
 /// </summary>
 public partial class AgentPage : LiveComponentBase
 {
@@ -23,8 +24,15 @@ public partial class AgentPage : LiveComponentBase
     private IReadOnlyList<PendingAgentApproval> _approvals = [];
     private string? _error;
 
-    /// <summary>The id of the connector it works in.</summary>
+    /// <summary>The app it works in, with every agent of it; null for an agent of no app, and while the app is not connected.</summary>
+    private ConnectorRow? _connector;
+
+    /// <summary>The id of that app, which its icon goes by.</summary>
     private string? _app;
+    private IReadOnlyDictionary<long, string> _slugs = new Dictionary<long, string>();
+
+    /// <summary>The tab of the settings that is open, or was when the owner went to the work.</summary>
+    private AgentSettingsTab? _tab;
     private readonly Dictionary<string, string> _clients = [];
     private AgentPlace _place = new();
     private bool _settingsOpened;
@@ -37,7 +45,7 @@ public partial class AgentPage : LiveComponentBase
     [Parameter]
     public long Id { get; set; }
 
-    /// <summary>settings, or an older tab's address; the work when missing or unknown.</summary>
+    /// <summary>settings, one of its tabs, or an older tab's address; the work when missing or unknown.</summary>
     [Parameter]
     public string? Section { get; set; }
 
@@ -62,6 +70,7 @@ public partial class AgentPage : LiveComponentBase
 
     [Inject]
     private ConnectorAdminService Connect { get; set; } = default!;
+
     [Inject]
     private NavigationManager Navigation { get; set; } = default!;
 
@@ -82,6 +91,7 @@ public partial class AgentPage : LiveComponentBase
 
     [Inject]
     private TimeProvider Time { get; set; } = default!;
+
     private static IReadOnlyList<WmOption<string>> SectionOptions { get; } = [.. AgentSections.All.Select(section => new WmOption<string>(section.Slug, section.Title))];
 
     private AgentSection Current => AgentSections.Find(Section);
@@ -117,6 +127,7 @@ public partial class AgentPage : LiveComponentBase
             _settingsOpened = false;
             _workOpened = false;
             _place = new AgentPlace();
+            _tab = null;
             _error = null;
         }
 
@@ -128,6 +139,7 @@ public partial class AgentPage : LiveComponentBase
         else
         {
             _settingsOpened = true;
+            SetTab();
         }
 
         if (other)
@@ -137,6 +149,14 @@ public partial class AgentPage : LiveComponentBase
         }
     }
 
+    // Which tabs there are depends on whose agent it is, so the address is read again once the agent is known.
+    private void SetTab()
+    {
+        if (Current == AgentSections.Settings && _agent is { } agent && agent.Id == Id)
+        {
+            _tab = AgentSections.TabOf(agent, Section);
+        }
+    }
     private async Task LoadAsync()
     {
         try
@@ -146,7 +166,10 @@ public partial class AgentPage : LiveComponentBase
             _all = [.. rows.Select(row => row.Agent)];
             _row = rows.FirstOrDefault(row => row.Agent.Id == Id);
             _agent = _row?.Agent;
-            _app = _agent?.ConnectorId is { } connectorId ? (await Connect.SlugsAsync(Cancel)).GetValueOrDefault(connectorId) : null;
+            _slugs = await Connect.SlugsAsync(Cancel);
+            _connector = _agent?.ConnectorId is { } connectorId ? await Connect.GetAsync(connectorId, Cancel) : null;
+            _app = _agent?.ConnectorId is { } slugOf ? _slugs.GetValueOrDefault(slugOf) : null;
+            SetTab();
             await NameMakerAsync();
             _approvals = Admin.PendingApprovals;
             _notFound = _agent is null;
@@ -199,9 +222,16 @@ public partial class AgentPage : LiveComponentBase
         }
     }
 
-    // Back to Work is back to what was open there, half-typed text included.
+    // Back to Work is back to what was open there, half-typed text included; back to Settings is back to the tab that was open.
     private void Show(string slug) =>
-        Navigation.NavigateTo(AgentSections.Find(slug) == AgentSections.Work ? AgentSections.WorkHref(Id, _place) : AgentSections.Settings.Href(Id));
+        Navigation.NavigateTo(AgentSections.Find(slug) == AgentSections.Work ? AgentSections.WorkHref(Id, _place) : _tab?.Href(Id) ?? AgentSections.Settings.Href(Id));
+
+    /// <summary>Another agent at the same place: its work, or the same tab of its settings when it has one.</summary>
+    private string SwitchHref(AgentDefinition other) =>
+        Current == AgentSections.Work ? AgentSections.Work.Href(other.Id) : AgentSections.TabOf(other, _tab?.Slug).Href(other.Id);
+
+    private string Kind(AgentDefinition agent) =>
+        AgentTeamView.KindOf(agent, _connector?.Connector.Name) + (agent.MadeBy is { } maker ? $", made by {MakerName(maker)}" : string.Empty);
 
     private Task SetEnabledAsync(bool enabled) =>
         ActAsync(async () =>

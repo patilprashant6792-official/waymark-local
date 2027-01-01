@@ -140,7 +140,7 @@
                     }
                     @if (CanChange)
                     {
-                        <ConnectorAccessChoice Title="What it may do" Value="picked.Agent.Access" ValueChanged="SetAccessAsync" Disabled="_busy" />
+                        <ConnectorAccessChoice Title="What it may do" Value="picked.Agent.Access" ValueChanged="SetAccessAsync" Now="@ConnectorPermissions.MayText(picked)" Disabled="_busy" />
                     }
                     @if (picked.ToReview > 0)
                     {

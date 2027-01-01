@@ -110,7 +110,10 @@
                             }
                         </div>
                     }
-                    <a href="@AgentSections.Held">Kept off the wall@(_held > 0 ? $" ({_held})" : null)</a>
+                    <span class="wm-wall-posts-ways">
+                        <a href="@AgentSections.HouseRules" title="Say in your own words what belongs on the wall and what does not">Your rules</a>
+                        <a href="@AgentSections.Held">Kept off the wall@(_held > 0 ? $" ({_held})" : null)</a>
+                    </span>
                 </div>
                 @foreach (var post in _posts)
                 {

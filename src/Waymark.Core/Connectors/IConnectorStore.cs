@@ -36,6 +36,12 @@ public interface IConnectorStore
     /// <summary>False when that agent belongs to no connector.</summary>
     Task<bool> SetAccessAsync(long agentId, ConnectorAccess access, CancellationToken ct);
 
+    /// <summary>
+    /// How far an agent may go together with its choices for single tools, in one write; each choice ends its tool's review. Tools left out keep what they
+    /// have. False when that agent belongs to no connector.
+    /// </summary>
+    Task<bool> SavePermissionsAsync(long agentId, ConnectorAccess access, IReadOnlyList<ConnectorChoice> choices, CancellationToken ct);
+
     /// <summary>False when it already was in that state, or is gone or disconnected.</summary>
     Task<bool> SetStateAsync(long id, ConnectorState state, string? detail, DateTimeOffset now, CancellationToken ct);
 

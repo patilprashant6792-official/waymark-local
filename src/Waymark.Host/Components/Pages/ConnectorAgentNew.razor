@@ -61,14 +61,7 @@
                 <div class="wm-setting">
                     <div class="wm-setting-label"><h3>Model</h3><p>Its limits and schedule are in its settings afterwards.</p></div>
                     <div class="wm-setting-body">
-                        <div class="wm-chips" aria-label="Models">
-                            @foreach (var model in Admin.ModelsFor(main.Agent.Settings.Provider))
-                            {
-                                var id = model;
-                                <WmToggle Pressed="@(_model == id)" OnClick="() => _model = id">@id</WmToggle>
-                            }
-                        </div>
-                        <WmTextField Label="Model id" @bind-Value="_model" MaxLength="@AgentRules.MaxModelLength" Width="FieldWidth.Full" />
+                        <AgentModelPicker Provider="@main.Agent.Settings.Provider" Value="@_model" ValueChanged="model => _model = model" />
                     </div>
                 </div>
                 <div class="wm-setup-body">

@@ -447,6 +447,67 @@ public sealed class AnthropicModelProviderTests
     }
 
     [Fact]
+    public async Task AListedModelKeepsWhatTheProviderSaysAboutIt()
+    {
+        var handler = Handler(Answer(HttpStatusCode.OK,
+            "{\"data\":[{\"id\":\"claude-haiku-5-5\",\"display_name\":\"Claude Haiku 5.5\",\"line\":\"haiku\",\"created_at\":\"2026-08-01T00:00:00Z\",\"max_input_tokens\":1000000,\"max_tokens\":128000,\"lifecycle\":\"deprecated\",\"retires_at\":\"2027-03-01T00:00:00Z\"},{\"id\":\"plain\"},{\"display_name\":\"No id\"},7],\"has_more\":false}"));
+
+        var listing = await Provider(handler).ListModelsAsync("key", _ct);
+
+        Assert.Null(listing.Problem);
+        Assert.Equal(
+            new AgentModelInfo("claude-haiku-5-5", "Claude Haiku 5.5", "haiku", new DateTimeOffset(2026, 8, 1, 0, 0, 0, TimeSpan.Zero), 1_000_000, 128_000, true, new DateTimeOffset(2027, 3, 1, 0, 0, 0, TimeSpan.Zero)),
+            listing.Models[0]);
+        Assert.Equal(new AgentModelInfo("plain", "plain"), listing.Models[1]);
+        Assert.Equal(2, listing.Models.Count);
+    }
+
+    [Fact]
+    public async Task EveryPageOfTheListIsRead()
+    {
+        var handler = Handler(
+            Answer(HttpStatusCode.OK, "{\"data\":[{\"id\":\"a\"},{\"id\":\"b\"}],\"has_more\":true,\"last_id\":\"b\"}"),
+            Answer(HttpStatusCode.OK, "{\"data\":[{\"id\":\"b\"},{\"id\":\"c\"}],\"has_more\":false}"));
+
+        var listing = await Provider(handler).ListModelsAsync("key", _ct);
+
+        Assert.Equal(["a", "b", "c"], listing.Models.Select(model => model.Id));
+        Assert.Contains("after_id=b", handler.Requests[1].Request.RequestUri!.Query, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AListThatNeverMovesOnEnds()
+    {
+        var page = Answer(HttpStatusCode.OK, "{\"data\":[{\"id\":\"a\"}],\"has_more\":true,\"last_id\":\"a\"}");
+
+        Assert.Equal("a", Assert.Single((await Provider(Handler(page, page)).ListModelsAsync("key", _ct)).Models).Id);
+    }
+
+    [Fact]
+    public async Task APageThatFailsGivesNoHalfList()
+    {
+        var handler = Handler(Answer(HttpStatusCode.OK, "{\"data\":[{\"id\":\"a\"}],\"has_more\":true,\"last_id\":\"a\"}"), Answer(HttpStatusCode.InternalServerError, Error("api_error", "boom")));
+
+        var listing = await Provider(handler).ListModelsAsync("key", _ct);
+
+        Assert.Empty(listing.Models);
+        Assert.Contains("500", listing.Problem, StringComparison.Ordinal);
+        Assert.False(listing.KeyRejected);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("not json")]
+    [InlineData("{\"data\":{}}")]
+    public async Task AnAnswerThatIsNoListIsAnEmptyOne(string body)
+    {
+        var listing = await Provider(Handler(Answer(HttpStatusCode.OK, body))).ListModelsAsync("key", _ct);
+
+        Assert.Empty(listing.Models);
+        Assert.Null(listing.Problem);
+    }
+
+    [Fact]
     public void TheBaseUrlMustBeHttps()
     {
         var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder()

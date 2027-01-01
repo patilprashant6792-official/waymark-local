@@ -1,0 +1,84 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* When an agent works by itself: its jobs on the left, the one that is open on the right. A job saves on its own, apart from the other settings. *@
+@{
+    var now = Time.GetUtcNow();
+    var open = Open;
+}
+<div class="wm-set-two">
+    <section class="wm-set-pane flush" aria-labelledby="set-jobs">
+        <div class="wm-set-head">
+            <h2 id="set-jobs">Jobs</h2>
+            @if (!Agent.IsTemporary)
+            {
+                <WmButton Small="true" Icon="@Icons.Material.Outlined.Add" Disabled="_busy" OnClick="NewJob">Add job</WmButton>
+            }
+        </div>
+        <div class="wm-set-list">
+            @if (Jobs.Count == 0)
+            {
+                <p class="wm-set-none">@(Agent.IsTemporary ? "A temporary agent has no jobs, as they would end with it. Keep it first." : "No jobs: it works only when someone gives it work.")</p>
+            }
+            @foreach (var job in Jobs)
+            {
+                var one = job;
+                <div @key="one.Id" class="wm-set-row @(open?.Id == one.Id ? "on" : null)">
+                    <WmPress CssClass="wm-set-pick" aria-pressed="@(open?.Id == one.Id ? "true" : "false")" OnClick="() => Select(one.Id)">
+                        <strong>@one.Settings.Name</strong><span title="@AgentJobRules.Describe(one.Settings)">@AgentJobRules.ShortDescribe(one.Settings)@(one.Settings.Workspace is { } place ? $" in {place}" : null)</span>
+                    </WmPress>
+                    @if (one.BuiltIn)
+                    {
+                        <span class="wm-agents-lock" role="img" aria-label="Comes with this agent" title="Comes with this agent: switch it on or off; Waymark keeps its schedule and task up to date."><MudIcon Icon="@Icons.Material.Outlined.Lock" Size="Size.Small" /></span>
+                    }
+                    <WmSwitch Value="one.Settings.Enabled" ValueChanged="on => SetEnabledAsync(one, on)" Disabled="_busy" Label="@($"Job {one.Settings.Name} on")" Tooltip="@(one.Settings.Enabled ? "On: it queues work on its schedule" : "Off: it queues nothing")" />
+                </div>
+            }
+        </div>
+        <div class="wm-set-foot"><span class="wm-muted wm-setup-small">What starts it</span><div class="wm-chips"><AgentWakeChips Wakes="Wakes" /></div></div>
+    </section>
+    <section class="wm-set-pane" aria-label="@(_form is not null ? "New job" : open?.Settings.Name ?? "Its schedule")">
+        @if (_form is { } form)
+        {
+            <AgentJobEditor Form="form" Errors="_errors" WorkspaceOptions="WorkspaceOptions" Now="now" Busy="_busy" OnSave="once => SaveAsync(form, once)" OnCancel="Close" />
+        }
+        else if (open is not null)
+        {
+            <div class="wm-set-head">
+                <h2>@open.Settings.Name</h2>
+                <WmButton Small="true" Icon="@Icons.Material.Outlined.PlayArrow" Disabled="_busy" OnClick="() => RunNowAsync(open)">Run now</WmButton>
+                @if (!open.BuiltIn)
+                {
+                    <WmMenu Label="@($"More actions for the job {open.Settings.Name}")" Disabled="_busy">
+                        <WmMenuItem Icon="@Icons.Material.Outlined.DeleteOutline" Danger="true" OnClick="() => DeleteAsync(open)">Delete</WmMenuItem>
+                    </WmMenu>
+                }
+            </div>
+            @if (open.BuiltIn)
+            {
+                @if (_errors.Count > 0)
+                {
+                    <InlineAlert Severity="Severity.Error">@string.Join(" ", _errors)</InlineAlert>
+                }
+                <div class="wm-set-pair">
+                    <div class="wm-set-field"><h3>When</h3><p>@AgentJobRules.Describe(open.Settings)</p></div>
+                    <div class="wm-set-field"><h3>In</h3><p>@(open.Settings.Workspace ?? "Each workspace that lets it in")</p></div>
+                </div>
+                <div class="wm-set-field"><h3>What to do</h3><p class="wm-prewrap">@open.Settings.Prompt</p></div>
+                <p class="wm-muted wm-setup-small wm-flush">Next: @AgentsView.NextRunText(open, now). Waymark keeps its schedule and its task up to date.</p>
+            }
+            else
+            {
+                var draft = DraftOf(open);
+                <AgentJobEditor @key="open.Id" Form="draft" Heading="false" Errors="_errors" WorkspaceOptions="WorkspaceOptions" Now="now" Busy="_busy" OnSave="once => SaveAsync(draft, once)" OnCancel="Close" />
+            }
+        }
+        else
+        {
+            <h2>Its schedule</h2>
+            <p class="wm-muted wm-flush">@(Agent.IsTemporary ? "It works on what it is given until its time ends." : "A job gives it the same work again and again: every night, every hour, or on weekdays at nine.")</p>
+        }
+        <p class="wm-muted wm-setup-small wm-set-last">While the last run of a job waits or works, it skips a time. A time missed while Waymark was off runs once when it is back.</p>
+    </section>
+</div>

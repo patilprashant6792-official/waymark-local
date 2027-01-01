@@ -1,0 +1,142 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* Every model the owner's key can use, read from the provider when this opens. An id that is not listed can still be used: a gateway has names of its own. *@
+@{
+    var found = AgentSettingsView.ModelGroups(_choices.Models, _query);
+    var typed = _query.Trim();
+    var unlisted = Value.Length > 0 && _choices.Find(Value) is null;
+}
+<div class="wm-models @(Fill ? "fill" : null)">
+    <div class="wm-models-head">
+        @if (Heading)
+        {
+            <h2>Model</h2>
+        }
+        <WmStatus State="@(_choices.Problem is not null ? StatusState.Attention : _choices.ReadUtc is null ? StatusState.Off : StatusState.Healthy)" Live="_reading"
+                  Text="@(_reading ? $"Asking {ProviderName}" : AgentSettingsView.ListText(_choices, ProviderName, Time.GetUtcNow()))" />
+        <WmButton Small="true" Icon="@Icons.Material.Outlined.Refresh" Busy="_reading" OnClick="() => ReadAsync(true)">@(_choices.Problem is null ? "Refresh" : "Try again")</WmButton>
+    </div>
+    <input class="wm-input" type="search" aria-label="Search models" placeholder="@($"Search {AgentWords.Count(_choices.Models.Count, "model")}{(_choices.ReadUtc is null ? null : " your key can use")}, or type an id")" maxlength="@AgentRules.MaxModelLength" value="@_query" @oninput="change => _query = change.Value?.ToString() ?? string.Empty" />
+    <div class="wm-models-list" role="radiogroup" aria-label="Model">
+        @if (unlisted && typed.Length == 0)
+        {
+            <WmPress CssClass="wm-model on" role="radio" aria-checked="true"><i></i><span><strong>@Value</strong><small>@ProviderName does not list it for your key.</small></span></WmPress>
+        }
+        @foreach (var group in found)
+        {
+            @if (group.Title is not null)
+            {
+                <div class="wm-models-group">@group.Title</div>
+            }
+            @foreach (var model in group.Models)
+            {
+                var one = model;
+                <WmPress @key="one.Id" CssClass="@(one.Id == Value ? "wm-model on" : "wm-model")" role="radio" aria-checked="@(one.Id == Value ? "true" : "false")" OnClick="() => PickAsync(one.Id)">
+                    <i></i>
+                    <span><strong>@one.Name</strong>@if (one.Retiring) { <WmTag Text="Retiring" Tone="Tone.Warn" Title="@AgentSettingsView.RetiringTitle(one)" /> }<small>@one.Id</small></span>
+                    <em>@AgentSettingsView.SizeText(one)</em>
+                </WmPress>
+            }
+        }
+        @if (typed.Length > 0 && _choices.Find(typed) is null && (found.Count == 0 || typed.Contains('-', StringComparison.Ordinal)))
+        {
+            <WmPress CssClass="wm-model" role="radio" aria-checked="@(typed == Value ? "true" : "false")" OnClick="() => PickAsync(typed)"><i></i><span><strong>Use “@typed” as typed</strong><small>@ProviderName does not list it for your key. Right for a gateway with its own names.</small></span></WmPress>
+        }
+    </div>
+</div>
+
+@code {
+    private AgentModelChoices _choices = new(string.Empty, [], null);
+    private string _query = string.Empty;
+    private string? _provider;
+    private bool _reading;
+
+    /// <summary>The id of the provider.</summary>
+    [Parameter, EditorRequired]
+    public string Provider { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public string Value { get; set; } = string.Empty;
+
+    [Parameter]
+    public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>It says "Model" itself, where no label stands beside it.</summary>
+    [Parameter]
+    public bool Heading { get; set; }
+
+    /// <summary>The list takes the height its place has, instead of a fixed one.</summary>
+    [Parameter]
+    public bool Fill { get; set; }
+
+    /// <summary>Raised when the list was read, so what shows a model by its name can do so.</summary>
+    [Parameter]
+    public EventCallback<AgentModelChoices> OnRead { get; set; }
+
+    [Inject]
+    private AgentModelCatalog Models { get; set; } = default!;
+
+    [Inject]
+    private IAgentProviders Providers { get; set; } = default!;
+
+    [Inject]
+    private TimeProvider Time { get; set; } = default!;
+
+    [Inject]
+    private ILogger<AgentModelPicker> Logger { get; set; } = default!;
+
+    private string ProviderName => Providers.Find(Provider)?.DisplayName.Split(' ')[0] ?? "The provider";
+
+    protected override void OnInitialized() => RefreshOn<AgentProviderChanged>(() => ReadAsync(false));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_provider != Provider)
+        {
+            _provider = Provider;
+            await ReadAsync(false);
+        }
+    }
+
+    // What is known is on the page at once; the provider's answer replaces it when it comes.
+    private async Task ReadAsync(bool force)
+    {
+        var provider = Provider;
+        try
+        {
+            _choices = await Models.GetAsync(provider, Cancel);
+            _reading = true;
+            StateHasChanged();
+            var read = await Models.RefreshAsync(provider, force, Cancel);
+            if (provider == Provider)
+            {
+                _choices = read;
+                await OnRead.InvokeAsync(read);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The models of {Provider} could not be loaded", provider);
+            _choices = _choices with { Problem = "The models could not be loaded." };
+        }
+        finally
+        {
+            _reading = false;
+        }
+    }
+
+    private async Task PickAsync(string id)
+    {
+        _query = string.Empty;
+        if (id != Value)
+        {
+            await ValueChanged.InvokeAsync(id);
+        }
+    }
+}

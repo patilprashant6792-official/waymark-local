@@ -87,7 +87,10 @@ public sealed partial class AnthropicModelProvider(IHttpClientFactory http, Anth
     private const string RedactedThinkingBlock = "redacted_thinking";
     private const string CompactionBlock = "compaction";
     private const int MaxErrorChars = 300;
-    private const int MaxModels = 100;
+
+    /// <summary>The most the API gives on one page, and how many pages are read: far more than there are models.</summary>
+    private const int ModelsPerPage = 1_000;
+    private const int MaxModelPages = 5;
     private static readonly TimeSpan MaxRetryWait = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan LookupWait = TimeSpan.FromSeconds(15);
     private readonly ConcurrentDictionary<string, int> _maxOutputTokens = new(StringComparer.Ordinal);
@@ -119,14 +122,50 @@ public sealed partial class AnthropicModelProvider(IHttpClientFactory http, Anth
         var minor = match.Groups["minor"].Success ? int.Parse(match.Groups["minor"].ValueSpan, CultureInfo.InvariantCulture) : 0;
         return major >= 5 || (major == 4 && minor >= 6);
     }
+
     public async Task<ModelKeyCheck> CheckKeyAsync(string apiKey, CancellationToken ct)
+    {
+        var listing = await ListModelsAsync(apiKey, ct).ConfigureAwait(false);
+        return listing.Problem is { } problem
+            ? new ModelKeyCheck(false, problem, [], listing.KeyRejected)
+            : new ModelKeyCheck(true, listing.Models.Count == 0 ? "The key works." : $"The key works: {listing.Models.Count} models available.", [.. listing.Models.Select(model => model.Id)], Details: listing.Models);
+    }
+
+    public async Task<AgentModelListing> ListModelsAsync(string apiKey, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            return new ModelKeyCheck(false, "No key is saved.", [], KeyRejected: true);
+            return new AgentModelListing([], "No key is saved.", KeyRejected: true);
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(options.BaseUrl, $"v1/models?limit={MaxModels}"));
+        var models = new List<AgentModelInfo>();
+        string? after = null;
+        for (var page = 0; page < MaxModelPages; page++)
+        {
+            var (more, problem) = await ReadModelPageAsync(apiKey, after, models, ct).ConfigureAwait(false);
+            if (problem is not null)
+            {
+                return problem;
+            }
+
+            // The same place twice would never end.
+            if (more is null || more == after)
+            {
+                break;
+            }
+
+            after = more;
+        }
+
+        return new AgentModelListing([.. models.DistinctBy(model => model.Id, StringComparer.Ordinal)]);
+    }
+
+    /// <summary>Reads one page of the list into <paramref name="models"/>.</summary>
+    /// <returns>Where the next page starts, or null when this was the last; or why there is no list.</returns>
+    private async Task<(string? After, AgentModelListing? Problem)> ReadModelPageAsync(string apiKey, string? after, List<AgentModelInfo> models, CancellationToken ct)
+    {
+        var address = $"v1/models?limit={ModelsPerPage}" + (after is null ? string.Empty : "&after_id=" + Uri.EscapeDataString(after));
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(options.BaseUrl, address));
         AddHeaders(request, apiKey);
         HttpResponseMessage response;
         try
@@ -135,46 +174,78 @@ public sealed partial class AnthropicModelProvider(IHttpClientFactory http, Anth
         }
         catch (HttpRequestException ex)
         {
-            return new ModelKeyCheck(false, $"Anthropic could not be reached ({ex.HttpRequestError}).", []);
+            logger.LogInformation(ex, "Anthropic could not be asked for its models");
+            return (null, new AgentModelListing([], $"Anthropic could not be reached ({ex.HttpRequestError})."));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return new ModelKeyCheck(false, "Anthropic did not answer in time.", []);
+            return (null, new AgentModelListing([], "Anthropic did not answer in time."));
         }
 
         using (response)
         {
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                return new ModelKeyCheck(false, $"Anthropic rejected the key ({(int)response.StatusCode}). Create a new one in the Claude Console and save it here.", [], KeyRejected: true);
+                return (null, new AgentModelListing([], $"Anthropic rejected the key ({(int)response.StatusCode}). Create a new one in the Claude Console and save it here.", KeyRejected: true));
             }
 
             if (!response.IsSuccessStatusCode)
             {
                 var detail = await ErrorDetailAsync(response, ct).ConfigureAwait(false);
-                return new ModelKeyCheck(false, $"Anthropic answered {(int)response.StatusCode}{(detail is null ? string.Empty : ": " + detail)}", []);
+                return (null, new AgentModelListing([], $"Anthropic answered {(int)response.StatusCode}{(detail is null ? string.Empty : ": " + detail)}"));
             }
 
-            var models = new List<string>();
             try
             {
                 await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
                 using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-                if (document.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
                 {
-                    models.AddRange(data.EnumerateArray()
-                        .Select(item => item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String ? id.GetString() : null)
-                        .OfType<string>());
+                    return (null, null);
                 }
-            }
-            catch (JsonException)
-            {
-                // The key works; the list is only a convenience for the editor.
-            }
 
-            return new ModelKeyCheck(true, models.Count == 0 ? "The key works." : $"The key works: {models.Count} models available.", models);
+                if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+                {
+                    models.AddRange(data.EnumerateArray().Select(ModelOf).OfType<AgentModelInfo>());
+                }
+
+                var more = root.TryGetProperty("has_more", out var has) && has.ValueKind == JsonValueKind.True;
+                return (more ? Text(root, "last_id") : null, null);
+            }
+            catch (JsonException ex)
+            {
+                // The key works; what was read so far is still a list.
+                logger.LogInformation(ex, "Anthropic sent a list of models that could not be read");
+                return (null, null);
+            }
         }
     }
+
+    /// <summary>One entry of the list; null for one without an id.</summary>
+    private static AgentModelInfo? ModelOf(JsonElement item)
+    {
+        if (item.ValueKind != JsonValueKind.Object || Text(item, "id") is not { Length: > 0 } id)
+        {
+            return null;
+        }
+
+        return new AgentModelInfo(
+            id,
+            Text(item, "display_name") is { Length: > 0 } name ? name : id,
+            Text(item, "line"),
+            Moment(item, "created_at"),
+            Long(item, "max_input_tokens"),
+            Long(item, "max_tokens"),
+            Text(item, "lifecycle") == "deprecated",
+            Moment(item, "retires_at"));
+    }
+
+    private static string? Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static DateTimeOffset? Moment(JsonElement element, string name) =>
+        DateTimeOffset.TryParse(Text(element, name), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var moment) ? moment : null;
 
     public async Task<ModelTurn> CompleteAsync(ModelRequest request, string apiKey, CancellationToken ct)
     {

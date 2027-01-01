@@ -43,7 +43,12 @@ else
         }
         <header class="wm-page-head">
             <div>
-                @if (Mark is not null)
+                @if (Switch is not null)
+                {
+                    <h1 class="visually-hidden">@Title</h1>
+                    <div class="wm-title-row">@Switch</div>
+                }
+                else if (Mark is not null)
                 {
                     <div class="wm-title-row">@Mark<h1 class="wm-title">@Title</h1></div>
                 }
@@ -81,6 +86,10 @@ else
     /// <summary>The picture of what the page is about, in front of its title.</summary>
     [Parameter]
     public RenderFragment? Mark { get; set; }
+
+    /// <summary>A switch between this page and its neighbours that already names the page: it stands where the title would, which then only screen readers hear.</summary>
+    [Parameter]
+    public RenderFragment? Switch { get; set; }
 
     /// <summary>The page's actions, top right. At most one of them is Primary.</summary>
     [Parameter]

@@ -9,9 +9,11 @@
 <div class="wm-seq">
     <h1 class="visually-hidden">Home</h1>
 
-    @* One slim bar on top of the view: the tool-family switch (which doubles as the key to the line's colours) on the left, the view switch on the
-       right. Running apps are in the title bar ("3 apps live" opens them), with a dot on the terminal switch; Waymark's own status is there too. *@
+    @* One slim bar on top of the view: the way to Base camp and back, then the tool-family switch (which doubles as the key to the line's colours), and
+       the view switch on the right. Running apps are in the title bar ("3 apps live" opens them), with a dot on the terminal switch; Waymark's own status
+       is there too. *@
     <div class="wm-seq-viewbar">
+        <WatchSwitch Side="WatchSide.Claude" />
         @if (_view == HomeView.Line)
         {
             @* The tool families, each in its colour with its icon: choose one to see only its calls. The same colours mark each line. *@

@@ -46,6 +46,10 @@ public static class DesignSystem
         public const string GroupCommands = "#B95F7D";
         public const string GroupAgents = "#C8E68C";
         public const string GroupConnectors = "#EB33FF";
+
+        // The owner's own agents on the Team page, beside Waymark's (GroupAgents) and an app's (GroupConnectors). No tool family: a round mark goes with
+        // it, so the three never differ by colour alone. 9.8:1 on the surface.
+        public const string OwnAgents = "#6CC7F5";
     }
 
     public static class Light
@@ -76,5 +80,8 @@ public static class DesignSystem
         public const string GroupCommands = "#853050";
         public const string GroupAgents = "#3C4800";
         public const string GroupConnectors = "#3D006B";
+
+        // The owner's own agents, stepped for the light surface: 6.4:1 on white.
+        public const string OwnAgents = "#00658F";
     }
 }

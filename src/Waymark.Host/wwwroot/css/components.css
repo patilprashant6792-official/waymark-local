@@ -145,6 +145,18 @@ textarea.wm-input { border-radius: var(--wm-r-card); }
 .wm-seg .wm-seg-btn.auto.run[aria-pressed="true"] { color: var(--mud-palette-warning-text); background: var(--wm-warn); }
 @media (forced-colors: active) { .wm-seg button[aria-pressed="true"], .wm-seg button[aria-checked="true"], .wm-seg button.on { outline: 2px solid Highlight; outline-offset: -2px; } }
 
+/* ---------- Home and Base camp, side by side: each half names a page and says what happens there now ---------- */
+.wm-watch { display: inline-flex; flex: none; gap: 2px; max-width: 100%; padding: 3px; background: var(--wm-surface); border: 1px solid var(--wm-line-input); border-radius: var(--wm-r-ctl); }
+.wm-watch-side { display: inline-flex; align-items: center; gap: 9px; min-width: 0; min-height: 30px; padding: 0 14px; color: var(--wm-muted); text-decoration: none; white-space: nowrap; border-radius: var(--wm-r-ctl); }
+.wm-watch-side strong { font-weight: 500; }
+.wm-watch-side .wm-status { gap: 6px; font-size: var(--wm-text-xs); color: var(--wm-muted); font-variant-numeric: tabular-nums; }
+.wm-watch-side:hover { color: var(--wm-text); background: var(--wm-hover); }
+.wm-watch-side:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: 1px; }
+.wm-watch-side.on { color: var(--wm-text); background: var(--wm-selected); }
+.wm-watch-side.on strong { font-weight: 600; }
+@media (max-width: 600px) { .wm-watch { display: flex; } .wm-watch-side { flex: 1 1 auto; flex-direction: column; align-items: flex-start; gap: 0; padding: 4px 12px; white-space: normal; border-radius: var(--wm-r-sm); } .wm-watch { border-radius: var(--wm-r-card); } }
+@media (forced-colors: active) { .wm-watch-side.on { outline: 2px solid Highlight; outline-offset: -2px; } }
+
 /* a toggle chip (console filters) */
 .wm-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: var(--wm-ctl-h-sm); padding: 4px 14px; font: inherit; color: var(--wm-muted); background: transparent; border: 1px solid var(--wm-line-input); border-radius: var(--wm-r-ctl); cursor: pointer; }
 .wm-toggle:hover:not(:disabled) { color: var(--wm-text); background: var(--wm-hover); }

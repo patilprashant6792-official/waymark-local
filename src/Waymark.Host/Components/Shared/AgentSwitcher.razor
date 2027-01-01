@@ -1,0 +1,92 @@
+@using Waymark.Core.Agents
+
+@* From one agent to another without the way over the list; the tab that is open stays open. *@
+<div class="wm-switcher">
+    <WmButton Small="true" Icon="@(_open ? Icons.Material.Outlined.ExpandLess : Icons.Material.Outlined.ExpandMore)" aria-expanded="@(_open ? "true" : "false")" aria-controls="@ListId" OnClick="ToggleAsync">Switch agent</WmButton>
+    @if (_open)
+    {
+        var groups = AgentSettingsView.Found(All.Where(agent => agent.Id != Agent.Id), _query);
+        @* Closes with a press anywhere else. *@
+        <div class="wm-switcher-shade" @onclick="() => _open = false"></div>
+        <div id="@ListId" class="wm-switcher-pop" role="dialog" aria-label="Switch agent" @onkeydown="Key">
+            <input id="@InputId" class="wm-input" type="search" aria-label="Find an agent" placeholder="Find an agent" value="@_query" @oninput="change => _query = change.Value?.ToString() ?? string.Empty" />
+            <div class="wm-switcher-list">
+                @foreach (var (group, agents) in groups)
+                {
+                    <div @key="group" class="@AgentTeamView.Css(group)">
+                        <div class="wm-hands-group"><i class="wm-team-dot"></i>@AgentTeamView.Title(group)</div>
+                        @foreach (var agent in agents)
+                        {
+                            <a @key="agent.Id" class="wm-option" href="@HrefOf(agent)" @onclick="() => _open = false"><AgentTeamMark Agent="agent" Slug="@(agent.ConnectorId is { } id ? Slugs.GetValueOrDefault(id) : null)" /><strong>@agent.Name</strong><span>@agent.Settings.Description</span></a>
+                        }
+                    </div>
+                }
+                @if (groups.Count == 0)
+                {
+                    <p class="wm-hands-none">No agent matches that.</p>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private const string ListId = "agent-switcher";
+    private const string InputId = "agent-switcher-find";
+
+    private bool _open;
+    private bool _focus;
+    private string _query = string.Empty;
+
+    [Parameter, EditorRequired]
+    public AgentDefinition Agent { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<AgentDefinition> All { get; set; } = [];
+
+    [Parameter]
+    public IReadOnlyDictionary<long, string> Slugs { get; set; } = new Dictionary<long, string>();
+
+    /// <summary>Where a click on an agent leads.</summary>
+    [Parameter, EditorRequired]
+    public Func<AgentDefinition, string> HrefOf { get; set; } = default!;
+
+    [Inject]
+    private IJSRuntime Js { get; set; } = default!;
+
+    [Inject]
+    private ILogger<AgentSwitcher> Logger { get; set; } = default!;
+
+    private void ToggleAsync()
+    {
+        _open = !_open;
+        _focus = _open;
+        _query = string.Empty;
+    }
+
+    private void Key(KeyboardEventArgs key)
+    {
+        if (key.Key == "Escape")
+        {
+            _open = false;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focus)
+        {
+            return;
+        }
+
+        _focus = false;
+        try
+        {
+            await Js.InvokeVoidAsync("waymark.focusById", InputId);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or InvalidOperationException or OperationCanceledException)
+        {
+            Logger.LogDebug(ex, "The search for an agent could not be focused");
+        }
+    }
+}

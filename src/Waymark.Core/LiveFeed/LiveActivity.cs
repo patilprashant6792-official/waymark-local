@@ -21,7 +21,7 @@ public sealed record ActivityItem(long Id, LogKind Kind, string Label, DateTimeO
     /// <summary>The agents' tasks the call gave, follows or stops, as soon as it knows them.</summary>
     public IReadOnlyList<long> AgentTasks { get; init; } = [];
 
-    /// <summary>The client that called, as its audit row will name it.</summary>
+    /// <summary>The client that called, as its audit row will name it; for a command, the one that asked for it.</summary>
     public string? Actor { get; init; }
 }
 
@@ -60,7 +60,7 @@ public sealed class LiveActivity(TimeProvider time)
     }
 
     /// <summary>Starts an item. Dispose the result when the work ends.</summary>
-    public ActivityScope Begin(LogKind kind, string label) => Start(new ActivityItem(0, kind, label, default));
+    public ActivityScope Begin(LogKind kind, string label, string? actor = null) => Start(new ActivityItem(0, kind, label, default) { Actor = actor });
 
     /// <summary>
     /// Starts the item of one tool call: its tool, the reason Claude gave, the workspace it names, and for a call without a reason what it asked

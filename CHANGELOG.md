@@ -1,5 +1,17 @@
 # What changed
 
+## Next
+
+- **The team at a glance, however large.** Under **Base camp > Team** every agent is one mark, in the colour of its group: from Waymark, yours, for your connectors, or temporary. Below is a list that puts those who need you first, with the details of one beside it. Tick several to switch them, or to give them a model or a daily budget, in one go. See [docs/agents.md](docs/agents.md#base-camp).
+- **From the header to the agent at work.** The line that says how many agents work now opens the team with just those, and a click on a working one opens its run, live.
+- **Claude and your agents, one click apart.** Home and Base camp share a switch at the top left. Each half says what happens there now, so you see from one page when the other wants you. Press **B** to go across and back.
+- **Settings in tabs.** An agent's settings start with one sentence that says what it is set to, and have a tab for each part. Nothing is lost when you change the tab, and a bar names what is not saved. Agents of your connected apps have their permissions right there.
+- **Every model your key can use**, read live from Anthropic, with its size and a mark when it will be retired. It was three names before the key was tested.
+- **A limit you can judge.** A chart of the last 7 days shows which days the daily limit would have cut short.
+- **Hand-offs by search.** Type a name or what an agent does; the chosen ones stand below.
+- **Your rules for the wall** have a link on the wall itself. You could always change them, but they were hard to find.
+- **Fixed:** the page of a connected app said each change waits for you even when you had set its tools to run at once.
+
 ## 1.2
 
 **Your agents now work like a team.** They report to you, ask only what you alone can decide, hire help when a job needs it, and read a script for you before you approve it.

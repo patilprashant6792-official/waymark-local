@@ -1,0 +1,132 @@
+@using Waymark.Core.Agents
+@using Waymark.Core.Connectors
+@using Waymark.Host.Connectors
+
+@* What an agent of a connected app may do, down to single tools. It is part of the settings' draft: nothing counts until Save. *@
+@{
+    var row = Draft.Applied(Saved);
+    var changing = row.Tools.Count(tool => tool.Kind == ConnectorToolKind.Change);
+    var (looks, asks, runs, off) = ConnectorPermissions.Count(row);
+    var groups = ConnectorPermissionGroups.Of(row, _query);
+}
+<div class="wm-set-two wide fill">
+    <section class="wm-set-pane flush" aria-labelledby="set-may">
+        <div class="wm-set-head">
+            <h2 id="set-may">What it may do</h2>
+            @if (changing > 0)
+            {
+                <WmSegmented TValue="ConnectorAccess" Label="What it may do" Options="AccessOptions" Value="row.Agent.Access" ValueChanged="SetAccessAsync" />
+            }
+            <input class="wm-input" type="search" aria-label="Search its tools" placeholder="@($"Search {AgentWords.Count(row.Tools.Count, "tool")}")" value="@_query" @oninput="change => _query = change.Value?.ToString() ?? string.Empty" />
+        </div>
+        <div class="wm-set-list" tabindex="0" aria-label="Its tools">
+            @foreach (var group in groups)
+            {
+                <section @key="group.Id" aria-label="@group.Title">
+                    <div class="wm-may-head">
+                        @if (group.ToCheck)
+                        {
+                            <WmStatus State="StatusState.Attention" Text="@group.Title" />
+                        }
+                        else
+                        {
+                            <strong>@group.Title</strong>
+                        }
+                        <span class="wm-muted">@group.Tools.Count</span>
+                        <span class="wm-may-sum">@(group.ToCheck ? "The app added or changed them. Off until you choose." : ConnectorsView.ChoicesText(group.Tools))</span>
+                        @if (group.Tools.Count > 1 && !group.ToCheck)
+                        {
+                            <WmSegmented TValue="ConnectorToolChoice?" Label="@($"All tools under {group.Title}")" Options="AllOptions(group.Tools[0].Kind)" Value="Common(group.Tools)" ValueChanged="choice => ChooseAsync(group.Tools, choice)" />
+                        }
+                    </div>
+                    @foreach (var tool in group.Tools)
+                    {
+                        var one = tool;
+                        <div @key="one.RemoteName" class="wm-may-tool">
+                            <div>
+                                <strong>@one.Label</strong>
+                                <span title="@($"{one.RemoteName}: {one.Description}")">@ConnectorsView.ToolText(one.Description)</span>
+                                @if (ConnectorsView.ReviewNote(one.Review) is { } note)
+                                {
+                                    <small>@(one.Kind == ConnectorToolKind.Change ? $"It changes something. {note}" : note)</small>
+                                }
+                            </div>
+                            <WmSegmented TValue="ConnectorToolChoice?" Label="@one.Label" Options="AllOptions(one.Kind)" Value="@(one.Review == ConnectorToolReview.None ? ConnectorsView.ChoiceOf(one) : null)" ValueChanged="choice => ChooseAsync([one], choice)" />
+                        </div>
+                    }
+                </section>
+            }
+            @if (groups.Count == 0)
+            {
+                <p class="wm-set-none">@(row.Tools.Count == 0 ? "The app has no tools." : "No tool matches that.")</p>
+            }
+            @if (row.Agent.Access == ConnectorAccess.Look && changing > 0 && _query.Length == 0)
+            {
+                <p class="wm-set-none">@(changing == 1 ? "1 tool that changes something is" : $"{changing} tools that change something are") not given to it while it may only look.</p>
+            }
+        </div>
+    </section>
+    <div class="wm-set-stack">
+        <section class="wm-set-pane" aria-labelledby="set-short">
+            <h2 id="set-short">In short</h2>
+            <p class="wm-flush">It @ConnectorPermissions.MayText(row).</p>
+            <dl class="wm-set-counts">
+                <dt>Looks</dt><dd>@looks</dd>
+                <dt>Changes, asks first</dt><dd>@asks</dd>
+                <dt>Changes at once</dt><dd>@runs</dd>
+                <dt>Off</dt><dd>@off</dd>
+            </dl>
+        </section>
+        <section class="wm-set-pane" aria-labelledby="set-told">
+            <h2 id="set-told">What Claude is told</h2>
+            <p class="wm-set-quote">@ConnectorRules.ToldLine(Connector, row.Agent)</p>
+            <p class="wm-muted wm-setup-small wm-flush">This and nothing more: never your account or what the app holds.</p>
+        </section>
+    </div>
+</div>
+
+@code {
+    private string _query = string.Empty;
+
+    [Parameter, EditorRequired]
+    public Connector Connector { get; set; } = default!;
+
+    /// <summary>The agent with its tools as they are saved.</summary>
+    [Parameter, EditorRequired]
+    public ConnectorAgentRow Saved { get; set; } = default!;
+
+    /// <summary>What the owner is choosing; changed in place.</summary>
+    [Parameter, EditorRequired]
+    public ConnectorPermissions Draft { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    private static IReadOnlyList<WmOption<ConnectorAccess>> AccessOptions { get; } =
+    [
+        new(ConnectorAccess.Look, "Look only"),
+        new(ConnectorAccess.Change, "Look and change"),
+    ];
+
+    // Nullable, so a group of mixed choices and a tool that waits to be checked show none as picked.
+    private static IReadOnlyList<WmOption<ConnectorToolChoice?>> AllOptions(ConnectorToolKind kind) => [.. ConnectorsView.Choices(kind).Select(option => new WmOption<ConnectorToolChoice?>(option.Value, option.Label))];
+
+    private static ConnectorToolChoice? Common(IReadOnlyList<ConnectorTool> tools) =>
+        tools.Select(ConnectorsView.ChoiceOf).Distinct().ToList() is [var one] ? one : null;
+
+    private Task SetAccessAsync(ConnectorAccess access)
+    {
+        Draft.SetAccess(access, Saved);
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task ChooseAsync(IReadOnlyList<ConnectorTool> tools, ConnectorToolChoice? choice)
+    {
+        if (choice is { } chosen)
+        {
+            Draft.Choose(tools, chosen);
+        }
+
+        return OnChanged.InvokeAsync();
+    }
+}

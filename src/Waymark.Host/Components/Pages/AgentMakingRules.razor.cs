@@ -14,6 +14,7 @@ public partial class AgentMakingRules : LiveComponentBase
     private AgentCreationPolicy? _saved;
     private AgentCreationForm? _form;
     private IReadOnlyList<AgentDefinition> _candidates = [];
+    private IReadOnlyList<AgentModelInfo> _models = [];
     private IReadOnlyList<string> _errors = [];
     private string? _failure;
     private string? _error;
@@ -34,6 +35,12 @@ public partial class AgentMakingRules : LiveComponentBase
     private IAgentStore Store { get; set; } = default!;
 
     [Inject]
+    private AgentModelCatalog Models { get; set; } = default!;
+
+    [Inject]
+    private IAgentProviders Providers { get; set; } = default!;
+
+    [Inject]
     private ISnackbar Snackbar { get; set; } = default!;
 
     [Inject]
@@ -50,10 +57,14 @@ public partial class AgentMakingRules : LiveComponentBase
 
     private bool Changed => _saved is not null && _form is not null && _form != AgentCreationForm.From(_saved);
 
+    /// <summary>The models the key can use that are not in the field yet.</summary>
+    private IReadOnlyList<AgentModelInfo> Addable => _form is not { } form ? [] : [.. _models.Where(model => !form.ModelIds.Contains(model.Id, StringComparer.Ordinal))];
+
     protected override async Task OnInitializedAsync()
     {
         await LoadAsync();
         RefreshOn<AgentsChanged>(LoadAsync);
+        await LoadModelsAsync();
     }
 
     private async Task LoadAsync()
@@ -84,6 +95,23 @@ public partial class AgentMakingRules : LiveComponentBase
         {
             Logger.LogError(ex, "The rules about creating agents could not be loaded");
             _error = "These rules could not be loaded. The Live page has the details.";
+        }
+    }
+
+    // The list only helps to fill the field in: without it the ids are typed.
+    private async Task LoadModelsAsync()
+    {
+        try
+        {
+            _models = (Providers.Find(AgentPlanner.DefaultProvider) ?? Providers.All.FirstOrDefault()) is { } provider ? (await Models.RefreshAsync(provider.Id, false, Cancel)).Models : [];
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The models to choose from could not be loaded");
         }
     }
 

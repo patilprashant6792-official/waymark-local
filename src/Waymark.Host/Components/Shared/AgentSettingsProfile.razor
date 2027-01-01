@@ -1,0 +1,138 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* Who an agent is and what it tells the owner. What is kept elsewhere reads as text, not as a field that does nothing. *@
+<div class="wm-set-two">
+    <section class="wm-set-pane" aria-labelledby="set-who">
+        <h2 id="set-who">Who it is</h2>
+        <div class="wm-set-field">
+            @if (Kept)
+            {
+                <h3>Name</h3>
+                <p>@Form.Name</p>
+                <small>Its calls show as @Agent.ClientId in the audit trail.</small>
+            }
+            else
+            {
+                <WmTextField Label="Name" Value="@Form.Name" ValueChanged="NameChangedAsync" Immediate="true" MaxLength="@AgentRules.MaxNameLength" HelperText="@AgentsView.NameStatusText(_status, Form.Name)" Width="FieldWidth.Full" />
+            }
+        </div>
+        <div class="wm-set-field">
+            @if (Kept)
+            {
+                <h3>What it is for</h3>
+                <p>@Form.Description</p>
+            }
+            else
+            {
+                <WmTextField Label="What it is for" Value="@Form.Description" ValueChanged="DescriptionChangedAsync" MaxLength="@AgentRules.MaxDescriptionLength" HelperText="One line. Other agents read it to choose whom to hand work to." Width="FieldWidth.Full" />
+            }
+        </div>
+        <div class="wm-set-field">
+            <h3>How it answers</h3>
+            @if (Fixed)
+            {
+                <p>@(Form.Kind == AgentKind.Conversation ? "Conversations" : "Single tasks")</p>
+            }
+            else
+            {
+                <WmSegmented TValue="AgentKind" Label="How it answers" Options="KindOptions" Value="Form.Kind" ValueChanged="KindChangedAsync" />
+            }
+            <small>@AgentsView.KindText(Form.Kind)</small>
+        </div>
+    </section>
+    <section class="wm-set-pane" aria-labelledby="set-news">
+        <h2 id="set-news">What it tells you</h2>
+        <p class="wm-muted wm-setup-small wm-flush">What reaches your wall, and what stays routine. <a href="@AgentSections.HouseRules">Your own rules for the wall</a> go before this.</p>
+        @if (!Kept)
+        {
+            <textarea class="wm-input wm-set-area" aria-labelledby="set-news" maxlength="@AgentRules.MaxNewsLength" placeholder="@AgentsView.NewsExample" value="@Form.News" @onchange="NewsChangedAsync"></textarea>
+            <p class="wm-muted wm-setup-small wm-flush">@($"{Form.News.Length:N0} of {AgentRules.MaxNewsLength:N0} characters.") Leave it empty for the general rule.</p>
+        }
+        else if (Form.News.Length > 0)
+        {
+            <p class="wm-prewrap wm-flush">@Form.News</p>
+        }
+        else
+        {
+            <p class="wm-flush">It answers whoever asked, and reports nothing by itself.</p>
+        }
+        <a class="wm-muted wm-setup-small" href="@AgentSections.Held">See what was kept off the wall</a>
+    </section>
+</div>
+
+@code {
+    private AgentNameStatus _status = AgentNameStatus.Free;
+    private int _check;
+
+    [Parameter, EditorRequired]
+    public AgentDefinition Agent { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public AgentForm Form { get; set; } = default!;
+
+    /// <summary>Its name, purpose and news are decided elsewhere.</summary>
+    [Parameter]
+    public bool Kept { get; set; }
+
+    /// <summary>How it answers is decided elsewhere.</summary>
+    [Parameter]
+    public bool Fixed { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    [Inject]
+    private AgentAdminService Admin { get; set; } = default!;
+
+    [Inject]
+    private ILogger<AgentSettingsProfile> Logger { get; set; } = default!;
+
+    private static IReadOnlyList<WmOption<AgentKind>> KindOptions { get; } =
+    [
+        new(AgentKind.Conversation, "Conversations"),
+        new(AgentKind.Task, "Single tasks"),
+    ];
+
+    private Task DescriptionChangedAsync(string text)
+    {
+        Form.Description = text;
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task KindChangedAsync(AgentKind kind)
+    {
+        Form.Kind = kind;
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task NewsChangedAsync(ChangeEventArgs change)
+    {
+        Form.News = change.Value?.ToString() ?? string.Empty;
+        return OnChanged.InvokeAsync();
+    }
+
+    private async Task NameChangedAsync(string name)
+    {
+        Form.Name = name;
+        await OnChanged.InvokeAsync();
+        var check = ++_check;
+        try
+        {
+            var status = await Admin.NameStatusAsync(name, Agent.Id, Cancel);
+            if (check == _check)
+            {
+                _status = status;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "The agent name could not be checked");
+        }
+    }
+}

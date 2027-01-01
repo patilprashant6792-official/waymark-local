@@ -1,0 +1,29 @@
+@using System.Globalization
+
+@* What an agent spent on its last days, with the limit that stands in the field as a line: a change shows at once which days it would have cut short. *@
+<div class="wm-week">
+    <h3>The last @AgentSettingsView.WeekDays days</h3>
+    <svg viewBox="0 0 @AgentSettingsView.WeekWidth @AgentSettingsView.WeekHeight" role="img" aria-label="@($"{string.Join(", ", Week.Bars.Select(bar => $"{bar.Day} {(bar.Spent.Length == 0 ? "0" : bar.Spent)}"))}. {Week.Text}")">
+        @foreach (var bar in Week.Bars)
+        {
+            <rect class="@(bar.Over ? "over" : bar.Today ? "today" : null)" x="@N(bar.Left)" y="@N(bar.Top)" width="@AgentSettingsView.BarWidth" height="@N(bar.Height)" rx="3" />
+        }
+        @if (Week.LimitAt is { } at)
+        {
+            <line x1="0" x2="@AgentSettingsView.WeekWidth" y1="@N(at)" y2="@N(at)" />
+        }
+        @foreach (var bar in Week.Bars)
+        {
+            var middle = N(bar.Left + (AgentSettingsView.BarWidth / 2d));
+            @((MarkupString)$"<text x=\"{middle}\" y=\"{N(bar.Top - 5)}\">{bar.Spent}</text><text x=\"{middle}\" y=\"114\">{bar.Day}</text>")
+        }
+    </svg>
+    <p class="wm-muted wm-setup-small wm-flush">@Week.Text</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public AgentWeek Week { get; set; } = default!;
+
+    private static string N(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+}
