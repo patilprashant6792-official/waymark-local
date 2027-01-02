@@ -13,8 +13,8 @@ using Waymark.Host.Ui;
 namespace Waymark.Host.Components.Pages;
 
 /// <summary>
-/// Base camp, the page of the agents, with three sides. The wall: what they ask the owner and report (<see cref="AgentWall"/>). The trail: what every
-/// agent did since the owner was here (<see cref="AgentTrail"/>). The team: who they are and what each is doing (<see cref="AgentTeam"/>). The address
+/// Base camp, the page of the agents, with three sides. The wall: what they ask the owner and report (<see cref="AgentWall"/>). The team: who they
+/// are and what each is doing (<see cref="AgentTeam"/>). The trail: what every agent did since the owner was here (<see cref="AgentTrail"/>). The address
 /// says which side, which run is open and what is filtered, so links and the back button work. Work is given here, on an agent's own page, or by a link
 /// with ?give=&lt;agent id&gt;. Calls that wait for the owner are decided in the bell; this page only says that one waits.
 /// </summary>
@@ -30,8 +30,8 @@ public partial class Agents : LiveComponentBase
         Side != AgentsSide.Wall && _newOnWall > 0
             ? new(AgentsSide.Wall, "Wall", CssClass: "has-news", Title: $"What your agents ask and report: {_newOnWall} new")
             : new(AgentsSide.Wall, "Wall", Title: "What your agents ask and report"),
-        new(AgentsSide.Trail, "Trail", Title: "Everything they did, run by run"),
         new(AgentsSide.Team, "Team", Title: "Who they are"),
+        new(AgentsSide.Trail, "Trail", Title: "Everything they did, run by run"),
     ];
 
     private readonly Dictionary<long, CairnDrawing?> _drawn = [];

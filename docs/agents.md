@@ -81,7 +81,7 @@ Agents never read Waymark's overview or workspace guides, and they don't get the
 
 ## Base camp
 
-The page of your agents, where the team comes back to. It has three sides: **Wall**, the dashboard of the team: who works, what comes next, what they ask you and report; **Trail**, everything they did; and **Team**, the agents themselves. It opens on the wall. The megaphone in the header, on every page, turns yellow with a count when something there is new; press it, or **W**, for a short list of what that is. The number beside **Base camp** in the menu is how many questions wait for you.
+The page of your agents, where the team comes back to. It has three sides: **Wall**, the dashboard of the team: who works, what comes next, what they ask you and report; **Team**, the agents themselves; and **Trail**, everything they did. It opens on the wall. The megaphone in the header, on every page, turns yellow with a count when something there is new; press it, or **W**, for a short list of what that is. The number beside **Base camp** in the menu is how many questions wait for you.
 
 **From Home and back.** Home shows what the connected Claude does, call by call; Base camp shows what your agents do. The same switch stands top left on both, **Claude** and **Base camp**, and each half says what happens there now: working, how many agents work, what needs your OK, and questions to answer. So you see from either page when the other one wants you. Click it, or press **B**, to go across; each page opens on the view you left it on.
 

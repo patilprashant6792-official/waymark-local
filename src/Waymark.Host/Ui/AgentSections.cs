@@ -20,17 +20,17 @@ public sealed record AgentSettingsTab(string Slug, string Title, string Icon)
 /// <summary>What the address names under Work: a conversation, a task, or an empty box for something new; nothing means the newest.</summary>
 public sealed record AgentPlace(long? Chat = null, long? TaskId = null, bool New = false);
 
-/// <summary>The three sides of the agents' page.</summary>
+/// <summary>The three sides of the agents' page, in the order of the switch: what is new, who it is from, and only then every run.</summary>
 public enum AgentsSide
 {
     /// <summary>What they ask and report.</summary>
     Wall,
 
-    /// <summary>Everything they did.</summary>
-    Trail,
-
     /// <summary>Who they are.</summary>
-    Team
+    Team,
+
+    /// <summary>Everything they did.</summary>
+    Trail
 }
 
 /// <summary>
@@ -90,20 +90,20 @@ public static class AgentSections
         _ => null,
     };
 
-    /// <summary>What the page of the agents is called: where the team comes back to, with its wall, its trail and its people.</summary>
+    /// <summary>What the page of the agents is called: where the team comes back to, with its wall, its people and its trail.</summary>
     public const string Title = "Base camp";
 
     /// <summary>The page opens on the wall: what the agents ask and report.</summary>
     public const string Wall = "agents";
     public const string WallView = "wall";
 
-    /// <summary>Its second side: what every agent did, from where the owner was.</summary>
-    public const string TrailView = "trail";
-    public const string Trail = $"{Wall}?view={TrailView}";
-
-    /// <summary>Its third side: the agents themselves.</summary>
+    /// <summary>Its second side: the agents themselves.</summary>
     public const string TeamView = "team";
     public const string Team = $"{Wall}?view={TeamView}";
+
+    /// <summary>Its third side: what every agent did, from where the owner was.</summary>
+    public const string TrailView = "trail";
+    public const string Trail = $"{Wall}?view={TrailView}";
 
     /// <summary>The team with only some of them, as the page's own filter shows it.</summary>
     public static string TeamHref(AgentTeamFilter filter) => AgentTeamView.SlugOf(filter) is { } slug ? $"{Team}&show={slug}" : Team;

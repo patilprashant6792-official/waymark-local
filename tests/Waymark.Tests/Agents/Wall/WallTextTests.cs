@@ -76,7 +76,7 @@ public sealed class WallTextTests
     [Fact]
     public void TheAddressesNameTheirSide()
     {
-        Assert.Equal(["agents", "agents?view=trail", "agents?view=team"], Enum.GetValues<AgentsSide>().Select(AgentSections.SideHref));
+        Assert.Equal(["agents", "agents?view=team", "agents?view=trail"], Enum.GetValues<AgentsSide>().Select(AgentSections.SideHref));
         Assert.Equal("agents?view=wall&who=3", AgentSections.WallHref(3));
         Assert.Equal("agents", AgentSections.WallHref(null));
     }
