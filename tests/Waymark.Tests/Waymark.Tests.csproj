@@ -6,6 +6,7 @@
     <RootNamespace>Waymark.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Jint" />
     <PackageReference Include="xunit.v3" />
     <Using Include="Xunit" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
