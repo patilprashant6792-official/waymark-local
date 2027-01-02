@@ -4,6 +4,7 @@ using Waymark.Core.Agents;
 using Waymark.Core.Workspaces;
 using Waymark.Host.Agents;
 using Waymark.Host.Agents.BuiltIn;
+using Waymark.Host.Agents.Pricing;
 using Waymark.Host.Components.Ui;
 using Waymark.Host.Connectors;
 using Waymark.Host.Ui;
@@ -26,6 +27,8 @@ public partial class AgentSettingsPanel : LiveComponentBase
     private ConnectorRow? _mayFrom;
     private bool _maySaved;
     private AgentModelChoices? _models;
+    private AgentWeekSpend? _spend;
+    private (long Agent, string Provider, long Tokens)? _spendOf;
     private IReadOnlyList<string> _workspaces = [];
     private IReadOnlyList<Workspace> _waymarkWorkspaces = [];
     private IReadOnlyList<AgentWake> _wakes = [];
@@ -61,6 +64,10 @@ public partial class AgentSettingsPanel : LiveComponentBase
     [Parameter]
     public long SpentToday { get; set; }
 
+    /// <summary>What it cost since the owner's midnight.</summary>
+    [Parameter]
+    public AgentCost? CostToday { get; set; }
+
     /// <summary>A finished task to make a job from.</summary>
     [Parameter]
     public long? FromTask { get; set; }
@@ -73,6 +80,9 @@ public partial class AgentSettingsPanel : LiveComponentBase
 
     [Inject]
     private AgentModelCatalog Models { get; set; } = default!;
+
+    [Inject]
+    private AgentSpending Spending { get; set; } = default!;
 
     [Inject]
     private BuiltInAgentCatalogProvider Catalog { get; set; } = default!;
@@ -107,7 +117,8 @@ public partial class AgentSettingsPanel : LiveComponentBase
     private IReadOnlyList<AgentSettingsPart> Sentence => _form is not { } form ? [] : AgentSettingsView.Sentence(
         Agent, form, _models?.Find(form.Model)?.Name ?? form.Model, Connector?.Connector.Name,
         SavedRow is { } row && _may is { } may ? ConnectorPermissions.MayText(may.Applied(row)) : null,
-        Jobs, id => All.FirstOrDefault(other => other.Id == id)?.Name, [.. _waymarkWorkspaces.Select(workspace => workspace.Name)]);
+        Jobs, id => All.FirstOrDefault(other => other.Id == id)?.Name, [.. _waymarkWorkspaces.Select(workspace => workspace.Name)],
+        NumberText.Whole(form.DailyTokenBudget) is > 0 and var limit ? _spend?.LimitText(form.Model, limit) : null);
 
     private static IReadOnlyList<WmOption<AgentApprovalMode>> ApprovalOptions { get; } =
     [
@@ -141,6 +152,11 @@ public partial class AgentSettingsPanel : LiveComponentBase
     protected override async Task OnInitializedAsync()
     {
         RefreshOn<Waymark.Core.Events.WorkspaceChanged>(LoadWorkspacesAsync);
+        RefreshOn<ModelPricesChanged>(() =>
+        {
+            _spendOf = null;
+            return LoadSpendAsync();
+        });
         await LoadWorkspacesAsync();
         try
         {
@@ -154,6 +170,34 @@ public partial class AgentSettingsPanel : LiveComponentBase
         {
             // Only the model's name is missing then: its id stands in the sentence.
             Logger.LogWarning(ex, "The saved models could not be read for agent {AgentId}", Agent.Id);
+        }
+    }
+
+    protected override Task OnParametersSetAsync() => LoadSpendAsync();
+
+    // Read again only when it spent something since, or another provider was picked.
+    private async Task LoadSpendAsync()
+    {
+        var of = (Agent.Id, _form?.Provider ?? Agent.Settings.Provider, SpentToday);
+        if (_spendOf == of)
+        {
+            return;
+        }
+
+        _spendOf = of;
+        try
+        {
+            _spend = await AgentWeekSpend.LoadAsync(Spending, Agent.Id, of.Item2, Cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            // Everything can be set without knowing what it costs.
+            Logger.LogError(ex, "What agent {AgentId} costs could not be read", Agent.Id);
+            _spend = null;
         }
     }
 

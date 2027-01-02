@@ -93,6 +93,7 @@ public sealed class AgentRunner(IAgentModelProvider provider, AgentRunnerOptions
             }
 
             usage = usage.Add(turn.Usage);
+            await observer.SpentAsync(turn.Requests ?? [turn.Usage], ct).ConfigureAwait(false);
             var text = string.Join("\n", turn.Parts.OfType<ModelText>().Select(part => part.Text).Where(part => !string.IsNullOrWhiteSpace(part))).Trim();
             if (text.Length > 0)
             {

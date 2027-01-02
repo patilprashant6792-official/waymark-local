@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using MudBlazor;
 using Waymark.Core.Agents;
 using Waymark.Host.Agents;
+using Waymark.Host.Agents.Pricing;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Shared;
@@ -10,7 +11,9 @@ namespace Waymark.Host.Components.Shared;
 public partial class AgentRequestCard : LiveComponentBase
 {
     private readonly HashSet<int> _picked = [];
+    private readonly Dictionary<string, AgentWeekSpend> _spend = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyDictionary<long, string> _names = new Dictionary<long, string>();
+    private long _sharedLimit;
     private string _who = AgentChatView.UnknownClient;
     private string? _problem;
     private long? _shown;
@@ -39,6 +42,12 @@ public partial class AgentRequestCard : LiveComponentBase
 
     [Inject]
     private HomeFactsService Facts { get; set; } = default!;
+
+    [Inject]
+    private AgentSpending Spending { get; set; } = default!;
+
+    [Inject]
+    private AgentTemporaryBudget Temporary { get; set; } = default!;
 
     [Inject]
     private ISnackbar Snackbar { get; set; } = default!;
@@ -80,7 +89,33 @@ public partial class AgentRequestCard : LiveComponentBase
         {
             Logger.LogWarning(ex, "The names for agent request {RequestId} could not be read", Request.Id);
         }
+
+        await LoadSpendAsync();
     }
+
+    // What a model costs, going by what the agents that are there do.
+    private async Task LoadSpendAsync()
+    {
+        try
+        {
+            _sharedLimit = (await Temporary.TodayAsync(Cancel)).Limit;
+            foreach (var provider in Request.Items.Select(item => item.Plan.Settings.Provider).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                _spend[provider] = await AgentWeekSpend.LoadAsync(Spending, null, provider, Cancel);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            // The request can be decided without it.
+            Logger.LogWarning(ex, "What the agents of request {RequestId} would cost could not be worked out", Request.Id);
+        }
+    }
+
+    private string? CostOf(AgentPlan plan) => AgentRequestView.CostText(plan, _spend.GetValueOrDefault(plan.Settings.Provider), _sharedLimit);
 
     private string? NameOf(long id) => _names.GetValueOrDefault(id);
 

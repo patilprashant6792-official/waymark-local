@@ -59,7 +59,8 @@ public enum ModelStop
     Other
 }
 
-public sealed record ModelTurn(IReadOnlyList<ModelPart> Parts, ModelStop Stop, AgentUsage Usage, string? RawStop = null);
+/// <param name="Requests">What each request the provider bills by itself used, when there was more than one behind this turn; they add up to <paramref name="Usage"/>. Null for one.</param>
+public sealed record ModelTurn(IReadOnlyList<ModelPart> Parts, ModelStop Stop, AgentUsage Usage, string? RawStop = null, IReadOnlyList<AgentUsage>? Requests = null);
 
 public enum ModelFailure
 {

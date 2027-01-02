@@ -71,6 +71,11 @@
                     <dd>@(settings.Delegates.Count == 0 ? "Nobody" : string.Join(", ", settings.Delegates.Select(id => NameOf(id) ?? "an agent that is gone")))</dd>
                     <dt>Model</dt>
                     <dd class="wm-mono">@settings.Model</dd>
+                    @if (CostOf(plan) is { } cost)
+                    {
+                        <dt>A day at its limit</dt>
+                        <dd>@cost</dd>
+                    }
                     <dt>First task</dt>
                     <dd class="wm-prewrap">@(plan.Prompt ?? "None yet")</dd>
                     @if (settings.News.Length > 0)

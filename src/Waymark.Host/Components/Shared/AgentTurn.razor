@@ -29,7 +29,21 @@
     }
 
     <div class="wm-chat-reply">
-        <div class="wm-chat-who"><strong>@Agent.Name</strong> <span title="@AgentChatView.TurnTitle(task)">@AgentChatView.TurnMeta(task, Now)</span></div>
+        <div class="wm-chat-who">
+            <strong>@Agent.Name</strong>
+            @if (task.Cost is null)
+            {
+                <span title="@AgentChatView.TurnTitle(task)">@AgentChatView.TurnMeta(task, Now)</span>
+            }
+            else
+            {
+                <WmLinkButton OnClick="() => _cost = !_cost" aria-expanded="@(_cost ? "true" : "false")" aria-controls="@TaskCost.ElementId(task.Id)" title="@($"{AgentChatView.TurnTitle(task)} Press to see what it was paid for")">@AgentChatView.TurnMeta(task, Now)</WmLinkButton>
+            }
+        </div>
+        @if (_cost)
+        {
+            <TaskCost Task="task" />
+        }
         @for (var i = 0; i < Turn.Parts.Count; i++)
         {
             var part = Turn.Parts[i];
@@ -130,6 +144,7 @@
     private const int PromptChars = 900;
 
     private bool _whole;
+    private bool _cost;
 
     [Parameter, EditorRequired]
     public AgentChatTurn Turn { get; set; } = default!;

@@ -37,7 +37,7 @@ public enum AgentTeamSort
 {
     NeedsYou,
     LastWorked,
-    Tokens,
+    Cost,
     Name
 }
 
@@ -390,7 +390,7 @@ public static class AgentTeamView
     public static string SortText(AgentTeamSort sort) => sort switch
     {
         AgentTeamSort.LastWorked => "Last worked",
-        AgentTeamSort.Tokens => "Tokens today",
+        AgentTeamSort.Cost => "Cost today",
         AgentTeamSort.Name => "Name",
         _ => "Needs you first",
     };
@@ -402,7 +402,8 @@ public static class AgentTeamView
         return sort switch
         {
             AgentTeamSort.Name => [.. named],
-            AgentTeamSort.Tokens => [.. named.OrderByDescending(member => member.Row.Summary.TokensToday)],
+            // Without a price the tokens still say who worked most.
+            AgentTeamSort.Cost => [.. named.OrderByDescending(member => member.Row.CostToday?.Nanos ?? 0).ThenByDescending(member => member.Row.Summary.TokensToday)],
             AgentTeamSort.LastWorked => [.. named.OrderByDescending(LastAt)],
             _ => [.. named.OrderBy(Rank).ThenByDescending(LastAt)],
         };
@@ -439,16 +440,33 @@ public static class AgentTeamView
         return sections;
     }
 
-    /// <summary>"1.4M tokens today", at the right of a group; temporary agents share one budget, so theirs says how much of it.</summary>
+    /// <summary>"$0.39 today", at the right of a group; temporary agents share one limit in tokens, so theirs says how much of it too.</summary>
     public static string SpentText(AgentTeamSection section, (long Spent, long Limit) shared)
     {
         ArgumentNullException.ThrowIfNull(section);
-        return section.Group switch
+        if (section.Group is not { } group)
         {
-            null => string.Empty,
-            AgentTeamGroup.Temporary when shared.Limit > 0 => $"{AgentsView.Tokens(shared.Spent)} of {AgentsView.Tokens(shared.Limit)} shared tokens today",
-            _ => $"{AgentsView.Tokens(section.Members.Sum(member => member.Row.Summary.TokensToday))} tokens today",
-        };
+            return string.Empty;
+        }
+
+        var cost = CostOf(section.Members) is { } known ? MoneyText.Of(known) : null;
+        return group == AgentTeamGroup.Temporary && shared.Limit > 0
+            ? $"{(cost is null ? null : cost + " · ")}{AgentsView.Tokens(shared.Spent)} of {AgentsView.Tokens(shared.Limit)} shared tokens today"
+            : $"{cost ?? AgentsView.Tokens(section.Members.Sum(member => member.Row.Summary.TokensToday)) + " tokens"} today";
+    }
+
+    /// <summary>What these agents cost today together; null when that was not read.</summary>
+    public static AgentCost? CostOf(IEnumerable<AgentTeamMember> members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        return SpendView.Together(members.Select(member => member.Row.CostToday));
+    }
+
+    /// <summary>"$0.17", beside an agent's meter; its tokens where its cost was not read.</summary>
+    public static string TodayText(AgentOverviewRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row.CostToday is { } cost ? MoneyText.Of(cost) : TokensText(row);
     }
 
     /// <summary>"525k of 10M", beside an agent's meter.</summary>

@@ -5,6 +5,7 @@ using Waymark.Core.Events;
 using Waymark.Core.Workspaces;
 using Waymark.Data.Stores;
 using Waymark.Host.Agents;
+using Waymark.Host.Agents.Pricing;
 using Waymark.Host.Agents.Wall;
 using Waymark.Tests.Support;
 
@@ -22,6 +23,7 @@ internal sealed class AgentHarness : IAsyncDisposable
         Tasks = new AgentTaskStore(db.Connections, db.Writes);
         Trail = new AgentTrailStore(db.Connections, db.Writes);
         Wall = new WallStore(db.Connections, db.Writes);
+        Costs = new AgentCostStore(db.Connections, db.Writes);
         Jobs = new AgentJobStore(db.Connections, db.Writes);
         Config = new ConfigStore(db.Connections, db.Writes, TimeProvider.System);
         Keys = new AgentKeyStore(Config, new EphemeralDataProtectionProvider(), NullLogger<AgentKeyStore>.Instance);
@@ -51,6 +53,8 @@ internal sealed class AgentHarness : IAsyncDisposable
 
     public WallStore Wall { get; }
     public AgentJobStore Jobs { get; }
+
+    public AgentCostStore Costs { get; }
 
     public ConfigStore Config { get; }
 
@@ -110,10 +114,19 @@ internal sealed class AgentHarness : IAsyncDisposable
 
     public FakeAuditStore Audit { get; } = new();
 
-    public AgentAdminService Admin() => new(
+    /// <summary>What the agents cost, with the prices of these sources; without one nothing has a price.</summary>
+    public AgentSpending Spending(TimeProvider? time = null, params IModelPriceSource[] sources) =>
+        new(Costs, new ModelPriceCatalog(sources, Config, time ?? TimeProvider.System, NullLogger<ModelPriceCatalog>.Instance), Providers, Audit, Events, Options, time ?? TimeProvider.System, NullLogger<AgentSpending>.Instance);
+
+    /// <summary>The executor as Waymark has it, which also keeps what each reply cost.</summary>
+    public AgentTaskExecutor PayingExecutor(AgentSpending spending) => new(
+        Agents, Tasks, Providers, Keys, Health, Grants, Factory, Approvals, new FakeToolRegistry(AgentSamples.Registry), Runs, Signal, Events, TimeProvider.System, Options,
+        Workspaces, Wall, NullLogger<AgentTaskExecutor>.Instance, spending: spending);
+
+    public AgentAdminService Admin(AgentSpending? spending = null) => new(
         Agents, Tasks, Jobs, Queue, Providers, Keys, Health, Readiness,
         new AgentApprovals(Events, Audit, TimeProvider.System, Options, NullLogger<AgentApprovals>.Instance),
-        Runs, Signal, new FakeToolRegistry(AgentSamples.Registry), Workspaces, Audit, Events, TimeProvider.System, Options, NullLogger<AgentAdminService>.Instance);
+        Runs, Signal, new FakeToolRegistry(AgentSamples.Registry), Workspaces, Audit, Events, TimeProvider.System, Options, NullLogger<AgentAdminService>.Instance, spending: spending);
 
     public async Task<AgentDefinition> AgentAsync(CancellationToken ct, AgentSettings? settings = null) =>
         (await Agents.CreateAsync(settings ?? AgentSamples.Settings(), "test", DateTimeOffset.UtcNow, ct))!;

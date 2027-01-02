@@ -195,6 +195,8 @@ public sealed class AnthropicModelProviderTests
 
         Assert.Equal(ModelOpaqueUse.Summary, Assert.Single(turn.Parts.OfType<ModelOpaque>()).Use);
         Assert.Equal(new AgentUsage(203, 45, 0, 0), turn.Usage);
+        // The summary was a request of its own, and a price can depend on how long a request was.
+        Assert.Equal([new AgentUsage(23, 10, 0, 0), new AgentUsage(180, 35, 0, 0)], turn.Requests!.OrderBy(request => request.InputTokens));
     }
 
     [Theory]

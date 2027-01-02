@@ -26,12 +26,15 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         "SELECT t.id, t.agent_id, a.name AS agent_name, t.prompt, t.workspace, t.source, t.dedupe_key, t.priority, t.status, t.attempts, " +
         "t.created_utc, t.started_utc, t.finished_utc, ";
 
-    /// <summary>What a task spent, also in runs that were interrupted: the row itself counts only its current run.</summary>
+    /// <summary>What a task spent and cost, also in runs that were interrupted: the row itself counts only its current run.</summary>
     internal const string SpentColumns =
         "t.input_tokens + COALESCE((SELECT SUM(x.input_tokens) FROM agent_task_attempts x WHERE x.task_id = t.id), 0) AS input_tokens, " +
         "t.output_tokens + COALESCE((SELECT SUM(x.output_tokens) FROM agent_task_attempts x WHERE x.task_id = t.id), 0) AS output_tokens, " +
         "t.cache_read_tokens + COALESCE((SELECT SUM(x.cache_read_tokens) FROM agent_task_attempts x WHERE x.task_id = t.id), 0) AS cache_read_tokens, " +
-        "t.cache_write_tokens + COALESCE((SELECT SUM(x.cache_write_tokens) FROM agent_task_attempts x WHERE x.task_id = t.id), 0) AS cache_write_tokens";
+        "t.cache_write_tokens + COALESCE((SELECT SUM(x.cache_write_tokens) FROM agent_task_attempts x WHERE x.task_id = t.id), 0) AS cache_write_tokens, " +
+        "(SELECT SUM(c.input_cost + c.output_cost + c.cache_read_cost + c.cache_write_cost) FROM agent_costs c WHERE c.task_id = t.id AND c.state <> 'none') AS cost, " +
+        "EXISTS (SELECT 1 FROM agent_costs c WHERE c.task_id = t.id AND c.state = 'estimate') AS cost_estimated, " +
+        "EXISTS (SELECT 1 FROM agent_costs c WHERE c.task_id = t.id AND c.state = 'none') AS cost_unpriced";
 
     private const string SelectEnd =
         ", t.error, " + SpentColumns + ", " +
@@ -721,7 +724,8 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         ReasonOf(row.EndReason),
         row.ThreadId,
         (int)row.ThreadTurn,
-        row.RequestedByAgentId);
+        row.RequestedByAgentId,
+        row.Cost is null && row.CostUnpriced == 0 ? null : new AgentCost(row.Cost ?? 0, row.CostEstimated != 0, row.CostUnpriced != 0));
 
     /// <summary>A reason this version does not know (written by a newer one) reads as none.</summary>
     private static AgentEndReason? ReasonOf(string? text) =>
@@ -774,6 +778,12 @@ public sealed class AgentTaskStore(ISqliteConnectionFactory connections, IWriteQ
         public long CacheReadTokens { get; set; }
 
         public long CacheWriteTokens { get; set; }
+
+        public long? Cost { get; set; }
+
+        public long CostEstimated { get; set; }
+
+        public long CostUnpriced { get; set; }
 
         public long Turns { get; set; }
 

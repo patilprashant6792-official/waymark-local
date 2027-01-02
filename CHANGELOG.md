@@ -2,6 +2,7 @@
 
 ## Next
 
+- **What your agents cost, in dollars.** The wall shows what they cost this month, or on the days you pick, and where it went. **Stats** has it day by day, by agent, by model and by kind of token, with what a useful run costs you. Every run, every agent and every request to create one says its cost too, and **Model and limits** shows what the same work would have cost on another model. Prices are read live from Anthropic's own list, and each run keeps the price it ran at. What ran before is worked out from its tokens and says **about**. See [docs/agents.md](docs/agents.md#what-your-agents-cost).
 - **The team at a glance, however large.** Under **Base camp > Team** every agent is one mark, in the colour of its group: from Waymark, yours, for your connectors, or temporary. Below is a list that puts those who need you first, with the details of one beside it. Tick several to switch them, or to give them a model or a daily budget, in one go. See [docs/agents.md](docs/agents.md#base-camp).
 - **From the header to the agent at work.** The line that says how many agents work now opens the team with just those, and a click on a working one opens its run, live.
 - **Claude and your agents, one click apart.** Home and Base camp share a switch at the top left. Each half says what happens there now, so you see from one page when the other wants you. Press **B** to go across and back.
@@ -9,10 +10,11 @@
 - **Wall, Team, Trail.** The sides of Base camp now stand in the order you need them: what is new, who it is from, and every run.
 - **Settings in tabs.** An agent's settings start with one sentence that says what it is set to, and have a tab for each part. Nothing is lost when you change the tab, and a bar names what is not saved. Agents of your connected apps have their permissions right there.
 - **Every model your key can use**, read live from Anthropic, with its size and a mark when it will be retired. It was three names before the key was tested.
-- **A limit you can judge.** A chart of the last 7 days shows which days the daily limit would have cut short.
+- **A limit you can judge.** A chart of the last 7 days shows which days the daily limit would have cut short, and the limit says about how many dollars it is. It still counts tokens.
 - **Hand-offs by search.** Type a name or what an agent does; the chosen ones stand below.
 - **Your rules for the wall** have a link on the wall itself. You could always change them, but they were hard to find.
 - **Fixed:** the page of a connected app said each change waits for you even when you had set its tools to run at once.
+- **Fixed:** **Esc** closes the megaphone's list again. Before, only keys without a shortcut of their own did, such as an arrow key.
 
 ## 1.2
 

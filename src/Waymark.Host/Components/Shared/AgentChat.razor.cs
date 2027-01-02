@@ -146,6 +146,11 @@ public partial class AgentChat : LiveComponentBase
             }
 
             var people = AgentChatView.People([.. talk.Turns.Select(turn => new AgentAsker(turn.Source, turn.RequestedBy))], Clients);
+            // The open turn is read again with each of its steps, the list of turns only when one ends.
+            if (SpendView.Together(talk.Turns.Select(turn => _turns.FirstOrDefault(shown => shown.Task.Id == turn.Id)?.Task.Cost ?? turn.Cost)) is { } spent)
+            {
+                people = $"{people} · {MoneyText.Of(spent)} so far";
+            }
             return talk.Thread is not { } thread ? people
                 : Agent.IsTemporary ? $"{people} · deleted with the agent"
                 : $"{people} · kept until {thread.LastUsedUtc.AddDays(Admin.Options.ThreadRetentionDays).ToLocalTime().ToString("d MMMM", CultureInfo.InvariantCulture)}";

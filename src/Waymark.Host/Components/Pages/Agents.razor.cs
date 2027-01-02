@@ -5,6 +5,7 @@ using Waymark.Core.Agents;
 using Waymark.Core.Connectors;
 using Waymark.Host.Agents;
 using Waymark.Host.Agents.BuiltIn;
+using Waymark.Host.Agents.Pricing;
 using Waymark.Host.Components.Shared;
 using Waymark.Host.Components.Ui;
 using Waymark.Host.Connectors;
@@ -66,6 +67,7 @@ public partial class Agents : LiveComponentBase
     private AgentModelChoices _models = new(string.Empty, [], null);
     private (long Spent, long Limit) _shared;
     private readonly Dictionary<string, string> _makers = new(StringComparer.Ordinal);
+    private IReadOnlyDictionary<long, SpendOfAgent> _spend = new Dictionary<long, SpendOfAgent>();
 
     /// <summary>"trail" or "team"; the wall for anything else (<see cref="AgentSections.SideOf"/>).</summary>
     [SupplyParameterFromQuery(Name = "view")]
@@ -134,6 +136,9 @@ public partial class Agents : LiveComponentBase
     private AgentTemporaryBudget Temporary { get; set; } = default!;
 
     [Inject]
+    private AgentSpending Spending { get; set; } = default!;
+
+    [Inject]
     private HomeFactsService Facts { get; set; } = default!;
 
     private AgentsPulse Pulse => AgentsView.Pulse(_rows, _jobs, _approvals.Count, _spentByDeleted);
@@ -196,6 +201,7 @@ public partial class Agents : LiveComponentBase
             return SoonAsync();
         });
         RefreshOn<AgentProviderChanged>(LoadAsync);
+        RefreshOn<ModelPricesChanged>(() => OnTeam ? LoadAsync() : Task.CompletedTask);
         RefreshOn<Waymark.Core.Events.WorkspaceChanged>(LoadAsync);
         RefreshOn<AgentApprovalsChanged>(() =>
         {
@@ -325,11 +331,14 @@ public partial class Agents : LiveComponentBase
         }
     }
 
-    // What only the team shows: the models (from the provider when the list is old), the budget temporary agents share and who made them.
+    // What only the team shows: the models (from the provider when the list is old), the budget temporary agents share, what each agent cost and who made them.
     private async Task LoadTeamAsync()
     {
         _models = await Models.GetAsync(Admin.Providers.Count > 0 ? Admin.Providers[0].Id : string.Empty, Cancel);
         _shared = await Temporary.TodayAsync(Cancel);
+        var today = Spending.Today;
+        _spend = (await Spending.ListAsync(SpendView.Since(today), today, null, Cancel)).GroupBy(cost => cost.AgentId)
+            .ToDictionary(group => group.Key, group => SpendView.OfAgent([.. group], today, Spending.DayOf));
         foreach (var maker in _rows.Select(row => row.Agent.MadeBy).OfType<string>().Where(maker => AgentRules.NameOf(maker) is null && !_makers.ContainsKey(maker)).Distinct().ToList())
         {
             if (await Facts.ClientNameAsync(maker, Cancel) is var name && name != HomeFactsService.UnknownClient)

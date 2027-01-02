@@ -95,7 +95,7 @@
             @if (_settingsOpened)
             {
                 <div hidden="@(Current != AgentSections.Settings)">
-                    <AgentSettingsPanel @key="agent.Id" Agent="agent" Tab="@(_tab ?? AgentSections.TabOf(agent, null))" Connector="_connector" All="_all" Slugs="_slugs" Jobs="_jobs" SpentToday="@(_row?.Summary.TokensToday ?? 0)" FromTask="FromTask" />
+                    <AgentSettingsPanel @key="agent.Id" Agent="agent" Tab="@(_tab ?? AgentSections.TabOf(agent, null))" Connector="_connector" All="_all" Slugs="_slugs" Jobs="_jobs" SpentToday="@(_row?.Summary.TokensToday ?? 0)" CostToday="@(_row?.CostToday)" FromTask="FromTask" />
                 </div>
             }
         }

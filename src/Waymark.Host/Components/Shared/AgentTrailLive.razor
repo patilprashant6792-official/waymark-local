@@ -55,6 +55,10 @@
         {
             <span>@AgentTrailView.CallsText(SoFar)</span>
             <span>@AgentsView.Duration(Task, Time.GetUtcNow())</span>
+            @if (SoFar.Cost is { } cost)
+            {
+                <span title="What it cost so far; it grows with each reply of the model">@MoneyText.Of(cost)</span>
+            }
         }
     </div>
 </article>

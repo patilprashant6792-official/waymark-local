@@ -59,7 +59,7 @@
                         }
                     </span>
                     <span class="wm-agents-line-state"><WmStatus State="state.State" Text="@state.Text" Live="@(current.Summary.Running > 0)" /></span>
-                    <span class="wm-muted wm-agents-line-meta" title="Tokens today, all workspaces">@AgentsView.Budget(current.Summary.TokensToday, agent.Settings.Limits.DailyTokenBudget)</span>
+                    <span class="wm-muted wm-agents-line-meta" title="Today, in all workspaces: its cost, and its tokens of its limit">@(current.CostToday is { } cost ? $"{MoneyText.Of(cost)} · " : null)@AgentsView.Budget(current.Summary.TokensToday, agent.Settings.Limits.DailyTokenBudget)</span>
                     <span class="wm-agents-line-act">
                         <WmButton Small="true" Icon="@Icons.Material.Outlined.PlayArrow" Disabled="@(_busy || !agent.Settings.Enabled)" OnClick="() => RunAsync(current.Agent)" aria-label="@($"Give {agent.Name} work in {Workspace.Name}")">Run</WmButton>
                     </span>

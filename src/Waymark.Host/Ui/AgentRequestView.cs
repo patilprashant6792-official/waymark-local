@@ -101,6 +101,20 @@ public static class AgentRequestView
             : $"Permanent: stays until you delete it, with {AgentsView.Tokens(plan.Settings.Limits.DailyTokenBudget)} tokens a day";
     }
 
+    /// <summary>"about $9.57 for 1M tokens, going by what your other agents do": the most an agent costs in a day; null when that cannot be said.</summary>
+    /// <param name="spend">What the team did lately, with the prices of the agent's provider.</param>
+    /// <param name="sharedLimit">The tokens a day all temporary agents share; 0 for no limit.</param>
+    public static string? CostText(AgentPlan plan, AgentWeekSpend? spend, long sharedLimit)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        var own = plan.Settings.Limits.DailyTokenBudget;
+        var shares = plan.IsTemporary && sharedLimit > 0 && (own <= 0 || own >= sharedLimit);
+        var tokens = shares ? sharedLimit : own;
+        return spend?.LimitText(plan.Settings.Model, tokens) is { } cost
+            ? $"{cost} for {AgentsView.Tokens(tokens)} tokens{(shares ? " that all temporary agents share" : string.Empty)}, going by what your other agents do"
+            : null;
+    }
+
     /// <summary>What going back to an earlier version brings back and what stays, for the question before it: that differs by whose agent it is.</summary>
     public static string GoingBack(AgentDefinition agent)
     {

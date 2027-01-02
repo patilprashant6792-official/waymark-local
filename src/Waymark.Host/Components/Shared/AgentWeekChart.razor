@@ -1,12 +1,13 @@
 @using System.Globalization
 
-@* What an agent spent on its last days, with the limit that stands in the field as a line: a change shows at once which days it would have cut short. *@
+@* What an agent spent on its last days, with the limit that stands in the field as a line: a change shows at once which days it would have cut short. The bars
+   are tokens, as the limit is; over each stands what the day cost. *@
 <div class="wm-week">
-    <h3>The last @AgentSettingsView.WeekDays days</h3>
-    <svg viewBox="0 0 @AgentSettingsView.WeekWidth @AgentSettingsView.WeekHeight" role="img" aria-label="@($"{string.Join(", ", Week.Bars.Select(bar => $"{bar.Day} {(bar.Spent.Length == 0 ? "0" : bar.Spent)}"))}. {Week.Text}")">
+    <h3>The last @AgentSettingsView.WeekDays days@if (Total is not null) { <span>@Total</span> }</h3>
+    <svg viewBox="0 0 @AgentSettingsView.WeekWidth @AgentSettingsView.WeekHeight" role="img" aria-label="@($"{string.Join(", ", Week.Bars.Select(bar => $"{bar.Day} {(bar.Spent.Length == 0 ? "0" : bar.Spent)}{(bar.Cost is null ? null : $" for {bar.Cost}")}"))}. {Week.Text}")">
         @foreach (var bar in Week.Bars)
         {
-            <rect class="@(bar.Over ? "over" : bar.Today ? "today" : null)" x="@N(bar.Left)" y="@N(bar.Top)" width="@AgentSettingsView.BarWidth" height="@N(bar.Height)" rx="3" />
+            <rect class="@(bar.Over ? "over" : bar.Today ? "today" : null)" x="@N(bar.Left)" y="@N(bar.Top)" width="@AgentSettingsView.BarWidth" height="@N(bar.Height)" rx="3"><title>@($"{bar.Spent} tokens")</title></rect>
         }
         @if (Week.LimitAt is { } at)
         {
@@ -15,7 +16,7 @@
         @foreach (var bar in Week.Bars)
         {
             var middle = N(bar.Left + (AgentSettingsView.BarWidth / 2d));
-            @((MarkupString)$"<text x=\"{middle}\" y=\"{N(bar.Top - 5)}\">{bar.Spent}</text><text x=\"{middle}\" y=\"114\">{bar.Day}</text>")
+            @((MarkupString)$"<text x=\"{middle}\" y=\"{N(bar.Top - 5)}\">{(bar.Spent.Length == 0 ? string.Empty : bar.Cost ?? bar.Spent)}</text><text x=\"{middle}\" y=\"114\">{bar.Day}</text>")
         }
     </svg>
     <p class="wm-muted wm-setup-small wm-flush">@Week.Text</p>
@@ -24,6 +25,10 @@
 @code {
     [Parameter, EditorRequired]
     public AgentWeek Week { get; set; } = default!;
+
+    /// <summary>What those days cost together; null when that is not known.</summary>
+    [Parameter]
+    public string? Total { get; set; }
 
     private static string N(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
 }

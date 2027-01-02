@@ -1,0 +1,78 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+
+@* What the agents cost, beside the wall: one figure for the days the owner chose, where it went, and the way to the days one by one. *@
+<section class="wm-spend" aria-labelledby="spend-title">
+    <div class="wm-spend-head">
+        <h2 id="spend-title">Your agents cost</h2>
+        <SpendRangePicker Range="_range" Today="Spending.Today" OnChanged="RangeAsync" />
+    </div>
+    @if (_error is not null)
+    {
+        <p class="wm-err-text wm-flush" role="status">@_error</p>
+    }
+    else if (_sum is not { } sum)
+    {
+        <p class="wm-muted wm-flush" role="status">Adding it up...</p>
+    }
+    else
+    {
+        var rows = _byModel ? _models : _agents;
+        <p class="wm-spend-total" aria-live="polite"><strong>@MoneyText.Of(sum.Cost)</strong><span>@_range.DatesText(Spending.Today)</span></p>
+        @if (sum.Runs == 0)
+        {
+            <p class="wm-muted wm-flush">No agent has worked in this time.</p>
+        }
+        @if (sum.Nanos > 0 && SpendView.UnpricedText(sum) is { } without)
+        {
+            <p class="wm-spend-note">@without. <a href="@_range.StatsHref">See which</a></p>
+        }
+        else if (sum.UnpricedRuns > 0)
+        {
+            <p class="wm-spend-note">@AgentWords.Count(sum.UnpricedRuns, "run"), and no price is known yet. <a href="@_range.StatsHref">See why</a></p>
+        }
+        @if (rows.Count > 0 && sum.Nanos > 0)
+        {
+            <SpendBar Rows="rows" />
+            @if (_open)
+            {
+                <div class="wm-spend-where" id="spend-where">
+                    <WmSegmented TValue="bool" Label="Where it went" Options="ByOptions" Value="_byModel" ValueChanged="by => _byModel = by" CssClass="wm-spend-by" />
+                    <ul>
+                        @foreach (var row in rows.Take(Shown))
+                        {
+                            <li @key="row.Name">
+                                <i class="wm-spend-slot-@row.Slot" aria-hidden="true"></i>
+                                @if (row.Href is { } href)
+                                {
+                                    <a href="@href" title="@Title(row)">@row.Name</a>
+                                }
+                                else
+                                {
+                                    <span title="@Title(row)">@row.Name</span>
+                                }
+                                <small>@row.Share</small>
+                                <b>@MoneyText.Of(row.Sum.Cost)</b>
+                            </li>
+                        }
+                    </ul>
+                    @if (rows.Count > Shown)
+                    {
+                        <p class="wm-spend-note">and @(rows.Count - Shown) more for @MoneyText.Of(SpendView.Together(rows.Skip(Shown).Select(row => row.Sum.Cost))!)</p>
+                    }
+                    @if (SpendView.QuietText(sum) is { } quiet)
+                    {
+                        <p class="wm-spend-note" title="Runs that started by themselves and found nothing new">@quiet of it</p>
+                    }
+                </div>
+            }
+        }
+        <div class="wm-spend-foot">
+            @if (rows.Count > 0 && sum.Nanos > 0)
+            {
+                <WmLinkButton OnClick="() => _open = !_open" aria-expanded="@(_open ? "true" : "false")" aria-controls="spend-where">@(_open ? "Show less" : "Where it went")</WmLinkButton>
+            }
+            <a href="@_range.StatsHref">Day by day</a>
+        </div>
+    }
+</section>

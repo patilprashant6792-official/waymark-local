@@ -38,9 +38,12 @@ internal sealed class FakeNotificationSettings : IDesktopNotificationSettings
     public Task<bool> IsEnabledAsync(CancellationToken ct) => Task.FromResult(Enabled);
 }
 
-internal sealed class Clock(DateTimeOffset start) : TimeProvider
+/// <summary>A clock that stands still. With a time zone it is a computer there, whatever the one that runs the tests is set to.</summary>
+internal sealed class Clock(DateTimeOffset start, TimeZoneInfo? zone = null) : TimeProvider
 {
     public DateTimeOffset Now { get; set; } = start;
+
+    public override TimeZoneInfo LocalTimeZone => zone ?? base.LocalTimeZone;
 
     public override DateTimeOffset GetUtcNow() => Now;
 }

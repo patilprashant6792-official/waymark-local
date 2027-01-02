@@ -1,0 +1,118 @@
+@inherits LiveComponentBase
+@using System.Globalization
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents.Pricing
+
+@* A model in no price list, such as one of a gateway: the owner says what it costs, and what already ran on it is priced at once. *@
+<div class="wm-own-price">
+    @if (!_open)
+    {
+        <span>@(Price is null ? $"{Model} is in no price list." : $"Your price for {Model}: {MoneyText.Rate(Price.Rates.Input)} in, {MoneyText.Rate(Price.Rates.Output)} out.")</span>
+        <WmLinkButton Disabled="_busy" OnClick="Open">@(Price is null ? "Give it a price" : "Change it")</WmLinkButton>
+        @if (Price is not null)
+        {
+            <WmLinkButton Disabled="_busy" OnClick="() => SaveAsync(null)">Take it away</WmLinkButton>
+        }
+    }
+    else
+    {
+        <p>What a million tokens of @Model cost, in dollars:</p>
+        <div class="wm-own-price-fields">
+            <WmTextField Label="In" @bind-Value="_input" Width="FieldWidth.Small" inputmode="decimal" />
+            <WmTextField Label="Out" @bind-Value="_output" Width="FieldWidth.Small" inputmode="decimal" />
+            <WmTextField Label="Stored in the cache" @bind-Value="_write" Width="FieldWidth.Small" inputmode="decimal" HelperText="Empty: like in" />
+            <WmTextField Label="Read from the cache" @bind-Value="_read" Width="FieldWidth.Small" inputmode="decimal" HelperText="Empty: like in" />
+        </div>
+        <div class="wm-row">
+            <WmButton Small="true" Kind="ButtonKind.Primary" Disabled="_busy" OnClick="() => SaveAsync()">Save the price</WmButton>
+            <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="() => _open = false">Cancel</WmButton>
+        </div>
+    }
+    @if (_problem is not null)
+    {
+        <p class="wm-err-text" role="alert">@_problem</p>
+    }
+</div>
+
+@code {
+    private const decimal Most = 10_000m;
+
+    private string _input = string.Empty;
+    private string _output = string.Empty;
+    private string _write = string.Empty;
+    private string _read = string.Empty;
+    private string? _problem;
+    private bool _open;
+    private bool _busy;
+
+    /// <summary>The id of the provider.</summary>
+    [Parameter, EditorRequired]
+    public string Provider { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public string Model { get; set; } = string.Empty;
+
+    /// <summary>The price the owner set before; null for none.</summary>
+    [Parameter]
+    public ModelPrice? Price { get; set; }
+
+    [Inject]
+    private AgentSpending Spending { get; set; } = default!;
+
+    [Inject]
+    private ILogger<OwnPrice> Logger { get; set; } = default!;
+
+    /// <summary>The price in the fields, or what is wrong with them. Public for tests.</summary>
+    public static (ModelRates? Rates, string? Problem) Read(string input, string output, string write, string read)
+    {
+        if (Dollars(input) is not { } each || Dollars(output) is not { } out1)
+        {
+            return (null, "In and out each need a number of dollars, such as 0.25.");
+        }
+
+        return (string.IsNullOrWhiteSpace(write) ? each : Dollars(write), string.IsNullOrWhiteSpace(read) ? each : Dollars(read)) is ({ } stored, { } again)
+            ? (new ModelRates(each, out1, stored, again), null)
+            : (null, "What the cache costs must be a number of dollars, or stay empty.");
+    }
+
+    private static decimal? Dollars(string? text) =>
+        decimal.TryParse((text ?? string.Empty).Trim().TrimStart('$'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var dollars) && dollars is >= 0 and <= Most ? dollars : null;
+
+    private void Open()
+    {
+        var rates = Price?.Rates;
+        (_input, _output, _write, _read) = (Text(rates?.Input), Text(rates?.Output), Text(rates?.CacheWrite), Text(rates?.CacheRead));
+        _problem = null;
+        _open = true;
+
+        static string Text(decimal? dollars) => dollars?.ToString("0.####", CultureInfo.InvariantCulture) ?? string.Empty;
+    }
+
+    private Task SaveAsync()
+    {
+        var (rates, problem) = Read(_input, _output, _write, _read);
+        _problem = problem;
+        return rates is null ? Task.CompletedTask : SaveAsync(rates);
+    }
+
+    private async Task SaveAsync(ModelRates? rates)
+    {
+        _busy = true;
+        try
+        {
+            // What the owner decided is not given up because the page was closed.
+            await Spending.SetPriceAsync(Provider, Model, rates, CancellationToken.None);
+            _open = false;
+            _problem = null;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The price of {Model} could not be saved", Model);
+            _problem = "The price could not be saved. The Live page has the details.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

@@ -3,7 +3,7 @@
 @using Waymark.Core.Audit
 @using Waymark.Host.Ui
 
-<PageFrame Title="Stats" Wide="true" Lead="What Waymark kept from the AI, and what Claude used through it. Kinds and counts only: a secret's value is never stored or shown.">
+<PageFrame Title="Stats" Wide="true" Lead="What Waymark kept from the AI, what your agents cost, and what Claude used through it. Kinds and counts only: a secret's value is never stored or shown.">
     <Actions>
         <WmSegmented TValue="StatsPeriod" Label="Period" Options="PeriodOptions" Value="_period" ValueChanged="OnPeriodChangedAsync" />
     </Actions>
@@ -124,6 +124,8 @@
                     </div>
                 }
             </section>
+
+            <SpendStats From="@From" To="@To" Choice="_cost" />
 
             <section id="usage" class="wm-panel wm-stats-section" aria-labelledby="usage-title">
                 <div class="wm-panel-head"><h2 id="usage-title">Usage</h2><span class="wm-muted">@PeriodName</span></div>

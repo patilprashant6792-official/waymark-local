@@ -4,6 +4,7 @@ using Waymark.Core.Agents;
 using Waymark.Core.Events;
 using Waymark.Core.Tools;
 using Waymark.Core.Workspaces;
+using Waymark.Host.Agents.Pricing;
 using Waymark.Host.Connectors;
 using Waymark.Host.Ui;
 
@@ -35,7 +36,8 @@ public sealed class AgentTaskExecutor(
     IWorkspaceStore workspaces,
     IWallStore wall,
     ILogger<AgentTaskExecutor> logger,
-    ConnectorHub? connectors = null)
+    ConnectorHub? connectors = null,
+    AgentSpending? spending = null)
 {
     /// <summary>A grant outlives the run's time limit by this much, so a slow last call is not refused while the run winds down.</summary>
     private static readonly TimeSpan GrantSlack = TimeSpan.FromMinutes(5);
@@ -43,7 +45,7 @@ public sealed class AgentTaskExecutor(
     public async Task RunAsync(AgentTask task, CancellationToken shutdown)
     {
         ArgumentNullException.ThrowIfNull(task);
-        var observer = new StoreObserver(tasks, events, time, task);
+        var observer = new StoreObserver(tasks, events, time, task, spending);
         try
         {
             // Before anything is read: a cancel, a pause or a deletion from now on finds the run.
@@ -86,6 +88,7 @@ public sealed class AgentTaskExecutor(
 
         var model = agent.Settings.Model;
         observer.Model = model;
+        observer.Provider = agent.Settings.Provider;
         if (await PlaceProblemAsync(agent, task, run.Token).ConfigureAwait(false) is { } place)
         {
             await EndAsync(task, observer, AgentTaskStatus.Failed, null, place.Why, place.Reason).ConfigureAwait(false);
@@ -405,8 +408,8 @@ public sealed class AgentTaskExecutor(
         }
     }
 
-    /// <summary>Writes each step and the running totals as they come, and keeps the totals for an ending the runner did not report (cancelled, out of time).</summary>
-    private sealed class StoreObserver(IAgentTaskStore tasks, IEventBus events, TimeProvider time, AgentTask task) : IAgentRunObserver
+    /// <summary>Writes each step, what each reply cost and the running totals as they come, and keeps the totals for an ending the runner did not report (cancelled, out of time).</summary>
+    private sealed class StoreObserver(IAgentTaskStore tasks, IEventBus events, TimeProvider time, AgentTask task, AgentSpending? spending) : IAgentRunObserver
     {
         public AgentUsage Usage { get; private set; } = AgentUsage.Zero;
 
@@ -421,6 +424,8 @@ public sealed class AgentTaskExecutor(
 
         /// <summary>The model the agent works with; null until the agent is read.</summary>
         public string? Model { get; set; }
+
+        public string? Provider { get; set; }
 
         /// <summary>The conversation up to the last finished step of this turn; null before the first.</summary>
         public AgentHistory? FinishedSteps { get; private set; }
@@ -441,6 +446,9 @@ public sealed class AgentTaskExecutor(
             await events.PublishAsync(new AgentStepAdded(task.Id, task.AgentId)).ConfigureAwait(false);
         }
 
+        // The reply is paid for whatever happens to the run now, so its cost is kept also while the run is being cancelled.
+        public Task SpentAsync(IReadOnlyList<AgentUsage> requests, CancellationToken ct) =>
+            spending is not null && Provider is { } provider && Model is { } model ? spending.RecordAsync(task, provider, model, requests, CancellationToken.None) : Task.CompletedTask;
         public async Task ProgressAsync(AgentUsage usage, int turns, int toolCalls, CancellationToken ct)
         {
             Usage = usage;

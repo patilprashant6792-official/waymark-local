@@ -1,0 +1,34 @@
+@using System.Globalization
+
+@* What each day cost, as bars. The dearest day says its figure; every other says it under the pointer, and the picture's label names them all. *@
+<div class="wm-spend-days">
+    <svg viewBox="0 0 @SpendView.ChartWidth @SpendView.ChartHeight" role="img" aria-label="@Label">
+        @foreach (var (at, text) in Chart.Lines)
+        {
+            <line x1="46" x2="@SpendView.ChartWidth" y1="@N(at)" y2="@N(at)" />
+            @((MarkupString)$"<text class=\"wm-spend-scale\" x=\"38\" y=\"{N(at + 4)}\">{text}</text>")
+        }
+        @foreach (var day in Chart.Days)
+        {
+            <rect @key="day.Day" class="@(day.Estimated ? "about" : null)" x="@N(day.Left)" y="@N(day.Top)" width="@N(day.Width)" height="@N(day.Height)" rx="2"><title>@day.Title</title></rect>
+        }
+        @foreach (var day in Chart.Days.Where(day => day.Label.Length > 0 || day.Value is not null))
+        {
+            var middle = N(day.Left + (day.Width / 2));
+            @((MarkupString)$"<text x=\"{middle}\" y=\"180\">{day.Label}</text><text class=\"wm-spend-top\" x=\"{middle}\" y=\"{N(day.Top - 6)}\">{day.Value}</text>")
+        }
+    </svg>
+    @if (Chart.AnyEstimated)
+    {
+        <p class="wm-muted wm-stats-note"><i aria-hidden="true"></i>About: these days hold runs that were priced afterwards from their tokens. Every other request was priced when it was made.</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public SpendChart Chart { get; set; } = default!;
+
+    private string Label => "What each day cost. " + string.Join(", ", Chart.Days.Where(day => day.Height > 0).Select(day => day.Title)) + ".";
+
+    private static string N(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+}

@@ -16,7 +16,7 @@ public sealed class AgentsMigrationTests
         foreach (var table in new[]
         {
             "agents", "agent_tasks", "agent_task_steps", "agent_jobs", "agent_trail", "agent_trail_place", "agent_requests", "agent_request_items", "agent_versions", "agent_temporary_usage",
-            "agent_task_attempts", "wall_posts", "wall_questions", "wall_asks", "wall_comments", "wall_events", "wall_place",
+            "agent_task_attempts", "wall_posts", "wall_questions", "wall_asks", "wall_comments", "wall_events", "wall_place", "agent_costs",
         })
         {
             Assert.Equal(1, await db.ScalarLongAsync($"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '{table}'", _ct));
@@ -183,5 +183,35 @@ public sealed class AgentsMigrationTests
 
         Assert.Equal(string.Empty, (await agents.GetAsync(agent.Id, _ct))!.Settings.News);
         Assert.Equal(("The export is broken", (WallPostLabel?)null), ((await wall.GetPostAsync(post, _ct))!.Title, (await wall.GetPostAsync(post, _ct))!.Label));
+    }
+
+    [Fact]
+    public async Task WhatRanBeforeCostsWereKeptWaitsForItsPriceOnce()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var agent = (await new AgentStore(db.Connections, db.Writes).CreateAsync(AgentSamples.Settings(), "test", DateTimeOffset.UnixEpoch, _ct))!;
+        var tasks = new AgentTaskStore(db.Connections, db.Writes);
+        var costs = new AgentCostStore(db.Connections, db.Writes);
+        var (first, second) = (new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero));
+        await tasks.EnqueueAsync(new NewAgentTask(agent.Id, "Go.", null, AgentTaskSources.Manual), first, _ct);
+        var task = (await tasks.ClaimNextAsync([], first, _ct))!;
+        await tasks.UpdateProgressAsync(task.Id, new AgentUsage(7, 3, 0, 0), 1, 0, _ct);
+        await tasks.RequeueAsync(task.Id, _ct);
+        await tasks.ClaimNextAsync([], second, _ct);
+        await tasks.CompleteAsync(task.Id, new AgentTaskOutcome(AgentTaskStatus.Succeeded, "Done.", null, new AgentUsage(100, 20, 300, 5), 3, 4, "fake-model"), second, _ct);
+        // One that never used a model costs nothing and is not in the list.
+        await tasks.EnqueueAsync(new NewAgentTask(agent.Id, "Later.", null, AgentTaskSources.Manual), second, _ct);
+        await db.UndoAgentCostsMigrationAsync(_ct);
+
+        await db.CreateMigrator().MigrateAsync(_ct);
+
+        var kept = await costs.ListAsync(DateTimeOffset.UnixEpoch, null, null, _ct);
+        Assert.Equal([(first, new AgentUsage(7, 3, 0, 0)), (second, new AgentUsage(100, 20, 300, 5))], kept.Select(cost => (cost.StartedUtc, cost.Usage)));
+        Assert.All(kept, cost => Assert.Equal(("fake", "fake-model", AgentCostState.None, AgentCostResult.Useful, 0L), (cost.Provider, cost.Model, cost.State, cost.Result, cost.Cost.Total)));
+
+        // Run again: nothing is counted twice.
+        await db.ExecuteAsync("PRAGMA user_version = 50;", _ct);
+        await db.CreateMigrator().MigrateAsync(_ct);
+        Assert.Equal(kept, await costs.ListAsync(DateTimeOffset.UnixEpoch, null, null, _ct));
     }
 }

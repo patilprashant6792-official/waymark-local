@@ -172,6 +172,29 @@ internal sealed class FakeApprovalGate(AgentApprovalDecision decision = AgentApp
     }
 }
 
+/// <summary>A price list that says what a test gives it, or throws.</summary>
+internal sealed class FakePrices(string name, Func<IReadOnlyList<ModelPrice>> answer, string provider = "fake") : IModelPriceSource
+{
+    public Func<IReadOnlyList<ModelPrice>> Answer { get; set; } = answer;
+
+    public int Asked { get; private set; }
+
+    public string Provider => provider;
+
+    public string Name => name;
+
+    /// <summary>One price for one model: in, out, stored in the cache, read from it.</summary>
+    public static ModelPrice Price(string model = "fake-model", decimal input = 1m, decimal output = 5m, decimal write = 1.25m, decimal read = 0.10m) => new(model, new ModelRates(input, output, write, read));
+
+    public static FakePrices Of(params ModelPrice[] prices) => new("Fake's price list", () => prices);
+
+    public Task<IReadOnlyList<ModelPrice>> ReadAsync(CancellationToken ct)
+    {
+        Asked++;
+        return Task.FromResult(Answer());
+    }
+}
+
 internal sealed class RecordingObserver : IAgentRunObserver
 {
     public List<AgentStep> Steps { get; } = [];
@@ -193,6 +216,15 @@ internal sealed class RecordingObserver : IAgentRunObserver
     public List<AgentHistory> Checkpoints { get; } = [];
 
     public void Checkpoint(AgentHistory history) => Checkpoints.Add(history);
+
+    /// <summary>What each reply was paid for, and how much progress had been reported by then.</summary>
+    public List<(IReadOnlyList<AgentUsage> Requests, int Progress)> Spent { get; } = [];
+
+    public Task SpentAsync(IReadOnlyList<AgentUsage> requests, CancellationToken ct)
+    {
+        Spent.Add((requests, Progress.Count));
+        return Task.CompletedTask;
+    }
 }
 
 internal sealed class FakeToolRegistry(IReadOnlyList<ToolDescriptor> tools) : IToolRegistry

@@ -253,7 +253,7 @@ public sealed class AgentTeamViewTests
         AgentTeamMember[] all = [quiet, off, works, recent];
 
         Assert.Equal([4, 1, 2, 3], AgentTeamView.Sorted(all, AgentTeamSort.Name).Select(member => member.Id));
-        Assert.Equal(1, AgentTeamView.Sorted(all, AgentTeamSort.Tokens)[0].Id);
+        Assert.Equal(1, AgentTeamView.Sorted(all, AgentTeamSort.Cost)[0].Id);
         Assert.Equal([3, 2, 1, 4], AgentTeamView.Sorted(all, AgentTeamSort.LastWorked).Select(member => member.Id));
         Assert.Equal([3, 2, 1, 4], AgentTeamView.Sorted(all, AgentTeamSort.NeedsYou).Select(member => member.Id));
         Assert.Equal(4, Enum.GetValues<AgentTeamSort>().Select(AgentTeamView.SortText).Distinct().Count());
@@ -268,6 +268,24 @@ public sealed class AgentTeamViewTests
         Assert.Equal("525k", AgentTeamView.TokensText(Row(Agent(budget: 0), tokens: 525_000)));
         Assert.Equal("200k of 2M shared tokens today", AgentTeamView.SpentText(temporary, (200_000, 2_000_000)));
         Assert.Equal("120k tokens today", AgentTeamView.SpentText(temporary, (200_000, 0)));
+    }
+
+    [Fact]
+    public void TheDayIsSaidInDollarsOnceItsCostIsKnown()
+    {
+        var first = Row(Agent(1, "a"), tokens: 525_000) with { CostToday = new AgentCost(200_000_000) };
+        var second = Row(Agent(2, "b"), tokens: 9_000) with { CostToday = new AgentCost(190_000_000, Estimated: true) };
+        var third = Row(Agent(3, "c"), tokens: 900_000);
+        AgentTeamMember[] members = [Member(second), Member(third), Member(first)];
+        var yours = AgentTeamView.Sections(members, null, AgentTeamFilter.Everyone, AgentTeamSort.Name)[0];
+        var temporary = AgentTeamView.Sections([Member(Row(Temporary(), tokens: 120_000) with { CostToday = new AgentCost(200_000_000) })], null, AgentTeamFilter.Everyone, AgentTeamSort.Name)[0];
+
+        Assert.Equal("$0.20", AgentTeamView.TodayText(first));
+        Assert.Equal(AgentTeamView.TokensText(third), AgentTeamView.TodayText(third));
+        Assert.Equal("about $0.39 today", AgentTeamView.SpentText(yours, (0, 0)));
+        Assert.Equal("$0.20 · 200k of 2M shared tokens today", AgentTeamView.SpentText(temporary, (200_000, 2_000_000)));
+        Assert.Equal([1, 2, 3], AgentTeamView.Sorted(members, AgentTeamSort.Cost).Select(member => member.Id));
+        Assert.Null(AgentTeamView.CostOf([Member(third)]));
     }
 
     [Fact]

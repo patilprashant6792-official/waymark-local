@@ -1,0 +1,16 @@
+@* Where a cost went, as one bar. The rows beside it say the same in words, so it is only a picture. *@
+<svg class="wm-share-bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+    <rect class="wm-share-track" x="0" y="0" width="100" height="4"></rect>
+    @foreach (var row in Rows.Where(row => row.Width > 0))
+    {
+        <rect class="wm-share-seg wm-spend-slot-@row.Slot" x="@Number(row.Start)" y="0" width="@Number(row.Width)" height="4"></rect>
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<SpendRow> Rows { get; set; } = [];
+
+    // By its full name: MudBlazor has a type of the same name.
+    private static string Number(double value) => Waymark.Host.Ui.SvgText.Percent(value);
+}

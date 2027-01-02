@@ -13,27 +13,36 @@
         {
             <WmSelect TValue="string" Label="Provider" Options="ProviderOptions" Value="Form.Provider" ValueChanged="ProviderChangedAsync" Disabled="LimitsKept" Width="FieldWidth.Full" />
         }
-        <AgentModelPicker Provider="@Form.Provider" Value="@Form.Model" ValueChanged="ModelChangedAsync" Heading="true" Fill="true" OnRead="OnModels" />
+        <AgentModelPicker Provider="@Form.Provider" Value="@Form.Model" ValueChanged="ModelChangedAsync" Heading="true" Fill="true" Spend="Spend" OnRead="OnModels" />
     </section>
     <section class="wm-set-pane" aria-labelledby="set-limits">
         <h2 id="set-limits">How far it goes</h2>
+        @if (Spend?.DearerText(Form.Model, SpendView.ModelName(Form.Model)) is { } dearer)
+        {
+            <p class="wm-model-dearer" role="status"><MudIcon Icon="@Icons.Material.Outlined.WarningAmber" Size="Size.Small" /> @dearer</p>
+        }
         <div class="wm-set-field">
             <h3 id="set-day">Tokens a day</h3>
             <div class="wm-chips" role="group" aria-labelledby="set-day">
                 @foreach (var (label, tokens) in AgentSettingsView.Budgets)
                 {
                     var number = tokens;
-                    <WmToggle Pressed="@(budget == number)" OnClick="() => BudgetChangedAsync(number.ToString(System.Globalization.CultureInfo.InvariantCulture))">@label</WmToggle>
+                    var usual = Spend?.LimitText(Form.Model, number);
+                    <WmToggle Pressed="@(budget == number)" OnClick="() => BudgetChangedAsync(number.ToString(System.Globalization.CultureInfo.InvariantCulture))">@label@if (usual is not null) { <small class="wm-budget-cost">@usual</small> }</WmToggle>
                 }
                 <input class="wm-input wm-set-number" inputmode="numeric" aria-label="Another number of tokens a day" value="@Form.DailyTokenBudget" @onchange="change => BudgetChangedAsync(change.Value?.ToString() ?? string.Empty)" />
             </div>
-            <small>@(Agent.IsTemporary ? "It spends from the budget all temporary agents share. A number here limits it further." : "Input and output together, per UTC day. Its queue waits when they are spent.")</small>
+            <small>@(Agent.IsTemporary ? "It spends from the budget all temporary agents share. A number here limits it further." : "Input and output together, per UTC day. Its queue waits when they are spent.")@(Spend?.LimitText(Form.Model, budget is > 0 and var limit ? limit : 1_000_000) is { } all ? $" {(budget > 0 ? "This limit" : "A million")} costs {all} when it is used up{(Spend.OfTeam ? ", going by what your other agents do" : ", with what it reads again from the cache")}." : null)</small>
+            @if (Spend?.LongText(Form.Model) is { } longer)
+            {
+                <small>@longer</small>
+            }
             <div class="wm-set-used">
                 @if (budget > 0)
                 {
                     <progress class="wm-progress @(percent >= AgentTeamView.HighPercent ? "high" : null)" max="100" value="@percent" aria-label="@($"{percent}% of this limit used today")"></progress>
                 }
-                <span>@AgentsView.Tokens(SpentToday) used today</span>
+                <span>@(CostToday is { } cost ? $"{MoneyText.Of(cost)} today, " : null)@AgentsView.Tokens(SpentToday) @(CostToday is null ? "used today" : "tokens of this UTC day")</span>
             </div>
         </div>
         <div class="wm-set-pair">
@@ -60,7 +69,7 @@
         </div>
         @if (!Agent.IsTemporary && _days.Count > 0)
         {
-            <AgentWeekChart Week="AgentSettingsView.Week(_days, budget)" />
+            <AgentWeekChart Week="AgentSettingsView.Week(_days, budget, Spend?.ByUtcDay())" Total="@(Spend is { OfTeam: false, Sum: { PricedRuns: > 0 } sum } ? MoneyText.Of(sum.Cost) : null)" />
         }
     </section>
 </div>
@@ -78,6 +87,13 @@
     [Parameter]
     public long SpentToday { get; set; }
 
+    /// <summary>What it cost since the owner's midnight; null while that is not known.</summary>
+    [Parameter]
+    public AgentCost? CostToday { get; set; }
+
+    /// <summary>What it used and paid lately; null until it is read.</summary>
+    [Parameter]
+    public AgentWeekSpend? Spend { get; set; }
     /// <summary>Waymark keeps its turns and its time limit; its model and its budget are the owner's.</summary>
     [Parameter]
     public bool LimitsKept { get; set; }

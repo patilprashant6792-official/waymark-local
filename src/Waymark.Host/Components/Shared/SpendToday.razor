@@ -1,0 +1,81 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents.Pricing
+
+@* What the agents cost today, in the line under the page's name. It draws itself, so a reply of a model never draws the page again. Until a price is known the
+   tokens stand there. *@
+@if (_cost is { } cost && cost is not { Nanos: 0, Unpriced: true })
+{
+    <a class="wm-spend-today" href="@SpendRange.Between(Spending.Today, Spending.Today, Spending.Today).StatsHref" title="@Title">@MoneyText.Of(cost) today</a>
+}
+else
+{
+    <span title="@Title">@AgentsView.Tokens(Tokens) tokens today</span>
+}
+
+@code {
+    private static readonly TimeSpan Pause = TimeSpan.FromSeconds(1);
+
+    private AgentCost? _cost;
+    private bool _due;
+
+    /// <summary>The tokens of this UTC day, which the limits count.</summary>
+    [Parameter]
+    public long Tokens { get; set; }
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Inject]
+    private AgentSpending Spending { get; set; } = default!;
+
+    [Inject]
+    private ILogger<SpendToday> Logger { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        RefreshOn<AgentTaskChanged>(change => change.Status == AgentTaskStatus.Queued ? Task.CompletedTask : SoonAsync());
+        RefreshOn<ModelPricesChanged>(SoonAsync);
+        await LoadAsync();
+    }
+
+    private async Task SoonAsync()
+    {
+        if (_due)
+        {
+            return;
+        }
+
+        _due = true;
+        try
+        {
+            await Task.Delay(Pause, Cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            _due = false;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _cost = SpendView.Sum(await Spending.ListAsync(Spending.Today, Spending.Today, null, Cancel)).Cost;
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "What the agents cost today could not be read");
+        }
+    }
+}
