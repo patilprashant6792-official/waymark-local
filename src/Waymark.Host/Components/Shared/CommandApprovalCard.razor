@@ -6,71 +6,78 @@
 @inject TimeProvider Time
 @inject ISnackbar Snackbar
 @inject ITerminals Terminals
+@inject ILogger<CommandApprovalCard> Logger
 
+@* What decides comes first and the rest is one line each. In the details dialog the title and the buttons stand still while the middle gives way: a long
+   script takes the height that is left and scrolls by itself (pages.css, "approval card"). *@
 <section class="wm-card wm-cmd-card@(Embedded ? " embedded" : string.Empty)" aria-label="A command waits for your approval">
     <div class="wm-row spread">
         <h2 class="wm-card-title">Claude wants to run: @Title</h2>
         <WmStatus State="StatusState.Attention" Text="@ExpiresText" />
     </div>
-    <p class="wm-muted">Nothing runs until you approve. You can read it first and, for a shell script, change it or have it checked.</p>
-    <dl class="wm-dl">
-        <dt>Where</dt>
-        <dd>@Run.WorkspaceName <span class="wm-mono wm-muted">@Run.WorkingDirectory</span></dd>
-        <dt>Why</dt>
-        <dd>@Run.Purpose</dd>
-        <dt>Kind</dt>
-        <dd>@(Run.Tier == CommandTier.Shell ? $"Shell script ({Run.Shell})" : "Checked command, started without a shell")</dd>
+
+    <div class="wm-cmd-main">
+        <p class="wm-cmd-why">@CommandApprovalText.Purpose(Run)</p>
+        <p class="wm-cmd-facts">@Run.WorkspaceName · <span class="wm-mono">@Run.WorkingDirectory</span> · @CommandApprovalText.Kind(Run)</p>
         @if (Run.Operation == CommandCatalog.TerminalShellInput)
         {
-            <dt>Terminal</dt>
-            <dd>Claude wants to type this into the shell that runs in a terminal. What it types runs like a shell command, so read it as one.</dd>
+            <p class="wm-cmd-facts">@CommandApprovalText.ShellInputLine</p>
         }
         else if (_terminalName is { } terminalName)
         {
-            <dt>Terminal</dt>
-            <dd>Keeps running in terminal <strong>@terminalName</strong> until Claude or you stop it. You can stop it from the header, the Console or the workspace. @(Run.Tier == CommandTier.Shell ? "A shell script asks every time it starts." : $"If the command stays the same, Claude may start it again in this terminal for {Options.TerminalApprovalAge.TotalDays:0} days without asking.")</dd>
+            <p class="wm-cmd-facts">Keeps running in terminal <strong>@terminalName</strong> @CommandApprovalText.TerminalLine(Run, Options.TerminalApprovalAge)</p>
         }
-        @if (!string.IsNullOrWhiteSpace(Run.AskReason))
+        @if (CommandApprovalText.AskLine(Run) is { } askLine)
         {
-            <dt>Asked because</dt>
-            <dd>@Run.AskReason</dd>
+            <p class="wm-cmd-facts">Asked because: @askLine</p>
         }
-    </dl>
 
-    @if (Operation is { } operation)
-    {
-        <div class="wm-tier-row"><RiskChip Operation="operation" /></div>
-        @if (RiskTiers.RunsProjectCode(operation))
+        @if (Operation is { } operation)
         {
-            <div class="wm-risk-note" role="note"><strong>Before you approve:</strong> this starts code with your user rights. If Claude wrote or changed that code, read it first. It can read your keys and reach the internet.</div>
+            <div class="wm-row wm-cmd-risk">
+                <RiskChip Operation="operation" />
+                @if (RiskTiers.RunsProjectCode(operation))
+                {
+                    <span class="wm-cmd-caution" role="note">@CommandApprovalText.CodeCaution</span>
+                }
+            </div>
         }
-    }
 
-    @if (Run.Risks.Count > 0)
-    {
-        <ul class="wm-risks" aria-label="Things to check before you approve">
-            @foreach (var risk in Run.Risks)
+        @if (Run.Risks.Count > 0)
+        {
+            <ul class="wm-risks" aria-label="Things to check before you approve">
+                @foreach (var risk in Run.Risks)
+                {
+                    <li><WmTag Tone="Tone.Warn" Text="@risk" /></li>
+                }
+            </ul>
+        }
+
+        <div class="wm-cmd-script@(CommandApprovalText.IsLong(Shown) ? " long" : string.Empty)">
+            @if (Run.Tier == CommandTier.Shell)
             {
-                <li><WmTag Tone="Tone.Warn" Text="@risk" /></li>
+                <div class="wm-cmd-script-head">
+                    <span>@(IsEdited ? "Your edit" : "Script") · @CommandApprovalText.Lines(Shown)</span>
+                    <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="ToggleEdit">@(_editing ? "Show original" : "Edit script")</WmButton>
+                </div>
             }
-        </ul>
-    }
+            @if (_editing)
+            {
+                <label class="visually-hidden" for="@EditorId">Script to run</label>
+                <textarea id="@EditorId" class="wm-script-edit" rows="@EditorRows" spellcheck="false" @bind="_script" @bind:event="oninput"></textarea>
+            }
+            else
+            {
+                <pre class="wm-cmd-pre" tabindex="0">@Run.CommandLine</pre>
+            }
+        </div>
 
-    @if (_editing)
-    {
-        <label class="visually-hidden" for="@EditorId">Script to run</label>
-        <textarea id="@EditorId" class="wm-script-edit" rows="@EditorRows" spellcheck="false" @bind="_script" @bind:event="oninput"></textarea>
-    }
-    else
-    {
-        <pre class="wm-cmd-pre" tabindex="0">@Run.CommandLine</pre>
-    }
-
-    @if (Run.Tier == CommandTier.Shell)
-    {
-        @* Advice only: the buttons below decide. It checks the text shown above, so an edit is checked as edited. *@
-        <ScriptCheckPanel @key="Run.Id" Run="Run" Script="@(_editing ? _script : Run.CommandLine)" />
-    }
+        @if (Run.Tier == CommandTier.Shell)
+        {
+            @* Advice only: the buttons below decide. It checks the text shown above, so an edit is checked as edited. *@
+            <ScriptCheckPanel @key="Run.Id" Run="Run" Script="@Shown" />
+        }
+    </div>
 
     @if (_error is not null)
     {
@@ -80,10 +87,6 @@
     <div class="wm-actions wm-cmd-actions">
         <input class="wm-input wm-reason" type="text" maxlength="200" placeholder="Reason for denying (optional)" aria-label="Reason for denying" @bind="_reason" @bind:event="oninput" />
         <WmButton Kind="ButtonKind.Danger" Disabled="_busy" OnClick="() => DecideAsync(false)">Deny</WmButton>
-        @if (Run.Tier == CommandTier.Shell)
-        {
-            <WmButton Kind="ButtonKind.Ghost" Disabled="_busy" OnClick="ToggleEdit">@(_editing ? "Show original" : "Edit script")</WmButton>
-        }
         <WmButton Kind="ButtonKind.Primary" Disabled="_busy" OnClick="() => DecideAsync(true)">@(IsEdited ? "Approve edited script" : "Approve and run")</WmButton>
     </div>
 </section>
@@ -111,7 +114,8 @@
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The card works without the name; the terminal row is left out.
+            // The card works without the name; the terminal line is left out.
+            Logger.LogWarning(ex, "The terminal of command run {RunId} could not be read for its approval card", Run.Id);
             _terminalName = null;
         }
     }
@@ -133,7 +137,10 @@
 
     private string EditorId => $"script-edit-{Run.Id}";
 
-    private int EditorRows => Math.Clamp(_script.Count(c => c == '\n') + 2, 4, 18);
+    // As tall as its text: the stylesheet limits it, to a part of the page or to what the dialog leaves.
+    private int EditorRows => Math.Clamp(_script.Count(c => c == '\n') + 2, 4, 200);
+
+    private string Shown => _editing ? _script : Run.CommandLine;
 
     private bool IsEdited => _editing && !string.Equals(_script.Trim(), Run.CommandLine.Trim(), StringComparison.Ordinal);
 

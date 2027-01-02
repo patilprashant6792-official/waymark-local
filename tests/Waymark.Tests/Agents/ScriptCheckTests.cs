@@ -846,6 +846,7 @@ public sealed class ScriptCheckDisplayTests
     [InlineData(ScriptPurposeMatch.Unknown, StatusState.Off)]
     public void AReasonThatFitsIsTheGoodSignAndOneThatDoesNotIsTheFailedLook(ScriptPurposeMatch match, StatusState state) =>
         Assert.Equal(state, ScriptCheckDisplay.StateOf(match));
+
     [Theory]
     [InlineData(ScriptCheckState.Ready, "ls", true, "Check this script")]
     [InlineData(ScriptCheckState.Failed, "ls", true, "Check again")]
@@ -862,6 +863,17 @@ public sealed class ScriptCheckDisplayTests
         Assert.Equal(label, ScriptCheckDisplay.CheckLabel(view, shown));
     }
 
+    [Theory]
+    [InlineData(ScriptVerdictLevel.Safe, ScriptPurposeMatch.Matches, false)]
+    [InlineData(ScriptVerdictLevel.Safe, ScriptPurposeMatch.Partly, true)]
+    [InlineData(ScriptVerdictLevel.Safe, ScriptPurposeMatch.NotGiven, true)]
+    [InlineData(ScriptVerdictLevel.Safe, ScriptPurposeMatch.Unknown, true)]
+    [InlineData(ScriptVerdictLevel.Caution, ScriptPurposeMatch.Differs, true)]
+    [InlineData(ScriptVerdictLevel.Caution, ScriptPurposeMatch.Matches, true)]
+    [InlineData(ScriptVerdictLevel.Dangerous, ScriptPurposeMatch.Matches, true)]
+    [InlineData(ScriptVerdictLevel.Unknown, ScriptPurposeMatch.Matches, true)]
+    public void OnlyASafeScriptWhoseReasonFitsIsFolded(ScriptVerdictLevel level, ScriptPurposeMatch purpose, bool open) =>
+        Assert.Equal(open, ScriptCheckDisplay.OpensReasons(new ScriptVerdict(level, "Lists files.", ["ls: reads only"], purpose)));
     [Fact]
     public void TheWordsNameTheCheckerAndSayWhatLeavesTheComputer()
     {
@@ -869,7 +881,9 @@ public sealed class ScriptCheckDisplayTests
         Assert.Contains("goes to your model provider", ScriptCheckDisplay.Lead, StringComparison.Ordinal);
         Assert.Contains("switched off", ScriptCheckDisplay.SwitchedOffLine, StringComparison.Ordinal);
         Assert.Contains("stays yours", ScriptCheckDisplay.AdviceLine, StringComparison.Ordinal);
+        Assert.Contains("you decide", ScriptCheckDisplay.AdviceShort, StringComparison.Ordinal);
         Assert.Throws<ArgumentNullException>(() => ScriptCheckDisplay.OffersCheck(null!, "ls"));
         Assert.Throws<ArgumentNullException>(() => ScriptCheckDisplay.CheckLabel(null!, "ls"));
+        Assert.Throws<ArgumentNullException>(() => ScriptCheckDisplay.OpensReasons(null!));
     }
 }

@@ -15,6 +15,9 @@ public sealed class CommandPolicy(ICommandPolicyStore store)
 {
     private const int MaxListedFiles = 6;
 
+    /// <summary>Said of every shell script, so it tells the owner nothing about this one; the approval card leaves it out.</summary>
+    public const string ShellAlwaysAsks = "Shell commands always need your approval.";
+
     public async Task<PolicyOutcome> EvaluateAsync(OperationInfo operation, Workspace? workspace, bool readFingerprint, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(operation);
@@ -55,7 +58,7 @@ public sealed class CommandPolicy(ICommandPolicyStore store)
         if (gate == CommandGate.Ask && reasons.Count == 0)
         {
             reasons.Add(operation.Key == CommandCatalog.ShellRun
-                ? "Shell commands always need your approval."
+                ? ShellAlwaysAsks
                 : $"Your setting for '{operation.Label}' is Ask.");
         }
 

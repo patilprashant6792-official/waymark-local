@@ -13,6 +13,7 @@
 - **A limit you can judge.** A chart of the last 7 days shows which days the daily limit would have cut short, and the limit says about how many dollars it is. It still counts tokens.
 - **Hand-offs by search.** Type a name or what an agent does; the chosen ones stand below.
 - **Your rules for the wall** have a link on the wall itself. You could always change them, but they were hard to find.
+- **An approval card that fits the window.** However long a script is, **Deny** and **Approve** stay in view and the script scrolls in the space between. The details are one line, and a verdict that says *Looks safe*, for a reason that matches, is folded to one sentence. Any other verdict shows at once what it rests on. See [docs/agents.md](docs/agents.md#checking-a-script-before-you-approve).
 - **Fixed:** the page of a connected app said each change waits for you even when you had set its tools to run at once.
 - **Fixed:** **Esc** closes the megaphone's list again. Before, only keys without a shortcut of their own did, such as an arrow key.
 

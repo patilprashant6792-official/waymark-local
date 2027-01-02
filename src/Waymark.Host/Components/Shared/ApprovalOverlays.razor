@@ -22,9 +22,28 @@
     <div class="wm-appr-backdrop" @onclick="Tray.CloseDetails">
         <section class="wm-appr-dialog" role="dialog" aria-modal="true" aria-label="@DialogLabel(current)" tabindex="-1" @ref="_dialog" @onkeydown="OnKey" @onclick:stopPropagation="true">
             <div class="wm-appr-dialog-bar">
-                <WmIconButton Icon="@Icons.Material.Outlined.ChevronLeft" Label="Previous request" Disabled="@(Tray.Neighbour(Order, -1) is null)" OnClick="() => Tray.Move(Order, -1)" />
+                @if (Order.Count > 1)
+                {
+                    <WmIconButton Icon="@Icons.Material.Outlined.ChevronLeft" Label="Previous request" Disabled="@(Tray.Neighbour(Order, -1) is null)" OnClick="() => Tray.Move(Order, -1)" />
+                    <WmIconButton Icon="@Icons.Material.Outlined.ChevronRight" Label="Next request" Disabled="@(Tray.Neighbour(Order, 1) is null)" OnClick="() => Tray.Move(Order, 1)" />
+                }
                 <span class="wm-appr-dialog-pos">@PositionText(open)</span>
-                <WmIconButton Icon="@Icons.Material.Outlined.ChevronRight" Label="Next request" Disabled="@(Tray.Neighbour(Order, 1) is null)" OnClick="() => Tray.Move(Order, 1)" />
+                @if (open.Kind == DecisionKind.Command)
+                {
+                    <a href="@($"console/{open.Id}")" @onclick="Tray.CloseDetails">Open in Console</a>
+                }
+                else if (current?.AgentCall is { } openCall)
+                {
+                    <a href="@($"agents/tasks/{openCall.Request.TaskId}")" @onclick="Tray.CloseDetails">Open the task</a>
+                }
+                else if (open.Kind == DecisionKind.AgentRequest)
+                {
+                    <a href="@AgentSections.Rules" @onclick="Tray.CloseDetails">What Claude may do</a>
+                }
+                else
+                {
+                    <a href="approvals" @onclick="Tray.CloseDetails">Open approvals page</a>
+                }
                 <WmIconButton Icon="@Icons.Material.Outlined.Close" Label="Close ( Esc )" OnClick="Tray.CloseDetails" />
             </div>
 
@@ -70,7 +89,7 @@
                             }
                         </dl>
                         <p class="wm-muted wm-setup-small wm-flush">This is everything the call sends, nothing is cut.</p>
-                        <div class="wm-row">
+                        <div class="wm-actions wm-card-actions">
                             <WmButton Kind="ButtonKind.Danger" Disabled="_deciding" OnClick="() => DecideAgentCallAsync(agentRequest, false)">Deny</WmButton>
                             <WmButton Kind="ButtonKind.Primary" Disabled="_deciding" OnClick="() => DecideAgentCallAsync(agentRequest, true)">Approve</WmButton>
                         </div>
@@ -82,26 +101,6 @@
                         <p>This request no longer waits: it was decided, withdrawn or it expired.</p>
                         <WmButton Small="true" OnClick="Tray.CloseDetails">Close</WmButton>
                     </div>
-                }
-            </div>
-
-            <div class="wm-appr-dialog-foot">
-                <span><kbd>Esc</kbd> closes</span>
-                @if (open.Kind == DecisionKind.Command)
-                {
-                    <a href="@($"console/{open.Id}")" @onclick="Tray.CloseDetails">Open in Console</a>
-                }
-                else if (current?.AgentCall is { } openCall)
-                {
-                    <a href="@($"agents/tasks/{openCall.Request.TaskId}")" @onclick="Tray.CloseDetails">Open the task</a>
-                }
-                else if (open.Kind == DecisionKind.AgentRequest)
-                {
-                    <a href="@AgentSections.Rules" @onclick="Tray.CloseDetails">What Claude may do</a>
-                }
-                else
-                {
-                    <a href="approvals" @onclick="Tray.CloseDetails">Open approvals page</a>
                 }
             </div>
         </section>

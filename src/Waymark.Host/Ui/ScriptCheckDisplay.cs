@@ -12,9 +12,12 @@ public static class ScriptCheckDisplay
 
     public const string EditedLine = "This was said about the script before your edit, not about the text shown now.";
 
+    /// <summary>Beside the verdict, also while its reasons are folded.</summary>
+    public const string AdviceShort = "Advice only, you decide";
+
     /// <summary>Beside the button, before anything was asked: what pressing it does, and what leaves this computer.</summary>
     public static string Lead { get; } =
-        $"{ScriptCheckRules.AgentName} reads it and says what it does and whether it looks safe. The script goes to your model provider, with the secrets Waymark knows hidden.";
+        $"{ScriptCheckRules.AgentName} says whether it looks safe. The script goes to your model provider, known secrets hidden.";
 
     public static string SwitchedOffLine { get; } = $"{ScriptCheckRules.AgentName} can read this script for you, but it is switched off.";
 
@@ -40,6 +43,16 @@ public static class ScriptCheckDisplay
         ScriptPurposeMatch.Differs => StatusState.Failed,
         _ => StatusState.Off,
     };
+
+    /// <summary>
+    /// Whether the card shows at once what the verdict rests on. Only a safe script whose reason fits is folded to its verdict and one sentence; everything
+    /// else is something to read before deciding.
+    /// </summary>
+    public static bool OpensReasons(ScriptVerdict verdict)
+    {
+        ArgumentNullException.ThrowIfNull(verdict);
+        return verdict.Level != ScriptVerdictLevel.Safe || verdict.Purpose != ScriptPurposeMatch.Matches;
+    }
 
     /// <summary>Whether the card offers to ask (again): nothing was asked, the last check failed, or the text changed since the last one and none runs.</summary>
     public static bool OffersCheck(ScriptCheckView view, string? script)
