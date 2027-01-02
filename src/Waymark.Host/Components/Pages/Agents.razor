@@ -95,7 +95,7 @@
         }
         else if (Side == AgentsSide.Wall)
         {
-            <AgentWall Rows="_rows" Jobs="_jobs" Approvals="_approvals" Apps="_slugs" Who="Who" Query="@_searched" OnClear="ClearSearchAsync" />
+            <AgentWall Rows="_rows" Jobs="_jobs" Approvals="_approvals" Apps="_slugs" Who="Who" Query="@_searched" OnClear="ClearSearchAsync" OnGiveWork="GiveWorkAsync" />
         }
         else if (Side == AgentsSide.Trail)
         {

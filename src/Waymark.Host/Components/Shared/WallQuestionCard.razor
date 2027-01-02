@@ -2,37 +2,67 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents.Wall
 
-@* One question for the owner, however often it was asked. The text is an agent's, so it is drawn as text and never as a link. *@
+@* One question for the owner, as a post of the agent that asked last, however often it was asked. The text is an agent's, so it is drawn as text and never
+   as a link. *@
 @{
     var question = Question;
     var acting = question.Status == WallQuestionStatus.Answered;
     var asker = question.Askers.Count > 0 ? question.Askers[0] : null;
+    var agent = AgentOf(asker);
 }
-<li class="wm-wall-ask @(question.Blocking && !acting ? "holds" : null)" id="@AgentSections.QuestionId(question.Id)">
-    <div class="wm-wall-ask-head">
-        @if (New)
-        {
-            <span class="wm-dot-new" role="img" aria-label="New" title="New since you looked last"></span>
-        }
-        <div class="wm-wall-chips">
-            @if (acting)
+<li class="wm-post wm-ask @(question.Blocking && !acting ? "holds" : null)" id="@AgentSections.QuestionId(question.Id)">
+    <div class="wm-post-head">
+        <span class="wm-ask-marks">
+            <WallMark Agent="agent" Name="@(asker?.Name ?? "?")" App="@AppOf(agent)" CssClass="big" />
+            @foreach (var one in question.Askers.Skip(1).Take(MarksShown))
             {
-                <WmTag Tone="Tone.Ok" Text="Answered" />
+                var other = AgentOf(one);
+                <WallMark Agent="other" Name="@one.Name" App="@AppOf(other)" CssClass="small" />
             }
-            else
+        </span>
+        <div class="wm-post-who">
+            <div>
+                @if (asker?.AgentId is { } id)
+                {
+                    <a class="wm-post-name" href="@AgentSections.Work.Href(id)">@asker.Name</a>
+                }
+                else
+                {
+                    <strong class="wm-post-name">@(asker?.Name ?? "An agent")</strong>
+                }
+                <span class="wm-post-says" title="@string.Join(", ", question.Askers.Select(one => one.Name))">@($"{WallView.Others(question.Askers)} {(question.Askers.Count > 1 ? "ask you" : "asks you")}".Trim())</span>
+                <time title="@($"First asked {DisplayFormat.DayAndClock(question.CreatedUtc)}, last {DisplayFormat.DayAndClock(question.LastAskedUtc)}")">@WallView.When(question.LastAskedUtc, Now)</time>
+            </div>
+            <div class="wm-wall-meta">
+                @if (question.Workspace is { } where)
+                {
+                    <span>in <strong>@where</strong></span>
+                }
+                @if (HasPost && question.PostId is { } post)
+                {
+                    <a href="@AgentSections.PostHref(post)">From its report</a>
+                }
+            </div>
+        </div>
+        @if (acting)
+        {
+            <WmTag Tone="Tone.Ok" Text="Answered" />
+        }
+        else
+        {
+            @if (question.Blocking)
             {
-                @if (question.Answer is not null && question.AnswerFailed is not null)
-                {
-                    <WmTag Tone="Tone.Error" Text="Your answer did not settle it" />
-                }
-                @if (question.Blocking)
-                {
-                    <WmTag Tone="Tone.Warn" Text="Holds up work" />
-                }
+                <WmTag Tone="Tone.Warn" Text="Holds up work" />
+            }
+            @if (question.TimesAsked > 1)
+            {
                 <span class="wm-tag @WallView.AskedLook(question)">@WallView.Asked(question)</span>
             }
-            <span class="wm-wall-when" title="@($"First asked {DisplayFormat.DayAndClock(question.CreatedUtc)}")">@(question.TimesAsked > 1 ? "last " : null)@DisplayFormat.DayAndClock(question.LastAskedUtc)</span>
-        </div>
+        }
+        @if (New)
+        {
+            <span class="wm-post-new" title="New since you looked last">New</span>
+        }
         @if (!acting)
         {
             <WmMenu Label="More for this question" Disabled="Busy">
@@ -45,67 +75,62 @@
             </WmMenu>
         }
     </div>
-    <p class="wm-wall-ask-text wm-prewrap">@question.Text</p>
-    @if (asker is not null)
+    <p class="wm-ask-text wm-prewrap">@question.Text</p>
+    @if (question.Answer is { } answer && (acting || question.AnswerFailed is not null))
     {
-        <div class="wm-wall-meta wm-wall-askers">
-            @foreach (var one in question.Askers.Take(MarksShown))
-            {
-                <span class="wm-agents-mark" aria-hidden="true">@AgentChatView.Initials(one.Name)</span>
-            }
-            <span>
-                @if (asker.AgentId is { } id)
-                {
-                    <a href="@AgentSections.Work.Href(id)">@asker.Name</a>
-                }
-                else
-                {
-                    @asker.Name
-                }
-                <span title="@string.Join(", ", question.Askers.Select(one => one.Name))">@WallView.Others(question.Askers)</span>@(question.Workspace is { } where ? $" in {where}" : null)
-            </span>
-            @if (HasPost && question.PostId is { } post)
-            {
-                <a href="@AgentSections.PostHref(post)">From its report</a>
-            }
+        <div class="wm-talk">
+            <div class="wm-word">
+                <WallMark />
+                <div>
+                    <div class="wm-bubble"><strong>You</strong><p class="wm-prewrap">@answer</p></div>
+                    @if (acting)
+                    {
+                        <div class="wm-wall-meta"><WmStatus State="StatusState.Working" Live="true" Text="An agent acts on your answer" />@if (question.AnswerTaskId is { } run) { <a href="@AgentSections.TrailHref(run)">Watch it</a> }</div>
+                    }
+                    else
+                    {
+                        <div class="wm-wall-meta wm-err-text"><span>Your answer did not settle it: @question.AnswerFailed</span>@if (question.AnswerTaskId is { } acted) { <a href="@AgentSections.TrailHref(acted)">What became of it</a> }</div>
+                    }
+                </div>
+            </div>
         </div>
     }
-    @if (acting)
+    @if (!acting)
     {
-        <p class="wm-wall-answer">You: “@question.Answer”</p>
-        <p class="wm-wall-meta"><WmStatus State="StatusState.Working" Live="true" Text="An agent acts on your answer" />@if (question.AnswerTaskId is { } run) { <a href="@AgentSections.TrailHref(run)">Watch it</a> }</p>
-    }
-    else
-    {
-        @if (question.Answer is not null && question.AnswerFailed is { } failed)
-        {
-            <p class="wm-wall-meta"><span>You: “@WallRules.Cut(question.Answer, 120)” It came back: @failed</span>@if (question.AnswerTaskId is { } acted) { <a href="@AgentSections.TrailHref(acted)">What became of it</a> }</p>
-        }
         @if (_answering)
         {
-            <div class="wm-wall-write">
-                <WmTextField Placeholder="What you decided" aria-label="Your answer" @bind-Value="_draft" Immediate="true" Lines="2" MaxLength="@AgentRules.MaxPromptLength" Width="FieldWidth.Full"
-                             Disabled="Busy" OnKeyDown="KeyAsync" data-wm-field="@Field" data-wm-enter="send" />
-                <div class="wm-row">
-                    @if (CanRemember && question.Workspace is not null)
-                    {
-                        <WmToggle Pressed="_remember" OnClick="() => _remember = !_remember" title="Also hand it to the agent that keeps this workspace's memory">Remember it as my decision</WmToggle>
-                    }
-                    <span class="wm-wall-hint">Goes to the agent that asked last.</span>
-                    <WmButton Small="true" Kind="ButtonKind.Ghost" OnClick="Close">Cancel</WmButton>
-                    <WmButton Small="true" Kind="ButtonKind.Primary" Disabled="@(Busy || string.IsNullOrWhiteSpace(_draft))" OnClick="() => SendAsync(null)" title="Enter sends, Shift and Enter starts a new line">Answer</WmButton>
+            <div class="wm-word">
+                <WallMark />
+                <div class="wm-wall-write">
+                    <WmTextField Placeholder="What you decided" aria-label="Your answer" @bind-Value="_draft" Immediate="true" Lines="2" MaxLength="@AgentRules.MaxPromptLength" Width="FieldWidth.Full"
+                                 Disabled="Busy" OnKeyDown="KeyAsync" data-wm-field="@Field" data-wm-enter="send" />
+                    <div class="wm-row">
+                        @if (CanRemember && question.Workspace is not null)
+                        {
+                            <WmToggle Pressed="_remember" OnClick="() => _remember = !_remember" title="Also hand it to the agent that keeps this workspace's memory">Remember it as my decision</WmToggle>
+                        }
+                        <span class="wm-wall-hint">Goes to the agent that asked last.</span>
+                        <WmButton Small="true" Kind="ButtonKind.Ghost" OnClick="Close">Cancel</WmButton>
+                        <WmButton Small="true" Kind="ButtonKind.Primary" Disabled="@(Busy || string.IsNullOrWhiteSpace(_draft))" OnClick="() => SendAsync(null)" title="Enter sends, Shift and Enter starts a new line">Answer</WmButton>
+                    </div>
                 </div>
             </div>
         }
         else
         {
-            <div class="wm-wall-acts">
-                @foreach (var option in question.Options)
-                {
-                    var choice = option;
-                    <WmButton Small="true" Disabled="Busy" OnClick="() => SendAsync(choice)">@choice</WmButton>
-                }
-                <WmButton Small="true" Kind="@(question.Options.Count > 0 ? ButtonKind.Ghost : ButtonKind.Secondary)" Disabled="Busy" OnClick="OpenAsync">@(question.Options.Count > 0 ? "Something else" : question.Answer is null ? "Answer" : "Answer again")</WmButton>
+            @if (question.Options.Count > 0)
+            {
+                <div class="wm-ask-options">
+                    @foreach (var option in question.Options)
+                    {
+                        var choice = option;
+                        <WmButton Small="true" Disabled="Busy" OnClick="() => SendAsync(choice)">@choice</WmButton>
+                    }
+                </div>
+            }
+            <div class="wm-word">
+                <WallMark />
+                <WmPress CssClass="wm-pill" Disabled="Busy" OnClick="OpenAsync">@(question.Options.Count > 0 ? "Something else…" : question.Answer is null ? "Write your answer…" : "Answer again…")</WmPress>
                 <WmButton Small="true" Kind="ButtonKind.Ghost" Disabled="Busy" OnClick="() => CloseAsync(false)" title="Closes it without giving anyone work">Settled</WmButton>
             </div>
         }
@@ -136,7 +161,7 @@
 
 @code {
     private const int AsksShown = 30;
-    private const int MarksShown = 3;
+    private const int MarksShown = 2;
 
     private IReadOnlyList<WallAsk>? _asks;
     private string _draft = string.Empty;
@@ -146,6 +171,17 @@
 
     [Parameter, EditorRequired]
     public WallQuestion Question { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public DateTimeOffset Now { get; set; }
+
+    /// <summary>The agents by their id, for the marks of those that asked.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<long, AgentDefinition> Agents { get; set; } = new Dictionary<long, AgentDefinition>();
+
+    /// <summary>The ids of the connectors by their number.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<long, string> Apps { get; set; } = new Dictionary<long, string>();
 
     /// <summary>It came, or came back, since the owner looked last.</summary>
     [Parameter]
@@ -173,6 +209,10 @@
     private IJSRuntime Js { get; set; } = default!;
 
     private string Field => $"wall-answer-{Question.Id}";
+
+    private AgentDefinition? AgentOf(WallAsker? asker) => asker?.AgentId is { } id ? Agents.GetValueOrDefault(id) : null;
+
+    private string? AppOf(AgentDefinition? agent) => agent?.ConnectorId is { } connector ? Apps.GetValueOrDefault(connector) : null;
 
     private async Task OpenAsync()
     {

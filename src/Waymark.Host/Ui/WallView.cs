@@ -5,13 +5,22 @@ using Waymark.Host.Components.Ui;
 
 namespace Waymark.Host.Ui;
 
-/// <summary>One agent in the row above the wall.</summary>
+/// <summary>One agent in the row of faces above the wall.</summary>
 /// <param name="App">The id of the connector it works in; null for an agent of no app.</param>
 /// <param name="Waiting">Its questions that wait for the owner.</param>
 /// <param name="Failed">Its last run failed.</param>
-public sealed record WallMember(long Id, string Name, string? App, int Waiting, bool Failed)
+/// <param name="Working">It works now.</param>
+/// <param name="Fresh">It reported since the owner looked last.</param>
+public sealed record WallMember(long Id, string Name, string? App, int Waiting, bool Failed, bool Working = false, bool Fresh = false)
 {
-    public string Title => Waiting > 0 ? $"{AgentWords.Count(Waiting, "question")} from {Name} for you" : Failed ? $"The last run of {Name} failed" : $"Only what {Name} reports";
+    public string Title => Waiting > 0 ? $"{AgentWords.Count(Waiting, "question")} from {Name} for you"
+        : Working ? $"{Name} works now. Press for only what it reports"
+        : Failed ? $"The last run of {Name} failed"
+        : Fresh ? $"{Name} has something new"
+        : $"Only what {Name} reports";
+
+    /// <summary>The ring around its face. What it does now goes before how its last run ended.</summary>
+    public string? Ring => Working ? "work" : Failed ? "fail" : Waiting > 0 ? "need" : Fresh ? "fresh" : null;
 }
 
 /// <summary>How the wall reads: its first sentence, who asked how often, and what a post is. Pure, so it is tested on its own.</summary>
@@ -22,6 +31,7 @@ public static class WallView
 
     private const int LongBody = 420;
     private const int LongLines = 8;
+    private const int CommentsShown = 2;
 
     /// <summary>What waits and what is new, in one sentence.</summary>
     /// <param name="open">Questions that wait for the owner.</param>
@@ -133,12 +143,14 @@ public static class WallView
         return one.PostId is { } post ? AgentSections.PostHref(post) : one.QuestionId is { } question ? AgentSections.QuestionHref(question) : AgentSections.Wall;
     }
 
-    /// <summary>The agents that ask, failed last or reported, those that wait for the owner first. Who works stands on the timeline.</summary>
+    /// <summary>The agents that ask, work, failed last or reported: those that wait for the owner first, then those at work and those with something new.</summary>
     /// <param name="waiting">Open questions by agent.</param>
     /// <param name="reported">The agents with a report on the wall.</param>
     /// <param name="apps">The ids of the connectors by their number.</param>
     /// <param name="who">The one the wall is narrowed to: always among them, so its filter can be taken off.</param>
-    public static IReadOnlyList<WallMember> Members(IReadOnlyList<AgentOverviewRow> rows, IReadOnlyDictionary<long, int> waiting, IReadOnlyCollection<long> reported, IReadOnlyDictionary<long, string> apps, long? who)
+    /// <param name="fresh">The agents with a report the owner has not seen.</param>
+    public static IReadOnlyList<WallMember> Members(IReadOnlyList<AgentOverviewRow> rows, IReadOnlyDictionary<long, int> waiting, IReadOnlyCollection<long> reported, IReadOnlyDictionary<long, string> apps, long? who,
+        IReadOnlyCollection<long>? fresh = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(waiting);
@@ -147,10 +159,46 @@ public static class WallView
         return
         [
             .. rows.Select(row => new WallMember(row.Agent.Id, row.Agent.Name, row.Agent.ConnectorId is { } app ? apps.GetValueOrDefault(app) : null,
-                    waiting.GetValueOrDefault(row.Agent.Id), row.Agent.Settings.Enabled && row.Summary.LastStatus == AgentTaskStatus.Failed))
-                .Where(member => member.Waiting > 0 || member.Failed || member.Id == who || reported.Contains(member.Id))
-                .OrderByDescending(member => member.Waiting).ThenBy(member => member.Name, StringComparer.OrdinalIgnoreCase),
+                    waiting.GetValueOrDefault(row.Agent.Id), row.Agent.Settings.Enabled && row.Summary.LastStatus == AgentTaskStatus.Failed,
+                    row.Summary.Running > 0, fresh?.Contains(row.Agent.Id) == true))
+                .Where(member => member.Waiting > 0 || member.Working || member.Failed || member.Id == who || reported.Contains(member.Id))
+                .OrderByDescending(member => member.Waiting).ThenByDescending(member => member.Working).ThenByDescending(member => member.Fresh).ThenBy(member => member.Name, StringComparer.OrdinalIgnoreCase),
         ];
+    }
+
+    /// <summary>The name under a face, where there is little room: Waymark's own agents without the letters they all begin with.</summary>
+    public static string ShortName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return name.Length > BuiltInAgents.NamePrefix.Length && name.StartsWith(BuiltInAgents.NamePrefix, StringComparison.Ordinal) ? name[BuiltInAgents.NamePrefix.Length..] : name;
+    }
+
+    /// <summary>How long ago, while that says more than a date.</summary>
+    public static string When(DateTimeOffset moment, DateTimeOffset now) => now - moment < TimeSpan.FromDays(2) ? DisplayFormat.Ago(moment, now) : DisplayFormat.DayAndClock(moment);
+
+    /// <summary>How many of the first comments are folded away: the last two stay, and a reply never stands without the comment it answers.</summary>
+    public static int Folded(IReadOnlyList<WallComment> comments)
+    {
+        ArgumentNullException.ThrowIfNull(comments);
+        var first = Math.Max(0, comments.Count - CommentsShown);
+        while (first > 0 && !comments[first].ByOwner)
+        {
+            first--;
+        }
+
+        return first;
+    }
+
+    /// <summary>What a report says below its title. Some begin with the title once more, and nobody reads it twice.</summary>
+    public static string Rest(WallPost post)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        var body = post.Body.Trim();
+        var end = body.IndexOf('\n', StringComparison.Ordinal);
+        var first = end < 0 ? body : body[..end];
+        return string.Equals(Plain(first), Plain(post.Title), StringComparison.OrdinalIgnoreCase) ? (end < 0 ? string.Empty : body[end..].Trim()) : body;
+
+        static string Plain(string line) => line.Trim().TrimStart('#').Trim(' ', '*', '.');
     }
 
     /// <summary>What a post is, when it is more than work that was done.</summary>

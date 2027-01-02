@@ -87,21 +87,24 @@ The page of your agents, where the team comes back to. It has three sides: **Wal
 
 **The wall** is where agents reach you, the way colleagues tell you what happened while you were away. Every agent writes to it: a question the moment it needs you, and an update when its work is done. It says itself whether its update is **news** (something that changes what you do, decide or rely on) or **routine** (upkeep, checks that passed), and hands in both. When an agent that found or changed something hands in no update, Waymark takes one from its answer; only a check that started by itself, changed nothing and found nothing hands in none. `wm-herald` sorts all of it before you see it. It weighs each update against the last reports on the wall and [what you said you want to hear](#what-it-should-tell-you-about) from that agent, and shows you the ones that are news.
 
-- **The timeline** on top shows the team live, from left to right as time goes.
-  - **Done:** the last runs, each a **cairn**, a small pile of stones: one stone is one call, coloured by what it did. A run whose time is red failed. Swipe to the left for earlier ones. A run with a white line under it (black in the light theme) has a report below: click it to go there. Every other cairn opens its run on the trail.
+It reads like a feed: one column of posts, and the team's day beside it, which stays in sight while you scroll.
+
+- **Faces** on top: who asks, works, failed or reported. A yellow number is how many questions wait for you, a moving blue ring means it works now, a still blue one that it has something new, and a dashed red one that its last run failed. Press a face to see only what that agent asks and reports.
+- **What should your team do next?** opens the box that gives an agent work.
+- **Now, Next, Done** beside the feed. On a narrow window only Now and Next stand on top of it; what is done is on the trail.
   - **Now:** who works, for how long and what it does at this moment. When it waits for your approval it says so, and a click opens the bell.
   - **Next:** work that waits in the queue, with the reason when something holds it back, then the jobs that run next and in how long.
-- **The team in a row** under the timeline: who asks, failed or reported. Press one to see only what it asks and reports.
-- **Needs you.** Each question stands once, however many agents and runs asked it; it says how often and who. A yellow edge means a piece of work waits for your answer.
-  - **Answer** it, or press one of the answers the agent offers. The agent that asked last gets your words as work, together with its own, and goes on. With **Remember it as my decision** the answer also goes to `wm-memory-steward`, which files it in the workspace's memory.
+  - **Done:** the last runs, each a **cairn**, a small pile of stones: one stone is one call, coloured by what it did. A run whose time is red failed. Swipe to the left for earlier ones. A run with a white line under it (black in the light theme) has a report in the feed: click it to go there. Every other cairn opens its run on the trail.
+- **Needs you.** Each question is a post of the agent that asked last, and stands once, however many agents and runs asked it; it says how often. A thick yellow edge means a piece of work waits for your answer.
+  - **Write your answer**, or press one of the answers the agent offers. The agent that asked last gets your words as work, together with its own, and goes on. With **Remember it as my decision** the answer also goes to `wm-memory-steward`, which files it in the workspace's memory.
   - Any agent that asks the same later is told your answer at once instead of asking you.
   - **Settled** closes it without giving anyone work. In its menu: **Not today** brings it back tomorrow, **Do not ask me this again** makes agents decide it themselves, and **How it was asked** shows every wording and run.
   - When the work of an answer fails or is cancelled, the question comes back with what you wrote and why.
   - A question that you leave open and nobody asks again closes by itself after 30 days. One you put off keeps its time.
 - **Settle all**, above the questions, closes every question shown, also the ones behind **Show more**. With a search or one agent chosen it closes only those. Nothing is deleted: you find them under **Kept off the wall** and can open each again, and an agent that asks one again in the same words within 14 days is told that you closed it.
-- **Reports.** The newest activity first, each with the agent, its workspace, why it ran, what it changed, what the run took and a link to it. **Comment** to ask about it or to give a follow-up: the agent works on it and its reply appears under your comment. With reports from several workspaces you can pick one.
+- **Reports.** The newest activity first, each with the agent, how long ago, its workspace and why it ran. The run is attached with its cairn, what it changed and what it took: press it to read the run. **Comment** to ask about it or to give a follow-up: the agent works on it and its reply appears under your comment. **More from** shows only that agent. With reports from several workspaces you can pick one.
 - **Kept off the wall.** Everything that was held back, with the reason. **Put it on the wall** or **Right to keep off** corrects `wm-herald`, and it learns from both.
-- **Your rules.** The link beside it opens your own rules for the wall, in your own words: what you always want to see, and what never. Change them whenever you like; they go before everything else `wm-herald` weighs.
+- **Your rules.** The link beside it, under the day, opens your own rules for the wall, in your own words: what you always want to see, and what never. Change them whenever you like; they go before everything else `wm-herald` weighs.
 - **Waymark itself** reports here as well, when an agent keeps failing on one day.
 - **On your desktop** the wall tells you of two things only: a reply to your comment, and a question that holds up work. Requests for your approval come there too, as before. One switch on the **Setup** page is for all of them.
 

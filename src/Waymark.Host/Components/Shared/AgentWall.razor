@@ -2,8 +2,8 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-@* The dashboard of the team: what waits for the owner in one line, the timeline of what is done, under way and next, then the questions only the owner can
-   settle, each once, and the reports worth their time, the newest activity first. *@
+@* The wall of the team, read like a feed: what waits for the owner in one line, who is there, the questions only the owner can settle, each once, and the
+   reports worth their time, the newest activity first. What is done, under way and next stands beside it and stays in sight. *@
 <div class="wm-wall">
     @if (_error is not null)
     {
@@ -15,9 +15,22 @@
     }
     else
     {
+        var now = Time.GetUtcNow();
+        var agents = Rows.ToDictionary(row => row.Agent.Id, row => row.Agent);
+        <div class="wm-feed">
+        <div class="wm-feed-main">
         <div class="wm-wall-top" id="@TopId">
             <h2 aria-live="polite">@Sentence</h2>
         </div>
+        @if (Members is { Count: > 0 } members)
+        {
+            <WallTeam Members="members" Agents="agents" Who="Who" Idle="@Rows.Count(row => row.Agent.Settings.Enabled && members.All(member => member.Id != row.Agent.Id))"
+                      Off="@Rows.Count(row => !row.Agent.Settings.Enabled && members.All(member => member.Id != row.Agent.Id))" />
+        }
+        @if (OnGiveWork.HasDelegate && !Narrowed)
+        {
+            <WmPress CssClass="wm-compose" OnClick="() => OnGiveWork.InvokeAsync()"><WallMark /><span>What should your team do next?</span><MudIcon Icon="@Icons.Material.Outlined.Send" Size="Size.Small" /></WmPress>
+        }
 
         @if (_counts.Waiting > 0 && Herald is not { Settings.Enabled: true })
         {
@@ -52,14 +65,7 @@
             </p>
         }
 
-        <WallTimeline Rows="Rows" Jobs="Jobs" Approvals="Approvals" Apps="Apps" Posts="_postOf" />
-        @if (Members is { Count: > 0 } members)
-        {
-            <WallTeam Members="members" Who="Who" Idle="@Rows.Count(row => row.Agent.Settings.Enabled && members.All(member => member.Id != row.Agent.Id))"
-                      Off="@Rows.Count(row => !row.Agent.Settings.Enabled && members.All(member => member.Id != row.Agent.Id))" />
-        }
 
-        <div class="wm-wall-grid @Layout">
             @if (_questions.Count > 0 || _closed is not null)
             {
                 <section class="wm-wall-asks" aria-labelledby="wall-asks">
@@ -89,7 +95,7 @@
                     <ul>
                         @foreach (var question in _all ? _questions : _questions.Take(AtFirst))
                         {
-                            <WallQuestionCard @key="question.Id" Question="question" New="@_newQuestions.Contains(question.Id)" CanRemember="_canRemember" HasPost="@_posts.Any(post => post.Id == question.PostId)" OnClosed="one => _closed = one" />
+                            <WallQuestionCard @key="question.Id" Question="question" Now="now" Agents="agents" Apps="Apps" New="@_newQuestions.Contains(question.Id)" CanRemember="_canRemember" HasPost="@_posts.Any(post => post.Id == question.PostId)" OnClosed="one => _closed = one" />
                         }
                     </ul>
                     @if (_questions.Count > AtFirst)
@@ -110,16 +116,13 @@
                             }
                         </div>
                     }
-                    <span class="wm-wall-posts-ways">
-                        <a href="@AgentSections.HouseRules" title="Say in your own words what belongs on the wall and what does not">Your rules</a>
-                        <a href="@AgentSections.Held">Kept off the wall@(_held > 0 ? $" ({_held})" : null)</a>
-                    </span>
+
                 </div>
                 @foreach (var post in _posts)
                 {
                     var run = post.TaskId is { } task ? _runs.GetValueOrDefault(task) : null;
-                    <WallPostView @key="post.Id" Post="post" Comments="@([.. _comments[post.Id]])" Run="run" Facts="@(run is null ? null : _facts.GetValueOrDefault(run.Id))" App="@AppOf(post.AgentId)"
-                                  Agent="@AgentOf(post.AgentId)" Jobs="Jobs" Clients="_clients" New="@_newPosts.Contains(post.Id)" />
+                    <WallPostView @key="post.Id" Post="post" Now="now" Comments="@([.. _comments[post.Id]])" Run="run" Facts="@(run is null ? null : _facts.GetValueOrDefault(run.Id))" App="@AppOf(post.AgentId)"
+                                  Agent="@(post.AgentId is { } author ? agents.GetValueOrDefault(author) : null)" Jobs="Jobs" Clients="_clients" New="@_newPosts.Contains(post.Id)" />
                 }
                 @if (_posts.Count == 0)
                 {
@@ -140,6 +143,14 @@
                     <div class="wm-row"><WmButton Small="true" Disabled="_busy" OnClick="OlderAsync">Show older reports</WmButton></div>
                 }
             </section>
+        </div>
+        <aside class="wm-feed-side" aria-label="The team now, and the wall's rules">
+            <WallTimeline Rows="Rows" Jobs="Jobs" Approvals="Approvals" Apps="Apps" Posts="_postOf" />
+            <p class="wm-wall-posts-ways">
+                <a href="@AgentSections.HouseRules" title="Say in your own words what belongs on the wall and what does not">Your rules</a>
+                <a href="@AgentSections.Held">Kept off the wall@(_held > 0 ? $" ({_held})" : null)</a>
+            </p>
+        </aside>
         </div>
     }
 </div>
