@@ -71,6 +71,20 @@ public sealed class AgentRunnerTests
     }
 
     [Fact]
+    public async Task EachReplyIsPaidForByItsOwnRequests()
+    {
+        var requests = new[] { new AgentUsage(180, 35, 0, 0), new AgentUsage(20, 10, 0, 0) };
+        var provider = ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "code_read", "{}")), AgentSamples.TextTurn("done", input: 200, output: 45) with { Requests = requests });
+        var observer = new RecordingObserver();
+
+        await Runner(provider).RunAsync(AgentSamples.Plan(), FakeToolHost.With("code_read"), new FakeApprovalGate(), observer, _ct);
+
+        Assert.Equal(2, observer.Spent.Count);
+        Assert.Equal([new AgentUsage(10, 5, 2, 1)], observer.Spent[0].Requests);
+        Assert.Equal(requests, observer.Spent[1].Requests);
+    }
+
+    [Fact]
     public async Task AToolErrorIsSentBackAsAnErrorResult()
     {
         var provider = ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "code_read", "{}")), AgentSamples.TextTurn("done"));

@@ -82,8 +82,10 @@ public static class AgentTrailView
 
     /// <summary>What happened since the owner was here, in one sentence.</summary>
     /// <param name="first">There is no place yet: the page starts a day back.</param>
-    /// <param name="upTo">When the last run ended, for a trail with nothing new.</param>
-    public static string Headline(AgentTrailCount count, bool first, DateTimeOffset? upTo)
+    /// <summary>What happened since the owner was here, in one sentence, with what it cost when that is known.</summary>
+    /// <param name="cost">Of all those runs.</param>
+    /// <param name="quiet">Of the quiet checks among them.</param>
+    public static string Headline(AgentTrailCount count, bool first, DateTimeOffset? upTo, AgentCost? cost = null, AgentCost? quiet = null)
     {
         ArgumentNullException.ThrowIfNull(count);
         if (count.Runs == 0)
@@ -95,12 +97,15 @@ public static class AgentTrailView
 
         var start = $"{(first ? "In the last day" : "Since you were here")}, {Number(count.Agents)} {(count.Agents == 1 ? "agent" : "agents")} made";
         var toRead = count.Runs - count.Quiet;
+        var (all, checks) = (For(cost), For(quiet));
         return (toRead, count.Quiet) switch
         {
-            (_, 0) => $"{start} {AgentWords.Count(count.Runs, "run")}.",
-            (0, _) => $"{start} {AgentWords.Count(count.Quiet, "quiet check")} that found nothing new.",
-            _ => string.Create(CultureInfo.InvariantCulture, $"{start} {count.Runs} runs: {toRead} to read and {AgentWords.Count(count.Quiet, "quiet check")} that found nothing new."),
+            (_, 0) => $"{start} {AgentWords.Count(count.Runs, "run")}{all}.",
+            (0, _) => $"{start} {AgentWords.Count(count.Quiet, "quiet check")}{all} that found nothing new.",
+            _ => string.Create(CultureInfo.InvariantCulture, $"{start} {count.Runs} runs{all}: {toRead} to read and {AgentWords.Count(count.Quiet, "quiet check")}{checks} that found nothing new."),
         };
+
+        static string For(AgentCost? one) => one is { Nanos: > 0 } ? " for " + MoneyText.Of(one) : string.Empty;
     }
 
     /// <summary>The same for a trail that shows only some runs.</summary>

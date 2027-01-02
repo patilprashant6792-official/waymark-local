@@ -57,6 +57,17 @@ public sealed class AgentOptionsTests
         Assert.Equal((3, 30, 7, 80_000), (defaults.MaxDepth, defaults.MaxTurnsPerThread, defaults.ThreadRetentionDays, defaults.CompactionTriggerTokens));
         Assert.Equal((0, 5, 2, 50_000), (options.MaxDepth, options.MaxTurnsPerThread, options.ThreadRetentionDays, options.CompactionTriggerTokens));
     }
+
+    [Fact]
+    public void PricesAreReadUnlessTheOwnerSaysNo()
+    {
+        var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Waymark:Agents:ReadPrices"] = "false" })
+            .Build();
+
+        Assert.True(AgentOptions.Defaults().ReadPrices);
+        Assert.False(AgentOptions.FromConfiguration(configuration, mcpAvailable: true).ReadPrices);
+    }
     [Theory]
     [InlineData("RequestTimeoutMinutes", "0")]
     [InlineData("RequestTimeoutMinutes", "1441")]
@@ -64,6 +75,7 @@ public sealed class AgentOptionsTests
     [InlineData("MaxConcurrent", "99")]
     [InlineData("RetentionDays", "lots")]
     [InlineData("Enabled", "maybe")]
+    [InlineData("ReadPrices", "maybe")]
     [InlineData("MaxDepth", "-1")]
     [InlineData("MaxDepth", "9")]
     [InlineData("MaxTurnsPerThread", "0")]

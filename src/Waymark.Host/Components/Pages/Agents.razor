@@ -14,7 +14,7 @@
             <p class="wm-lead">
                 @* Who works and what runs next stand on the wall's timeline, live. *@
                 @(Side == AgentsSide.Wall ? $"{pulse.On} of {pulse.Total} on · " : $"{pulse.On} of {pulse.Total} on · {pulse.Running} working{(pulse.Queued > 0 ? $" · {pulse.Queued} queued" : string.Empty)} · ")
-                <span title="@(pulse.BudgetToday > 0 ? $"The agents that are on used {AgentsView.Tokens(pulse.BudgetUsedToday)} of the {AgentsView.Tokens(pulse.BudgetToday)} they may spend today" : null)">@AgentsView.Tokens(pulse.TokensToday) tokens today</span>
+                <SpendToday Tokens="pulse.TokensToday" Title="@(pulse.BudgetToday > 0 ? $"{AgentsView.Tokens(pulse.TokensToday)} tokens. The agents that are on used {AgentsView.Tokens(pulse.BudgetUsedToday)} of the {AgentsView.Tokens(pulse.BudgetToday)} they may spend today" : $"{AgentsView.Tokens(pulse.TokensToday)} tokens")" />
                 @if (Side != AgentsSide.Wall && pulse.NextJob is { } next)
                 {
                     <span class="wm-agents-next" title="@AgentsView.NextRunText(next.Job, Time.GetUtcNow())">@(" · next job ")<a href="@AgentSections.JobsHref(next.Job.AgentId)">@next.Job.Settings.Name</a> @AgentsView.NextRunIn(next.Job, Time.GetUtcNow())</span>
@@ -104,7 +104,7 @@
         else
         {
             <AgentTeam Members="Members" Matching="@(Searching ? Shown.Select(row => row.Agent.Id).ToHashSet() : null)" Query="@_query.Trim()" Filter="@AgentTeamView.FilterOf(Show)" Who="Who" Cairns="_cairns"
-                       LastPosts="_lastPosts" Jobs="_jobs" WaymarkWorkspaces="_waymarkWorkspaces" Models="_models.Models" Shared="_shared" Makers="_makers" Busy="_busy"
+                       LastPosts="_lastPosts" Jobs="_jobs" WaymarkWorkspaces="_waymarkWorkspaces" Models="_models.Models" Shared="_shared" Makers="_makers" Spend="_spend" Busy="_busy"
                        OnFilter="filter => Nav.NavigateTo(AgentSections.TeamHref(filter), replace: true)" OnEveryone="ShowEveryoneAsync" OnMany="ChangeManyAsync"
                        OnEnabled="change => SetEnabledAsync(change.Agent, change.On)" OnDuplicate="DuplicateAsync" OnDelete="DeleteAsync" OnKeep="KeepAsync" />
 

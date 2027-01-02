@@ -103,7 +103,7 @@ public static class WallView
         };
     }
 
-    /// <summary>What a run took: "26 calls · 32 s · 56.3k tokens".</summary>
+    /// <summary>What a run took: "26 calls · 32 s · $0.015", or its tokens when it ran before costs were kept.</summary>
     public static string Took(AgentTask task)
     {
         ArgumentNullException.ThrowIfNull(task);
@@ -113,7 +113,11 @@ public static class WallView
             parts.Add(AgentsView.Duration(task, ended));
         }
 
-        if (task.Usage.Counted > 0)
+        if (task.Cost is { } cost)
+        {
+            parts.Add(MoneyText.Of(cost));
+        }
+        else if (task.Usage.Counted > 0)
         {
             parts.Add($"{AgentsView.Tokens(task.Usage.Counted)} tokens");
         }

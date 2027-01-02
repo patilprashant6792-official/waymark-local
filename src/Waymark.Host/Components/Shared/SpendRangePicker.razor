@@ -1,0 +1,43 @@
+@using System.Globalization
+
+@* Which days a cost is asked for: a few that are asked for often, or two dates of the owner's own. *@
+<div class="wm-spend-range">
+    <select class="wm-select" aria-label="Period" value="@Range.Period" @onchange="PeriodAsync">
+        @foreach (var period in Enum.GetValues<SpendPeriod>())
+        {
+            <option value="@period">@SpendRange.Label(period)</option>
+        }
+    </select>
+    @if (Range.Period == SpendPeriod.Dates)
+    {
+        <label>From <input class="wm-input" type="date" max="@Text(Today)" value="@Text(Range.From)" @onchange="change => DatesAsync(change.Value, null)" /></label>
+        <label>To <input class="wm-input" type="date" max="@Text(Today)" value="@Text(Range.To)" @onchange="change => DatesAsync(null, change.Value)" /></label>
+    }
+</div>
+
+@code {
+    private const string Iso = "yyyy-MM-dd";
+
+    [Parameter, EditorRequired]
+    public SpendRange Range { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public DateOnly Today { get; set; }
+
+    [Parameter]
+    public EventCallback<SpendRange> OnChanged { get; set; }
+
+    /// <summary>A day as an address or a date field writes it; null for anything else.</summary>
+    public static DateOnly? Day(string? text) => DateOnly.TryParseExact(text, Iso, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
+
+    private static string Text(DateOnly day) => day.ToString(Iso, CultureInfo.InvariantCulture);
+
+    private Task PeriodAsync(ChangeEventArgs change) =>
+        !Enum.TryParse<SpendPeriod>(change.Value?.ToString(), out var period) || !Enum.IsDefined(period) ? Task.CompletedTask
+        // The dates begin with the days that are shown, so choosing them changes nothing yet.
+        : OnChanged.InvokeAsync(period == SpendPeriod.Dates ? SpendRange.Between(Range.From, Range.To, Today) : SpendRange.Of(period, Today));
+
+    // A field that was emptied says nothing: the days stay as they were.
+    private Task DatesAsync(object? from, object? to) =>
+        Day((from ?? to)?.ToString()) is { } day ? OnChanged.InvokeAsync(SpendRange.Between(from is null ? Range.From : day, from is null ? day : Range.To, Today)) : Task.CompletedTask;
+}

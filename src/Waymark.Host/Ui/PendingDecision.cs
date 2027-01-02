@@ -229,6 +229,10 @@ public static class PendingDecisionList
         return (seconds / 60).ToString(CultureInfo.InvariantCulture) + ":" + (seconds % 60).ToString("00", CultureInfo.InvariantCulture);
     }
 
-    private static int CountLines(string text) =>
-        text.ReplaceLineEndings("\n").Split('\n').Count(line => line.Trim().Length > 0);
+    /// <summary>Lines that hold something; empty ones do not count.</summary>
+    public static int CountLines(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return text.ReplaceLineEndings("\n").Split('\n').Count(line => line.Trim().Length > 0);
+    }
 }

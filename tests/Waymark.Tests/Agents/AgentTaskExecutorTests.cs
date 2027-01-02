@@ -32,6 +32,37 @@ public sealed class AgentTaskExecutorTests
     }
 
     [Fact]
+    public async Task WhatEachReplyCostIsKeptAtThePriceOfThatMoment()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.CallTurn(("c1", "code_read", "{}")), AgentSamples.TextTurn("Updated the order flow.")), _ct);
+        var spending = h.Spending(null, FakePrices.Of(FakePrices.Price()));
+        await spending.RefreshPricesAsync("fake", true, _ct);
+        var task = await h.ClaimedTaskAsync(await h.AgentAsync(_ct), _ct);
+
+        await h.PayingExecutor(spending).RunAsync(task, _ct);
+
+        var cost = Assert.Single(await h.Costs.ListByTaskAsync(task.Id, _ct));
+        Assert.Equal(("fake", "fake-model", AgentCostState.Live, AgentCostResult.Useful, 2), (cost.Provider, cost.Model, cost.State, cost.Result, cost.Requests));
+        Assert.Equal(new AgentUsage(20, 10, 2, 1), cost.Usage);
+        Assert.Equal(new AgentCostParts(20_000, 50_000, 200, 1_250), cost.Cost);
+        Assert.Equal(new AgentCost(71_450), (await h.Tasks.GetAsync(task.Id, _ct))!.Cost);
+    }
+
+    [Fact]
+    public async Task WithoutAPriceTheRunGoesOnAndItsTokensAreKept()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.TextTurn("done")), _ct);
+        var task = await h.ClaimedTaskAsync(await h.AgentAsync(_ct), _ct);
+
+        await h.PayingExecutor(h.Spending()).RunAsync(task, _ct);
+
+        var ended = (await h.Tasks.GetAsync(task.Id, _ct))!;
+        Assert.Equal(AgentTaskStatus.Succeeded, ended.Status);
+        Assert.Equal(new AgentCost(0, Estimated: false, Unpriced: true), ended.Cost);
+        Assert.Equal(new AgentUsage(10, 5, 0, 0), Assert.Single(await h.Costs.ListByTaskAsync(task.Id, _ct)).Usage);
+    }
+
+    [Fact]
     public async Task TheGrantHoldsTheAgentsKnownToolsAndTheTasksWorkspace()
     {
         await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(AgentSamples.TextTurn("done")), _ct);

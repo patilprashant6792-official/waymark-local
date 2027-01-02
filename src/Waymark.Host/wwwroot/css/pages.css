@@ -470,17 +470,29 @@
 .wm-cmd-card, .wm-pairing-card { margin-bottom: var(--wm-space-5); }
 .wm-cmd-card .wm-card-title { margin: 0; }
 .wm-cmd-pre { max-height: 260px; margin: var(--wm-space-2) 0; }
-.wm-script-edit { display: block; width: 100%; min-height: 96px; margin: var(--wm-space-2) 0; padding: 10px 14px; font-family: var(--wm-mono); font-size: var(--wm-text-sm); line-height: 1.45; tab-size: 4; color: var(--wm-text); background: var(--wm-surface); border: 1px solid var(--wm-line-input); border-radius: var(--wm-r-card); resize: vertical; }
-.wm-risks { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--wm-space-2) 0; padding: 0; list-style: none; }
+.wm-cmd-main { display: flex; flex-direction: column; gap: var(--wm-space-2); margin-top: var(--wm-space-2); }
+.wm-cmd-why { margin: 0; overflow-wrap: anywhere; }
+.wm-cmd-facts { margin: 0; font-size: var(--wm-text-sm); color: var(--wm-muted); overflow-wrap: anywhere; }
+.wm-cmd-facts strong { color: var(--wm-text); }
+.wm-cmd-risk { flex-wrap: nowrap; }
+.wm-cmd-caution { min-width: 0; font-size: var(--wm-text-sm); color: var(--wm-err); }
+.wm-risks { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .wm-risks .wm-chip { white-space: normal; }
-.wm-cmd-card .wm-dl { margin-top: var(--wm-space-2); }
-.wm-cmd-card .wm-tier-row { margin-top: var(--wm-space-3); }
-.wm-cmd-card .wm-cmd-pre { margin: var(--wm-space-3) 0 0; }
-.wm-cmd-actions { justify-content: flex-end; margin-top: var(--wm-space-4); padding-top: var(--wm-space-3); border-top: 1px solid var(--wm-line); }
+/* The script or command: one frame, with its length and the edit button on top and the text scrolling below. */
+.wm-cmd-script { display: flex; flex-direction: column; overflow: hidden; background: var(--wm-surface-2); border: 1px solid var(--wm-line); border-radius: var(--wm-r-sm); }
+.wm-cmd-script:focus-within { border-color: var(--wm-line-input); }
+.wm-cmd-script-head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--wm-space-2); padding: 2px var(--wm-space-1) 2px var(--wm-space-3); font-size: var(--wm-text-sm); color: var(--wm-muted); border-bottom: 1px solid var(--wm-line); }
+.wm-cmd-script > .wm-cmd-pre { flex: 0 1 auto; min-height: 0; margin: 0; border: 0; border-radius: 0; overflow: auto; }
+.wm-script-edit { display: block; flex: 0 1 auto; width: 100%; min-height: 96px; max-height: 340px; margin: 0; padding: var(--wm-space-2) var(--wm-space-3); font-family: var(--wm-mono); font-size: var(--wm-text-sm); line-height: 1.45; tab-size: 4; color: var(--wm-text); background: var(--wm-surface); border: 0; resize: vertical; }
+.wm-cmd-actions { justify-content: flex-end; margin-top: var(--wm-space-3); padding-top: var(--wm-space-3); border-top: 1px solid var(--wm-line); }
 .wm-cmd-actions .wm-input { margin-top: 0; }
 .wm-reason { flex: 1 1 220px; min-width: 0; }
-/* the script check on a shell script's card: one line to ask, then the verdict as status, summary and reasons; advice, so it stays quieter than the card's own buttons */
-.wm-script-check { display: flex; flex-direction: column; gap: var(--wm-space-2); margin-top: var(--wm-space-3); padding: var(--wm-space-3); border: 1px solid var(--wm-line); border-radius: var(--wm-r-sm); background: var(--wm-surface-2); }
+/* the script check on a shell script's card: one line to ask, then the verdict and one sentence, with what it rests on a click away; advice, so it stays quieter than the card's own buttons */
+.wm-script-check { display: flex; flex-direction: column; gap: var(--wm-space-1); padding: var(--wm-space-2) var(--wm-space-3); border: 1px solid var(--wm-line); border-radius: var(--wm-r-sm); background: var(--wm-surface-2); }
+.wm-script-check-ask { display: flex; align-items: center; gap: var(--wm-space-3); font-size: var(--wm-text-sm); }
+.wm-script-check-ask .mud-button-root { flex: none; }
+.wm-script-check-head { column-gap: var(--wm-space-4); }
+.wm-script-check-advice { margin-left: auto; font-size: var(--wm-text-xs); color: var(--wm-hint); }
 .wm-script-check-summary { margin: 0; font-size: var(--wm-text-sm); }
 .wm-script-check-reasons { margin: 0; padding-left: 1.2rem; font-size: var(--wm-text-sm); color: var(--wm-muted); overflow-wrap: anywhere; }
 
@@ -871,19 +883,29 @@
 .wm-appr-more:hover { background: var(--wm-hover); }
 @keyframes wm-appr-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
-/* Details: one request over the page, with the same card the Approvals page shows. */
-.wm-appr-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 16px 16px; overflow-y: auto; background: rgba(0, 0, 0, 0.6); }
-.wm-appr-dialog { display: flex; flex-direction: column; width: min(720px, 100%); color: var(--wm-text); background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-panel); box-shadow: var(--wm-elev-2); outline: none; }
-.wm-appr-dialog-bar { display: flex; align-items: center; gap: var(--wm-space-1); padding: var(--wm-space-2) var(--wm-space-3); border-bottom: 1px solid var(--wm-line); }
-.wm-appr-dialog-pos { flex: 1; font-size: var(--wm-text-sm); color: var(--wm-muted); }
+/* Details: one request over the page, with the same card the Approvals page shows. Never taller than the window: the bar and the buttons stand still,
+   and what is between them scrolls. */
+.wm-appr-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 24px 16px; background: rgba(0, 0, 0, 0.6); }
+.wm-appr-dialog { display: flex; flex-direction: column; width: min(840px, 100%); max-height: calc(100dvh - 48px); color: var(--wm-text); background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-panel); box-shadow: var(--wm-elev-2); outline: none; }
+.wm-appr-dialog-bar { display: flex; flex: none; align-items: center; gap: var(--wm-space-1); padding: var(--wm-space-1) var(--wm-space-3) var(--wm-space-1) var(--wm-space-5); font-size: var(--wm-text-sm); border-bottom: 1px solid var(--wm-line); }
+.wm-appr-dialog-bar a { color: var(--wm-muted); }
+.wm-appr-dialog-pos { flex: 1; color: var(--wm-muted); }
 
-.wm-appr-dialog-body { padding: var(--wm-space-4) var(--wm-space-5); }
-.wm-appr-dialog-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--wm-space-2); padding: var(--wm-space-2) var(--wm-space-5); font-size: var(--wm-text-xs); color: var(--wm-hint); border-top: 1px solid var(--wm-line); }
-.wm-appr-dialog-foot a { color: var(--wm-muted); }
+.wm-appr-dialog-body { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; padding: var(--wm-space-4) var(--wm-space-5); overflow-y: auto; overscroll-behavior: contain; }
+.wm-appr-dialog-body > * { flex: none; }
+/* A pairing, a request for agents and an agent's call scroll whole; their buttons stay at the lower edge. */
+.wm-appr-dialog-body > * > .wm-card-actions { position: sticky; bottom: calc(-1 * var(--wm-space-4)); justify-content: flex-end; margin-bottom: calc(-1 * var(--wm-space-4)); padding: var(--wm-space-3) 0; background: var(--wm-surface); border-top: 1px solid var(--wm-line); }
 .wm-appr-gone { display: flex; flex-direction: column; align-items: flex-start; gap: var(--wm-space-3); color: var(--wm-muted); }
 .wm-appr-gone p { margin: 0; }
 .wm-cmd-card.embedded, .wm-pairing-card.embedded { margin: 0; padding: 0; background: transparent; border: 0; }
-.wm-cmd-card.embedded .wm-cmd-actions { margin-bottom: 0; }
+/* A command: a long script gives way first, down to a few lines; only then does the middle scroll. */
+.wm-appr-dialog-body > .wm-cmd-card.embedded { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
+.wm-cmd-card.embedded > * { flex: none; }
+.wm-cmd-card.embedded > .wm-cmd-main { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.wm-cmd-card.embedded .wm-cmd-main > * { flex: none; }
+.wm-cmd-card.embedded .wm-cmd-main > .wm-cmd-script.long { flex: 0 1 auto; min-height: 180px; }
+.wm-cmd-card.embedded .wm-cmd-script > .wm-cmd-pre, .wm-cmd-card.embedded .wm-cmd-script > .wm-script-edit { max-height: none; }
+.wm-cmd-card.embedded .wm-script-edit { resize: none; }
 
 /* The Dashboard's line about waiting requests. */
 .wm-appr-summary { flex-wrap: wrap; border-color: color-mix(in srgb, var(--wm-warn) 45%, var(--wm-line)); }
@@ -898,8 +920,9 @@
     .wm-appr-actions .mud-button-root { flex: 1 1 0; min-height: 44px; }
     .wm-appr-toasts { left: 8px; right: 8px; bottom: 8px; width: auto; }
     .wm-appr-backdrop { align-items: flex-end; padding: 0; }
-    .wm-appr-dialog { max-height: 92dvh; overflow-y: auto; border-radius: 20px 20px 0 0; }
+    .wm-appr-dialog { max-height: 92dvh; border-radius: 20px 20px 0 0; }
     .wm-appr-dialog-body { padding: var(--wm-space-3) var(--wm-space-4); }
+    .wm-appr-dialog-body > * > .wm-card-actions { bottom: calc(-1 * var(--wm-space-3)); margin-bottom: calc(-1 * var(--wm-space-3)); }
 }
 @media (prefers-reduced-motion: reduce) { .wm-appr-row.toast { animation: none; } }
 @media (forced-colors: active) { .wm-appr-tray, .wm-appr-dialog, .wm-appr-row.toast, .wm-appr-bell { border: 1px solid CanvasText; } }

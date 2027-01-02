@@ -39,7 +39,7 @@
 
     @if (Member.Need is { } need)
     {
-        <div class="wm-team-strip need"><span>@need.Why</span><WmButton Small="true" Kind="ButtonKind.Primary" Href="@need.Href">@need.Fix</WmButton></div>
+        <div class="wm-team-strip need"><span>@need.Why@if (row.Fix == AgentHoldFix.RaiseBudget && Spend.Today.Nanos > 0) { <small>It cost @MoneyText.Of(Spend.Today) today.</small> }</span><WmButton Small="true" Kind="ButtonKind.Primary" Href="@need.Href">@need.Fix</WmButton></div>
     }
     @if (Member.LiveHref is { } live)
     {
@@ -76,6 +76,13 @@
                 <CairnMark Cairn="cairn" Scale="0.5" MaxWidth="36" MaxHeight="46" />
             }
         </div>
+    </div>
+
+    <div class="wm-team-cost" aria-label="What it costs">
+        <div><span>Today</span><strong>@MoneyText.Of(Spend.Today)</strong></div>
+        <div><span>This month</span><strong>@MoneyText.Of(Spend.Month)</strong></div>
+        <div><span>A run</span><strong>@(Spend.PerRun is { } each ? MoneyText.Of(each) : "-")</strong></div>
+        <div title="Everything it cost, checks and failures included, shared by the runs that did or found something"><span>A useful run</span><strong>@(Spend.PerUseful is { } useful ? MoneyText.Of(useful) : "-")</strong></div>
     </div>
 
     <dl>
@@ -119,8 +126,14 @@
         }
         <dt>Model</dt>
         <dd><a href="@AgentSections.ModelHref(agent.Id)" title="@agent.Settings.Model">@ModelName</a></dd>
-        <dt>Tokens today</dt>
-        <dd>@AgentTeamView.TokensText(row)@(agent.IsTemporary && SharedLimit > 0 ? $", from the {AgentsView.Tokens(SharedLimit)} they share" : null)</dd>
+        <dt>Limit</dt>
+        <dd>
+            @AgentTeamView.TokensText(row) tokens today@(agent.IsTemporary && SharedLimit > 0 ? $", from the {AgentsView.Tokens(SharedLimit)} they share" : null)
+            @if (SpendView.LimitText(Spend.PerToken, agent.Settings.Limits.DailyTokenBudget) is { } all)
+            {
+                <small>All of it would cost @all</small>
+            }
+        </dd>
         <dt>Works in</dt>
         <dd>@WorksIn</dd>
     </dl>
@@ -153,6 +166,9 @@
     /// <summary>The daily budget all temporary agents share; 0 for none.</summary>
     [Parameter]
     public long SharedLimit { get; set; }
+
+    [Parameter]
+    public SpendOfAgent Spend { get; set; } = SpendOfAgent.None;
 
     [Parameter]
     public bool Busy { get; set; }

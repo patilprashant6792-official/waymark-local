@@ -463,6 +463,7 @@ public sealed partial class AnthropicModelProvider(IHttpClientFactory http, Anth
 
         var raw = root.TryGetProperty("stop_reason", out var stop) && stop.ValueKind == JsonValueKind.String ? stop.GetString() : null;
         var usage = AgentUsage.Zero;
+        List<AgentUsage>? requests = null;
         if (root.TryGetProperty("usage", out var u) && u.ValueKind == JsonValueKind.Object)
         {
             usage = UsageOf(u);
@@ -470,13 +471,20 @@ public sealed partial class AnthropicModelProvider(IHttpClientFactory http, Anth
             // The totals leave out what writing a summary took, though it is billed; it is only in the list of iterations.
             if (u.TryGetProperty("iterations", out var iterations) && iterations.ValueKind == JsonValueKind.Array)
             {
-                usage = iterations.EnumerateArray()
+                var summaries = iterations.EnumerateArray()
                     .Where(iteration => iteration.TryGetProperty("type", out var kind) && kind.ValueKind == JsonValueKind.String && kind.GetString() == CompactionBlock)
-                    .Aggregate(usage, (total, iteration) => total.Add(UsageOf(iteration)));
+                    .Select(UsageOf)
+                    .ToList();
+                if (summaries.Count > 0)
+                {
+                    // Each is billed by its own length: added up, two short prompts could pass for one long, dearer one.
+                    requests = [.. summaries, usage];
+                    usage = summaries.Aggregate(usage, (total, summary) => total.Add(summary));
+                }
             }
         }
 
-        return new ModelTurn(parts, StopOf(raw), usage, raw);
+        return new ModelTurn(parts, StopOf(raw), usage, raw, requests);
     }
 
     public static ModelStop StopOf(string? raw) => raw switch

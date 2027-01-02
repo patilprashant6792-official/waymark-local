@@ -71,6 +71,9 @@ public partial class AgentTeam
     [Parameter]
     public IReadOnlyDictionary<string, string> Makers { get; set; } = new Dictionary<string, string>();
 
+    /// <summary>What each agent cost lately; an agent that did nothing has none.</summary>
+    [Parameter]
+    public IReadOnlyDictionary<long, SpendOfAgent> Spend { get; set; } = new Dictionary<long, SpendOfAgent>();
     [Parameter]
     public bool Busy { get; set; }
 

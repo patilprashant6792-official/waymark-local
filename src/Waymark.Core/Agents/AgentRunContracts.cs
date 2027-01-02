@@ -47,6 +47,12 @@ public interface IAgentRunObserver
     Task ProgressAsync(AgentUsage usage, int turns, int toolCalls, CancellationToken ct);
 
     /// <summary>
+    /// A reply came back and is paid for: what each request behind it used. It comes before the <see cref="ProgressAsync"/> of the same reply, so a page
+    /// that is told of the progress finds the cost of it.
+    /// </summary>
+    Task SpentAsync(IReadOnlyList<AgentUsage> requests, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
     /// The conversation after a finished step, every tool call with its result: what the next turn starts from when this one stops later without
     /// an ending of its own (out of time, the provider failed). Only a turn of a conversation reports it.
     /// </summary>

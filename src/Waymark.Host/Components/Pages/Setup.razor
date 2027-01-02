@@ -275,6 +275,7 @@
                         <li>Your files stay on this computer. Nothing is uploaded in the background.</li>
                         <li>Secrets and your ngrok authtoken are stored encrypted here and are never sent to Claude.</li>
                         <li>To show a package's API, Waymark itself contacts nuget.org, pypi.org, registry.npmjs.org or Maven Central (repo.maven.apache.org, search.maven.org) or Google Maven (dl.google.com) and sends only the package name and version. Nothing from your projects goes with it. A Java build you approve also checks the Gradle or Maven wrapper against the checksum published at services.gradle.org or Maven Central.</li>
+                        <li>To say what your agents cost, Waymark reads Anthropic's public price list (platform.claude.com) every 15 minutes, and models.dev when that fails or to confirm a price that looks wrong. It sends nothing but the request: no key, and nothing about your agents. The setting Waymark:Agents:ReadPrices switches it off.</li>
                         <li>The tunnel carries sign-in and tool traffic only; the admin pages are never reachable through it.</li>
                         <MemoryLeavesLine />
                     </ul>

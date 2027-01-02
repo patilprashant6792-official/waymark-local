@@ -328,9 +328,20 @@ public partial class AgentTrail : LiveComponentBase
         return (_above, AgentTrailView.Items([.. shown.Where(run => run.No < first)], Run, true));
     }
 
-    private string Headline(int shown) => Filtering
-        ? AgentTrailView.FilteredHeadline(shown, Who is { } agent ? AgentOf(agent)?.Name ?? "That agent" : null, Failed, Searching ? Query : null)
-        : AgentTrailView.Headline(_stretch!.Count, _stretch.FromUtc is null, _lastEnd);
+    private string Headline(int shown)
+    {
+        if (Filtering)
+        {
+            return AgentTrailView.FilteredHeadline(shown, Who is { } agent ? AgentOf(agent)?.Name ?? "That agent" : null, Failed, Searching ? Query : null);
+        }
+
+        var stretch = _stretch!;
+        // Only when every run it counts was read: a part of the cost would pass for the whole.
+        var all = stretch.Runs.Count == stretch.Count.Runs;
+        return AgentTrailView.Headline(stretch.Count, stretch.FromUtc is null, _lastEnd,
+            all ? SpendView.Together(stretch.Runs.Select(run => run.Task.Cost)) : null,
+            all ? SpendView.Together(stretch.Runs.Where(run => run.Quiet).Select(run => run.Task.Cost)) : null);
+    }
 
     private AgentDefinition? AgentOf(long id) => Rows.FirstOrDefault(row => row.Agent.Id == id)?.Agent;
 

@@ -60,6 +60,28 @@ public sealed class AgentSettingsViewTests
         Assert.StartsWith("It runs on no model", Text(AgentSettingsView.Sentence(agent, Form(), " ", null, null, [], _ => null, [])), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void TheLimitStaysInTokensWithItsCostBehindIt()
+    {
+        var agent = AgentSamples.Definition();
+
+        string With(string? cost, string budget = "2000000") =>
+            Text(AgentSettingsView.Sentence(agent, Form(form => form.DailyTokenBudget = budget), "m", null, null, [], _ => null, [], cost));
+
+        Assert.EndsWith("and stops at 2M tokens a day, about $0.20", With("about $0.20"), StringComparison.Ordinal);
+        Assert.EndsWith("and stops at 2M tokens a day", With(null), StringComparison.Ordinal);
+        Assert.EndsWith("and stops at no limit", With("about $0.20", "0"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADayOfTheChartSaysWhatItCostWhenThatIsKnown()
+    {
+        var day = new DateOnly(2027, 1, 1);
+        var week = AgentSettingsView.Week([new(day, 5), new(day.AddDays(1), 9)], null, new Dictionary<DateOnly, AgentCost> { [day] = new(180_000_000, Estimated: true) });
+
+        Assert.Equal(["about $0.18", null], week.Bars.Select(bar => bar.Cost));
+    }
+
     [Theory]
     [InlineData(AgentApprovalMode.Ask, "asks you before it changes anything")]
     [InlineData(AgentApprovalMode.Auto, "changes things without asking")]

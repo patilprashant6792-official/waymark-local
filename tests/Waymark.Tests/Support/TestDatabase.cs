@@ -245,10 +245,12 @@ internal sealed class TestDatabase : IAsyncDisposable
     /// <summary>
     /// Takes the schema back to before migration 050 (the note kind 'todo'): the notes table as migrations 022, 024 and 025 left it, with every row kept
     /// under its id, so a test can run the migration again as an existing database would. The older CHECK knows no 'todo', so such a note goes back as a
-    /// plain note. The trigger on feature_maps names the table and goes first.
+    /// plain note. The trigger on feature_maps names the table and goes first. Migration 051 is undone before it.
     /// </summary>
-    public Task UndoNoteKindTodoMigrationAsync(CancellationToken ct) =>
-        ExecuteAsync(
+    public async Task UndoNoteKindTodoMigrationAsync(CancellationToken ct)
+    {
+        await UndoAgentCostsMigrationAsync(ct);
+        await ExecuteAsync(
             """
             DROP TRIGGER IF EXISTS trg_feature_maps_detach_notes;
             CREATE TABLE notes_old (
@@ -281,6 +283,14 @@ internal sealed class TestDatabase : IAsyncDisposable
             CREATE TRIGGER trg_notes_fts_delete AFTER DELETE ON notes BEGIN DELETE FROM note_fts WHERE rowid = OLD.id; END;
             PRAGMA user_version = 49;
             """,
+            ct);
+    }
+
+    /// <summary>Takes the schema back to before migration 051 (what every run cost), so a test can run it again as an existing database would.</summary>
+    public Task UndoAgentCostsMigrationAsync(CancellationToken ct) =>
+        ExecuteAsync(
+            "DROP TRIGGER IF EXISTS trg_agent_tasks_costs_ended; DROP TRIGGER IF EXISTS trg_agent_trail_costs_quiet; DROP TRIGGER IF EXISTS trg_agent_tasks_costs_gone; " +
+            "DROP TABLE IF EXISTS agent_costs; PRAGMA user_version = 50;",
             ct);
 
     /// <summary>

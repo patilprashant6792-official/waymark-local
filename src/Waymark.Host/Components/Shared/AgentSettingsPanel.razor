@@ -69,7 +69,7 @@
             }
             else if (Tab == AgentSections.ModelTab)
             {
-                <AgentSettingsModel Agent="Agent" Form="form" SpentToday="SpentToday" LimitsKept="Agent.IsBuiltIn" OnChanged="StateHasChanged" OnModels="choices => _models = choices" />
+                <AgentSettingsModel Agent="Agent" Form="form" SpentToday="SpentToday" CostToday="CostToday" Spend="_spend" LimitsKept="Agent.IsBuiltIn" OnChanged="LoadSpendAsync" OnModels="choices => _models = choices" />
             }
             else if (Tab == AgentSections.PermissionsTab && Connector?.Agents.FirstOrDefault(row => row.Agent.Id == Agent.Id) is { } may && _may is { } permissions)
             {

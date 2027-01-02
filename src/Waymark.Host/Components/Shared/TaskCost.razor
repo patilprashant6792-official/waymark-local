@@ -1,0 +1,85 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents.Pricing
+
+@* What one piece of work was paid for, kind by kind. It reads itself when it is opened, and again when the work went on. *@
+<div class="wm-task-cost" id="@Id" role="region" aria-label="What it cost">
+    @if (_error is not null)
+    {
+        <p class="wm-err-text wm-flush" role="status">@_error</p>
+    }
+    else if (_entries is not { } entries)
+    {
+        <p class="wm-muted wm-flush" role="status">Loading what it used...</p>
+    }
+    else if (entries.Count == 0)
+    {
+        <p class="wm-muted wm-flush">What it cost was not kept.</p>
+    }
+    else
+    {
+        var sum = SpendView.Sum(entries);
+        <div class="wm-table-wrap">
+            <table class="wm-table dense wm-stats-table">
+                <thead><tr><th scope="col">What it used</th><th scope="col" class="num">Tokens</th><th scope="col" class="num">A million</th><th scope="col" class="num">Cost</th></tr></thead>
+                <tbody>
+                    @foreach (var kind in SpendView.Kinds(entries))
+                    {
+                        <tr @key="kind.Name"><td>@kind.Name</td><td class="num">@AgentsView.Tokens(kind.Tokens)</td><td class="num wm-muted">@kind.Rate</td><td class="num">@MoneyText.Fine(kind.Nanos)</td></tr>
+                    }
+                </tbody>
+                <tfoot><tr><th scope="row">All of it</th><td></td><td></td><td class="num">@MoneyText.Of(sum.Cost)</td></tr></tfoot>
+            </table>
+        </div>
+        <p class="wm-muted wm-stats-note">@SpendView.TaskNote(entries)</p>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<AgentCostEntry>? _entries;
+    private (long Task, long Nanos)? _read;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public AgentTask Task { get; set; } = default!;
+
+    [Inject]
+    private AgentSpending Spending { get; set; } = default!;
+
+    [Inject]
+    private ILogger<TaskCost> Logger { get; set; } = default!;
+
+    private string Id => ElementId(Task.Id);
+
+    public static string ElementId(long taskId) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"cost-{taskId}");
+
+    protected override void OnInitialized() => RefreshOn<ModelPricesChanged>(LoadAsync);
+
+    protected override async System.Threading.Tasks.Task OnParametersSetAsync()
+    {
+        var now = (Task.Id, Task.Cost?.Nanos ?? 0);
+        if (_read != now)
+        {
+            _read = now;
+            await LoadAsync();
+        }
+    }
+
+    private async System.Threading.Tasks.Task LoadAsync()
+    {
+        try
+        {
+            _entries = await Spending.ListByTaskAsync(Task.Id, Cancel);
+            _error = null;
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "What task {TaskId} cost could not be read", Task.Id);
+            _error = "What it cost could not be read. The Live page has the details.";
+        }
+    }
+}

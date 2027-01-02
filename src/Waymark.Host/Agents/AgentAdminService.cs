@@ -4,13 +4,17 @@ using Waymark.Core.Auth;
 using Waymark.Core.Events;
 using Waymark.Core.Tools;
 using Waymark.Core.Workspaces;
+using Waymark.Host.Agents.Pricing;
+using Waymark.Host.Ui;
 
 namespace Waymark.Host.Agents;
 
 /// <param name="Waiting">Why this agent's queued tasks do not start now, in words; null when they can.</param>
 /// <param name="Brief">The same in a few words, for a card's one line.</param>
 /// <param name="Fix">What the owner can do about it.</param>
-public sealed record AgentOverviewRow(AgentDefinition Agent, AgentTaskSummary Summary, string? Waiting, string? Brief = null, AgentHoldFix Fix = AgentHoldFix.None);
+/// <param name="CostToday">What it cost since the owner's midnight; null where nobody asked for it.</param>
+public sealed record AgentOverviewRow(
+    AgentDefinition Agent, AgentTaskSummary Summary, string? Waiting, string? Brief = null, AgentHoldFix Fix = AgentHoldFix.None, AgentCost? CostToday = null);
 
 public sealed record AgentProviderView(IAgentModelProvider Provider, AgentKeyInfo Key, AgentProviderState State);
 
@@ -76,7 +80,8 @@ public sealed partial class AgentAdminService(
     TimeProvider time,
     AgentOptions options,
     ILogger<AgentAdminService> logger,
-    AgentModelCatalog? models = null)
+    AgentModelCatalog? models = null,
+    AgentSpending? spending = null)
 {
     /// <summary>Every step a transcript can hold (the store stops at this many), so a long run never hides its newest calls.</summary>
     public const int TranscriptLimit = 2_000;
@@ -130,10 +135,12 @@ public sealed partial class AgentAdminService(
     {
         var all = await agents.ListAsync(ct);
         var summaries = (await tasks.SummarizeAsync(AgentWorker.StartOfDay(time.GetUtcNow()), ct)).ToDictionary(summary => summary.AgentId);
+        var costs = spending is null ? null : (await spending.ListAsync(spending.Today, spending.Today, null, ct)).ToLookup(cost => cost.AgentId);
         var rows = new List<AgentOverviewRow>();
         foreach (var agent in all)
         {
-            rows.Add(await RowOfAsync(agent, summaries.GetValueOrDefault(agent.Id), ct));
+            var row = await RowOfAsync(agent, summaries.GetValueOrDefault(agent.Id), ct);
+            rows.Add(costs is null ? row : row with { CostToday = SpendView.Sum(costs[agent.Id]).Cost });
         }
 
         return rows;

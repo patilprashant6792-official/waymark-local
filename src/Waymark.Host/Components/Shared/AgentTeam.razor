@@ -97,7 +97,7 @@
         @if (picked is not null)
         {
             <AgentTeamDetail Member="picked" Runs="@(Cairns.GetValueOrDefault(picked.Id) ?? [])" LastPost="@LastPosts.GetValueOrDefault(picked.Id)" Jobs="Jobs" Made="@MakerOf(picked.Row.Agent)"
-                             WorksIn="@AgentTeamView.WorksIn(picked, WaymarkWorkspaces)" ModelName="@(picked.Facts.Model?.Name ?? picked.Row.Agent.Settings.Model)" SharedLimit="Shared.Limit" Busy="Busy"
+                             WorksIn="@AgentTeamView.WorksIn(picked, WaymarkWorkspaces)" ModelName="@(picked.Facts.Model?.Name ?? picked.Row.Agent.Settings.Model)" SharedLimit="Shared.Limit" Spend="@(Spend.GetValueOrDefault(picked.Id) ?? SpendOfAgent.None)" Busy="Busy"
                              OnEnabled="on => OnEnabled.InvokeAsync((picked.Row.Agent, on))" OnDuplicate="() => OnDuplicate.InvokeAsync(picked.Row.Agent)"
                              OnDelete="() => OnDelete.InvokeAsync(picked.Row.Agent)" OnKeep="() => OnKeep.InvokeAsync(picked.Row.Agent)" />
         }
@@ -251,8 +251,8 @@
                     <CairnMark Cairn="cairn" Scale="0.3" MaxWidth="14" MaxHeight="24" />
                 }
             </span>
-            <span class="wm-team-tokens" title="Tokens today">
-                <span>@AgentTeamView.TokensText(member.Row)</span>
+            <span class="wm-team-tokens" title="@($"Cost today. {AgentTeamView.TokensText(member.Row)} tokens of this UTC day count against its limit")">
+                <span><b>@AgentTeamView.TodayText(member.Row)</b>@(budget > 0 && member.Row.CostToday is not null ? $" {percent}% of limit" : null)</span>
                 @if (budget > 0)
                 {
                     <progress class="wm-progress @(percent >= AgentTeamView.HighPercent ? "high" : null)" max="100" value="@percent" aria-label="@($"{agent.Name}: {percent}% of today's budget")"></progress>

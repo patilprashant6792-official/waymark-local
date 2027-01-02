@@ -17,7 +17,8 @@ public sealed record AgentModelGroup(string? Title, IReadOnlyList<AgentModelInfo
 
 /// <summary>One day of the chart, in its units.</summary>
 /// <param name="Over">The limit in the field would have stopped the agent that day.</param>
-public sealed record AgentWeekBar(string Day, string Spent, double Left, double Top, double Height, bool Over, bool Today);
+/// <param name="Cost">What the day cost; null when that is not known.</param>
+public sealed record AgentWeekBar(string Day, string Spent, double Left, double Top, double Height, bool Over, bool Today, string? Cost = null);
 
 /// <summary>What an agent spent on its last days against the limit in the field.</summary>
 /// <param name="LimitAt">Where the line of the limit runs; null when there is none or it is above the chart.</param>
@@ -46,8 +47,9 @@ public static class AgentSettingsView
     /// <param name="app">The app it works in; null for an agent of no app.</param>
     /// <param name="may">What it may do with that app, from <see cref="ConnectorPermissions.MayText"/>.</param>
     /// <param name="waymarkWorkspaces">The workspaces that let Waymark's own agents in.</param>
+    /// <param name="limitCost">What the limit in the field usually costs, "about $2.94"; null when that cannot be said.</param>
     public static IReadOnlyList<AgentSettingsPart> Sentence(
-        AgentDefinition agent, AgentForm form, string modelName, string? app, string? may, IReadOnlyList<AgentJob> jobs, Func<long, string?> nameOf, IReadOnlyList<string> waymarkWorkspaces)
+        AgentDefinition agent, AgentForm form, string modelName, string? app, string? may, IReadOnlyList<AgentJob> jobs, Func<long, string?> nameOf, IReadOnlyList<string> waymarkWorkspaces, string? limitCost = null)
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(form);
@@ -98,7 +100,7 @@ public static class AgentSettingsView
         {
             null => "a number that is missing",
             0 => agent.IsTemporary ? "the budget temporary agents share" : "no limit",
-            { } tokens => $"{AgentsView.Tokens(tokens)} tokens a day",
+            { } tokens => $"{AgentsView.Tokens(tokens)} tokens a day{(limitCost is null ? null : ", " + limitCost)}",
         }, AgentSections.ModelTab));
         return parts;
     }
@@ -229,7 +231,8 @@ public static class AgentSettingsView
 
     /// <summary>The last days as bars, with the limit that stands in the field as a line through them.</summary>
     /// <param name="budget">0 for no limit, null while the field holds no number.</param>
-    public static AgentWeek Week(IReadOnlyList<AgentDayTokens> days, long? budget)
+    /// <param name="costs">What those days cost; a day without one shows its tokens.</param>
+    public static AgentWeek Week(IReadOnlyList<AgentDayTokens> days, long? budget, IReadOnlyDictionary<DateOnly, AgentCost>? costs = null)
     {
         ArgumentNullException.ThrowIfNull(days);
         var most = days.Count == 0 ? 0 : days.Max(day => day.Tokens);
@@ -243,7 +246,8 @@ public static class AgentSettingsView
             day.Tokens > 0 ? Top(day.Tokens) : Ground - 0.5,
             day.Tokens > 0 ? Math.Round(Ground - Top(day.Tokens), 1) : 0.5,
             budget is > 0 and var limit && day.Tokens > limit,
-            index == days.Count - 1)).ToList();
+            index == days.Count - 1,
+            costs?.GetValueOrDefault(day.Day) is { } cost ? MoneyText.Of(cost) : null)).ToList();
         var over = bars.Count(bar => bar.Over);
         var text = (most, budget, over) switch
         {

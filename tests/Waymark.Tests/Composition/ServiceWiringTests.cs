@@ -1,10 +1,12 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MudBlazor.Services;
+using Waymark.Core.Agents;
 using Waymark.Core.Edge;
 using Waymark.Core.Modules;
 using Waymark.Core.Security;
@@ -13,6 +15,7 @@ using Waymark.Core.Workspaces;
 using Waymark.Data;
 using Waymark.Data.Sqlite;
 using Waymark.Host.Agents;
+using Waymark.Host.Agents.Pricing;
 using Waymark.Host.Auth;
 using Waymark.Host.Cli;
 using Waymark.Host.Connectors;
@@ -69,6 +72,28 @@ public sealed class ServiceWiringTests
         Assert.NotNull(app.Services.GetRequiredService<IPendingDecisionSource>());
         Assert.NotNull(ActivatorUtilities.CreateInstance<AgentTools>(scope.ServiceProvider));
         Assert.NotNull(ActivatorUtilities.CreateInstance<WallTools>(scope.ServiceProvider));
+    }
+
+    [Fact]
+    public async Task PricesAreAskedOfTheProviderFirst()
+    {
+        using var folder = new TempDirectory();
+        await using var app = Build(folder.Root);
+
+        Assert.Equal([typeof(AnthropicPricePage), typeof(ModelsDevPrices)], app.Services.GetServices<IModelPriceSource>().Select(source => source.GetType()));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyTheRealWaymarkReadsPricesByItself(bool mcpAvailable)
+    {
+        var services = new ServiceCollection();
+
+        services.AddWaymarkAgents(new ConfigurationBuilder().Build(), mcpAvailable);
+
+        // A client starts a --stdio process often, and no agent runs in it.
+        Assert.Equal(mcpAvailable, services.Any(service => service.ImplementationType == typeof(ModelPriceService)));
     }
 
     private static IEnumerable<PropertyInfo> Injected(Type? type)

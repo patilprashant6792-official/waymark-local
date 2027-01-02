@@ -443,7 +443,6 @@ document.addEventListener('keydown', function (event) {
                     bell.click();
                     bell.focus();
                 }
-            }
             } else if (document.getElementById('wm-wall-tray')) {
                 const bell = document.getElementById('wm-wall-bell');
                 if (bell) {
@@ -451,6 +450,7 @@ document.addEventListener('keydown', function (event) {
                     bell.click();
                     bell.focus();
                 }
+            }
         }
     });
 })();

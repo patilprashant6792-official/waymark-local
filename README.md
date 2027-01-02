@@ -165,6 +165,7 @@ Waymark runs agents of its own in the background. Each is a Claude model you cho
 - **They ask each other.** One splits a job, hands out the parts, waits, and writes a single report.
 - **They keep hours.** Every weekday at eight, or every thirty minutes, whether a chat is open or not.
 - **They keep your chat small.** An agent reads fifty files and hands back five sentences. Your chat pays for the five sentences.
+- **You see what they cost, in dollars.** This month on the wall, day by day under **Stats**, and beside every run, with prices read live from Anthropic. So you know what one useful answer costs you, and what the same work would cost on another model.
 - **You can watch them.** A live timeline shows what is done, who works now and what comes next, and the trail shows everything they did since you were last there. The header says how many work now; one click shows who and where, one more opens the run.
 
 <p align="center">
@@ -348,7 +349,7 @@ Everything Claude does shows on your screen as it happens, and the risky part wa
 | **Everything is recorded** | Every call, for 90 days. Its full input and output, for 10. |
 | **One button stops it all** | **Pause all**, in the header of every page. |
 
-**What leaves your computer.** What Claude reads through Waymark goes to your Claude chat, like anything you paste there. If you add an API key, agents send their work to Anthropic, and a connected app gets the questions its agents ask. If you turn on search by meaning, the text of your notes and flows goes to the provider you pick, never your files. Waymark itself contacts package registries, ngrok if you use it, and GitHub or nuget.org to check for updates. There is no Waymark account and no Waymark server.
+**What leaves your computer.** What Claude reads through Waymark goes to your Claude chat, like anything you paste there. If you add an API key, agents send their work to Anthropic, and a connected app gets the questions its agents ask. If you turn on search by meaning, the text of your notes and flows goes to the provider you pick, never your files. Waymark itself contacts package registries, ngrok if you use it, GitHub or nuget.org to check for updates, and Anthropic's public price list (models.dev when that fails) to say what your agents cost. There is no Waymark account and no Waymark server.
 
 **What stays.** One database on your computer: names and signatures from your code, the memory, and the record of what happened.
 
@@ -368,7 +369,7 @@ Waymark is free under the [MIT License](LICENSE). claude.ai needs a plan that al
 Not yet. Windows and macOS.
 
 **Is it stable?**
-Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 6,943 automated tests and is tested on Windows and macOS.
+Yes, since 1.0. Its commands, settings and tool names keep working throughout 1.x, and an update keeps your data. A change that breaks something waits for 2.0 and is named in the [changelog](CHANGELOG.md). It has 7,295 automated tests and is tested on Windows and macOS.
 
 **How does it work inside?**
 [Ask DeepWiki](https://deepwiki.com/patilprashant6792-official/waymark-local) about the architecture, or read the [docs](docs/): [install and update](docs/install.md) · [connecting](docs/auth-and-setup.md) · [safety](docs/safety.md) · [commands](docs/commands-policy.md) · [agents](docs/agents.md) · [connectors](docs/connectors.md) · [languages](docs/language-support/) · [the NuGet package](docs/packaging.md) · [what changed](CHANGELOG.md)

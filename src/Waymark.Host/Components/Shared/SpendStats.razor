@@ -1,0 +1,126 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* What the agents cost, in full: the figures, the days, and who and what they went to. It has a period of its own, because a cost is asked by the month. *@
+<section id="@SpendView.StatsAnchor" class="wm-panel wm-stats-section" aria-labelledby="cost-title">
+    <div class="wm-panel-head">
+        <h2 id="cost-title">What your agents cost</h2>
+        <SpendRangePicker Range="_range" Today="Spending.Today" OnChanged="RangeAsync" />
+    </div>
+    @if (_error is not null)
+    {
+        <p class="wm-err-text wm-stats-empty" role="status">@_error</p>
+    }
+    @if (_entries is not { } entries)
+    {
+        @if (_error is null)
+        {
+            <p class="wm-muted wm-stats-empty" role="status">Adding it up...</p>
+        }
+    }
+    else
+    {
+        var sum = SpendView.Sum(entries);
+        <div class="wm-stats-hero">
+            <div class="wm-stats-hero-main">
+                <span class="wm-stats-hero-value">@MoneyText.Of(sum.Cost)</span>
+                <div>
+                    <h3 class="wm-stats-hero-title">is what your agents cost</h3>
+                    <p class="wm-muted wm-flush">@($"On your own keys, {_range.DatesText(Spending.Today)}.") @(sum.Runs == 0 ? "No agent has worked in this time." : sum.Nanos > 0 && SpendView.UnpricedText(sum) is { } without ? $"{Capital(without)} are not in it." : null)</p>
+                </div>
+            </div>
+            @if (sum.Runs > 0)
+            {
+                <dl class="wm-stats-facts">
+                    <div><dt>A day</dt><dd>@MoneyText.Of(sum.Cost with { Nanos = sum.Nanos / _range.Days })</dd></div>
+                    <div><dt>Runs</dt><dd>@DisplayFormat.Count(sum.Runs)</dd></div>
+                    <div><dt>A run</dt><dd>@(sum.PerRun is { } each ? MoneyText.Of(each) : MoneyText.NoPrice)</dd></div>
+                    <div title="Everything they cost, checks and failures included, shared by the runs that did or found something"><dt>A useful run</dt><dd>@(sum.PerUseful is { } useful ? MoneyText.Of(useful) : "-") <span class="wm-muted">of @DisplayFormat.Count(sum.UsefulRuns)</span></dd></div>
+                    <div title="Runs that started by themselves and found nothing new"><dt>Quiet checks</dt><dd>@MoneyText.Of(new AgentCost(sum.Quiet, sum.Estimated)) <span class="wm-muted">@MoneyText.Share(sum.Quiet, sum.Nanos)</span></dd></div>
+                </dl>
+            }
+        </div>
+        @if (entries.Count > 0)
+        {
+            <div class="wm-stats-body">
+                @if (sum.Nanos > 0)
+                {
+                    <SpendDays Chart="SpendView.Chart(entries, _range, Spending.Today, Spending.DayOf)" />
+                }
+                <div>
+                    <h3 class="wm-stats-sub">By agent</h3>
+                    <div class="wm-table-wrap">
+                        <table class="wm-table dense wm-stats-table">
+                            <thead><tr><th scope="col">Agent</th><th scope="col">Model</th><th scope="col" class="num">Runs</th><th scope="col" class="num">A run</th><th scope="col" class="num">A useful run</th><th scope="col" class="num">Quiet checks</th><th scope="col" class="num">Cost</th><th scope="col" class="num">Share</th></tr></thead>
+                            <tbody>
+                                @foreach (var row in SpendView.ByAgent(entries))
+                                {
+                                    <tr @key="row.Name">
+                                        <td class="clip" title="@row.Name">@if (row.Href is { } href) { <a href="@href">@row.Name</a> } else { @row.Name }</td>
+                                        <td>@row.Model</td>
+                                        @Figures(row.Sum)
+                                        <td class="num wm-muted">@row.Share</td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot><tr><th scope="row">All agents</th><td></td>@Figures(sum)<td></td></tr></tfoot>
+                        </table>
+                    </div>
+                </div>
+                <div class="wm-stats-split">
+                    <div>
+                        <h3 class="wm-stats-sub">By kind of token</h3>
+                        <div class="wm-table-wrap">
+                            <table class="wm-table dense wm-stats-table">
+                                <thead><tr><th scope="col">What was paid for</th><th scope="col" class="num">Tokens</th><th scope="col" class="num">A million</th><th scope="col" class="num">Cost</th></tr></thead>
+                                <tbody>
+                                    @foreach (var kind in SpendView.Kinds(entries))
+                                    {
+                                        <tr @key="kind.Name"><td>@kind.Name</td><td class="num">@AgentsView.Tokens(kind.Tokens)</td><td class="num wm-muted">@kind.Rate</td><td class="num">@MoneyText.Of(new AgentCost(kind.Nanos, sum.Estimated, kind.Rate == MoneyText.NoPrice))</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div>
+                        <h3 class="wm-stats-sub">By model</h3>
+                        <div class="wm-table-wrap">
+                            <table class="wm-table dense wm-stats-table">
+                                <thead><tr><th scope="col">Model</th><th scope="col" class="num">Runs</th><th scope="col" class="num">Cost</th></tr></thead>
+                                <tbody>
+                                    @foreach (var row in SpendView.ByModel(entries))
+                                    {
+                                        <tr @key="row.Name"><td>@row.Name</td><td class="num">@DisplayFormat.Count(row.Sum.Runs)</td><td class="num">@MoneyText.Of(row.Sum.Cost)</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                @foreach (var key in Unlisted(entries))
+                {
+                    <OwnPrice @key="key" Provider="@key.Provider" Model="@key.Model" Price="@(_prices.GetValueOrDefault(key.Provider)?.Find(key.Model))" />
+                }
+            </div>
+        }
+        <div class="wm-stats-foot">
+            @foreach (var provider in Spending.Priced)
+            {
+                <PriceNote @key="provider.Id" Provider="@provider.Id" />
+            }
+            <p class="wm-muted">Each run keeps the price it ran at. The invoice of your provider is what counts. Claude itself, in the app you connected, is paid through its own plan and is not in here.</p>
+        </div>
+    }
+</section>
+
+@code {
+    private RenderFragment Figures(SpendSum sum) =>
+        @<text>
+            <td class="num">@DisplayFormat.Count(sum.Runs)</td>
+            <td class="num">@(sum.PerRun is { } each ? MoneyText.Of(each) : MoneyText.NoPrice)</td>
+            <td class="num">@(sum.PerUseful is { } useful ? MoneyText.Of(useful) : "-")</td>
+            <td class="num">@MoneyText.Of(new AgentCost(sum.Quiet, sum.Estimated))</td>
+            <td class="num">@MoneyText.Of(sum.Cost)</td>
+        </text>;
+}

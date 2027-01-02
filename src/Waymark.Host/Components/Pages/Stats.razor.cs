@@ -8,8 +8,8 @@ using Waymark.Host.Ui;
 namespace Waymark.Host.Components.Pages;
 
 /// <summary>
-/// The figures behind Home, for today, the last 7 days or the last 30 days: the secrets Waymark hid first, then the use. Plain figures and tables,
-/// no chart. Reloads when a call is recorded, at most every few seconds.
+/// The figures behind Home, for today, the last 7 days or the last 30 days: the secrets Waymark hid first, then what the agents cost, which has days of its
+/// own (<see cref="SpendStats"/>), then the use. Plain figures and tables. Reloads when a call is recorded, at most every few seconds.
 /// </summary>
 public partial class Stats : LiveComponentBase
 {
@@ -31,7 +31,14 @@ public partial class Stats : LiveComponentBase
     private int _loading;
     private int _again;
     private bool _allLedger;
+    private readonly SpendChoice _cost = new();
 
+    /// <summary>The days the cost is shown for, when a link names them.</summary>
+    [SupplyParameterFromQuery(Name = "from")]
+    public string? From { get; set; }
+
+    [SupplyParameterFromQuery(Name = "to")]
+    public string? To { get; set; }
     [Inject]
     private StatsService Service { get; set; } = default!;
 

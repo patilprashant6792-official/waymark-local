@@ -4,7 +4,7 @@
 <a class="wm-line-turn" href="@(Waits ? ApprovalsHref : AgentSections.TrailHref(Task.Id))" title="@($"{Task.AgentName}, {AgentTrailView.CallsText(SoFar)}: {What}")">
     <span class="wm-line-mark live"><AgentLiveCairn TaskId="Task.Id" Scale="0.6" MaxWidth="38" MaxHeight="38" /></span>
     <span class="wm-line-text">
-        <span><strong>@Task.AgentName</strong><small>@AgentsView.Duration(Task, Time.GetUtcNow())</small></span>
+        <span><strong>@Task.AgentName</strong><small>@AgentsView.Duration(Task, Time.GetUtcNow())@(SoFar.Cost is { } cost ? $" · {MoneyText.Of(cost)}" : null)</small></span>
         <span class="@(Waits ? "held" : null)">@What</span>
     </span>
 </a>

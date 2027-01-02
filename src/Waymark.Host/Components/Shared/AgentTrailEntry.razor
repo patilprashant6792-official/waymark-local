@@ -26,13 +26,17 @@
                                 <span>@AgentTrailView.When(run.Task).Time</span>
                                 <strong>@run.Task.AgentName</strong>
                                 <span class="wm-trail-quiet-lead">@(AgentTrailView.Lead(run.Task.Summary) ?? AgentReportRules.QuietLine)</span>
-                                <span class="wm-trail-quiet-figures">@AgentTrailView.CallsText(run.Task), @AgentsView.Duration(run.Task, Now)</span>
+                                <span class="wm-trail-quiet-figures">@AgentTrailView.CallsText(run.Task), @AgentsView.Duration(run.Task, Now)@(run.Task.Cost is { } each ? $", {MoneyText.Of(each)}" : null)</span>
                             </a>
                         </li>
                     }
                 </ul>
             }
         </div>
+        @if (SpendView.Together(Item.Runs.Select(run => run.Task.Cost)) is { } spent)
+        {
+            <div class="wm-trail-facts"><span>@MoneyText.Of(spent)</span></div>
+        }
     </div>
 }
 else
@@ -81,6 +85,10 @@ else
                     <span class="wm-muted">@marks</span>
                 }
             </div>
+            @if (_cost && !Open)
+            {
+                <TaskCost Task="task" />
+            }
             @if (Open)
             {
                 <div class="wm-trail-report">
@@ -115,7 +123,19 @@ else
             {
                 <span>@AgentsView.Duration(task, Now)</span>
             }
-            @if (task.Usage.Counted > 0)
+            @if (task.Cost is { } cost)
+            {
+                @* Open, the run shows the same under its figures. *@
+                @if (Open)
+                {
+                    <span title="@AgentChatView.TurnTitle(task)">@MoneyText.Of(cost)</span>
+                }
+                else
+                {
+                    <WmLinkButton OnClick="() => _cost = !_cost" aria-expanded="@(_cost ? "true" : "false")" aria-controls="@TaskCost.ElementId(task.Id)" title="@($"{AgentChatView.TurnTitle(task)} Press to see what it was paid for")">@MoneyText.Of(cost)</WmLinkButton>
+                }
+            }
+            else if (task.Usage.Counted > 0)
             {
                 <span title="@AgentChatView.TurnTitle(task)">@AgentsView.Tokens(task.Usage.Counted) tokens</span>
             }
@@ -127,6 +147,7 @@ else
     private const int MarksShown = 4;
 
     private bool _unfolded;
+    private bool _cost;
 
     [Parameter, EditorRequired]
     public AgentTrailItem Item { get; set; } = default!;

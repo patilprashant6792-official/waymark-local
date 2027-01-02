@@ -1,12 +1,16 @@
 @inherits LiveComponentBase
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
+@using Waymark.Host.Agents.Pricing
 
-@* Every model the owner's key can use, read from the provider when this opens. An id that is not listed can still be used: a gateway has names of its own. *@
+@* Every model the owner's key can use, read from the provider when this opens, with what each costs. An id that is not listed can still be used: a gateway has
+   names of its own. *@
 @{
     var found = AgentSettingsView.ModelGroups(_choices.Models, _query);
     var typed = _query.Trim();
     var unlisted = Value.Length > 0 && _choices.Find(Value) is null;
+    var priced = _prices is { Listed.Count: > 0 } or { Own.Count: > 0 };
+    var week = Spend is { OfTeam: false, Usage.Total: > 0 } ? Spend : null;
 }
 <div class="wm-models @(Fill ? "fill" : null)">
     <div class="wm-models-head">
@@ -19,6 +23,10 @@
         <WmButton Small="true" Icon="@Icons.Material.Outlined.Refresh" Busy="_reading" OnClick="() => ReadAsync(true)">@(_choices.Problem is null ? "Refresh" : "Try again")</WmButton>
     </div>
     <input class="wm-input" type="search" aria-label="Search models" placeholder="@($"Search {AgentWords.Count(_choices.Models.Count, "model")}{(_choices.ReadUtc is null ? null : " your key can use")}, or type an id")" maxlength="@AgentRules.MaxModelLength" value="@_query" @oninput="change => _query = change.Value?.ToString() ?? string.Empty" />
+    @if (priced)
+    {
+        <div class="wm-models-cols @(week is null ? null : "week")" aria-hidden="true"><span>In and out, a million</span>@if (week is not null) { <span>Its last 7 days</span> }</div>
+    }
     <div class="wm-models-list" role="radiogroup" aria-label="Model">
         @if (unlisted && typed.Length == 0)
         {
@@ -35,8 +43,16 @@
                 var one = model;
                 <WmPress @key="one.Id" CssClass="@(one.Id == Value ? "wm-model on" : "wm-model")" role="radio" aria-checked="@(one.Id == Value ? "true" : "false")" OnClick="() => PickAsync(one.Id)">
                     <i></i>
-                    <span><strong>@one.Name</strong>@if (one.Retiring) { <WmTag Text="Retiring" Tone="Tone.Warn" Title="@AgentSettingsView.RetiringTitle(one)" /> }<small>@one.Id</small></span>
-                    <em>@AgentSettingsView.SizeText(one)</em>
+                    <span><strong>@one.Name</strong>@if (one.Retiring) { <WmTag Text="Retiring" Tone="Tone.Warn" Title="@AgentSettingsView.RetiringTitle(one)" /> }<small>@one.Id@(AgentSettingsView.SizeText(one) is { Length: > 0 } size ? $" · {size}" : null)</small></span>
+                    @if (priced && _prices is { } prices)
+                    {
+                        var price = prices.Find(one.Id);
+                        <em title="@SpendView.PriceTitle(price)">@SpendView.PriceText(price)</em>
+                    }
+                    @if (week is not null)
+                    {
+                        <em class="week"><b>@(week.On(one.Id) is { } cost ? MoneyText.Of(cost) : "-")</b><small>@(week.IsOn(one.Id) ? "what it cost" : week.TimesText(one.Id))</small></em>
+                    }
                 </WmPress>
             }
         }
@@ -45,10 +61,23 @@
             <WmPress CssClass="wm-model" role="radio" aria-checked="@(typed == Value ? "true" : "false")" OnClick="() => PickAsync(typed)"><i></i><span><strong>Use “@typed” as typed</strong><small>@ProviderName does not list it for your key. Right for a gateway with its own names.</small></span></WmPress>
         }
     </div>
+    @if (_prices is { } known)
+    {
+        @if (Value.Length > 0 && (known.IsOwn(Value) || (known.Find(Value) is null && (known.ReadUtc is not null || !Spending.ReadsPrices))))
+        {
+            <OwnPrice @key="Value" Provider="@Provider" Model="@Value" Price="known.Find(Value)" />
+        }
+        <PriceNote Provider="@Provider" Model="@Value" />
+        @if (week is not null)
+        {
+            <p class="wm-muted wm-setup-small wm-flush">The last column is the same tokens at each model's price. Another model may need more of them, or fewer.</p>
+        }
+    }
 </div>
 
 @code {
     private AgentModelChoices _choices = new(string.Empty, [], null);
+    private ModelPriceList? _prices;
     private string _query = string.Empty;
     private string? _provider;
     private bool _reading;
@@ -71,6 +100,9 @@
     [Parameter]
     public bool Fill { get; set; }
 
+    /// <summary>What the agent used and paid lately, to say what that costs on each model; null where no agent is there yet.</summary>
+    [Parameter]
+    public AgentWeekSpend? Spend { get; set; }
     /// <summary>Raised when the list was read, so what shows a model by its name can do so.</summary>
     [Parameter]
     public EventCallback<AgentModelChoices> OnRead { get; set; }
@@ -78,6 +110,8 @@
     [Inject]
     private AgentModelCatalog Models { get; set; } = default!;
 
+    [Inject]
+    private AgentSpending Spending { get; set; } = default!;
     [Inject]
     private IAgentProviders Providers { get; set; } = default!;
 
@@ -89,7 +123,17 @@
 
     private string ProviderName => Providers.Find(Provider)?.DisplayName.Split(' ')[0] ?? "The provider";
 
-    protected override void OnInitialized() => RefreshOn<AgentProviderChanged>(() => ReadAsync(false));
+    protected override void OnInitialized()
+    {
+        RefreshOn<AgentProviderChanged>(() => ReadAsync(false));
+        RefreshOn<ModelPricesChanged>(async change =>
+        {
+            if (change.Provider == Provider)
+            {
+                _prices = await Spending.PricesAsync(Provider, Cancel);
+            }
+        });
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -107,13 +151,18 @@
         try
         {
             _choices = await Models.GetAsync(provider, Cancel);
+            _prices = await Spending.PricesAsync(provider, Cancel);
             _reading = true;
             StateHasChanged();
-            var read = await Models.RefreshAsync(provider, force, Cancel);
+            // Both at once: they come from two addresses, and neither needs the other.
+            var listing = Models.RefreshAsync(provider, force, Cancel);
+            var pricing = Spending.RefreshPricesAsync(provider, force, Cancel);
+            await Task.WhenAll(listing, pricing);
             if (provider == Provider)
             {
-                _choices = read;
-                await OnRead.InvokeAsync(read);
+                _choices = await listing;
+                _prices = await pricing;
+                await OnRead.InvokeAsync(_choices);
             }
         }
         catch (OperationCanceledException)

@@ -190,6 +190,7 @@ public sealed record AgentUsage(long InputTokens, long OutputTokens, long CacheR
 /// <param name="ThreadId">The conversation this task is a turn of; null for a task that stands alone. The number stays when the conversation is gone.</param>
 /// <param name="ThreadTurn">Which turn of the conversation it is, from 1; 0 without one.</param>
 /// <param name="RequestedByAgentId">The agent that asked, when one did: what decides whose task it is, whatever that agent is called by now.</param>
+/// <param name="Cost">What it cost so far, its interrupted starts included; null when it used no model, or ran before costs were kept.</param>
 public sealed record AgentTask(
     long Id,
     long AgentId,
@@ -217,7 +218,8 @@ public sealed record AgentTask(
     AgentEndReason? EndReason = null,
     long? ThreadId = null,
     int ThreadTurn = 0,
-    long? RequestedByAgentId = null)
+    long? RequestedByAgentId = null,
+    AgentCost? Cost = null)
 {
     public bool IsFinished => Status is AgentTaskStatus.Succeeded or AgentTaskStatus.Failed or AgentTaskStatus.Cancelled;
 

@@ -15,7 +15,7 @@
         @switch (view.State)
         {
             case ScriptCheckState.Ready:
-                <div class="wm-row">
+                <div class="wm-script-check-ask">
                     <WmButton Small="true" Kind="ButtonKind.Secondary" Icon="@Icons.Material.Outlined.FactCheck" Disabled="_busy" OnClick="CheckAsync">@ScriptCheckDisplay.CheckLabel(view, Script)</WmButton>
                     <span class="wm-muted wm-setup-small">@ScriptCheckDisplay.Lead</span>
                 </div>
@@ -39,36 +39,42 @@
                 <WmStatus State="StatusState.Working" Live="true" Text="@ScriptCheckDisplay.CheckingLine" />
                 break;
             case ScriptCheckState.Done when view.Verdict is { } verdict:
-                <div class="wm-row">
+                var reasonsOpen = _reasonsOpen ?? ScriptCheckDisplay.OpensReasons(verdict);
+                @* The reason Claude gave is a claim: whether the script does what it says is a sign of its own, shown beside the verdict. *@
+                <div class="wm-row wm-script-check-head">
                     <WmStatus State="ScriptCheckDisplay.StateOf(verdict.Level)" Text="@ScriptCheckRules.Label(verdict.Level)" />
-                    @if (view.AgentId is { } agentId && view.TaskId is { } taskId)
-                    {
-                        <a class="wm-setup-small" href="@AgentSections.TaskHref(agentId, taskId)">The whole answer</a>
-                    }
+                    <WmStatus State="ScriptCheckDisplay.StateOf(verdict.Purpose)" Text="@ScriptCheckRules.PurposeLabel(verdict.Purpose)" />
+                    <span class="wm-script-check-advice">@ScriptCheckDisplay.AdviceShort</span>
+                    <WmButton Small="true" Kind="ButtonKind.Ghost" aria-expanded="@(reasonsOpen ? "true" : "false")" OnClick="() => _reasonsOpen = !reasonsOpen">@(reasonsOpen ? "Hide why" : "Show why")</WmButton>
                 </div>
                 @if (!view.IsFor(Script))
                 {
                     <InlineAlert Severity="Severity.Warning">@ScriptCheckDisplay.EditedLine</InlineAlert>
                 }
                 <p class="wm-script-check-summary">@verdict.Summary</p>
-                @* The reason Claude gave is a claim: whether the script does what it says is a sign of its own, shown beside the verdict. *@
-                <div class="wm-row">
-                    <WmStatus State="ScriptCheckDisplay.StateOf(verdict.Purpose)" Text="@ScriptCheckRules.PurposeLabel(verdict.Purpose)" />
+                @if (reasonsOpen)
+                {
                     @if (verdict.PurposeNote.Length > 0)
                     {
-                        <span class="wm-muted wm-setup-small">@verdict.PurposeNote</span>
+                        <p class="wm-muted wm-setup-small wm-flush">@verdict.PurposeNote</p>
                     }
-                </div>
-                @if (verdict.Reasons.Count > 0)
-                {
-                    <ul class="wm-script-check-reasons" aria-label="What the verdict rests on">
-                        @foreach (var reason in verdict.Reasons)
+                    @if (verdict.Reasons.Count > 0)
+                    {
+                        <ul class="wm-script-check-reasons" aria-label="What the verdict rests on">
+                            @foreach (var reason in verdict.Reasons)
+                            {
+                                <li>@reason</li>
+                            }
+                        </ul>
+                    }
+                    <p class="wm-muted wm-setup-small wm-flush">
+                        @ScriptCheckDisplay.AdviceLine
+                        @if (view.AgentId is { } agentId && view.TaskId is { } taskId)
                         {
-                            <li>@reason</li>
+                            <a href="@AgentSections.TaskHref(agentId, taskId)">The whole answer</a>
                         }
-                    </ul>
+                    </p>
                 }
-                <p class="wm-muted wm-setup-small wm-flush">@ScriptCheckDisplay.AdviceLine</p>
                 @if (ScriptCheckDisplay.OffersCheck(view, Script))
                 {
                     <div class="wm-row">
@@ -93,6 +99,7 @@
 @code {
     private ScriptCheckView? _view;
     private bool _busy;
+    private bool? _reasonsOpen;
     private string? _error;
 
     /// <summary>The waiting shell run the script belongs to.</summary>
@@ -130,7 +137,12 @@
         }
     }
 
-    private Task CheckAsync() => ActAsync(async () => _view = await Checks.StartAsync(Run, Script, Cancel));
+    private Task CheckAsync() => ActAsync(async () =>
+    {
+        // A new verdict opens or folds by what it says, not by what the last one was left at.
+        _reasonsOpen = null;
+        _view = await Checks.StartAsync(Run, Script, Cancel);
+    });
 
     private Task SwitchOnAndCheckAsync() => ActAsync(async () =>
     {

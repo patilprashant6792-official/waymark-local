@@ -451,7 +451,11 @@ public static class AgentChatView
             parts.Add(task.ToolCalls == 1 ? "1 call" : string.Create(CultureInfo.InvariantCulture, $"{task.ToolCalls} calls"));
         }
 
-        if (task.Usage.Counted > 0)
+        if (task.Cost is { } cost)
+        {
+            parts.Add(MoneyText.Of(cost));
+        }
+        else if (task.Usage.Counted > 0)
         {
             parts.Add($"{AgentsView.Tokens(task.Usage.Counted)} tokens");
         }
@@ -459,16 +463,21 @@ public static class AgentChatView
         return string.Join(" · ", parts);
     }
 
-    /// <summary>The model of a reply and, when it read from the provider's cache, how much: that is not in the figure beside it, nor in the budget.</summary>
+    /// <summary>
+    /// The model of a reply, the tokens its cost stands for, and how much it read from the provider's cache: that is not in the tokens that count against
+    /// the budget.
+    /// </summary>
     public static string? TurnTitle(AgentTask task)
     {
         ArgumentNullException.ThrowIfNull(task);
+        var counted = task.Cost is not null && task.Usage.Counted > 0 ? $"{AgentsView.Tokens(task.Usage.Counted)} tokens" : null;
         var cached = task.Usage.CacheReadTokens > 0 ? $"{AgentsView.Tokens(task.Usage.CacheReadTokens)} more tokens were read from the cache; they do not count against the budget" : null;
-        return (task.Model, cached) switch
+        string[] parts = [.. new[] { task.Model, counted, cached }.OfType<string>()];
+        return parts.Length switch
         {
-            (null, null) => null,
-            ({ } model, { } more) => $"{model}. {more}.",
-            _ => task.Model ?? cached,
+            0 => null,
+            1 => parts[0],
+            _ => string.Join(". ", parts) + ".",
         };
     }
 

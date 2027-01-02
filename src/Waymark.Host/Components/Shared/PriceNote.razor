@@ -1,0 +1,90 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+@using Waymark.Host.Agents.Pricing
+
+@* How current the prices of a provider are, what changed lately, and a way to ask again when they could not be read. *@
+@if (_prices is { } prices)
+{
+    <div class="wm-price-note" role="status">
+        <p>
+            @if (prices.Problem is not null)
+            {
+                <MudIcon Icon="@Icons.Material.Outlined.WarningAmber" Size="Size.Small" />
+            }
+            @SpendView.PricesText(prices, ProviderName, Spending.ReadsPrices, Time.GetUtcNow())
+            @if (Spending.ReadsPrices && (prices.Problem is not null || prices.ReadUtc is null))
+            {
+                <WmLinkButton Disabled="_busy" OnClick="AgainAsync">@(_busy ? "Asking..." : "Try again")</WmLinkButton>
+            }
+        </p>
+        @foreach (var change in prices.Changes.Where(change => Model is null || prices.ChangeOf(Model) == change).Take(ChangesShown))
+        {
+            <p @key="change">@SpendView.ChangeText(change)</p>
+        }
+    </div>
+}
+
+@code {
+    private const int ChangesShown = 3;
+
+    private ModelPriceList? _prices;
+    private string? _provider;
+    private bool _busy;
+
+    /// <summary>The id of the provider.</summary>
+    [Parameter, EditorRequired]
+    public string Provider { get; set; } = string.Empty;
+
+    /// <summary>Only changes of this model's price are told; null for all.</summary>
+    [Parameter]
+    public string? Model { get; set; }
+
+    [Inject]
+    private AgentSpending Spending { get; set; } = default!;
+
+    [Inject]
+    private IAgentProviders Providers { get; set; } = default!;
+
+    [Inject]
+    private TimeProvider Time { get; set; } = default!;
+
+    [Inject]
+    private ILogger<PriceNote> Logger { get; set; } = default!;
+
+    private string ProviderName => Providers.Find(Provider)?.DisplayName.Split(' ')[0] ?? Provider;
+
+    protected override void OnInitialized() => RefreshOn<ModelPricesChanged>(change => change.Provider == Provider ? LoadAsync(false) : Task.CompletedTask);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_provider != Provider)
+        {
+            _provider = Provider;
+            await LoadAsync(false);
+        }
+    }
+
+    private async Task AgainAsync()
+    {
+        _busy = true;
+        await LoadAsync(true);
+        _busy = false;
+    }
+
+    private async Task LoadAsync(bool ask)
+    {
+        try
+        {
+            _prices = ask ? await Spending.RefreshPricesAsync(Provider, force: true, Cancel) : await Spending.PricesAsync(Provider, Cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "The prices of {Provider} could not be shown", Provider);
+        }
+    }
+}

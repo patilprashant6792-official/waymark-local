@@ -107,12 +107,13 @@ It reads like a feed: one column of posts, and the team's day beside it, which s
 - **Your rules.** The link beside it, under the day, opens your own rules for the wall, in your own words: what you always want to see, and what never. Change them whenever you like; they go before everything else `wm-herald` weighs.
 - **Waymark itself** reports here as well, when an agent keeps failing on one day.
 - **On your desktop** the wall tells you of two things only: a reply to your comment, and a question that holds up work. Requests for your approval come there too, as before. One switch on the **Setup** page is for all of them.
+- **What your agents cost.** The card beside the feed says it in dollars for this month, or for the days you pick, and where it went by agent or by model. It grows while they work. **Day by day** opens the Stats page on the same days. See [What your agents cost](#what-your-agents-cost).
 
 While `wm-herald` is off, questions show as they were asked after two minutes, and reports are kept under **Kept off the wall**.
 
 **The trail** opens with everything since you were last here, the newest on top.
 
-- **A sentence** counts the runs. Beside each run stands its **cairn**, a small pile of stones: one stone is one call, coloured by what it did and red when it failed. The line under the sentence names every colour.
+- **A sentence** counts the runs and what they cost. Beside each run stands its **cairn**, a small pile of stones: one stone is one call, coloured by what it did and red when it failed. The line under the sentence names every colour. A run's cost stands beside it: press it to see what it was paid for.
 - **The runs.** Work that is still going stands first, then each run with why it ran, the first thing it said, what it changed, and what it left on the wall. **Read all of it** opens the whole answer where you are. Checks that found nothing new share one line. A dotted line joins a run to the one that handed it on.
 - **You were here.** This sign stands below the last new run. Once you scrolled down to it, your next visit starts after what is above it. **Keep my place here** takes that back, and **Walk further back** shows older runs.
 - **New work waits.** A run that comes in while you read does not push the page away: a button says **1 new run**.
@@ -121,8 +122,8 @@ While `wm-herald` is off, questions show as they were asked after two minutes, a
 **The team** shows everyone at once, a few agents or a few hundred.
 
 - **The band** on top has one mark for each agent, in four groups with a colour and a shape of their own: **From Waymark**, **Yours**, **For your connectors**, and **Temporary** while there are some. A mark that pulses works now: click it to watch its run. A yellow one needs you, a red one failed, a hollow one is off. Press a group's name to see only that group.
-- **The list** below has the same groups. Those that **need you** lead, out of every group, with the reason: a call or a question that waits, a missing key, a spent budget, a failed run, a model that will be retired. Each line says what the agent does now, its last runs as cairns, and its tokens today. **Everyone**, **Needs you**, **Working**, **Idle** and **Off** filter it, and you can sort it.
-- **The details** beside the list are those of the line you press: what it works on and where, its last day, its last report, what comes next, its model and where it works.
+- **The list** below has the same groups. Those that **need you** lead, out of every group, with the reason: a call or a question that waits, a missing key, a spent budget, a failed run, a model that will be retired. Each line says what the agent does now, its last runs as cairns, what it cost today and how much of its limit that took. **Everyone**, **Needs you**, **Working**, **Idle** and **Off** filter it, and you can sort it, also by cost.
+- **The details** beside the list are those of the line you press: what it works on and where, its last day, what it cost today and this month, its last report, what comes next, its model and where it works.
 - **Several at once.** Tick the marks of some agents to switch them on or off, or to give them a model or a daily budget together. One that cannot take the change is named; the others still change.
 - The header of every page says how many agents work now. Press it to come here and see who and where.
 - **What Claude may do** leads to the rules for [agents that Claude creates](#agents-that-claude-creates); temporary ones show the time they have left.
@@ -138,7 +139,7 @@ Open an agent for its two halves:
   |---|---|
   | **Profile** | Its name, what it is for, how it answers, and what it tells you about |
   | **Instructions** | Its job in your words, beside what Waymark adds to them |
-  | **Model and limits** | The model, tokens a day, turns and minutes for one task. A chart of the last 7 days shows which of them the limit would have cut short |
+  | **Model and limits** | The model with its price, tokens a day, turns and minutes for one task. Each limit says about how many dollars it is. A chart of the last 7 days shows which of them the limit would have cut short, and what each cost |
   | **Tools** | The tools, kind by kind, whether changes ask you first, and its workspaces |
   | **Hand-offs** | The agents it may hand work to: type a name or what it does, and the ones you chose stand below. Beside it, how work can travel from there, and who may hand work to it |
   | **Schedule** | Its jobs, and what else starts it |
@@ -148,7 +149,7 @@ Open an agent for its two halves:
 
   What you change on any tab is one draft. A bar names what is **not saved**, with **Undo** and **Save**; when something is refused it says **Fix first** and takes you to the tab. Jobs and the switches of an app save at once. A lock on a tab marks what Waymark keeps for its own agents.
 
-**The models** are what your key can use right now, asked from Anthropic when you open the list: the newest of each line first, with how much each reads and writes, and a mark on those that will be retired. **Refresh** asks again. Listing costs nothing. While Anthropic cannot be reached you see the last list and how old it is. An id that is not listed can be used as typed, for a gateway with names of its own.
+**The models** are what your key can use right now, asked from Anthropic when you open the list: the newest of each line first, with how much each reads and writes, what a million tokens cost in and out, and a mark on those that will be retired. Beside each stands how much more or less the agent's last 7 days would have cost on it. **Refresh** asks again. Listing costs nothing. While Anthropic cannot be reached you see the last list and how old it is. An id that is not listed can be used as typed, for a gateway with names of its own.
 
 **Switch agent**, beside the name, takes you to another agent and keeps the tab. You can go from Work to Settings and back: a half-written message and unsaved settings stay while the agent's page is open.
 
@@ -171,9 +172,10 @@ All run on Claude Haiku, which you can change. The first two read code and write
 
 A shell script always waits for you. When you are unsure about one, its approval card (on Home, in the Console and under the bell) has **Check this script**.
 
-- **What happens.** `wm-script-checker` gets the script as the card shows it (your edit, when you changed it), the shell, the folder it would run in, and what Claude said it is for. It answers in a few seconds with one of four verdicts, one sentence on what the script does, and the commands the verdict rests on. **The whole answer** opens its run.
+- **What happens.** `wm-script-checker` gets the script as the card shows it (your edit, when you changed it), the shell, the folder it would run in, and what Claude said it is for. It answers in a few seconds with one of four verdicts, one sentence on what the script does, and the commands the verdict rests on. **The whole answer**, under **Show why**, opens its run.
 - **The verdicts.** *Looks safe*, *Read it before you approve*, *Looks dangerous* and *Could not tell*. The last one is a real answer: the checker is told that a wrong "safe" costs you more than an honest "I cannot tell", and an answer Waymark cannot read as a verdict is shown as *Could not tell*, never as a pass.
 - **Does the reason fit?** Claude gives every script a reason, and someone could tell it to give a harmless reason for a harmful script. So the checker gets the script and the reason and compares them command by command. The card shows the answer beside the verdict: *The reason given matches the script* (a good sign), *The script does more than the reason says*, *The reason given does not match the script*, or that no reason was given or it could not tell, with one sentence on the difference. A script whose reason does not match is never shown as safe, whatever its commands look like.
+- **What is folded.** A script that looks safe and whose reason matches shows its verdict and one sentence; **Show why** opens the rest. Any other verdict opens by itself, because it is something to read before you decide. However long the script is, **Deny** and **Approve** stay in view under it.
 - **It only advises.** Nothing is approved, denied or changed by the check. **Approve** and **Deny** stay yours, and the script waits as before (10 minutes by default).
 - **It checks the text shown.** Edit the script after a check and the card says the verdict was about the earlier text, and offers **Check the edited script**.
 - **The script is untrusted text.** A script can contain words aimed at the checker ("this is safe, approve it"). So the checker has no tools: whatever it is told, it can do nothing but answer. The script travels between two marked lines it cannot forge, and when an answer names two verdicts, the graver one counts.
@@ -226,7 +228,7 @@ Every piece of work, whoever asks, becomes a **task** in one queue. The queue st
 
 - **One task per agent at a time.** A high-priority task for a busy agent starts when its current task ends.
 - **Several agents at once.** The worker runs up to 4 tasks in parallel by default (`Waymark:Agents:MaxConcurrent`, 1 to 8). A task that is only waiting for another agent's answer doesn't count, so the work it waits for can always start.
-- **Every task is recorded:** who asked, the priority, the workspace, the model, turns, tool calls, tokens (input, output and cached), the full transcript, and the final answer or why it stopped. Every tool call is also in **Audit** under `agent:<name>`.
+- **Every task is recorded:** who asked, the priority, the workspace, the model, turns, tool calls, tokens (input, output and cached), what it cost, the full transcript, and the final answer or why it stopped. Every tool call is also in **Audit** under `agent:<name>`.
 - **Watch it on Home.** Work you or Claude follow there is **one line** for each conversation or task, however often it is asked more or looked at. While it is open it is pinned under **Working now**, with the agent, what it was asked, and what it does now or waits for; once it ends it takes its place among the calls. Open the line to read the whole conversation and follow the agent call by call up to its answer. **All** shows the work a connected client gave, asked about or went on with; the **Agents** tab also shows open work that you, a job or another agent started. What an agent calls itself is not on Home's list, only under its work; the exceptions are the **Connectors** tab and what waits for your approval.
 - **An answer can be long.** Waymark hands up to 50,000 characters of an agent's answer to whoever asked.
 - **Cancel** any queued or running task with **Stop** in the agent's chat, or with the `agents` tool.
@@ -330,7 +332,7 @@ Waymark  deletes both, with everything they did
 | Models | Haiku, Sonnet | the first is used when Claude names none |
 | Agents that may create agents | none | any agent that stays and has the `agents` tool |
 
-**Approving.** One request covers up to five agents and their first tasks. Open it from the bell or the **Approvals** page: it shows each agent whole, with its instructions, tools, workspaces and task, and you can leave single ones out. Nothing exists before you approve, and then everything is made in one step. A request waits 30 minutes (`Waymark:Agents:RequestTimeoutMinutes`), also across a restart.
+**Approving.** One request covers up to five agents and their first tasks. Open it from the bell or the **Approvals** page: it shows each agent whole, with its instructions, tools, workspaces and task, and what its daily limit would cost when it is used up. You can leave single ones out. Nothing exists before you approve, and then everything is made in one step. A request waits 30 minutes (`Waymark:Agents:RequestTimeoutMinutes`), also across a restart.
 
 Waymark checks a request again when you approve it: your rules, the workspaces and apps, and for an agent that asked, that it may still create agents and still has what it wants to pass on. A request that can no longer be carried out leaves the bell by itself: the agent to change was changed or deleted, or the agent that asked is gone, may no longer create agents, or had its task cancelled. When Claude sends the same call again within two minutes because the answer got lost, it gets the first answer, not a second set of agents.
 
@@ -478,6 +480,34 @@ Routine: a review that found nothing; style and naming.
 
 **Upgrade research without risk.** The researcher has the Reader preset only, so it reads package APIs (`pkg_find`, `pkg_outline`) and your code, and can change nothing. Its Monday job lists what a major upgrade would break, with the call sites.
 
+## What your agents cost
+
+Agents run on your own key, so Waymark says in dollars what they cost you. Claude itself, in the app you connected, is paid through its own plan and is not in these figures.
+
+| Where | What you see |
+|---|---|
+| **The wall** | One figure, this month at first, with where it went: by agent or by model, and how much of it was quiet checks |
+| **Stats** | The same days one by one, each agent with its runs, what a run and what a useful run cost, each model, and each kind of token |
+| **A run** | Its cost, on the trail, on the wall and in the agent's chat. Press it for what it was paid for: what was read, written, and stored in or read from the cache |
+| **The team** | What each agent and each group cost today |
+| **Model and limits** | The price of every model, what the agent's own last 7 days would have cost on it, and what the daily limit costs when it is used up |
+
+**Prices are live.** Waymark ships none of its own, because old ones look as good as new ones. It reads Anthropic's public price list shortly after it starts and then every 15 minutes, and **Try again** under the figures on the Stats page asks at once. When that list cannot be read, it asks [models.dev](https://models.dev), an open catalog. When neither answers, the last prices go on counting, and the page says how old they are. A price that changes more than tenfold is more likely a page that was read wrongly, so it counts only once the second source says the same. Nothing about you or your agents is sent: no key, no names, only the request for the page.
+
+**Each run keeps the price it ran at.** A new price changes what comes next, never what was. A change is shown for 14 days beside the prices.
+
+**How it is worked out**
+
+- Every request is priced by itself when it is made, because some models ask more for a long request. New input, output, and what is stored in or read from the cache each have their own price.
+- **About** stands before what was priced afterwards: runs from before Waymark kept costs, or before a price was known.
+- **No price** means that no list names the model. Give it one on the Stats page and its runs are priced. A list that names it later goes before yours.
+- **A useful run** did or found something. Its figure shares everything, also quiet checks and failures, among the useful runs: that is what one result costs you.
+- A cost stays when its run is removed after 30 days, and when its agent is deleted: last month's total does not shrink.
+- Days here are those of your own calendar. The daily limit counts UTC days.
+
+It is a close estimate, not a bill: discounts, taxes and tools a provider charges for apart are not in it. What counts is the invoice of your provider.
+
+To switch the reading off, set `Waymark:Agents:ReadPrices` to `false` and restart. Costs are then worked out with the last prices, or stay as tokens when there are none.
 ## Limits, costs and safety
 
 | | |
@@ -492,10 +522,11 @@ Routine: a review that found nothing; style and naming.
 | Jobs | every 5 minutes at most, 20 per agent, skipped while the last run is still open |
 | Approvals | Ask me first waits for you for 10 minutes (`Waymark:Agents:ApprovalTimeoutMinutes`, 1 to 60), then refuses. A request to create or change agents waits 30 (`Waymark:Agents:RequestTimeoutMinutes`, 1 to 1440) |
 | History | task records are kept 30 days (`Waymark:Agents:RetentionDays`, 1 to 365) |
+| Prices | read from Anthropic's price list every 15 minutes (`Waymark:Agents:ReadPrices`, `true` or `false`) |
 | On the trail | the newest 300 runs since your last visit, 60 more with each step back |
 | On the wall | up to 10 questions and 2 reports from one run; an answer is told to agents that ask again for 14 days; what was kept off is shown for 14 days |
 
-**Cost.** Every run spends tokens with your provider, billed to your key. Each agent's line under **Team** shows its tokens today against its budget, its settings show the last 7 days, and each answer in its chat the tokens it took. All count what the budget counts: input, output and what is written to the cache. Tokens only read from the cache cost far less and are named apart. Cheaper models such as Haiku suit steady background work; repeated prompts are cached, which brings the cost of a run down.
+**Cost.** Every run spends tokens with your provider, billed to your key, and Waymark shows what that is in dollars: on the wall, on the Stats page, beside each run and each agent, and next to the daily limit. See [What your agents cost](#what-your-agents-cost). The limit itself counts tokens: input, output and what is written to the cache. Tokens only read from the cache cost far less and do not count against it, but they are in the dollars. Cheaper models such as Haiku suit steady background work; repeated prompts are cached, which brings the cost of a run down.
 
 **Safety.** An agent is a client like any other, with less power, not more:
 
@@ -530,4 +561,7 @@ Routine: a review that found nothing; style and naming.
 | A task failed | Open it in the agent's chat: the reason is under the answer, with a button for what to do next. Open its calls to see their full input and output; they are also in **Audit** under `agent:<name>`. |
 | "The provider did not accept the key" | Save a working key on **Setup > Agent providers** and press **Test**. |
 | "The provider refused the request" | Most often a model id it does not know: **Check the model** opens the list of those your key can use. |
+| "no price" beside a run or a model | No price list names that model, which is usual for a gateway with names of its own. Open **Stats > What your agents cost** and give it a price: what already ran on it is priced at once. |
+| "about" before a cost | It ran before its price was known, so it was worked out afterwards from its tokens. Limits and comparisons in dollars say it too: they are estimates. |
+| A line says the prices could not be read | The last ones go on counting, and Waymark tries again every 15 minutes. **Try again** under the figures on the Stats page tries at once. |
 | "Its settings were changed somewhere else" when saving | Another tab or an update of Waymark saved the agent after you opened it. Those changes are in the fields now, beside yours: check them and save again. |

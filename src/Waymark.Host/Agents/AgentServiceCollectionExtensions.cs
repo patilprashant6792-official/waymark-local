@@ -1,9 +1,12 @@
+using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Waymark.Core.Agents;
 using Waymark.Host.Agents.Providers;
 using Waymark.Host.Agents.BuiltIn;
+using Waymark.Host.Agents.Pricing;
 using Waymark.Host.Agents.Wall;
+using Waymark.Host.Ui;
 
 namespace Waymark.Host.Agents;
 
@@ -11,6 +14,12 @@ public static class AgentServiceCollectionExtensions
 {
     /// <summary>How long a provider may take to begin an answer. How long the answer itself takes is bounded by the run's own time limit.</summary>
     private static readonly TimeSpan ProviderTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>For the whole answer, whoever asks: a page shows the last prices meanwhile.</summary>
+    private static readonly TimeSpan PriceTimeout = TimeSpan.FromSeconds(20);
+
+    /// <summary>More than the price list and the whole catalog of models.dev take, unpacked.</summary>
+    private const long MaxPriceBytes = 64 * 1024 * 1024;
 
     /// <summary>
     /// Registers the agents: the providers (Anthropic first) and their encrypted keys, the in-memory grants the bearer handler and the tool pipeline
@@ -35,6 +44,7 @@ public static class AgentServiceCollectionExtensions
         services.TryAddSingleton<AgentKeyStore>();
         services.TryAddSingleton<AgentProviderHealth>();
         services.TryAddSingleton<AgentModelCatalog>();
+        AddPrices(services, mcpAvailable);
         services.TryAddSingleton<AgentCreationSettings>();
         services.TryAddSingleton<AgentTemporaryBudget>();
         services.TryAddSingleton<AgentReadiness>();
@@ -72,5 +82,29 @@ public static class AgentServiceCollectionExtensions
         services.AddHostedService<WallKeeper>();
         services.AddHostedService<AgentWorker>();
         return services;
+    }
+
+    // Where prices are read, the provider's own list first. Another source or provider is one more IModelPriceSource here.
+    private static void AddPrices(IServiceCollection services, bool mcpAvailable)
+    {
+        foreach (var name in new[] { AnthropicPricePage.HttpClientName, ModelsDevPrices.HttpClientName })
+        {
+            services.AddHttpClient(name, client =>
+            {
+                client.Timeout = PriceTimeout;
+                client.MaxResponseContentBufferSize = MaxPriceBytes;
+                client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Waymark", AppInfo.Version));
+            }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All });
+        }
+
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IModelPriceSource, AnthropicPricePage>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IModelPriceSource, ModelsDevPrices>());
+        services.TryAddSingleton<ModelPriceCatalog>();
+        services.TryAddSingleton<AgentSpending>();
+        if (mcpAvailable)
+        {
+            // A client starts and stops a --stdio process often, and no agent runs in it.
+            services.AddHostedService<ModelPriceService>();
+        }
     }
 }

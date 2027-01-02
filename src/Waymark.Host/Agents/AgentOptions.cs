@@ -47,6 +47,9 @@ public sealed record AgentOptions(
     /// <summary>How long a request to create or change agents waits for the owner.</summary>
     public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromMinutes(DefaultRequestTimeoutMinutes);
 
+    /// <summary>Whether Waymark reads what the models cost from the provider's public price list. Nothing but the request is sent.</summary>
+    public bool ReadPrices { get; init; } = true;
+
     public bool CanRun => Enabled && McpAvailable;
 
     public static AgentOptions Defaults(bool mcpAvailable = true) => new(
@@ -67,7 +70,8 @@ public sealed record AgentOptions(
         var defaults = Defaults(mcpAvailable);
         return defaults with
         {
-            Enabled = ReadBool(section["Enabled"], defaults.Enabled),
+            Enabled = ReadBool(section["Enabled"], defaults.Enabled, "Waymark:Agents:Enabled"),
+            ReadPrices = ReadBool(section["ReadPrices"], defaults.ReadPrices, "Waymark:Agents:ReadPrices"),
             MaxConcurrent = ReadInt(section["MaxConcurrent"], defaults.MaxConcurrent, 1, MaxMaxConcurrent, "Waymark:Agents:MaxConcurrent"),
             RetentionDays = ReadInt(section["RetentionDays"], defaults.RetentionDays, 1, 365, "Waymark:Agents:RetentionDays"),
             ApprovalTimeout = TimeSpan.FromMinutes(ReadInt(section["ApprovalTimeoutMinutes"], (int)defaults.ApprovalTimeout.TotalMinutes, 1, 60, "Waymark:Agents:ApprovalTimeoutMinutes")),
@@ -79,8 +83,8 @@ public sealed record AgentOptions(
         };
     }
 
-    private static bool ReadBool(string? value, bool fallback) =>
-        string.IsNullOrWhiteSpace(value) ? fallback : bool.TryParse(value, out var parsed) ? parsed : throw new InvalidOperationException("Waymark:Agents:Enabled must be true or false.");
+    private static bool ReadBool(string? value, bool fallback, string name) =>
+        string.IsNullOrWhiteSpace(value) ? fallback : bool.TryParse(value, out var parsed) ? parsed : throw new InvalidOperationException($"{name} must be true or false.");
 
     private static int ReadInt(string? value, int fallback, int min, int max, string name)
     {
