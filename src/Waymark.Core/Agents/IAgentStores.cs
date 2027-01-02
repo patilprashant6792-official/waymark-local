@@ -102,6 +102,9 @@ public interface IAgentTaskStore
     /// <summary>Tokens of the agent's runs started at or after the moment, those of a task that was put back in the queue included.</summary>
     Task<long> TokensSinceAsync(long agentId, DateTimeOffset since, CancellationToken ct);
 
+    /// <summary>The same tokens by the UTC day their run started, the oldest day first; a day without any is left out.</summary>
+    Task<IReadOnlyList<AgentDayTokens>> TokensByDayAsync(long agentId, DateTimeOffset since, CancellationToken ct);
+
     Task AppendStepAsync(long taskId, AgentStep step, DateTimeOffset now, CancellationToken ct);
 
     /// <summary>In order; at most the given number, the first ones.</summary>

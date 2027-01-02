@@ -34,6 +34,7 @@ public static class AgentServiceCollectionExtensions
         services.TryAddSingleton<IAgentProviders, AgentProviders>();
         services.TryAddSingleton<AgentKeyStore>();
         services.TryAddSingleton<AgentProviderHealth>();
+        services.TryAddSingleton<AgentModelCatalog>();
         services.TryAddSingleton<AgentCreationSettings>();
         services.TryAddSingleton<AgentTemporaryBudget>();
         services.TryAddSingleton<AgentReadiness>();

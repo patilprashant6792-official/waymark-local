@@ -1,0 +1,266 @@
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+@implements IDisposable
+
+@* The team: everyone at a glance as marks on top, below them the list in its groups beside the details of one. The frame fills the window and only the
+   list scrolls, so a few agents and a few hundred look the same. *@
+@{
+    var now = Time.GetUtcNow();
+    var sections = Sections;
+    var picked = AgentTeamView.Picked(Members, sections, _picked);
+}
+<div class="wm-team">
+    <h2 class="wm-team-says" aria-live="polite">@AgentTeamView.Sentence(Members)</h2>
+
+    <section class="wm-team-band @(Members.Any(member => member.Group == AgentTeamGroup.Temporary) ? "four" : null)" aria-label="The camp: one mark is one agent">
+        @foreach (var group in AgentTeamView.BandOrder)
+        {
+            var own = Members.Where(member => member.Group == group).ToList();
+            @if (own.Count > 0 || group != AgentTeamGroup.Temporary)
+            {
+                @BandOf(group, own, picked, now)
+            }
+        }
+    </section>
+
+    @if (_picks.Count == 0)
+    {
+        <div class="wm-team-bar">
+            <div class="wm-team-chips" role="group" aria-label="Show">
+                @foreach (var filter in Enum.GetValues<AgentTeamFilter>())
+                {
+                    var one = filter;
+                    <WmToggle @key="one" Pressed="@(Filter == one)" OnClick="() => OnFilter.InvokeAsync(Filter == one ? AgentTeamFilter.Everyone : one)">
+                        @if (one == AgentTeamFilter.Everyone)
+                        {
+                            @AgentTeamView.FilterText(one)
+                        }
+                        else
+                        {
+                            <WmStatus State="@AgentTeamView.StateOf(ModeOf(one))" Text="@AgentTeamView.FilterText(one)" />
+                        }
+                        <span class="wm-team-count">@InScope.Count(member => AgentTeamView.Fits(member, one))</span>
+                    </WmToggle>
+                }
+            </div>
+            <label class="wm-team-sort">Sort
+                <select class="wm-select" value="@_sort" @onchange="change => _sort = Enum.TryParse<AgentTeamSort>(change.Value?.ToString(), out var sort) ? sort : AgentTeamSort.NeedsYou">
+                    @foreach (var sort in Enum.GetValues<AgentTeamSort>())
+                    {
+                        <option value="@sort">@AgentTeamView.SortText(sort)</option>
+                    }
+                </select>
+            </label>
+        </div>
+    }
+    else
+    {
+        <div class="wm-team-bar" role="toolbar" aria-label="Change the picked agents together">
+            <strong aria-live="polite">@_picks.Count picked</strong>
+            <WmButton Small="true" Disabled="Busy" OnClick="() => ChangeAsync(new AgentManyChange(On: true))">Switch on</WmButton>
+            <WmButton Small="true" Disabled="Busy" OnClick="() => ChangeAsync(new AgentManyChange(On: false))">Switch off</WmButton>
+            <select class="wm-select" aria-label="Give them a model" disabled="@Busy" value="" @onchange="change => ChangeAsync(new AgentManyChange(Model: change.Value?.ToString()))">
+                <option value="">Model</option>
+                @foreach (var model in Models)
+                {
+                    <option value="@model.Id">@model.Name</option>
+                }
+            </select>
+            <select class="wm-select" aria-label="Give them a daily budget" disabled="@Busy" value="" @onchange="change => ChangeAsync(new AgentManyChange(DailyTokens: NumberText.Whole(change.Value?.ToString())))">
+                <option value="">Tokens a day</option>
+                @foreach (var (label, tokens) in AgentSettingsView.Budgets)
+                {
+                    <option value="@tokens">@label</option>
+                }
+            </select>
+            <WmButton Small="true" Kind="ButtonKind.Ghost" OnClick="() => _picks.Clear()">Done</WmButton>
+        </div>
+    }
+
+    <div class="wm-team-frame">
+        <div class="wm-team-list" tabindex="0" aria-label="Agents">
+            @foreach (var section in sections)
+            {
+                @SectionOf(section, picked, now)
+            }
+            @if (sections.Count == 0)
+            {
+                <div class="wm-team-none">
+                    <strong>@(Members.Count == 0 ? "There are no agents yet." : Query is { Length: > 0 } ? $"No agent matches “{Query}”." : Filter == AgentTeamFilter.Working ? "Nobody is at work now." : "Nobody is in this list now.")</strong>
+                    @if (Members.Count > 0)
+                    {
+                        <WmButton Small="true" OnClick="ShowEveryoneAsync">Show everyone</WmButton>
+                    }
+                </div>
+            }
+        </div>
+        @if (picked is not null)
+        {
+            <AgentTeamDetail Member="picked" Runs="@(Cairns.GetValueOrDefault(picked.Id) ?? [])" LastPost="@LastPosts.GetValueOrDefault(picked.Id)" Jobs="Jobs" Made="@MakerOf(picked.Row.Agent)"
+                             WorksIn="@AgentTeamView.WorksIn(picked, WaymarkWorkspaces)" ModelName="@(picked.Facts.Model?.Name ?? picked.Row.Agent.Settings.Model)" SharedLimit="Shared.Limit" Busy="Busy"
+                             OnEnabled="on => OnEnabled.InvokeAsync((picked.Row.Agent, on))" OnDuplicate="() => OnDuplicate.InvokeAsync(picked.Row.Agent)"
+                             OnDelete="() => OnDelete.InvokeAsync(picked.Row.Agent)" OnKeep="() => OnKeep.InvokeAsync(picked.Row.Agent)" />
+        }
+    </div>
+</div>
+
+@code {
+    private RenderFragment BandOf(AgentTeamGroup group, IReadOnlyList<AgentTeamMember> own, AgentTeamMember? picked, DateTimeOffset now) => @<div class="wm-team-col @AgentTeamView.Css(group) @(_group == group ? "on" : null)" @key="group">
+        <div class="wm-team-col-head">
+            <WmPress CssClass="wm-team-group" aria-pressed="@(_group == group ? "true" : "false")" title="@($"{AgentTeamView.Hint(group)}. {(_group == group ? "Press to show everyone" : "Press to show only these")}")" OnClick="() => _group = _group == group ? null : group">
+                <i class="wm-team-dot"></i><strong>@AgentTeamView.Title(group)</strong>
+                @if (own.Count > 0)
+                {
+                    <span class="wm-muted">@own.Count</span>
+                }
+            </WmPress>
+            @if (group != AgentTeamGroup.Temporary)
+            {
+                <span class="wm-team-sub">@AgentTeamView.BandText(own)</span>
+            }
+            @if (group == AgentTeamGroup.Yours)
+            {
+                <WmButton Small="true" Icon="@Icons.Material.Outlined.Add" Href="agents/new">New agent</WmButton>
+            }
+        </div>
+        @if (own.Count == 0)
+        {
+            <p class="wm-team-empty">
+                @if (group == AgentTeamGroup.Yours)
+                {
+                    <span>None yet. Start from</span>
+                    @foreach (var template in AgentTemplates.All)
+                    {
+                        <a class="wm-agents-template" href="@($"agents/new?from={template.Id}")" title="@template.Line">@template.Title</a>
+                    }
+                }
+                else if (group == AgentTeamGroup.Connectors)
+                {
+                    <span>None yet. <a href="@ConnectorLinks.Add">Connect an app</a> and it gets an agent.</span>
+                }
+                else
+                {
+                    <span>None came with this version.</span>
+                }
+            </p>
+        }
+        else
+        {
+            var few = own.Count <= AgentTeamView.Few && group != AgentTeamGroup.Temporary;
+            <div class="wm-team-marks @(few ? "few" : null)">
+                @foreach (var member in own)
+                {
+                    @MarkOf(member, few, picked, now)
+                }
+            </div>
+            @if (group == AgentTeamGroup.Temporary && AgentTeamView.NextEndText(own, now) is { } ends)
+            {
+                <p class="wm-team-ends">@ends</p>
+            }
+        }
+    </div>;
+
+    // A mark that works leads to its run; every other shows its agent beside the list. The list says the same in words and takes the keyboard.
+    private RenderFragment MarkOf(AgentTeamMember member, bool few, AgentTeamMember? picked, DateTimeOffset now)
+    {
+        var css = $"{(few ? "wm-team-face" : "wm-team-tile")} {AgentTeamView.ModeCss(member.Mode)}{(member.Id == picked?.Id ? " at" : string.Empty)}{(IsShown(member) ? string.Empty : " out")}";
+        var label = AgentTeamView.MarkLabel(member, now);
+        RenderFragment? face = few ? @<AgentTeamMark Agent="member.Row.Agent" Slug="@member.Facts.Slug" /> : null;
+        return @<text>
+            @if (member.LiveHref is { } live)
+            {
+                <a @key="member.Id" class="@css live" href="@live" tabindex="-1" aria-label="@label" title="@label">@face</a>
+            }
+            else
+            {
+                <WmPress @key="member.Id" CssClass="@css" tabindex="-1" aria-label="@label" title="@label" OnClick="() => _picked = member.Id">@face</WmPress>
+            }
+        </text>;
+    }
+
+    private RenderFragment SectionOf(AgentTeamSection part, AgentTeamMember? picked, DateTimeOffset now)
+    {
+        var open = !_folded.Contains(part.Id);
+        var hides = part.Group is not null && part.Members.Count > AgentTeamView.Few && Filter == AgentTeamFilter.Everyone && Matching is null;
+        var off = hides ? part.Members.Where(member => !member.On).ToList() : [];
+        var shown = off.Count == 0 ? part.Members : [.. part.Members.Where(member => member.On)];
+        var all = _unfolded.Contains(part.Id);
+        var body = $"team-{part.Id}";
+        var css = part.Group is { } group ? AgentTeamView.Css(group) : "wm-team-need";
+        return @<section @key="part.Id" class="@css" aria-label="@part.Title">
+            <WmDisclosure CssClass="wm-team-head" Expanded="open" Controls="@body" OnClick="() => Toggle(_folded, part.Id)">
+                <MudIcon Icon="@(open ? Icons.Material.Outlined.ExpandMore : Icons.Material.Outlined.ChevronRight)" Size="Size.Small" />
+                <i class="wm-team-dot"></i><strong>@part.Title</strong><span class="wm-muted">@part.Members.Count</span>
+                <span class="wm-team-spent">@AgentTeamView.SpentText(part, Shared)</span>
+            </WmDisclosure>
+            <div id="@body" hidden="@(!open)">
+                @if (open)
+                {
+                    @foreach (var member in shown)
+                    {
+                        @RowOf(member, picked, now)
+                    }
+                    @if (off.Count > 0)
+                    {
+                        <WmPress CssClass="wm-team-off" aria-expanded="@(all ? "true" : "false")" OnClick="() => Toggle(_unfolded, part.Id)">
+                            <WmStatus State="StatusState.Off" Text="@(off.Count == 1 ? "1 is off" : $"{off.Count} are off")" /><u>@(all ? "Hide them" : "Show them")</u>
+                        </WmPress>
+                        @if (all)
+                        {
+                            @foreach (var member in off)
+                            {
+                                @RowOf(member, picked, now)
+                            }
+                        }
+                    }
+                }
+            </div>
+        </section>;
+    }
+
+    private RenderFragment RowOf(AgentTeamMember member, AgentTeamMember? picked, DateTimeOffset now)
+    {
+        var agent = member.Row.Agent;
+        var budget = agent.Settings.Limits.DailyTokenBudget;
+        var percent = AgentsView.Percent(member.Row.Summary.TokensToday, budget);
+        var chosen = _picks.Contains(member.Id);
+        var retired = agent.BuiltIn is { Retired: true };
+        var text = AgentTeamView.DoingText(member) ?? agent.Settings.Description;
+        var runs = Cairns.GetValueOrDefault(member.Id) ?? [];
+        return @<div @key="member.Id" class="wm-team-row @(member.Id == picked?.Id ? "at" : null) @(member.On ? null : "is-off") @(chosen ? "chosen" : null)">
+            <span class="wm-team-pick">
+                <AgentTeamMark Agent="agent" Slug="@member.Facts.Slug" />
+                <input type="checkbox" aria-label="@($"Pick {agent.Name}")" checked="@chosen" @onchange="() => Toggle(_picks, member.Id)" />
+            </span>
+            <WmPress CssClass="wm-team-who" aria-current="@(member.Id == picked?.Id ? "true" : null)" title="@text" OnClick="() => _picked = member.Id"><strong>@agent.Name</strong><span>@text</span></WmPress>
+            @* Where there is no room for the details, the name leads to the agent's own page. *@
+            <a class="wm-team-who narrow" href="@(member.LiveHref ?? AgentSections.Work.Href(member.Id))"><strong>@agent.Name</strong><span>@text</span></a>
+            <span class="wm-team-state">
+                @if (member.LiveHref is { } live)
+                {
+                    <a href="@live" title="Watch its run"><WmStatus State="@AgentTeamView.StateOf(member.Mode)" Live="@(member.Need is null)" Text="@AgentTeamView.StateText(member, now)" /></a>
+                }
+                else
+                {
+                    <WmStatus State="@AgentTeamView.StateOf(member.Mode)" Text="@AgentTeamView.StateText(member, now)" Title="@(member.Need?.Why ?? member.Row.Waiting)" />
+                }
+            </span>
+            <span class="wm-team-runs" title="@(runs.Count == 0 ? "No runs in the last 24 hours" : $"Its last {AgentWords.Count(runs.Count, "run")} of the last 24 hours")">
+                @foreach (var cairn in runs.TakeLast(RowCairns))
+                {
+                    <CairnMark Cairn="cairn" Scale="0.3" MaxWidth="14" MaxHeight="24" />
+                }
+            </span>
+            <span class="wm-team-tokens" title="Tokens today">
+                <span>@AgentTeamView.TokensText(member.Row)</span>
+                @if (budget > 0)
+                {
+                    <progress class="wm-progress @(percent >= AgentTeamView.HighPercent ? "high" : null)" max="100" value="@percent" aria-label="@($"{agent.Name}: {percent}% of today's budget")"></progress>
+                }
+            </span>
+            <span class="wm-team-switch">
+                <WmSwitch Value="member.On" ValueChanged="on => OnEnabled.InvokeAsync((agent, on))" Disabled="@(Busy || retired)" Label="@($"Agent {agent.Name} on")" />
+            </span>
+        </div>;
+    }
+}

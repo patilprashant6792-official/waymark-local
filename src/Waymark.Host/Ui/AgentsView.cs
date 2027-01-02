@@ -6,6 +6,24 @@ using Waymark.Host.Components.Shared;
 
 namespace Waymark.Host.Ui;
 
+/// <summary>The fields of an agent's settings, in the order the page shows them.</summary>
+public enum AgentFormField
+{
+    Name,
+    Description,
+    Kind,
+    News,
+    Instructions,
+    Provider,
+    Model,
+    Budget,
+    Turns,
+    Minutes,
+    Tools,
+    Approvals,
+    Workspaces,
+    Delegates
+}
 /// <summary>
 /// The agent editor's fields as the page binds them: numbers as text (so a half-typed value is not lost) and limits in the units the owner thinks
 /// in (minutes). <see cref="ToSettings"/> turns them back into settings, or says which field is not a number.
@@ -128,23 +146,32 @@ public sealed class AgentForm
     }
 
     /// <summary>Whether both forms hold the same settings, so the page offers Save only after a change. The on switch saves itself and is left out.</summary>
-    public bool SameAs(AgentForm other)
+    public bool SameAs(AgentForm other) => ChangedFrom(other).Count == 0;
+
+    /// <summary>The fields that hold something else than another form's, in the order the settings show them.</summary>
+    public IReadOnlyList<AgentFormField> ChangedFrom(AgentForm other)
     {
         ArgumentNullException.ThrowIfNull(other);
-        return Name == other.Name
-            && Description == other.Description
-            && Provider == other.Provider
-            && Model == other.Model
-            && Instructions == other.Instructions
-            && News == other.News
-            && ApprovalMode == other.ApprovalMode
-            && Kind == other.Kind
-            && SameNumber(MaxTurns, other.MaxTurns)
-            && SameMinutes(TimeLimitMinutes, other.TimeLimitMinutes)
-            && SameNumber(DailyTokenBudget, other.DailyTokenBudget)
-            && Tools.SetEquals(other.Tools)
-            && Workspaces.SetEquals(other.Workspaces)
-            && Delegates.SetEquals(other.Delegates);
+        return
+        [
+            .. new (AgentFormField Field, bool Same)[]
+            {
+                (AgentFormField.Name, Name == other.Name),
+                (AgentFormField.Description, Description == other.Description),
+                (AgentFormField.Kind, Kind == other.Kind),
+                (AgentFormField.News, News == other.News),
+                (AgentFormField.Instructions, Instructions == other.Instructions),
+                (AgentFormField.Provider, Provider == other.Provider),
+                (AgentFormField.Model, Model == other.Model),
+                (AgentFormField.Budget, SameNumber(DailyTokenBudget, other.DailyTokenBudget)),
+                (AgentFormField.Turns, SameNumber(MaxTurns, other.MaxTurns)),
+                (AgentFormField.Minutes, SameMinutes(TimeLimitMinutes, other.TimeLimitMinutes)),
+                (AgentFormField.Tools, Tools.SetEquals(other.Tools)),
+                (AgentFormField.Approvals, ApprovalMode == other.ApprovalMode),
+                (AgentFormField.Workspaces, Workspaces.SetEquals(other.Workspaces)),
+                (AgentFormField.Delegates, Delegates.SetEquals(other.Delegates)),
+            }.Where(pair => !pair.Same).Select(pair => pair.Field),
+        ];
     }
 
     /// <summary>A copy to compare with later, for whether the owner changed something since.</summary>

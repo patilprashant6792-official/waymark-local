@@ -175,7 +175,7 @@ public static class ConnectorsView
         };
     }
 
-    private static string MayDoBriefly(ConnectorAgentRow row)
+    public static string MayDoBriefly(ConnectorAgentRow row)
     {
         var usable = row.Tools.Where(tool => tool.IsUsable(row.Agent.Access)).ToList();
         var changing = usable.Count(tool => tool.Kind == ConnectorToolKind.Change);

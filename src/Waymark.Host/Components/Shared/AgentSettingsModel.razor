@@ -1,0 +1,159 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Host.Agents
+
+@* What an agent runs on and how far it goes, with what it spent on its last days to choose a limit by. *@
+@{
+    var budget = NumberText.Whole(Form.DailyTokenBudget);
+    var percent = AgentsView.Percent(SpentToday, budget ?? 0);
+}
+<div class="wm-set-two fill">
+    <section class="wm-set-pane flush" aria-label="Model">
+        @if (Admin.Providers.Count > 1)
+        {
+            <WmSelect TValue="string" Label="Provider" Options="ProviderOptions" Value="Form.Provider" ValueChanged="ProviderChangedAsync" Disabled="LimitsKept" Width="FieldWidth.Full" />
+        }
+        <AgentModelPicker Provider="@Form.Provider" Value="@Form.Model" ValueChanged="ModelChangedAsync" Heading="true" Fill="true" OnRead="OnModels" />
+    </section>
+    <section class="wm-set-pane" aria-labelledby="set-limits">
+        <h2 id="set-limits">How far it goes</h2>
+        <div class="wm-set-field">
+            <h3 id="set-day">Tokens a day</h3>
+            <div class="wm-chips" role="group" aria-labelledby="set-day">
+                @foreach (var (label, tokens) in AgentSettingsView.Budgets)
+                {
+                    var number = tokens;
+                    <WmToggle Pressed="@(budget == number)" OnClick="() => BudgetChangedAsync(number.ToString(System.Globalization.CultureInfo.InvariantCulture))">@label</WmToggle>
+                }
+                <input class="wm-input wm-set-number" inputmode="numeric" aria-label="Another number of tokens a day" value="@Form.DailyTokenBudget" @onchange="change => BudgetChangedAsync(change.Value?.ToString() ?? string.Empty)" />
+            </div>
+            <small>@(Agent.IsTemporary ? "It spends from the budget all temporary agents share. A number here limits it further." : "Input and output together, per UTC day. Its queue waits when they are spent.")</small>
+            <div class="wm-set-used">
+                @if (budget > 0)
+                {
+                    <progress class="wm-progress @(percent >= AgentTeamView.HighPercent ? "high" : null)" max="100" value="@percent" aria-label="@($"{percent}% of this limit used today")"></progress>
+                }
+                <span>@AgentsView.Tokens(SpentToday) used today</span>
+            </div>
+        </div>
+        <div class="wm-set-pair">
+            <div class="wm-set-field">
+                @if (LimitsKept)
+                {
+                    <h3>Turns in one task</h3><p>@Form.MaxTurns</p>
+                }
+                else
+                {
+                    <WmTextField Label="Turns in one task" Value="@Form.MaxTurns" ValueChanged="TurnsChangedAsync" HelperText="@($"Model replies, {AgentRules.MinTurns} to {AgentRules.MaxTurns}")" Width="FieldWidth.Full" />
+                }
+            </div>
+            <div class="wm-set-field">
+                @if (LimitsKept)
+                {
+                    <h3>Minutes for one task</h3><p>@Form.TimeLimitMinutes</p>
+                }
+                else
+                {
+                    <WmTextField Label="Minutes for one task" Value="@Form.TimeLimitMinutes" ValueChanged="MinutesChangedAsync" HelperText="It stops there, and says so" Width="FieldWidth.Full" />
+                }
+            </div>
+        </div>
+        @if (!Agent.IsTemporary && _days.Count > 0)
+        {
+            <AgentWeekChart Week="AgentSettingsView.Week(_days, budget)" />
+        }
+    </section>
+</div>
+
+@code {
+    private IReadOnlyList<AgentDayTokens> _days = [];
+    private (long Agent, long Spent)? _read;
+
+    [Parameter, EditorRequired]
+    public AgentDefinition Agent { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public AgentForm Form { get; set; } = default!;
+
+    [Parameter]
+    public long SpentToday { get; set; }
+
+    /// <summary>Waymark keeps its turns and its time limit; its model and its budget are the owner's.</summary>
+    [Parameter]
+    public bool LimitsKept { get; set; }
+
+    [Parameter]
+    public EventCallback OnChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<AgentModelChoices> OnModels { get; set; }
+
+    [Inject]
+    private AgentAdminService Admin { get; set; } = default!;
+
+    [Inject]
+    private ILogger<AgentSettingsModel> Logger { get; set; } = default!;
+
+    private IReadOnlyList<WmOption<string>> ProviderOptions => [.. Admin.Providers.Select(provider => new WmOption<string>(provider.Id, provider.DisplayName))];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Read again only when it spent something since.
+        if (_read == (Agent.Id, SpentToday))
+        {
+            return;
+        }
+
+        _read = (Agent.Id, SpentToday);
+        try
+        {
+            _days = await Admin.TokensByDayAsync(Agent.Id, AgentSettingsView.WeekDays, Cancel);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            // The limits can be set without the chart.
+            Logger.LogError(ex, "What agent {AgentId} spent lately could not be read", Agent.Id);
+            _days = [];
+        }
+    }
+
+    private Task ProviderChangedAsync(string provider)
+    {
+        if (Form.Provider == provider)
+        {
+            return Task.CompletedTask;
+        }
+
+        Form.Provider = provider;
+        Form.Model = Admin.Providers.FirstOrDefault(one => one.Id == provider)?.DefaultModel ?? string.Empty;
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task ModelChangedAsync(string model)
+    {
+        Form.Model = model;
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task BudgetChangedAsync(string tokens)
+    {
+        Form.DailyTokenBudget = tokens;
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task TurnsChangedAsync(string turns)
+    {
+        Form.MaxTurns = turns;
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task MinutesChangedAsync(string minutes)
+    {
+        Form.TimeLimitMinutes = minutes;
+        return OnChanged.InvokeAsync();
+    }
+}

@@ -48,7 +48,7 @@
 /* A switch that starts a settings row: MudBlazor keeps 12px free around the track, which would set it in from the text above and below. */
 .wm-setting-body > .mud-tooltip-root .mud-switch, .wm-setting-body > .wm-row > .mud-tooltip-root:first-child .mud-switch { margin-left: -12px; }
 /* MudBlazor's reset takes the underline off links; a link within a text keeps it, or nothing says it is one. */
-.wm-setting-label a, .wm-setting-body > a:not(.mud-button-root), .wm-setting-body > p a, .wm-setup-body > p a, .wm-agents-group-head a, .wm-lead a, .mud-alert-message a:not(.mud-button-root) { text-decoration-line: underline; }
+.wm-setting-label a, .wm-setting-body > a:not(.mud-button-root), .wm-setting-body > p a, .wm-setup-body > p a, .wm-agents-group-head a, .wm-lead a, .mud-alert-message a:not(.mud-button-root), .wm-set-says a, .wm-set-pane p a, .wm-set-pane > a, .wm-agents-savebar a, .wm-team-empty span a, .wm-team-detail dd a, .wm-wall-posts-ways a { text-decoration-line: underline; }
 .mud-checkbox .mud-icon-root { border-radius: 4px; }
 
 /* ---------- chips from MudBlazor stay quiet: a hairline pill ---------- */

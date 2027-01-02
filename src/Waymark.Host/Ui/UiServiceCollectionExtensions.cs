@@ -12,6 +12,7 @@ public static class UiServiceCollectionExtensions
         services.AddSingleton<ShellStatus>();
         services.AddScoped<CallPanelState>();
         services.AddScoped<ApprovalTrayState>();
+        services.AddScoped<WatchPlaces>();
         services.AddScoped<DecisionActions>();
         services.AddSingleton<ToolCatalog>();
         // The Home line and the Stats page: read-only views over the audit trail, the command runs and the terminal events.

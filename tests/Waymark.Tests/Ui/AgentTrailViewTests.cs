@@ -204,7 +204,7 @@ public sealed class AgentTrailViewTests
         Assert.Equal(["task-8", "task-7", "job-2", "job-1", "job-3"], ahead.Select(turn => turn.Key));
         Assert.Equal(("Review.", "in the queue", false), (ahead[0].What, ahead[0].When, ahead[0].Held));
         Assert.Equal(("No provider key", "waits", true), (ahead[1].What, ahead[1].When, ahead[1].Held));
-        Assert.Equal(("curator", "soon, 12:20", "in 20 min", "agents/1/settings#agent-jobs"), (ahead[2].Agent, ahead[2].What, ahead[2].When, ahead[2].Href));
+        Assert.Equal(("curator", "soon, 12:20", "in 20 min", "agents/1/schedule"), (ahead[2].Agent, ahead[2].What, ahead[2].When, ahead[2].Href));
         Assert.StartsWith("tomorrow, 30 Dec", ahead[4].What, StringComparison.Ordinal);
         Assert.Empty(AgentTrailView.Ahead([], [], [], _ => null, Noon));
         // Alone in the queue, work that cannot start does not stand before what will.

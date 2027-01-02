@@ -91,11 +91,6 @@ public partial class MainLayout : LayoutComponentBase, IDisposable
 
     private string CommandText => Status.PendingCommands == 1 ? "1 command waiting" : $"{Status.PendingCommands} commands waiting";
 
-    // Tool calls and commands in flight right now (the live log), and background agents at work; not the apps in terminals, which have their own chip.
-    private string ActiveText => Waymark.Host.Ui.AgentsView.ActiveText(Status.ActiveNow, AgentRuns.Count);
-
-    private StatusState ActiveState => Status.ActiveNow == 0 && AgentRuns.Count == 0 ? StatusState.Off : StatusState.Working;
-
     private string ShellClass => (_navCollapsed ? " nav-collapsed" : string.Empty) + (_navAnimate ? " nav-anim" : string.Empty);
 
     private (int Count, string Text)? BadgeFor(NavEntry entry) => entry.Badge switch

@@ -76,7 +76,7 @@ public sealed class WallTextTests
     [Fact]
     public void TheAddressesNameTheirSide()
     {
-        Assert.Equal(["agents", "agents?view=trail", "agents?view=team"], Enum.GetValues<AgentsSide>().Select(AgentSections.SideHref));
+        Assert.Equal(["agents", "agents?view=team", "agents?view=trail"], Enum.GetValues<AgentsSide>().Select(AgentSections.SideHref));
         Assert.Equal("agents?view=wall&who=3", AgentSections.WallHref(3));
         Assert.Equal("agents", AgentSections.WallHref(null));
     }
@@ -112,11 +112,55 @@ public sealed class WallTextTests
 
         AgentOverviewRow[] rows = [Row(1, "idle"), Row(2, "reporter"), Row(3, "asker"), Row(4, "worker", running: 1), Row(5, "broken", last: AgentTaskStatus.Failed), Row(6, "chosen")];
 
-        var members = WallView.Members(rows, new Dictionary<long, int> { [3] = 2 }, [2], new Dictionary<long, string>(), 6);
+        var members = WallView.Members(rows, new Dictionary<long, int> { [3] = 2 }, [2], new Dictionary<long, string>(), 6, [2]);
 
-        // Who works stands on the timeline; the row is who has something on the wall.
-        Assert.Equal(["asker", "broken", "chosen", "reporter"], members.Select(member => member.Name));
-        Assert.Equal((2, true), (members[0].Waiting, members[1].Failed));
+        // Who waits for the owner leads, then who works and who has something new.
+        Assert.Equal(["asker", "worker", "reporter", "broken", "chosen"], members.Select(member => member.Name));
+        Assert.Equal(["need", "work", "fresh", "fail", null], members.Select(member => member.Ring));
+        Assert.Equal(2, members[0].Waiting);
+        Assert.Equal("2 questions from asker for you", members[0].Title);
+        Assert.StartsWith("worker works now", members[1].Title, StringComparison.Ordinal);
+        Assert.Equal("reporter has something new", members[2].Title);
+        Assert.Equal("The last run of broken failed", members[3].Title);
+        Assert.Equal("Only what chosen reports", members[4].Title);
+    }
+
+    [Fact]
+    public void WithoutNewsNobodyIsFresh() =>
+        Assert.False(Assert.Single(WallView.Members([new(AgentSamples.Definition(), new AgentTaskSummary(1, 0, 0, null, null, 0), null)], new Dictionary<long, int>(), [AgentSamples.Definition().Id], new Dictionary<long, string>(), null)).Fresh);
+
+    [Theory]
+    [InlineData("wm-memory-steward", "memory-steward")]
+    [InlineData("my-wm-agent", "my-wm-agent")]
+    [InlineData("wm-", "wm-")]
+    public void AFaceHasAShortName(string name, string shown) => Assert.Equal(shown, WallView.ShortName(name));
+
+    [Theory]
+    [InlineData("The export works.", "The export works.\n\nIt is tested.", "It is tested.")]
+    [InlineData("The export works", "**The export works.**\nIt is tested.", "It is tested.")]
+    [InlineData("The export works", "## the export works", "")]
+    [InlineData("The export works", "The export works, but slowly.", "The export works, but slowly.")]
+    [InlineData("The export works", "", "")]
+    public void AReportDoesNotSayItsTitleTwice(string title, string body, string rest) => Assert.Equal(rest, WallView.Rest(Post(title, body)));
+
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData("o", 0)]
+    [InlineData("oa", 0)]
+    [InlineData("oao", 0)]
+    [InlineData("oaoa", 2)]
+    [InlineData("oaoao", 2)]
+    [InlineData("ooo", 1)]
+    public void EarlierCommentsFoldButAReplyKeepsItsQuestion(string authors, int folded) =>
+        Assert.Equal(folded, WallView.Folded([.. authors.Select((who, at) => new WallComment(at + 1, 1, who == 'o', "x", null, null, WallCommentStatus.Replied, null, DateTimeOffset.UnixEpoch))]));
+    [Fact]
+    public void ATimeIsHowLongAgoUntilADateSaysMore()
+    {
+        var now = DateTimeOffset.UnixEpoch.AddDays(10);
+
+        Assert.Equal("3 h ago", WallView.When(now.AddHours(-3), now));
+        Assert.Equal("47 h ago", WallView.When(now.AddHours(-47), now));
+        Assert.Equal(DisplayFormat.DayAndClock(now.AddDays(-2)), WallView.When(now.AddDays(-2), now));
     }
 
     [Fact]
@@ -145,6 +189,9 @@ public sealed class WallTextTests
     [InlineData("OrderService.cs:42 swallows the error.", "OrderService.cs:42")]
     [InlineData("", null)]
     public void WhatOnlyTheAgentCanReadIsFoundAndPlainWordsAreNot(string text, string? mark) => Assert.Equal(mark, WallRules.MarkOfWork(text));
+
+    private static WallPost Post(string title, string body) =>
+        new(1, "Shop", 1, "steward", null, WallPostKind.Done, title, body, WallPostStatus.Published, null, null, null, 1, DateTimeOffset.UnixEpoch, null, DateTimeOffset.UnixEpoch);
     private static WallQuestion Question(long id, string text) =>
         new(id, "Shop", text, WallQuestionStatus.Open, false, [], 1, 0, null, null, null, null, null, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null);
 }

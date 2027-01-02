@@ -14,7 +14,8 @@ namespace Waymark.Host.Components.Pages;
 /// <summary>
 /// Home: the live sequence. Claude on the left, the Waymark line in the middle, this machine on the right, one line per call from now (at the top)
 /// down to the oldest shown, with a lane per running terminal; below it, the output of the chosen terminal. A small icon switch at the top right swaps the line
-/// for that terminal filling the page. The status of Waymark itself (tunnel, pause, approvals) lives in the title bar, so the page starts with the line.
+/// for that terminal filling the page, and the switch at the top left goes to Base camp, where the agents work. The status of Waymark itself (tunnel, pause,
+/// approvals) lives in the title bar, so the page starts with the line.
 /// </summary>
 public partial class Home : LiveComponentBase
 {

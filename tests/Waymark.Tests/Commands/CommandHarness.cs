@@ -54,7 +54,7 @@ internal sealed class CommandHarness : IAsyncDisposable
             new ListeningPorts(runner, executables),
             executables,
             options,
-            new LiveActivity(TimeProvider.System),
+            Activity,
             NullLogger<CommandCoordinator>.Instance);
     }
 
@@ -74,6 +74,7 @@ internal sealed class CommandHarness : IAsyncDisposable
 
     public FakeAuditStore Audit { get; } = new();
 
+    public LiveActivity Activity { get; } = new(TimeProvider.System);
     public EventBus Events { get; }
 
     public RunAdmission Admission { get; }

@@ -171,7 +171,7 @@ public sealed class CommandCoordinator : ICommandRuns
 
         _active[record.Id] = run;
         run.Preview = new OutputPreview(PreviewLines, PreviewLineChars, line => _logger.LogCommand(LogLevel.Information, record.Id, "out", submission.WorkspaceName, line));
-        run.LiveItem = _activity.Begin(LogKind.Command, ActivityLabel(record.Id, submission, status));
+        run.LiveItem = _activity.Begin(LogKind.Command, ActivityLabel(record.Id, submission, status), submission.Actor);
         _logger.LogCommand(LogLevel.Information, record.Id, StageOf(status), submission.WorkspaceName, Summary(submission), submission.Purpose);
         await _events.PublishAsync(new CommandRunChanged(record.Id, submission.Workspace?.Id, status)).ConfigureAwait(false);
         CallFacts.SetRunId(record.Id);

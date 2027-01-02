@@ -5,6 +5,7 @@ using Waymark.Core.Agents;
 using Waymark.Host.Agents;
 using Waymark.Host.Components.Shared;
 using Waymark.Host.Components.Ui;
+using Waymark.Host.Connectors;
 using Waymark.Host.Ui;
 
 namespace Waymark.Host.Components.Pages;
@@ -22,6 +23,7 @@ public partial class AgentNew : LiveComponentBase
     private AgentTemplate _template = AgentTemplates.All[0];
     private IReadOnlyList<string> _workspaces = [];
     private IReadOnlyList<AgentDefinition> _agents = [];
+    private IReadOnlyDictionary<long, string> _slugs = new Dictionary<long, string>();
     private AgentNameStatus _nameStatus = AgentNameStatus.Empty;
     private bool _scheduled;
     private AgentJobForm? _jobForm;
@@ -41,6 +43,8 @@ public partial class AgentNew : LiveComponentBase
     [Inject]
     private AgentAdminService Admin { get; set; } = default!;
 
+    [Inject]
+    private ConnectorAdminService Connect { get; set; } = default!;
     [Inject]
     private NavigationManager Navigation { get; set; } = default!;
 
@@ -116,6 +120,7 @@ public partial class AgentNew : LiveComponentBase
         {
             _workspaces = [.. (await Admin.WorkspacesAsync(Cancel)).Select(workspace => workspace.Name)];
             _agents = [.. (await Admin.OverviewAsync(Cancel)).Select(row => row.Agent).Where(agent => agent.BuiltIn is not { Retired: true }).OrderBy(agent => agent.Name, StringComparer.Ordinal)];
+            _slugs = await Connect.SlugsAsync(Cancel);
             _form = AgentForm.From(Admin.NewSettings());
             UseTemplate(AgentTemplates.Find(From));
         }

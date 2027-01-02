@@ -2,34 +2,44 @@
 @page "/agents/{Id:long}/{Section}"
 @inherits LiveComponentBase
 @using Waymark.Core.Agents
+@using Waymark.Core.Connectors
 @using Waymark.Host.Agents
 
 <PageFrame Title="@(_agent?.Name ?? "Agent")" Slim="true" Back="@(new PageFrame.PageBack(AgentSections.Team, AgentSections.Title))">
     <Mark>
-        @if (_app is not null && _agent is { } marked)
+        @if (_agent is { } marked)
         {
-            <ConnectorMark Slug="@_app" Letters="@AgentChatView.Initials(marked.Name)" />
+            <AgentTeamMark Agent="marked" Slug="@_app" />
         }
     </Mark>
     <LeadContent>
         @if (_agent is { } head)
         {
-            <WmTag Text="@(head.BuiltIn is { Retired: true } ? "Retired by Waymark" : head.IsBuiltIn ? "From Waymark" : head.IsConnector ? "For a connector" : "Yours")" Tone="@(head.BuiltIn is { Retired: true } ? Tone.Warn : Tone.Neutral)"
-                   Title="@(head.IsBuiltIn ? "Waymark keeps its instructions, tools and limits. It can be switched off, never deleted." : head.IsConnector ? "It works in one connected app. Disconnecting the app ends its work." : null)" />
-            @if (head.MadeBy is { } maker)
-            {
-                <WmTag Text="@(head.IsTemporary ? "Temporary" : $"Made by {MakerName(maker)}")" Title="@(head.IsTemporary ? $"Made by {MakerName(maker)} for one piece of work" : "It was created through the agents tool, and it stays")" />
-            }
+            <AgentSwitcher Agent="head" All="_all" Slugs="_slugs" HrefOf="SwitchHref" />
+            <span class="wm-team-kind @AgentTeamView.Css(AgentTeamView.GroupOf(head))"
+                  title="@(head.IsBuiltIn ? "Waymark keeps its instructions, tools and limits. It can be switched off, never deleted." : head.IsConnector ? "It works in one connected app. Disconnecting the app ends its work." : head.MadeBy is not null ? "It was created through the agents tool" : null)">@Kind(head)</span>
             @if (_row is { } row)
             {
                 var state = AgentsView.StateOf(row, CallsWaiting);
                 <WmStatus State="state.State" Text="@state.Text" Live="@(row.Summary.Running > 0 && CallsWaiting == 0)" Title="@(CallsWaiting > 0 ? "Answer it in the bell" : row.Waiting)" />
+                @if (head.IsTemporary)
+                {
+                    <span class="wm-head-pill temp" title="Then it is deleted with its settings, its work and its conversations. New work starts the time again."><AgentTimeLeft EndsAt="AgentCreationRules.EndsAt(head, row.Summary)" /><WmButton Small="true" Disabled="_busy" OnClick="KeepAsync">Keep it</WmButton></span>
+                }
+            }
+            @if (_connector?.Connector is { State: ConnectorState.SignedOut } signedOut)
+            {
+                <span class="wm-head-pill">@(_row?.Summary.Queued is > 0 and var queued ? $"{AgentWords.Count(queued, "task")} {(queued == 1 ? "waits" : "wait")}" : "Signed out")<WmButton Small="true" Href="@ConnectorLinks.Connect(signedOut.Slug)">@(signedOut.SignIn == ConnectorSignIn.None ? "Connect again" : "Sign in again")</WmButton></span>
+            }
+            @if (head.IsBuiltIn && Current == AgentSections.Settings)
+            {
+                <span class="wm-head-own"><WmButton Small="true" Icon="@Icons.Material.Outlined.Lock" Disabled="_busy" OnClick="DuplicateAsync" title="Waymark keeps the parts with a lock. You choose whether it runs, its model, its approvals and its daily budget. A duplicate is yours to change.">Duplicate to edit all</WmButton></span>
             }
             @if (_waiting > 0)
             {
                 <a class="wm-tag warn" href="@AgentSections.WallHref(head.Id)">@AgentWords.Count(_waiting, "question") for you</a>
             }
-            @if (_lastPost is { } last)
+            @if (_lastPost is { } last && Current == AgentSections.Work)
             {
                 <a class="wm-agents-said" href="@AgentSections.PostHref(last.Id)" title="@last.Title">Last report @DisplayFormat.DayAndClock(last.PublishedUtc ?? last.SubmittedUtc)</a>
             }
@@ -73,14 +83,6 @@
         }
         else if (_agent is { } agent && agent.Id == Id)
         {
-            @if (agent.IsTemporary && _row is { } temporary)
-            {
-                <div class="wm-agents-kept">
-                    <MudIcon Icon="@Icons.Material.Outlined.Timer" Size="Size.Small" />
-                    <span><AgentTimeLeft EndsAt="AgentCreationRules.EndsAt(agent, temporary.Summary)" />. Made by @MakerName(agent.MadeBy). It is deleted with its settings, its work and its conversations; every new task starts the time again.</span>
-                    <WmButton Small="true" Disabled="_busy" OnClick="KeepAsync">Keep it</WmButton>
-                </div>
-            }
             @* Once opened, each half stays on the page while the other is shown, so nothing typed or picked in it is lost. *@
             @if (_workOpened)
             {
@@ -93,7 +95,7 @@
             @if (_settingsOpened)
             {
                 <div hidden="@(Current != AgentSections.Settings)">
-                    <AgentSettingsPanel @key="agent.Id" Agent="agent" All="_all" Jobs="_jobs" FromTask="FromTask" OnDuplicate="DuplicateAsync" />
+                    <AgentSettingsPanel @key="agent.Id" Agent="agent" Tab="@(_tab ?? AgentSections.TabOf(agent, null))" Connector="_connector" All="_all" Slugs="_slugs" Jobs="_jobs" SpentToday="@(_row?.Summary.TokensToday ?? 0)" FromTask="FromTask" />
                 </div>
             }
         }

@@ -291,6 +291,22 @@ public sealed class ConnectorAdminService(
         return true;
     }
 
+    /// <summary>
+    /// Saves how far an agent may go and what it may do with each tool the owner decided on, as one step: both or neither. False when the agent is gone.
+    /// </summary>
+    public async Task<bool> SavePermissionsAsync(long agentId, ConnectorAccess access, IReadOnlyList<ConnectorChoice> choices, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(choices);
+        if (await ConnectorOfAsync(agentId, ct) is not var (connector, agent) || !await store.SavePermissionsAsync(agentId, access, choices, ct))
+        {
+            return false;
+        }
+
+        var tools = choices.Select(choice => $"{ConnectorRules.OneLine(choice.RemoteName, 80)} {(!choice.Enabled ? "off" : choice.AsksFirst ? "asks first" : "runs without asking")}");
+        await ChangedAsync("connector.permissions", connector, $"{agent.Name}: {string.Join(", ", tools.Prepend(access.ToString().ToLowerInvariant()))}", ct);
+        return true;
+    }
+
     /// <summary>Shows or hides the app's window. A running copy ends, so the next call starts one the new way.</summary>
     public async Task<bool> SetWindowAsync(long id, bool shown, CancellationToken ct)
     {

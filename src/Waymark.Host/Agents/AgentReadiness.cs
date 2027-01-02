@@ -18,7 +18,13 @@ public enum AgentHoldFix
     ConnectApp,
 
     /// <summary>Its app does not accept the sign-in any more.</summary>
-    SignIn
+    SignIn,
+
+    /// <summary>It spent its tokens of today: its settings hold the budget.</summary>
+    RaiseBudget,
+
+    /// <summary>All temporary agents together spent theirs: the budget they share is under What Claude may do.</summary>
+    RaiseSharedBudget
 }
 
 /// <summary>Why an agent's queued tasks do not start now, for each of its readers.</summary>
@@ -74,7 +80,8 @@ public sealed class AgentReadiness(
 
         if (health.BlockReason(provider.Id) is { } blocked)
         {
-            return AgentHold.Of(blocked);
+            // A rate limit ends by itself; a rejected key waits for the owner.
+            return health.Get(provider.Id).Rejected ? new AgentHold(blocked, blocked, "Key rejected", AgentHoldFix.AddKey) : AgentHold.Of(blocked);
         }
 
         if (await TemporaryHoldAsync(agent, ct).ConfigureAwait(false) is { } shared)
@@ -93,7 +100,8 @@ public sealed class AgentReadiness(
         return new AgentHold(
             $"Today's token budget is spent ({spent}): tasks wait until midnight UTC, or until the owner raises the budget on the agent's page.",
             $"Today's token budget is spent ({spent}). Its tasks wait until {clock}, or until you raise the budget in its settings.",
-            $"Budget spent until {clock}");
+            $"Budget spent until {clock}",
+            AgentHoldFix.RaiseBudget);
     }
 
     /// <summary>Why a temporary agent has to wait: all of them together spent what they may a day. Null for every other agent.</summary>
@@ -110,7 +118,8 @@ public sealed class AgentReadiness(
         return new AgentHold(
             $"The daily token budget that all temporary agents share is spent ({spent}): their tasks wait until midnight UTC, or until the owner raises it or keeps the agent.",
             $"The daily budget all temporary agents share is spent ({spent}). Its tasks wait until {clock}, or until you raise it under What Claude may do, or keep the agent.",
-            $"Shared budget spent until {clock}");
+            $"Shared budget spent until {clock}",
+            AgentHoldFix.RaiseSharedBudget);
     }
 
     // Budgets follow the UTC day; the owner reads when that ends on their own clock.

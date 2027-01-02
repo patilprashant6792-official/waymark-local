@@ -10,6 +10,9 @@ namespace Waymark.Host.Components.Theme;
 /// </summary>
 public static class ToolGroupStyle
 {
+    /// <summary>The variable that holds the colour of the owner's own agents, which belong to no tool family.</summary>
+    public const string OwnAgentsVariable = "--wm-g-own";
+
     /// <summary>The variable that holds a family's colour.</summary>
     public static string Variable(ToolGroup group) => "--" + ToolGroups.Css(group);
 
@@ -21,8 +24,10 @@ public static class ToolGroupStyle
         var css = new StringBuilder();
         css.Append(":root{");
         Append(css, DesignSystem.Light.GroupCode, DesignSystem.Light.GroupMemory, DesignSystem.Light.GroupFiles, DesignSystem.Light.GroupPackages, DesignSystem.Light.GroupCommands, DesignSystem.Light.GroupAgents, DesignSystem.Light.GroupConnectors);
+        css.Append(OwnAgentsVariable).Append(':').Append(DesignSystem.Light.OwnAgents).Append(';');
         css.Append("}:root[data-theme=\"dark\"]{");
         Append(css, DesignSystem.Dark.GroupCode, DesignSystem.Dark.GroupMemory, DesignSystem.Dark.GroupFiles, DesignSystem.Dark.GroupPackages, DesignSystem.Dark.GroupCommands, DesignSystem.Dark.GroupAgents, DesignSystem.Dark.GroupConnectors);
+        css.Append(OwnAgentsVariable).Append(':').Append(DesignSystem.Dark.OwnAgents).Append(';');
         css.Append('}');
         return css.ToString();
     }

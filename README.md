@@ -165,7 +165,7 @@ Waymark runs agents of its own in the background. Each is a Claude model you cho
 - **They ask each other.** One splits a job, hands out the parts, waits, and writes a single report.
 - **They keep hours.** Every weekday at eight, or every thirty minutes, whether a chat is open or not.
 - **They keep your chat small.** An agent reads fifty files and hands back five sentences. Your chat pays for the five sentences.
-- **You can watch them.** A live timeline shows what is done, who works now and what comes next, and the trail shows everything they did since you were last there.
+- **You can watch them.** A live timeline shows what is done, who works now and what comes next, and the trail shows everything they did since you were last there. The header says how many work now; one click shows who and where, one more opens the run.
 
 <p align="center">
   <img src="docs/images/admin-agents.jpg" alt="Your team in Base camp: Waymark's own agents, your agents and the agents of connected apps, each with what it is for, what it does now and its tokens today" width="100%">

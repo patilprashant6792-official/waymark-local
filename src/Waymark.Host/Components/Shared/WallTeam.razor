@@ -1,37 +1,38 @@
 @using Waymark.Core.Agents
 @using Waymark.Host.Agents
 
-@* Who is on the wall: everyone that asks, failed or reported, each a filter; the rest only as a number that leads to the team. *@
-<div class="wm-wall-team" role="group" aria-label="Whose">
+@* Who is on the wall, as a row of faces: a ring says who works, who has something new and who failed, a number who waits for the owner. Each is a filter. *@
+<div class="wm-stories" role="group" aria-label="Whose">
     @foreach (var member in Members)
     {
         var one = member;
-        <WmToggle @key="one.Id" Pressed="@(Who == one.Id)" OnClick="() => Navigation.NavigateTo(AgentSections.WallHref(Who == one.Id ? null : one.Id))" title="@one.Title">
-            <ConnectorMark Slug="@one.App" Letters="@AgentChatView.Initials(one.Name)" />
-            <span>@one.Name</span>
-            @if (one.Failed)
-            {
-                <span class="wm-wall-team-failed">failed</span>
-            }
-            @if (one.Waiting > 0)
-            {
-                <span class="wm-wall-team-count" aria-label="@AgentWords.Count(one.Waiting, "question")">@one.Waiting</span>
-            }
-        </WmToggle>
+        <WmPress @key="one.Id" CssClass="@(Who == one.Id ? "wm-story on" : Who is null ? "wm-story" : "wm-story out")" aria-pressed="@(Who == one.Id ? "true" : "false")" title="@one.Title"
+                 OnClick="() => Navigation.NavigateTo(AgentSections.WallHref(Who == one.Id ? null : one.Id))">
+            <span class="wm-story-ring @one.Ring"><WallMark Agent="Agents.GetValueOrDefault(one.Id)" Name="@one.Name" App="@one.App" CssClass="big" />
+                @if (one.Waiting > 0)
+                {
+                    <span class="wm-story-count" aria-label="@AgentWords.Count(one.Waiting, "question")">@one.Waiting</span>
+                }
+            </span>
+            <span class="wm-story-name">@WallView.ShortName(one.Name)</span>
+        </WmPress>
     }
-    @if (Idle > 0)
+    @if (Idle + Off > 0)
     {
-        <a href="@AgentSections.Team">@Idle more</a>
-    }
-    @if (Off > 0)
-    {
-        <a href="@AgentSections.Team">@Off off</a>
+        <a class="wm-story" href="@AgentSections.Team" title="@($"The others: {Idle} on, {Off} off. Open the team")">
+            <span class="wm-story-ring"><span class="wm-story-rest">+@(Idle + Off)</span></span>
+            <span class="wm-story-name">more</span>
+        </a>
     }
 </div>
 
 @code {
     [Parameter, EditorRequired]
     public IReadOnlyList<WallMember> Members { get; set; } = [];
+
+    /// <summary>The agents by their id, for their marks.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<long, AgentDefinition> Agents { get; set; } = new Dictionary<long, AgentDefinition>();
 
     /// <summary>Agents that are on and have nothing on the wall.</summary>
     [Parameter]

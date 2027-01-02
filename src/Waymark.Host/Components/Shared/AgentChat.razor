@@ -11,7 +11,7 @@
     {
         <div class="wm-chat-log">
             <div class="wm-chat-start">
-                <ConnectorMark Slug="@App" Letters="@AgentChatView.Initials(Agent.Name)" Big="true" />
+                <AgentTeamMark Agent="Agent" Slug="@App" CssClass="big" />
                 <h2>@(IsConversation ? $"What should {Agent.Name} find out?" : $"What should {Agent.Name} do?")</h2>
                 <p class="wm-muted">@Agent.Settings.Description</p>
                 @if (_recent.Count > 0)

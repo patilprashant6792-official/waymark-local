@@ -14,12 +14,15 @@ namespace Waymark.Host.Components.Shared;
 /// </summary>
 public partial class AgentWall : LiveComponentBase
 {
-    private const int AtFirst = 5;
+    private const int AtFirst = 3;
     private const int PageSize = 20;
     private const int QuestionLimit = 500;
     private const int EventLimit = 500;
     private const string TopId = "wall-top";
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>"3 min ago" stays true.</summary>
+    private static readonly TimeSpan Tick = TimeSpan.FromMinutes(1);
     private static readonly ILookup<long, WallComment> NoComments = Array.Empty<WallComment>().ToLookup(comment => comment.PostId);
 
     private readonly Dictionary<long, AgentRunFacts> _facts = [];
@@ -80,6 +83,10 @@ public partial class AgentWall : LiveComponentBase
     [Parameter]
     public EventCallback OnClear { get; set; }
 
+    /// <summary>The owner wants to give the team work; without it there is no box for that.</summary>
+    [Parameter]
+    public EventCallback OnGiveWork { get; set; }
+
     [Inject]
     private IWallStore Wall { get; set; } = default!;
 
@@ -123,16 +130,17 @@ public partial class AgentWall : LiveComponentBase
 
     private IReadOnlyList<long> OpenIds => [.. OpenOnes.Select(question => question.Id)];
 
-    /// <summary>How the page is laid out: side by side, or one list with the whole width while the other is empty.</summary>
-    private string? Layout => _questions.Count == 0 && _closed is null ? "alone" : _posts.Count == 0 && _workspace is null ? "stacked" : null;
-
-    private IReadOnlyList<WallMember> Members => WallView.Members(Rows, _waiting, [.. _lastPosts.Keys], Apps, Who);
+    private IReadOnlyList<WallMember> Members => WallView.Members(Rows, _waiting, [.. _lastPosts.Keys], Apps, Who, [.. _posts.Where(post => _newPosts.Contains(post.Id)).Select(post => post.AgentId).OfType<long>()]);
 
     /// <summary>The workspaces the reports can be narrowed to.</summary>
     private IReadOnlyList<string> Workspaces =>
         [.. _posts.Concat(_lastPosts.Values).Select(post => post.Workspace).Append(_workspace).OfType<string>().Distinct().Order(StringComparer.OrdinalIgnoreCase)];
 
-    protected override void OnInitialized() => RefreshOn<WallChanged>(change => change.Kind == WallChangeKind.Seen ? Task.CompletedTask : SoonAsync());
+    protected override void OnInitialized()
+    {
+        RefreshOn<WallChanged>(change => change.Kind == WallChangeKind.Seen ? Task.CompletedTask : SoonAsync());
+        _ = TickAsync();
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -310,9 +318,23 @@ public partial class AgentWall : LiveComponentBase
         return LoadAsync();
     }
 
-    private AgentDefinition? AgentOf(long? agent) => Rows.FirstOrDefault(row => row.Agent.Id == agent)?.Agent;
+    private string? AppOf(long? agent) => Rows.FirstOrDefault(row => row.Agent.Id == agent)?.Agent.ConnectorId is { } connector ? Apps.GetValueOrDefault(connector) : null;
 
-    private string? AppOf(long? agent) => AgentOf(agent)?.ConnectorId is { } connector ? Apps.GetValueOrDefault(connector) : null;
+    private async Task TickAsync()
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(Tick, Time);
+            while (await timer.WaitForNextTickAsync(Cancel))
+            {
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The page was closed.
+        }
+    }
 
     private async Task AddRunsAsync(IReadOnlyList<WallPost> posts)
     {

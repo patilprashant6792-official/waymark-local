@@ -214,13 +214,13 @@ public sealed class AgentWorkTests
         var agent = await h.AgentAsync(_ct);
         Assert.Empty(await h.Admin().ListNowAsync(_ct));
         var task = await h.ClaimedTaskAsync(agent, _ct);
-        Assert.Equal(new AgentNow(agent.Id, task.Id, "Refresh the flows.", null, null), Assert.Single(await h.Admin().ListNowAsync(_ct)));
+        Assert.Equal(new AgentNow(agent.Id, task.Id, "Refresh the flows.", null, null, "Shop"), Assert.Single(await h.Admin().ListNowAsync(_ct)));
 
         await h.Tasks.AppendStepAsync(task.Id, new AgentStep(AgentStepKind.ToolCall, "{}", "code_grep", Intent: "Find “a”"), T0, _ct);
         await h.Tasks.AppendStepAsync(task.Id, new AgentStep(AgentStepKind.ToolCall, "{}", "code_read", Intent: "Read A.cs"), T0, _ct);
         await h.Tasks.AppendStepAsync(task.Id, new AgentStep(AgentStepKind.ToolResult, "ok", "code_read"), T0, _ct);
 
-        Assert.Equal(new AgentNow(agent.Id, task.Id, "Refresh the flows.", "code_read", "Read A.cs"), Assert.Single(await h.Admin().ListNowAsync(_ct)));
+        Assert.Equal(new AgentNow(agent.Id, task.Id, "Refresh the flows.", "code_read", "Read A.cs", "Shop"), Assert.Single(await h.Admin().ListNowAsync(_ct)));
     }
 
     [Fact]

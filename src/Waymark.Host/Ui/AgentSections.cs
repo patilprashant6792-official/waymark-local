@@ -1,4 +1,7 @@
 using System.Globalization;
+using MudBlazor;
+using Waymark.Core.Agents;
+using Waymark.Host.Notifications;
 
 namespace Waymark.Host.Ui;
 
@@ -8,36 +11,39 @@ public sealed record AgentSection(string Slug, string Title)
     public string Href(long agentId) => Slug.Length == 0 ? AgentSections.Root(agentId) : $"{AgentSections.Root(agentId)}/{Slug}";
 }
 
+/// <summary>One tab of an agent's settings, with an address of its own below /agents/{id}.</summary>
+public sealed record AgentSettingsTab(string Slug, string Title, string Icon)
+{
+    public string Href(long agentId) => $"{AgentSections.Root(agentId)}/{Slug}";
+}
+
 /// <summary>What the address names under Work: a conversation, a task, or an empty box for something new; nothing means the newest.</summary>
 public sealed record AgentPlace(long? Chat = null, long? TaskId = null, bool New = false);
 
-/// <summary>The three sides of the agents' page.</summary>
+/// <summary>The three sides of the agents' page, in the order of the switch: what is new, who it is from, and only then every run.</summary>
 public enum AgentsSide
 {
     /// <summary>What they ask and report.</summary>
     Wall,
 
-    /// <summary>Everything they did.</summary>
-    Trail,
-
     /// <summary>Who they are.</summary>
-    Team
+    Team,
+
+    /// <summary>Everything they did.</summary>
+    Trail
 }
 
 /// <summary>
-/// The two halves of an agent's page: Work (what was asked and what it answered) and Settings (who it is, when it works, what it may do). The
-/// addresses of the five tabs the page had before still work: links to them are in notes, tasks and browser histories.
+/// The two halves of an agent's page: Work (what was asked and what it answered) and Settings (who it is, when it works, what it may do), which has tabs.
+/// The addresses the settings had before still work: links to them are in notes, tasks and browser histories.
 /// </summary>
 public static class AgentSections
 {
-    /// <summary>The id of the jobs part of Settings, for links that go straight there.</summary>
-    public const string JobsAnchor = "agent-jobs";
-    public const string LimitsAnchor = "agent-far";
-    public const string ToolsAnchor = "agent-may";
-    public const string ModelAnchor = "agent-model";
-
-    private const string OldInstructions = "instructions";
-    private const string OldTools = "tools";
+    // The parts of the settings when they were one long page: an address with one of them opens the tab it became.
+    private const string OldJobsAnchor = "agent-jobs";
+    private const string OldLimitsAnchor = "agent-far";
+    private const string OldToolsAnchor = "agent-may";
+    private const string OldModelAnchor = "agent-model";
     private const string OldAutomation = "automation";
 
     public static readonly AgentSection Work = new(string.Empty, "Work");
@@ -45,26 +51,75 @@ public static class AgentSections
 
     public static IReadOnlyList<AgentSection> All { get; } = [Work, Settings];
 
-    /// <summary>What the page of the agents is called: where the team comes back to, with its wall, its trail and its people.</summary>
+    public static readonly AgentSettingsTab ProfileTab = new("profile", "Profile", Icons.Material.Outlined.Person);
+    public static readonly AgentSettingsTab InstructionsTab = new("instructions", "Instructions", Icons.Material.Outlined.Description);
+    public static readonly AgentSettingsTab ModelTab = new("model", "Model and limits", Icons.Material.Outlined.Speed);
+    public static readonly AgentSettingsTab ToolsTab = new("tools", "Tools", Icons.Material.Outlined.Build);
+    public static readonly AgentSettingsTab HandoffsTab = new("handoffs", "Hand-offs", Icons.Material.Outlined.SubdirectoryArrowRight);
+    public static readonly AgentSettingsTab ScheduleTab = new("schedule", "Schedule", Icons.Material.Outlined.Schedule);
+    public static readonly AgentSettingsTab VersionsTab = new("versions", "Versions", Icons.Material.Outlined.History);
+
+    /// <summary>For an agent of a connected app: what it may do with the app's tools, at the address of the tools.</summary>
+    public static readonly AgentSettingsTab PermissionsTab = ToolsTab with { Title = "Permissions" };
+    public static readonly AgentSettingsTab AppTab = new("app", "Its app", Icons.Material.Outlined.Cable);
+
+    private static readonly IReadOnlyList<AgentSettingsTab> AgentTabs = [ProfileTab, InstructionsTab, ModelTab, ToolsTab, HandoffsTab, ScheduleTab, VersionsTab];
+    private static readonly IReadOnlyList<AgentSettingsTab> ConnectorTabs = [ProfileTab, InstructionsTab, ModelTab, PermissionsTab, AppTab, ScheduleTab, VersionsTab];
+
+    /// <summary>The tabs of an agent's settings. An app's agent hands no work on and has its app instead.</summary>
+    public static IReadOnlyList<AgentSettingsTab> TabsOf(AgentDefinition agent)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        return agent.IsConnector ? ConnectorTabs : AgentTabs;
+    }
+
+    /// <summary>The tab an address segment names; the first for none, an unknown one, or one this agent does not have.</summary>
+    public static AgentSettingsTab TabOf(AgentDefinition agent, string? slug)
+    {
+        var tabs = TabsOf(agent);
+        return tabs.FirstOrDefault(tab => string.Equals(tab.Slug, slug, StringComparison.OrdinalIgnoreCase))
+            ?? (string.Equals(slug, OldAutomation, StringComparison.OrdinalIgnoreCase) ? ScheduleTab : tabs[0]);
+    }
+
+    /// <summary>The tab an address from before the tabs means by the part of the page it names; null when it names none.</summary>
+    public static AgentSettingsTab? TabOfAnchor(string? anchor) => anchor switch
+    {
+        OldJobsAnchor => ScheduleTab,
+        OldLimitsAnchor or OldModelAnchor => ModelTab,
+        OldToolsAnchor => ToolsTab,
+        _ => null,
+    };
+
+    /// <summary>What the page of the agents is called: where the team comes back to, with its wall, its people and its trail.</summary>
     public const string Title = "Base camp";
 
     /// <summary>The page opens on the wall: what the agents ask and report.</summary>
     public const string Wall = "agents";
     public const string WallView = "wall";
 
-    /// <summary>Its second side: what every agent did, from where the owner was.</summary>
+    /// <summary>Its second side: the agents themselves.</summary>
+    public const string TeamView = "team";
+    public const string Team = $"{Wall}?view={TeamView}";
+
+    /// <summary>Its third side: what every agent did, from where the owner was.</summary>
     public const string TrailView = "trail";
     public const string Trail = $"{Wall}?view={TrailView}";
 
-    /// <summary>Its third side: the agents themselves, as cards.</summary>
-    public const string TeamView = "team";
-    public const string Team = $"{Wall}?view={TeamView}";
+    /// <summary>The team with only some of them, as the page's own filter shows it.</summary>
+    public static string TeamHref(AgentTeamFilter filter) => AgentTeamView.SlugOf(filter) is { } slug ? $"{Team}&show={slug}" : Team;
+
+    /// <summary>The team with one agent's details open and the list of calls that wait for a decision.</summary>
+    public static string TeamDecideHref(long agentId) => string.Create(CultureInfo.InvariantCulture, $"{Team}&who={agentId}&{ApprovalNoticeText.OpenTrayQuery}");
 
     /// <summary>What Claude may do with agents: create them, ask to change them, and the limits.</summary>
     public const string Rules = $"{Wall}/rules";
 
     /// <summary>What was kept off the wall, and the owner's rules for it.</summary>
     public const string Held = $"{Wall}/held";
+
+    /// <summary>The same page at the owner's rules, ready to be changed.</summary>
+    public const string WallRulesId = "held-rules";
+    public const string HouseRules = $"{Held}#{WallRulesId}";
 
     /// <summary>The wall with only what one agent asks and reports.</summary>
     public static string WallHref(long? who) => who is { } agent ? string.Create(CultureInfo.InvariantCulture, $"{Wall}?view={WallView}&who={agent}") : Wall;
@@ -121,14 +176,13 @@ public static class AgentSections
     /// <summary>The id of a run's entry on the trail, to bring it into view.</summary>
     public static string RunId(long taskId) => string.Create(CultureInfo.InvariantCulture, $"run-{taskId}");
 
-    /// <summary>The half an address segment names, the tabs of the older page included; Work for none or an unknown one.</summary>
-    public static AgentSection Find(string? slug) => slug?.ToLowerInvariant() switch
-    {
-        "settings" or OldInstructions or OldTools or OldAutomation => Settings,
-        _ => Work,
-    };
+    /// <summary>The half an address segment names, its tabs and those of the older page included; Work for none or an unknown one.</summary>
+    public static AgentSection Find(string? slug) =>
+        slug is not null && (string.Equals(slug, Settings.Slug, StringComparison.OrdinalIgnoreCase) || string.Equals(slug, OldAutomation, StringComparison.OrdinalIgnoreCase)
+            || AgentTabs.Concat(ConnectorTabs).Any(tab => string.Equals(tab.Slug, slug, StringComparison.OrdinalIgnoreCase)))
+            ? Settings : Work;
 
-    public static string JobsHref(long agentId) => $"{Settings.Href(agentId)}#{JobsAnchor}";
+    public static string JobsHref(long agentId) => ScheduleTab.Href(agentId);
 
     /// <summary>One conversation in the chat.</summary>
     public static string ConversationHref(long agentId, long threadId) => string.Create(CultureInfo.InvariantCulture, $"{Root(agentId)}?chat={threadId}");
@@ -140,14 +194,14 @@ public static class AgentSections
     public static string NewHref(long agentId) => $"{Root(agentId)}?new=true";
 
     /// <summary>Settings with a new job filled in from a task.</summary>
-    public static string JobFromTaskHref(long agentId, long taskId) => string.Create(CultureInfo.InvariantCulture, $"{Settings.Href(agentId)}?fromTask={taskId}#{JobsAnchor}");
+    public static string JobFromTaskHref(long agentId, long taskId) => string.Create(CultureInfo.InvariantCulture, $"{ScheduleTab.Href(agentId)}?fromTask={taskId}");
 
     /// <summary>The parts of Settings a failed run sends the owner to: its limits, its tools or its model.</summary>
-    public static string LimitsHref(long agentId) => $"{Settings.Href(agentId)}#{LimitsAnchor}";
+    public static string LimitsHref(long agentId) => ModelTab.Href(agentId);
 
-    public static string ToolsHref(long agentId) => $"{Settings.Href(agentId)}#{ToolsAnchor}";
+    public static string ToolsHref(long agentId) => ToolsTab.Href(agentId);
 
-    public static string ModelHref(long agentId) => $"{Settings.Href(agentId)}#{ModelAnchor}";
+    public static string ModelHref(long agentId) => ModelTab.Href(agentId);
 
     /// <summary>The address of what was open under Work, to go back to it.</summary>
     public static string WorkHref(long agentId, AgentPlace place)

@@ -1,0 +1,26 @@
+@using Waymark.Core.Agents
+
+@* The mark of an agent: its app's icon or two letters, in the colour and shape of its group. The name stands beside it, so a screen reader passes over it. *@
+<span class="wm-team-mark @AgentTeamView.Css(AgentTeamView.GroupOf(Agent)) @CssClass" aria-hidden="true">
+    @if (ConnectorIcons.Of(Slug) is { } icon)
+    {
+        <MudIcon Icon="@icon" />
+    }
+    else
+    {
+        <span>@AgentChatView.Initials(Agent.Name)</span>
+    }
+</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public AgentDefinition Agent { get; set; } = default!;
+
+    /// <summary>The id of the connector it works in; null for an agent of no app.</summary>
+    [Parameter]
+    public string? Slug { get; set; }
+
+    /// <summary>"big" or "small".</summary>
+    [Parameter]
+    public string? CssClass { get; set; }
+}

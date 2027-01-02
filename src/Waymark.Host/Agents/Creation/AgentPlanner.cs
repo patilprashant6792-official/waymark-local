@@ -15,7 +15,8 @@ public sealed record AgentPlanResult(AgentPlan? Plan, IReadOnlyList<string> Erro
 /// </summary>
 public sealed partial class AgentPlanner(IAgentStore agents, IConnectorStore connectors, IWorkspaceStore workspaces, IToolRegistry registry, IAgentProviders providers)
 {
-    private const string DefaultProvider = "anthropic";
+    /// <summary>The provider a new agent runs on when this build has it.</summary>
+    public const string DefaultProvider = "anthropic";
 
     /// <param name="maker">The agent that asks; null when an MCP client does.</param>
     /// <param name="grant">What that agent may use in the task it works on.</param>

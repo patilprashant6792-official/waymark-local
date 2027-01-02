@@ -291,7 +291,7 @@ public sealed class AgentsViewLinesTests
         Assert.Contains(entries, entry => entry.Href == "agents?give=1");
         Assert.DoesNotContain(entries, entry => entry.Href == "agents?give=2");
         Assert.Contains(entries, entry => entry.Href == "agents/2" && entry.Hint == "Agent · off");
-        Assert.Contains(entries, entry => entry.Title == "Open job nightly" && entry.Href == "agents/1/settings#agent-jobs");
+        Assert.Contains(entries, entry => entry.Title == "Open job nightly" && entry.Href == "agents/1/schedule");
         Assert.DoesNotContain(entries, entry => entry.Title == "Open job orphan");
         Assert.Equal(AgentTemplates.All.Count, entries.Count(entry => entry.Href.StartsWith("agents/new?from=", StringComparison.Ordinal)));
         Assert.Equal(AgentSections.Trail, Assert.Single(entries, entry => entry.Title == "Open the trail").Href);
@@ -388,17 +388,48 @@ public sealed class AgentsViewLinesTests
     {
         Assert.Equal("agents/5", AgentSections.Work.Href(5));
         Assert.Equal("agents/5/settings", AgentSections.Settings.Href(5));
-        Assert.Equal("agents/5/settings#agent-jobs", AgentSections.JobsHref(5));
+        Assert.Equal("agents/5/schedule", AgentSections.JobsHref(5));
         Assert.Equal("agents/5?chat=3", AgentSections.ConversationHref(5, 3));
         Assert.Equal("agents/5?task=12", AgentSections.TaskHref(5, 12));
         Assert.Equal("agents/5?new=true", AgentSections.NewHref(5));
-        Assert.Equal("agents/5/settings?fromTask=12#agent-jobs", AgentSections.JobFromTaskHref(5, 12));
+        Assert.Equal("agents/5/schedule?fromTask=12", AgentSections.JobFromTaskHref(5, 12));
         Assert.Equal(2, AgentSections.All.Count);
-        Assert.Equal("agents/5/settings#agent-far", AgentSections.LimitsHref(5));
-        Assert.Equal("agents/5/settings#agent-may", AgentSections.ToolsHref(5));
-        Assert.Equal("agents/5/settings#agent-model", AgentSections.ModelHref(5));
+        Assert.Equal("agents/5/model", AgentSections.LimitsHref(5));
+        Assert.Equal("agents/5/tools", AgentSections.ToolsHref(5));
+        Assert.Equal("agents/5/model", AgentSections.ModelHref(5));
         Assert.Equal("audit?kind=tool&q=agent%3Ascribe", AgentSections.CallsHref("agent:scribe"));
     }
+
+    [Fact]
+    public void AnAgentsSettingsHaveTabsThatFitWhoseItIs()
+    {
+        var own = Agents.AgentSamples.Definition();
+        var ofApp = own with { ConnectorId = 3 };
+
+        Assert.Equal(["profile", "instructions", "model", "tools", "handoffs", "schedule", "versions"], AgentSections.TabsOf(own).Select(tab => tab.Slug));
+        Assert.Equal(["profile", "instructions", "model", "tools", "app", "schedule", "versions"], AgentSections.TabsOf(ofApp).Select(tab => tab.Slug));
+        Assert.Equal("Permissions", AgentSections.TabOf(ofApp, "tools").Title);
+        Assert.Equal("Tools", AgentSections.TabOf(own, "TOOLS").Title);
+        Assert.All(AgentSections.TabsOf(own).Concat(AgentSections.TabsOf(ofApp)), tab => Assert.Same(AgentSections.Settings, AgentSections.Find(tab.Slug)));
+    }
+
+    [Theory]
+    [InlineData(null, "profile")]
+    [InlineData("settings", "profile")]
+    [InlineData("automation", "schedule")]
+    [InlineData("app", "profile")]
+    [InlineData("nothing-here", "profile")]
+    public void AnAddressWithoutATabOfThisAgentOpensTheFirst(string? slug, string expected) =>
+        Assert.Equal(expected, AgentSections.TabOf(Agents.AgentSamples.Definition(), slug).Slug);
+
+    [Theory]
+    [InlineData("agent-jobs", "schedule")]
+    [InlineData("agent-far", "model")]
+    [InlineData("agent-model", "model")]
+    [InlineData("agent-may", "tools")]
+    [InlineData("elsewhere", null)]
+    [InlineData(null, null)]
+    public void TheAddressesFromBeforeTheTabsLeadToTheirTab(string? anchor, string? expected) => Assert.Equal(expected, AgentSections.TabOfAnchor(anchor)?.Slug);
 
     [Fact]
     public void GoingBackToWorkOpensWhatWasOpenThere()

@@ -1,0 +1,135 @@
+/* Base camp's wall, read like a feed: one column of posts at a width that reads well, and the team's day beside it. Colours come only from theme tokens. */
+.wm-feed { display: grid; grid-template-columns: minmax(0, 680px) minmax(280px, 340px); align-items: start; justify-content: center; gap: var(--wm-space-5); }
+.wm-feed-main { display: flex; flex-direction: column; gap: var(--wm-space-3); min-width: 0; }
+.wm-feed-side { position: sticky; top: var(--wm-space-4); display: flex; flex-direction: column; gap: var(--wm-space-3); min-width: 0; }
+/* buttons as low as the rows they stand in; the menu's icon keeps its own size */
+.wm-wall .mud-button-root:where(:not(.mud-icon-button)) { min-height: 32px; padding: 0 14px; font-size: var(--wm-text-sm); }
+/* every face on the wall is round; the colour still says whose it is */
+.wm-wall .wm-team-mark { border-radius: 50%; }
+.wm-wall .wm-team-mark.big { width: 42px; height: 42px; font-size: 14px; }
+.wm-wall .wm-team-mark:not(.big):not(.small) { width: 32px; height: 32px; font-size: 11px; }
+.wm-mark-you { color: var(--wm-on-primary); background: var(--wm-primary); }
+.wm-mark-fails { color: var(--wm-err); background: color-mix(in srgb, var(--wm-err) 14%, transparent); }
+
+/* the team as a row of faces; the ring says what is up with each */
+.wm-stories { display: flex; gap: 2px; padding: 12px 10px 10px; overflow-x: auto; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-card); scrollbar-width: none; }
+.wm-story { display: flex; flex: none; flex-direction: column; align-items: center; gap: 6px; width: 84px; padding: 4px 2px; font-size: var(--wm-text-xs); color: var(--wm-muted); text-decoration: none; border-radius: var(--wm-r-sm); }
+.wm-story:hover { color: var(--wm-text); background: var(--wm-hover); }
+.wm-story:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -2px; }
+.wm-story.on { font-weight: 600; color: var(--wm-text); background: var(--wm-selected); }
+.wm-story.out { opacity: 0.55; }
+.wm-story-ring { position: relative; display: inline-flex; padding: 3px; border: 2px solid var(--wm-line-input); border-radius: 50%; }
+.wm-story-ring.fresh, .wm-story-ring.work { border-color: var(--wm-info); }
+.wm-story-ring.need { border-color: var(--wm-warn); }
+.wm-story-ring.fail { border-color: var(--wm-err); border-style: dashed; }
+.wm-story-ring.work::before { content: ""; position: absolute; inset: -2px; border: 2px solid var(--wm-info); border-radius: 50%; animation: wm-story-work 1.8s ease-out infinite; }
+@keyframes wm-story-work { to { opacity: 0; transform: scale(1.22); } }
+.wm-story-count { position: absolute; top: -5px; right: -6px; min-width: 20px; padding: 0 5px; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; color: var(--mud-palette-warning-text); background: var(--wm-warn); border-radius: 10px; box-shadow: 0 0 0 2px var(--wm-surface); font-variant-numeric: tabular-nums; }
+.wm-story-rest { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; font-size: 14px; font-weight: 600; background: var(--wm-hover); border-radius: 50%; }
+.wm-story-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the box that gives work */
+.wm-compose { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px var(--wm-space-4); background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-card); }
+.wm-compose > span:nth-child(2), .wm-pill { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 0 16px; overflow: hidden; font-size: 14px; line-height: 38px; text-align: left; color: var(--wm-muted); text-overflow: ellipsis; white-space: nowrap; background: var(--wm-bg); border: 1px solid var(--wm-line-input); border-radius: 20px; }
+.wm-compose > .mud-icon-root { color: var(--wm-muted); }
+.wm-compose:hover > span:nth-child(2), .wm-pill:hover { background: var(--wm-hover); }
+.wm-press.wm-pill { display: block; min-height: 34px; line-height: 32px; }
+
+/* a part of the feed */
+.wm-wall-asks, .wm-wall-posts { display: flex; flex-direction: column; gap: var(--wm-space-3); min-width: 0; }
+.wm-wall-asks > ul { display: flex; flex-direction: column; gap: var(--wm-space-3); margin: 0; padding: 0; list-style: none; }
+.wm-wall-asks-head, .wm-wall-posts-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--wm-space-3); min-height: 30px; padding: 0 4px; font-size: var(--wm-text-sm); }
+.wm-wall-asks-head h2, .wm-wall-posts-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.wm-wall-asks-head > .wm-link-button { margin-left: auto; }
+.wm-wall-posts-head > .wm-trail-filters { margin: 0; }
+.wm-wall-asks > .mud-button-root { align-self: center; }
+.wm-wall-posts > .wm-row { justify-content: center; }
+.wm-wall-settle { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; font-size: var(--wm-text-sm); background: var(--wm-hover); border-radius: var(--wm-r-sm); }
+.wm-wall-settle > span { flex: 1 1 100%; }
+.wm-wall-closed { display: flex; align-items: center; gap: var(--wm-space-2); margin: 0; padding: 8px 14px; font-size: var(--wm-text-sm); background: var(--wm-hover); border-radius: var(--wm-r-sm); }
+.wm-wall-closed > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-feed-side > .wm-wall-posts-ways { margin: 0; padding: 0 4px; font-size: var(--wm-text-sm); }
+
+/* a post */
+.wm-post { display: flex; flex-direction: column; gap: 10px; padding: 14px var(--wm-space-4); font-size: 14px; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-card); scroll-margin-top: calc(var(--wm-header-h) + 20px); }
+.wm-post-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.wm-post-head > .wm-tag { flex: none; padding: 0 8px; font-size: var(--wm-text-xs); }
+.wm-post-head > .wm-tag.hot { font-weight: 600; color: var(--mud-palette-warning-text); background: var(--wm-warn); border-color: var(--wm-warn); }
+.wm-post-head .mud-icon-button { margin: -6px -8px -6px -6px; }
+.wm-post-who { flex: 1 1 auto; min-width: 0; line-height: 1.35; }
+.wm-post-who > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.wm-post-name { font-size: 15px; font-weight: 600; color: var(--wm-text); text-decoration: none; overflow-wrap: anywhere; }
+a.wm-post-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+.wm-post-who time { font-size: var(--wm-text-xs); color: var(--wm-muted); white-space: nowrap; }
+.wm-post-who time::before { content: "· "; }
+.wm-post-says { color: var(--wm-muted); }
+.wm-post-new { flex: none; padding: 0 8px; font-size: 11px; font-weight: 700; line-height: 20px; color: var(--mud-palette-info-text); background: var(--wm-info); border-radius: 10px; }
+.wm-post h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; text-wrap: pretty; }
+.wm-post-body { line-height: 1.55; overflow-wrap: anywhere; }
+.wm-post-body.cut { max-height: 7.75em; overflow: hidden; mask-image: linear-gradient(to bottom, black 62%, transparent); }
+.wm-press.wm-post-more { display: block; align-self: flex-start; margin-top: -4px; font-weight: 600; color: var(--wm-muted); border-radius: 4px; }
+.wm-press.wm-post-more:hover { color: var(--wm-text); text-decoration: underline; text-underline-offset: 3px; }
+/* the run it comes from, attached like a link: its cairn is the picture */
+.wm-post-run { display: flex; align-items: center; gap: 14px; min-height: 64px; padding-right: 12px; overflow: hidden; color: var(--wm-text); text-decoration: none; background: var(--wm-bg); border: 1px solid var(--wm-line); border-radius: 12px; }
+.wm-post-run:hover { border-color: var(--wm-line-input); }
+.wm-post-run:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: 1px; }
+.wm-post-run-cairn { display: flex; flex: none; align-items: flex-end; align-self: stretch; justify-content: center; width: 76px; padding: 8px 0; background: var(--wm-hover); }
+.wm-post-run-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.wm-post-run-text strong { font-weight: 600; overflow-wrap: anywhere; }
+.wm-post-run-text span { font-size: var(--wm-text-xs); color: var(--wm-muted); font-variant-numeric: tabular-nums; }
+.wm-post-run > .mud-icon-root { flex: none; color: var(--wm-muted); }
+/* what the owner can do with it, side by side */
+.wm-post-acts { display: flex; gap: 4px; margin: 0 -6px -6px; padding-top: 6px; border-top: 1px solid var(--wm-line); }
+.wm-post-acts:empty { display: none; }
+.wm-post-act, .wm-press.wm-post-act { display: flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 8px; min-width: 0; min-height: 36px; padding: 0 8px; font-size: var(--wm-text-sm); font-weight: 500; color: var(--wm-muted); text-decoration: none; border-radius: var(--wm-r-sm); }
+.wm-post-act > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wm-post-act:hover { color: var(--wm-text); background: var(--wm-hover); }
+.wm-post-act:focus-visible { outline: 2px solid var(--wm-primary); outline-offset: -2px; }
+/* the talk under it */
+.wm-talk { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 1px solid var(--wm-line); }
+.wm-ask > .wm-talk { padding-top: 0; border-top: 0; }
+.wm-word { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.wm-word.reply { margin-left: 42px; }
+.wm-word > div { min-width: 0; }
+.wm-word > .wm-wall-write { flex: 1 1 auto; }
+.wm-word > .mud-button-root { flex: none; }
+.wm-bubble { width: fit-content; max-width: 100%; padding: 8px 14px 9px; overflow-wrap: anywhere; line-height: 1.5; background: var(--wm-hover); border-radius: 4px 18px 18px 18px; }
+.wm-bubble > strong { display: block; font-size: var(--wm-text-sm); font-weight: 600; }
+.wm-bubble p { margin: 0; }
+.wm-word .wm-wall-meta { padding: 3px 0 0 14px; }
+.wm-wall-write { display: flex; flex-direction: column; gap: 6px; }
+.wm-wall-write .wm-toggle { min-height: 32px; padding: 0 12px; font-size: var(--wm-text-xs); }
+.wm-wall-hint { flex: 1 1 14rem; font-size: var(--wm-text-xs); color: var(--wm-muted); }
+
+/* a question is a post that wants an answer */
+.wm-ask { border-color: color-mix(in srgb, var(--wm-warn) 45%, var(--wm-line)); }
+.wm-ask.holds { box-shadow: inset 4px 0 0 var(--wm-warn); }
+.wm-ask-text { margin: 0; font-size: 16px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.wm-ask-marks { display: inline-flex; flex: none; align-items: flex-end; }
+.wm-ask-marks .wm-team-mark.small { margin-left: -12px; background: color-mix(in srgb, var(--wm-mark) 15%, var(--wm-surface)); box-shadow: 0 0 0 2px var(--wm-surface); }
+.wm-ask-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.wm-wall-ways { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0 0 0 var(--wm-space-3); font-size: var(--wm-text-sm); list-style: none; border-left: 2px solid var(--wm-line); }
+.wm-wall-ways li { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+
+/* beside the feed the day stands in one column: now, next, then what is done */
+@media (min-width: 1101px) {
+    .wm-feed-side .wm-line { grid-template-columns: minmax(0, 1fr); }
+    .wm-feed-side .wm-line-part { order: 1; height: auto; min-height: 78px; padding-bottom: 8px; border-left: 0; }
+    .wm-feed-side .wm-line-part.next { border-top: 1px solid var(--wm-line); }
+    .wm-feed-side .wm-line-done { order: 2; border-top: 1px solid var(--wm-line); }
+    .wm-feed-side .wm-line-foot { order: 3; }
+}
+/* no room beside it: the day goes on top, as a band */
+@media (max-width: 1100px) {
+    .wm-feed { grid-template-columns: minmax(0, 680px); }
+    .wm-feed-side { position: static; order: -1; } .wm-feed-side .wm-line-done, .wm-feed-side .wm-line-foot { display: none; }
+}
+@media (max-width: 600px) {
+    .wm-post { padding: 12px; }
+    .wm-post-head { flex-wrap: wrap; }
+    .wm-post-who { flex-basis: 60%; }
+    .wm-word.reply { margin-left: 20px; }
+    .wm-post-act > .mud-icon-root { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .wm-story-ring.work::before { animation: none; } }
+@media (forced-colors: active) { .wm-story.on, .wm-bubble { outline: 1px solid CanvasText; } }

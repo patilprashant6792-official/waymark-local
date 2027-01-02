@@ -49,6 +49,37 @@ public static class AgentRequestView
         return plan.Before is { } before && AgentCreationRules.Changes(before, plan.Settings, _ => null).Any(change => change.MoreAccess);
     }
 
+    /// <summary>What one version of an agent's settings changed from the one before, its limits included, which a request never touches.</summary>
+    public static IReadOnlyList<AgentChange> Differences(AgentSettings before, AgentSettings after, Func<long, string?> nameOf)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        var changes = AgentCreationRules.Changes(before, after, nameOf).ToList();
+        Add("Tokens a day", Day(before), Day(after));
+        Add("Turns in one task", Number(before.Limits.MaxTurns), Number(after.Limits.MaxTurns));
+        Add("Minutes for one task", Minutes(before), Minutes(after));
+        return changes;
+
+        void Add(string field, string was, string now)
+        {
+            if (was != now)
+            {
+                changes.Add(new AgentChange(field, was, now));
+            }
+        }
+
+        static string Day(AgentSettings settings) => settings.Limits.DailyTokenBudget == 0 ? "no limit" : settings.Limits.DailyTokenBudget.ToString("N0", CultureInfo.InvariantCulture);
+        static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+        static string Minutes(AgentSettings settings) => (settings.Limits.TaskTimeoutSeconds / 60d).ToString("0.##", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>The fields a version changed, as the title of its line: "Model, tools".</summary>
+    public static string DifferenceTitle(IReadOnlyList<AgentChange> changes)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        return changes.Count == 0 ? "Nothing visible" : string.Join(", ", changes.Select((change, index) => index == 0 ? change.Field : char.ToLowerInvariant(change.Field[0]) + change.Field[1..]));
+    }
+
     /// <summary>Who asks, or who made an agent: an agent or a client by its name.</summary>
     public static string Who(string requestedBy, IReadOnlyDictionary<string, string>? clients = null) =>
         AgentChatView.AskerName(AgentTaskSources.Api, requestedBy, clients ?? NoNames);
@@ -156,6 +187,17 @@ public sealed record AgentCreationForm
     /// <summary>Model ids, one or several, separated by commas or spaces; the first is the default.</summary>
     public string Models { get; set; } = string.Empty;
 
+    public IReadOnlyList<string> ModelIds => Models.Split([',', ' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Puts a model behind the others, so the default stays what it is.</summary>
+    public void AddModel(string? id)
+    {
+        if (!string.IsNullOrWhiteSpace(id) && !ModelIds.Contains(id, StringComparer.Ordinal))
+        {
+            Models = string.Join(", ", ModelIds.Append(id));
+        }
+    }
+
     public static AgentCreationForm From(AgentCreationPolicy policy)
     {
         ArgumentNullException.ThrowIfNull(policy);
@@ -185,7 +227,7 @@ public sealed record AgentCreationForm
 
         var policy = new AgentCreationPolicy(
             Temporary, Permanent, Edits, AskWhenItCanChange, (int)Math.Clamp(idle, int.MinValue, int.MaxValue), (int)Math.Clamp(alive, int.MinValue, int.MaxValue), tokens,
-            [.. Models.Split([',', ' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]);
+            [.. ModelIds]);
         return AgentCreationRules.Errors(policy) is { Count: > 0 } wrong ? (null, wrong) : (policy, []);
 
         long Whole(string? text, string what)

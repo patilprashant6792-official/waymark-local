@@ -1,0 +1,33 @@
+@using Waymark.Core.Agents
+
+@* Who speaks on the wall: an agent in the colour of its group, one that is gone by its letters only, or the owner. The name stands beside it. *@
+@if (Agent is not null)
+{
+    <AgentTeamMark Agent="Agent" Slug="@App" CssClass="@CssClass" />
+}
+else if (Name is not null)
+{
+    <span class="wm-team-mark wm-team-tmp @CssClass" aria-hidden="true"><span>@AgentChatView.Initials(Name)</span></span>
+}
+else
+{
+    <span class="wm-team-mark wm-mark-you @CssClass" aria-hidden="true"><span>You</span></span>
+}
+
+@code {
+    /// <summary>The agent, while it exists.</summary>
+    [Parameter]
+    public AgentDefinition? Agent { get; set; }
+
+    /// <summary>The name an agent that is gone had; null without an agent means the owner.</summary>
+    [Parameter]
+    public string? Name { get; set; }
+
+    /// <summary>The id of the connector it works in; null for an agent of no app.</summary>
+    [Parameter]
+    public string? App { get; set; }
+
+    /// <summary>"big" or "small".</summary>
+    [Parameter]
+    public string? CssClass { get; set; }
+}

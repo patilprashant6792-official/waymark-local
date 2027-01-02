@@ -14,6 +14,7 @@ public partial class AgentVersions : LiveComponentBase
     private IReadOnlyList<AgentVersion> _versions = [];
     private (long Id, DateTimeOffset At)? _loaded;
     private string? _error;
+    private long? _picked;
     private bool _busy;
 
     [Parameter, EditorRequired]
@@ -75,20 +76,19 @@ public partial class AgentVersions : LiveComponentBase
 
     private string By(AgentVersion version) => version.ChangedBy == AuthDefaults.AdminActor ? "by you" : $"by {AgentRequestView.Who(version.ChangedBy, _clients)}";
 
-    private string WhatChanged(AgentVersion? older, AgentVersion version)
+    private string? NameOf(long id) => All.FirstOrDefault(agent => agent.Id == id)?.Name;
+
+    private string WhatChanged(AgentVersion? older, AgentVersion version) =>
+        older is null ? "The oldest kept" : AgentRequestView.DifferenceTitle(AgentRequestView.Differences(older.Settings, version.Settings, NameOf));
+
+    /// <summary>The version beside the list with the one before it: the one picked, else the newest.</summary>
+    private (AgentVersion? Version, AgentVersion? Older) Picked
     {
-        if (older is null)
+        get
         {
-            return "the oldest kept";
+            var at = Math.Max(0, _versions.ToList().FindIndex(version => version.Id == _picked));
+            return _versions.Count == 0 ? (null, null) : (_versions[at], at + 1 < _versions.Count ? _versions[at + 1] : null);
         }
-
-        var fields = AgentCreationRules.Changes(older.Settings, version.Settings, id => All.FirstOrDefault(agent => agent.Id == id)?.Name).Select(change => change.Field.ToLowerInvariant()).ToList();
-        if (older.Settings.Limits != version.Settings.Limits)
-        {
-            fields.Add("limits");
-        }
-
-        return fields.Count == 0 ? "nothing visible" : "changed " + string.Join(", ", fields);
     }
 
     private async Task RestoreAsync(AgentVersion version)

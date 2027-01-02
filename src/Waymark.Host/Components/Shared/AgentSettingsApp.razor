@@ -1,0 +1,115 @@
+@inherits LiveComponentBase
+@using Waymark.Core.Agents
+@using Waymark.Core.Connectors
+@using Waymark.Host.Agents
+@using Waymark.Host.Connectors
+
+@* The app an agent works in: the connection it shares and who else works there. What is set here counts for all of them and saves at once. *@
+@{
+    var app = Row.Connector;
+    var full = Row.Agents.Count >= ConnectorAdminService.MaxAgents;
+}
+<div class="wm-set-two">
+    <section class="wm-set-pane" aria-labelledby="set-app">
+        <div class="wm-set-head"><h2 id="set-app">@app.Name</h2><WmStatus State="@(app.State == ConnectorState.Connected ? StatusState.Healthy : StatusState.Attention)" Text="@(app.State == ConnectorState.Connected ? "Connected" : "Signed out")" Title="@app.StateDetail" /></div>
+        @if (app.State == ConnectorState.SignedOut)
+        {
+            <div class="wm-team-strip need"><span>@(app.StateDetail ?? "The app does not accept the sign-in any more.") The work of its agents waits.</span><WmButton Small="true" Kind="ButtonKind.Primary" Href="@ConnectorLinks.Connect(app.Slug)">@(app.SignIn == ConnectorSignIn.None ? "Connect again" : "Sign in again")</WmButton></div>
+        }
+        <dl class="wm-set-facts">
+            @if (app.IsProgram)
+            {
+                <dt>Its program</dt>
+                <dd>@LocalAppRules.TextOf(app.Address)<small>Waymark installed it. It starts when an agent needs it and ends after ten quiet minutes.</small></dd>
+            }
+            else
+            {
+                <dt>Sign-in</dt>
+                <dd>@ConnectorsView.SignInText(app.SignIn)<small>@ConnectorsView.StoredNote(app.SignIn, Row.Agents.Count, app.IsLocal)</small></dd>
+                <dt>Address</dt>
+                <dd>@app.Address</dd>
+            }
+            <dt>Its tools</dt>
+            <dd>@(Row.Agents.FirstOrDefault(row => row.Agent.Id == Agent.Id)?.Tools.Count ?? 0)<small>What the app adds or changes stays off until you choose.</small></dd>
+        </dl>
+        @if (Connect.HasWindow(app))
+        {
+            <div class="wm-set-switch">
+                <div><strong>Show the browser window</strong><small>@(app.ShowWindow ? "Opens with the next page. Leave it alone while an agent works in it." : "It works out of sight.")</small></div>
+                <WmSwitch Value="app.ShowWindow" ValueChanged="SetWindowAsync" Disabled="_busy" Label="Show the browser window" Tooltip="Changing this closes the page an agent has open" />
+            </div>
+        }
+        <div class="wm-row wm-set-last">
+            <WmButton Small="true" Icon="@Icons.Material.Outlined.Refresh" Busy="_busy" Disabled="@(app.State != ConnectorState.Connected)" OnClick="RefreshAsync" title="@(app.State == ConnectorState.Connected ? null : "Sign in again first")">Check for new tools</WmButton>
+            <WmButton Small="true" Icon="@Icons.Material.Outlined.Cable" Href="@ConnectorLinks.Item(app.Id)">Open its connector</WmButton>
+        </div>
+    </section>
+    <section class="wm-set-pane flush" aria-labelledby="set-mates">
+        <div class="wm-set-head">
+            <h2 id="set-mates">Who works in it</h2><span class="wm-muted wm-setup-small">@Row.Agents.Count of @ConnectorAdminService.MaxAgents</span>
+            <WmButton Small="true" Icon="@Icons.Material.Outlined.Add" Disabled="full" Href="@(full ? null : ConnectorLinks.NewAgent(app.Id))" title="@(full ? ConnectorsView.FullText : null)">Add an agent</WmButton>
+        </div>
+        <div class="wm-set-list">
+            @foreach (var mate in Row.Agents)
+            {
+                <a @key="mate.Agent.Id" class="wm-set-mate" href="@AgentSections.PermissionsTab.Href(mate.Agent.Id)" aria-current="@(mate.Agent.Id == Agent.Id ? "true" : null)">
+                    <AgentTeamMark Agent="mate.Agent" Slug="@app.Slug" />
+                    <span><strong>@mate.Agent.Name</strong><small>@(mate.Agent.IsConnectorMain ? app.Does : mate.Agent.Settings.Description)</small></span>
+                    <small>@(mate.ToReview > 0 ? ConnectorsView.ReviewText(mate.ToReview) : mate.On ? ConnectorsView.MayDoBriefly(mate) : "Off")</small>
+                </a>
+            }
+        </div>
+        <p class="wm-set-foot wm-muted wm-setup-small">They share the connection and work at the same time, each with its own job, permissions and budget.</p>
+    </section>
+</div>
+
+@code {
+    private bool _busy;
+
+    [Parameter, EditorRequired]
+    public AgentDefinition Agent { get; set; } = default!;
+
+    /// <summary>The app with every agent of it.</summary>
+    [Parameter, EditorRequired]
+    public ConnectorRow Row { get; set; } = default!;
+
+    [Inject]
+    private ConnectorAdminService Connect { get; set; } = default!;
+
+    [Inject]
+    private ISnackbar Snackbar { get; set; } = default!;
+
+    [Inject]
+    private ILogger<AgentSettingsApp> Logger { get; set; } = default!;
+
+    private Task SetWindowAsync(bool shown) => ActAsync(() => Connect.SetWindowAsync(Row.Connector.Id, shown, Cancel));
+
+    private Task RefreshAsync() => ActAsync(async () =>
+    {
+        var problem = await Connect.RefreshAsync(Row.Connector.Id, Cancel);
+        Snackbar.Add(problem ?? "The app's tools were read again.", problem is null ? Severity.Success : Severity.Error);
+    });
+
+    // The change is announced, and the page reads the app again then.
+    private async Task ActAsync(Func<Task> work)
+    {
+        _busy = true;
+        try
+        {
+            await work();
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was closed.
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "An action on connector {ConnectorId} failed", Row.Connector.Id);
+            Snackbar.Add("That did not work. The Live page has the details.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

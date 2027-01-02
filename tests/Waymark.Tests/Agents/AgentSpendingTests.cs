@@ -63,6 +63,41 @@ public sealed class AgentSpendingTests
     }
 
     [Fact]
+    public async Task WhatWasSpentIsListedDayByDay()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);
+        var agent = await h.AgentAsync(_ct);
+        var other = await h.AgentAsync(_ct, AgentSamples.Settings(name: "other"));
+        await h.Tasks.EnqueueAsync(new NewAgentTask(agent.Id, "Go.", null, AgentTaskSources.Manual), Morning, _ct);
+        foreach (var (at, tokens) in new[] { (Morning.AddDays(-9), 1L), (Morning.AddDays(-2), 300L), (Morning, 20L), (Morning.AddHours(1), 3L) })
+        {
+            var task = await StartAsync(h, at, tokens);
+            await h.Tasks.RequeueAsync(task.Id, _ct);
+        }
+
+        var days = await h.Tasks.TokensByDayAsync(agent.Id, Today.AddDays(-6), _ct);
+
+        Assert.Equal([new AgentDayTokens(new DateOnly(2026, 12, 28), 300), new AgentDayTokens(new DateOnly(2026, 12, 30), 23)], days);
+        Assert.Empty(await h.Tasks.TokensByDayAsync(other.Id, Today.AddDays(-6), _ct));
+    }
+
+    [Fact]
+    public async Task TheLastDaysEndWithTodayAndQuietDaysAreThere()
+    {
+        await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);
+        var agent = await h.AgentAsync(_ct);
+        await h.Tasks.EnqueueAsync(new NewAgentTask(agent.Id, "Go.", null, AgentTaskSources.Manual), DateTimeOffset.UtcNow, _ct);
+        await StartAsync(h, DateTimeOffset.UtcNow, 40);
+
+        var days = await h.Admin().TokensByDayAsync(agent.Id, 7, _ct);
+
+        Assert.Equal(7, days.Count);
+        Assert.Equal(40, days.Sum(day => day.Tokens));
+        Assert.True(days[^1].Day >= days[0].Day.AddDays(6));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => h.Admin().TokensByDayAsync(agent.Id, 0, _ct));
+    }
+
+    [Fact]
     public async Task ATaskThatWaitsAgainHoldsItsAgentBackOnceTheBudgetIsSpent()
     {
         await using var h = await AgentHarness.CreateAsync(ScriptedProvider.Of(), _ct);

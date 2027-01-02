@@ -2,44 +2,54 @@
 @using Waymark.Core.Tools
 @using Waymark.Host.Agents
 
-@* The tools an agent may call: a preset, or whole families, with their single tools one click away. Waymark enforces the list on its side. *@
-<WmSegmented TValue="string" Label="Tool preset" Options="PresetOptions" Value="Preset" ValueChanged="ApplyPreset" Disabled="Disabled" />
-<p class="wm-muted wm-setup-small">@PresetDescription</p>
-<div class="wm-agent-families">
-    @foreach (var (group, tools) in AgentsView.Families(Tools))
+@* The tools an agent may call: a preset on top, the families on the left, and the tools of the one that is open on the right. Waymark enforces the list on its side. *@
+@{
+    var families = AgentsView.Families(Tools);
+    var (at, members) = families.FirstOrDefault(family => family.Group == _family) is { Tools: not null } chosen ? chosen : families.FirstOrDefault();
+    var given = members?.Count(tool => Form.Tools.Contains(tool.Name)) ?? 0;
+}
+@if (!Disabled)
+{
+    <WmSegmented TValue="string" Label="Start from" Options="PresetOptions" Value="Preset" ValueChanged="ApplyPreset" />
+}
+<p class="wm-muted wm-setup-small wm-flush">@PresetDescription</p>
+<div class="wm-toolbox">
+    <div class="wm-toolbox-families" role="group" aria-label="Kinds of tools">
+        @foreach (var (group, tools) in families)
+        {
+            var family = group;
+            var on = tools.Count(tool => Form.Tools.Contains(tool.Name));
+            <WmPress @key="family" CssClass="@($"wm-toolbox-family {ToolGroups.Css(family)}{(family == at ? " on" : string.Empty)}")" aria-pressed="@(family == at ? "true" : "false")" OnClick="() => _family = family">
+                <strong>@ToolGroups.Title(family)</strong><span>@(on == 0 ? "none" : on == tools.Count ? $"all {on}" : $"{on} of {tools.Count}")</span>
+            </WmPress>
+        }
+    </div>
+    @if (members is not null)
     {
-        var family = group;
-        var members = tools;
-        var on = members.Count(tool => Form.Tools.Contains(tool.Name));
-        var open = _open.Contains(family);
-        <div class="wm-agent-family @ToolGroups.Css(family)">
-            <div class="wm-agent-family-head">
-                <WmDisclosure Expanded="open" Controls="@($"family-{family}")" OnClick="() => ToggleOpen(family)">
-                    <MudIcon Icon="@(open ? Icons.Material.Outlined.ExpandMore : Icons.Material.Outlined.ChevronRight)" Size="Size.Small" />
-                    <span class="wm-agent-family-name">@ToolGroups.Title(family)</span>
-                    <span class="wm-muted">@(on == 0 ? "none" : on == members.Count ? $"all {members.Count}" : $"{on} of {members.Count}")</span>
-                </WmDisclosure>
-                <WmToggle Pressed="@(on == members.Count)" OnClick="() => ToggleFamilyAsync(members)" Disabled="Disabled" title="@(on == members.Count ? "Take all of them away" : "Give all of them")" aria-label="@($"All of {ToolGroups.Title(family)}")">All</WmToggle>
+        <div class="wm-toolbox-tools">
+            <div class="wm-toolbox-head">
+                <strong>@ToolGroups.Title(at)</strong>
+                @if (!Disabled)
+                {
+                    <WmButton Small="true" OnClick="() => ToggleFamilyAsync(members)">@(given == members.Count ? "Take all away" : "Give all")</WmButton>
+                }
             </div>
-            @if (open)
-            {
-                <div id="@($"family-{family}")" class="wm-chips">
-                    @foreach (var tool in members)
-                    {
-                        var name = tool.Name;
-                        <WmToggle Pressed="@Form.Tools.Contains(name)" OnClick="() => ToggleAsync(name)" Disabled="Disabled" title="@(tool.Gate == ToolGate.Confirm ? "Changes files or runs commands" : "Only reads")">@name@(tool.Gate == ToolGate.Confirm ? " ✎" : string.Empty)</WmToggle>
-                    }
-                </div>
-            }
+            <div class="wm-toolbox-grid">
+                @foreach (var tool in members)
+                {
+                    var name = tool.Name;
+                    <label @key="name"><input type="checkbox" checked="@Form.Tools.Contains(name)" disabled="@Disabled" @onchange="() => ToggleAsync(name)" /><span>@name</span>@if (tool.Gate == ToolGate.Confirm) { <small>changes things</small> }</label>
+                }
+            </div>
         </div>
     }
 </div>
-<p class="wm-muted wm-setup-small">✎ marks tools that change files or run commands. Command gates you set on the Commands page still apply to agents, and a tool you switch off on the Tools page is off for agents too.</p>
+<p class="wm-muted wm-setup-small wm-flush">A tool you switch off on the Tools page is off for agents too, and the gates on the Commands page apply to them.</p>
 
 @code {
     private const string CustomPreset = "custom";
 
-    private readonly HashSet<ToolGroup> _open = [];
+    private ToolGroup? _family;
 
     [Parameter, EditorRequired]
     public AgentForm Form { get; set; } = default!;
@@ -62,15 +72,7 @@
 
     private string Preset => AgentToolProfiles.Match(Form.Tools, Tools) ?? CustomPreset;
 
-    private string PresetDescription => AgentToolProfiles.All.FirstOrDefault(profile => profile.Id == Preset)?.Description ?? "Your own pick of tools.";
-
-    private void ToggleOpen(ToolGroup family)
-    {
-        if (!_open.Remove(family))
-        {
-            _open.Add(family);
-        }
-    }
+    private string PresetDescription => AgentToolProfiles.All.FirstOrDefault(profile => profile.Id == Preset)?.Description ?? (Disabled ? "Picked for what this agent does." : "Your own pick of tools.");
 
     private async Task ApplyPreset(string preset)
     {

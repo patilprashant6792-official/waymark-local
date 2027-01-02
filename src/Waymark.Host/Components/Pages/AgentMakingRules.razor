@@ -47,7 +47,19 @@
                 </div>
                 <div class="wm-setting">
                     <div class="wm-setting-label"><h3>Models</h3><p>What a new agent of any kind may run on. The first one is used when Claude names none.</p></div>
-                    <div class="wm-setting-body"><WmTextField Label="Model ids" @bind-Value="form.Models" HelperText="Separated by commas" Width="FieldWidth.Full" /></div>
+                    <div class="wm-setting-body">
+                        <WmTextField Label="Model ids" @bind-Value="form.Models" HelperText="Separated by commas" Width="FieldWidth.Full" />
+                        @if (Addable is { Count: > 0 } addable)
+                        {
+                            <select class="wm-select" aria-label="Add a model your key can use" value="" @onchange="change => form.AddModel(change.Value?.ToString())">
+                                <option value="">Add a model your key can use</option>
+                                @foreach (var model in addable)
+                                {
+                                    <option @key="model.Id" value="@model.Id">@model.Name</option>
+                                }
+                            </select>
+                        }
+                    </div>
                 </div>
                 <div class="wm-setup-body">
                     <FormErrors Errors="_errors" Failure="@_failure" />

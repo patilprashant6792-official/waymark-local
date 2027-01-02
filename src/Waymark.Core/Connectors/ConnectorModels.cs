@@ -122,6 +122,9 @@ public sealed record ConnectorTool(
     public bool WaitsForOwner => Kind == ConnectorToolKind.Change && AsksFirst;
 }
 
+/// <summary>What the owner chose for one tool of one agent.</summary>
+public sealed record ConnectorChoice(string RemoteName, bool Enabled, bool AsksFirst);
+
 /// <summary>A tool as the app itself lists it.</summary>
 /// <param name="ReadOnly">The app's own word on whether it only looks; null when it says nothing.</param>
 public sealed record RemoteConnectorTool(string Name, string? Title, string Description, string SchemaJson, bool? ReadOnly);

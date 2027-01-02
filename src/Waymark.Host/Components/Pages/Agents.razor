@@ -4,6 +4,9 @@
 @using Waymark.Host.Agents
 
 <PageFrame Title="@AgentSections.Title" Wide="true">
+    <Switch>
+        <WatchSwitch Side="WatchSide.Camp" />
+    </Switch>
     <LeadContent>
         @if (_loaded && _rows.Count > 0)
         {
@@ -92,7 +95,7 @@
         }
         else if (Side == AgentsSide.Wall)
         {
-            <AgentWall Rows="_rows" Jobs="_jobs" Approvals="_approvals" Apps="_slugs" Who="Who" Query="@_searched" OnClear="ClearSearchAsync" />
+            <AgentWall Rows="_rows" Jobs="_jobs" Approvals="_approvals" Apps="_slugs" Who="Who" Query="@_searched" OnClear="ClearSearchAsync" OnGiveWork="GiveWorkAsync" />
         }
         else if (Side == AgentsSide.Trail)
         {
@@ -100,24 +103,17 @@
         }
         else
         {
-            var shown = Shown;
-            <AgentCards Rows="shown" Apps="_apps" Slugs="_slugs" Searching="Searching" Busy="_busy" LineOf="LineOf" Cairns="_cairns" Waiting="_waiting" LastPosts="_lastPosts"
-                        OnEnabled="change => SetEnabledAsync(change.Agent, change.On)" OnDuplicate="DuplicateAsync" OnDelete="DeleteAsync" OnKeep="KeepAsync" />
+            <AgentTeam Members="Members" Matching="@(Searching ? Shown.Select(row => row.Agent.Id).ToHashSet() : null)" Query="@_query.Trim()" Filter="@AgentTeamView.FilterOf(Show)" Who="Who" Cairns="_cairns"
+                       LastPosts="_lastPosts" Jobs="_jobs" WaymarkWorkspaces="_waymarkWorkspaces" Models="_models.Models" Shared="_shared" Makers="_makers" Busy="_busy"
+                       OnFilter="filter => Nav.NavigateTo(AgentSections.TeamHref(filter), replace: true)" OnEveryone="ShowEveryoneAsync" OnMany="ChangeManyAsync"
+                       OnEnabled="change => SetEnabledAsync(change.Agent, change.On)" OnDuplicate="DuplicateAsync" OnDelete="DeleteAsync" OnKeep="KeepAsync" />
 
             @if (Searching && _hits is { Count: > 0 } hits)
             {
-                <section class="wm-agents-group" aria-labelledby="agents-found">
+                <section class="wm-agents-group wm-team-hits" aria-labelledby="agents-found">
                     <div class="wm-agents-group-head"><h2 id="agents-found">In their work</h2></div>
                     <AgentHits Hits="hits" Label="Work that matches" Now="Time.GetUtcNow()" />
                 </section>
-            }
-
-            @if (AgentChatView.NothingFound(_query, shown.Count, _hits))
-            {
-                <EmptyState Icon="@Icons.Material.Outlined.SearchOff" Title="@(_query.Trim().Length < AgentChatView.MinQuery ? $"No agent matches “{_query.Trim()}”." : $"No agent and no work matches “{_query.Trim()}”.")"
-                            Text="@(_query.Trim().Length < AgentChatView.MinQuery ? "Type one more letter to search their work too." : null)">
-                    <WmButton Kind="ButtonKind.Ghost" Small="true" OnClick="ClearSearchAsync">Clear search</WmButton>
-                </EmptyState>
             }
         }
     </ChildContent>

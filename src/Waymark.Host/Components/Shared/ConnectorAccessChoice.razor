@@ -7,6 +7,7 @@
         <WmSegmented TValue="ConnectorAccess" Label="@Title" Options="Options" Value="Value" ValueChanged="ValueChanged" Disabled="Disabled" />
         <p class="wm-muted wm-setup-small wm-flush">@(Value == ConnectorAccess.Look
                                                          ? "It finds and reads. The tools that change something are not given to it."
+                                                         : Now is not null ? $"It {Now}. Each kind of change is set below."
                                                          : "Each change waits in the bell until you approve it. You can let single kinds of change run without asking.")</p>
     </div>
 </div>
@@ -26,6 +27,10 @@
 
     [Parameter]
     public EventCallback<ConnectorAccess> ValueChanged { get; set; }
+
+    /// <summary>What the agent may do now, after the owner set single tools; without it the text says what the choice starts with.</summary>
+    [Parameter]
+    public string? Now { get; set; }
 
     [Parameter]
     public bool Disabled { get; set; }

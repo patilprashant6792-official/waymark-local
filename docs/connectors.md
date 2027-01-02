@@ -72,12 +72,12 @@ For an app on this computer:
 
 ## What an agent may do
 
-Open the app and choose **Permissions**. Its tools are in two groups, those that look and those that change something; a long group opens with a click.
+Open the app and choose **Permissions**. Its tools are in two groups, those that look and those that change something; a long group opens with a click. Each agent's own settings have the same choices under **Permissions**, with a search and one switch for all tools of a group; there they are saved together with **Save**. Beside them you read what the agent may do in short, and exactly what Claude is told about it. **Its app** shows the connection, and who else works in it.
 
 | Setting | Effect |
 |---|---|
 | Look only (default) | The agent does not have the tools that change something |
-| Look and change | It has them, and each change waits in the bell |
+| Look and change | It has them, and each change waits in the bell until you set a tool to **Run at once** |
 | A tool: Off, On, Ask me first, Run at once | Your choice for that one tool |
 
 - The review shows a change **whole**, field by field.

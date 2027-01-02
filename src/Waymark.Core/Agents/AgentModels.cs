@@ -326,8 +326,12 @@ public sealed record AgentConversationSummary(
 /// <summary>What an agent does on its own, one row per job and one for the Waymark events that wake it: how often today, and its newest run.</summary>
 public sealed record AgentRoutine(string Source, long? JobId, int Today, int FailedToday, long LastTaskId, AgentTaskStatus LastStatus, DateTimeOffset LastAtUtc);
 
-/// <summary>What an agent is doing now: its running task and the newest call of it, if it made one.</summary>
-public sealed record AgentNow(long AgentId, long TaskId, string Prompt, string? Tool, string? Intent);
+/// <summary>What an agent is doing now: its running task, where it works and the newest call of it, if it made one.</summary>
+/// <param name="Workspace">The one workspace of the task; null when it uses its own, or works in an app.</param>
+public sealed record AgentNow(long AgentId, long TaskId, string Prompt, string? Tool, string? Intent, string? Workspace = null);
+
+/// <summary>What an agent spent on one UTC day.</summary>
+public sealed record AgentDayTokens(DateOnly Day, long Tokens);
 
 public enum EnqueueResult
 {
