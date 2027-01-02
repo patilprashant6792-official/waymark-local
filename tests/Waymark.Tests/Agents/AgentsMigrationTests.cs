@@ -214,4 +214,20 @@ public sealed class AgentsMigrationTests
         await db.CreateMigrator().MigrateAsync(_ct);
         Assert.Equal(kept, await costs.ListAsync(DateTimeOffset.UnixEpoch, null, null, _ct));
     }
+
+    [Fact]
+    public async Task ARunThatLostItsStartCountsFromWhenItWasAskedFor()
+    {
+        await using var db = await TestDatabase.CreateAsync(_ct);
+        var agent = (await new AgentStore(db.Connections, db.Writes).CreateAsync(AgentSamples.Settings(), "test", DateTimeOffset.UnixEpoch, _ct))!;
+        await db.UndoAgentCostsMigrationAsync(_ct);
+        // Before migration 047 an interrupted run kept its tokens and lost its start; this one was cancelled while it waited to go on.
+        await db.ExecuteAsync(
+            $"INSERT INTO agent_tasks (id, agent_id, prompt, source, status, created_utc, finished_utc, input_tokens, output_tokens) VALUES (1, {agent.Id}, 'a', 'schedule', 'cancelled', '2026-12-01T08:00:00.000Z', '2026-12-01T09:00:00.000Z', 30, 9)", _ct);
+
+        await db.CreateMigrator().MigrateAsync(_ct);
+
+        var cost = Assert.Single(await new AgentCostStore(db.Connections, db.Writes).ListByTaskAsync(1, _ct));
+        Assert.Equal((new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero), new AgentUsage(30, 9, 0, 0), AgentCostResult.Failed), (cost.StartedUtc, cost.Usage, cost.Result));
+    }
 }

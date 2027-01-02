@@ -18,7 +18,7 @@
 .wm-spend-total strong { font-size: 30px; font-weight: 650; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .wm-spend-total span { font-size: var(--wm-text-xs); color: var(--wm-muted); }
 .wm-spend-note { margin: 0; font-size: var(--wm-text-xs); color: var(--wm-muted); }
-.wm-spend-note a { color: inherit; text-underline-offset: 3px; }
+.wm-spend-note a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .wm-spend-where { display: flex; flex-direction: column; gap: 8px; }
 .wm-spend-where ul { margin: 0; padding: 0; list-style: none; }
 .wm-spend-where li { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto minmax(58px, auto); align-items: center; gap: 9px; min-height: 28px; }
@@ -30,7 +30,7 @@
 .wm-seg.wm-spend-by { align-self: flex-start; }
 .wm-seg.wm-spend-by button { min-height: 26px; padding: 2px 12px; font-size: var(--wm-text-xs); }
 .wm-spend-foot { display: flex; justify-content: space-between; gap: 10px; font-size: var(--wm-text-xs); }
-.wm-spend-foot .wm-link-button, .wm-spend-foot a { color: var(--wm-muted); text-decoration-color: var(--wm-line-input); text-underline-offset: 3px; }
+.wm-spend-foot .wm-link-button, .wm-spend-foot a { color: var(--wm-muted); text-decoration: underline; text-decoration-color: var(--wm-line-input); text-underline-offset: 3px; }
 .wm-spend-foot a { margin-left: auto; }
 .wm-spend-foot .wm-link-button:hover, .wm-spend-foot a:hover { color: var(--wm-text); }
 /* above the feed the figure is enough: the reports come first */
@@ -62,11 +62,12 @@
 
 /* one run, kind by kind */
 .wm-task-cost { max-width: 560px; margin: 10px 0; padding: 6px 14px 10px; background: var(--wm-surface); border: 1px solid var(--wm-line); border-radius: var(--wm-r-card); }
+.wm-task-cost .wm-table-wrap { border: 0; border-radius: 0; }
 .wm-task-cost .wm-stats-table th:first-child, .wm-task-cost .wm-stats-table td:first-child { padding-left: 0; }
 .wm-task-cost .wm-stats-table th:last-child, .wm-task-cost .wm-stats-table td:last-child { padding-right: 0; }
 .wm-trail-facts .wm-link-button { align-self: flex-end; color: inherit; text-decoration-color: var(--wm-line-input); text-underline-offset: 3px; font-variant-numeric: tabular-nums; }
 .wm-trail-facts .wm-link-button:hover, .wm-chat-who .wm-link-button:hover { color: var(--wm-text); }
-.wm-chat-who .wm-link-button { color: inherit; text-decoration-color: var(--wm-line-input); text-underline-offset: 3px; }
+.wm-chat-who .wm-link-button { margin-left: 8px; color: inherit; text-decoration-color: var(--wm-line-input); text-underline-offset: 3px; }
 @media (max-width: 1100px) { .wm-trail-facts .wm-link-button { align-self: center; } }
 
 /* the team */
@@ -78,7 +79,7 @@
 .wm-team-detail dd > small { display: block; white-space: normal; }
 
 /* the prices beside the models */
-.wm-models-cols { display: flex; justify-content: flex-end; gap: 14px; margin-bottom: -8px; padding: 0 var(--wm-space-4); font-size: var(--wm-text-xs); color: var(--wm-muted); }
+.wm-models-cols { display: flex; justify-content: flex-end; gap: 14px; margin-bottom: -8px; font-size: var(--wm-text-xs); color: var(--wm-muted); }
 .wm-models-cols > span { text-align: right; }
 .wm-models-cols.week > span:last-child { width: 112px; }
 .wm-model > em.week { width: 112px; text-align: right; }
@@ -86,6 +87,7 @@
 .wm-model-dearer { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 9px 12px; font-size: var(--wm-text-sm); border: 1px solid color-mix(in srgb, var(--wm-warn) 45%, var(--wm-line)); border-radius: 10px; }
 .wm-model-dearer .mud-icon-root { flex: none; color: var(--wm-warn); }
 .wm-budget-cost { margin-left: 6px; font-size: var(--wm-text-xs); font-weight: 400; color: var(--wm-muted); }
+.wm-toggle.on .wm-budget-cost { color: inherit; }
 .wm-week h3 > span { float: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) { .wm-team-cost { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wm-model { flex-wrap: wrap; } .wm-models-cols { display: none; } }
 @media (forced-colors: active) { .wm-spend-where li > i, .wm-share-seg { forced-color-adjust: none; } .wm-spend-days rect { fill: CanvasText; } .wm-spend-days rect.about { fill: GrayText; } }

@@ -39,7 +39,7 @@ SELECT
     END,
     s.requests, s.input_tokens, s.output_tokens, s.cache_read_tokens, s.cache_write_tokens, s.started_utc
 FROM (
-    SELECT id AS task_id, started_utc, turns AS requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM agent_tasks WHERE started_utc IS NOT NULL
+    SELECT id AS task_id, COALESCE(started_utc, created_utc) AS started_utc, turns AS requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM agent_tasks
     UNION ALL
     SELECT task_id, started_utc, 0, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens FROM agent_task_attempts
 ) s

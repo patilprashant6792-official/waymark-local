@@ -77,7 +77,7 @@
                                 <tbody>
                                     @foreach (var kind in SpendView.Kinds(entries))
                                     {
-                                        <tr @key="kind.Name"><td>@kind.Name</td><td class="num">@AgentsView.Tokens(kind.Tokens)</td><td class="num wm-muted">@kind.Rate</td><td class="num">@MoneyText.Amount(kind.Nanos)</td></tr>
+                                        <tr @key="kind.Name"><td>@kind.Name</td><td class="num">@AgentsView.Tokens(kind.Tokens)</td><td class="num wm-muted">@kind.Rate</td><td class="num">@MoneyText.Of(new AgentCost(kind.Nanos, sum.Estimated, kind.Rate == MoneyText.NoPrice))</td></tr>
                                     }
                                 </tbody>
                             </table>

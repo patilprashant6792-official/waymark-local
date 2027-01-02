@@ -14,7 +14,8 @@
         }
         @foreach (var day in Chart.Days.Where(day => day.Label.Length > 0 || day.Value is not null))
         {
-            var middle = N(day.Left + (day.Width / 2));
+            // The last day of many stands at the edge: its words move in a little, so none is cut off.
+            var middle = N(Math.Min(day.Left + (day.Width / 2), SpendView.ChartWidth - 24));
             @((MarkupString)$"<text x=\"{middle}\" y=\"180\">{day.Label}</text><text class=\"wm-spend-top\" x=\"{middle}\" y=\"{N(day.Top - 6)}\">{day.Value}</text>")
         }
     </svg>

@@ -3,7 +3,13 @@
 @* What an agent spent on its last days, with the limit that stands in the field as a line: a change shows at once which days it would have cut short. The bars
    are tokens, as the limit is; over each stands what the day cost. *@
 <div class="wm-week">
-    <h3>The last @AgentSettingsView.WeekDays days@if (Total is not null) { <span>@Total</span> }</h3>
+    <h3>
+        The last @AgentSettingsView.WeekDays days
+        @if (Total is not null)
+        {
+            <span>@Total</span>
+        }
+    </h3>
     <svg viewBox="0 0 @AgentSettingsView.WeekWidth @AgentSettingsView.WeekHeight" role="img" aria-label="@($"{string.Join(", ", Week.Bars.Select(bar => $"{bar.Day} {(bar.Spent.Length == 0 ? "0" : bar.Spent)}{(bar.Cost is null ? null : $" for {bar.Cost}")}"))}. {Week.Text}")">
         @foreach (var bar in Week.Bars)
         {
